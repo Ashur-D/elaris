@@ -43,25 +43,40 @@ impl BookmarkPath {
 /// Fold once per bookmark revision, keeping the original spelling for display and navigation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BookmarkHint {
-    title: String,
-    url: String,
+    title: Box<str>,
+    url: Box<str>,
     folders: Rc<BookmarkPath>,
     folded_title: Box<str>,
     // Most addresses are already lowercase.
     folded_url: Option<Box<str>>,
+    folded_display_url: Option<Box<str>>,
 }
 
 impl BookmarkHint {
     pub(crate) fn new(title: &str, url: &str, folders: Rc<BookmarkPath>) -> Self {
+        let shown = editing_address(url);
         Self {
-            title: title.to_owned(),
-            url: url.to_owned(),
+            title: title.into(),
+            url: url.into(),
             folders,
             folded_title: title.to_lowercase().into_boxed_str(),
             folded_url: url
                 .bytes()
                 .any(|byte| byte.is_ascii_uppercase())
                 .then(|| url.to_ascii_lowercase().into_boxed_str()),
+            folded_display_url: (shown != url).then(|| {
+                let mut shown = shown.into_owned();
+                shown.make_ascii_lowercase();
+                shown.into_boxed_str()
+            }),
+        }
+    }
+
+    fn label(&self) -> String {
+        if self.title.is_empty() {
+            self.url.to_string()
+        } else {
+            self.title.to_string()
         }
     }
 }
@@ -176,18 +191,18 @@ pub(crate) fn suggestions(
 
     // Bookmarks come only for something typed, ahead of plain visits. A bookmark whose site
     // starts with what was typed is the top hit, so Enter opens it.
-    let parts: Vec<_> = folded.split_whitespace().collect();
+    let bookmark_query = BookmarkQuery::new(&folded);
     let mut matching_bookmarks = Vec::with_capacity(MAX_BOOKMARK_SUGGESTIONS);
     for bookmark in bookmarks
         .iter()
         .take(if query.is_empty() { 0 } else { bookmarks.len() })
-        .filter(|bookmark| !open_urls.contains(bookmark.url.as_str()))
+        .filter(|bookmark| !open_urls.contains(bookmark.url.as_ref()))
     {
-        let Some(score) = bookmark_score(&folded, &parts, bookmark) else {
+        let Some(score) = bookmark_query.score(bookmark) else {
             continue;
         };
         let visits = history_visits
-            .get(bookmark.url.as_str())
+            .get(bookmark.url.as_ref())
             .copied()
             .unwrap_or_default();
         let at = matching_bookmarks.partition_point(|&(other, count, _)| {
@@ -211,18 +226,14 @@ pub(crate) fn suggestions(
     }
     let shown_bookmarks: HashSet<&str> = matching_bookmarks
         .iter()
-        .map(|(_, _, bookmark)| bookmark.url.as_str())
+        .map(|(_, _, bookmark)| bookmark.url.as_ref())
         .collect();
     let suggestion = |bookmark: &BookmarkHint, section| Suggestion {
         section,
-        title: if bookmark.title.is_empty() {
-            bookmark.url.clone()
-        } else {
-            bookmark.title.clone()
-        },
+        title: bookmark.label(),
         detail: site_detail(&bookmark.title, &bookmark.url),
         glyph: Glyph::Bookmark,
-        action: Action::VisitRecent(bookmark.url.clone()),
+        action: Action::VisitRecent(bookmark.url.to_string()),
     };
     let mut rest = matching_bookmarks.iter();
     if let Some((score, _, bookmark)) = matching_bookmarks.first()
@@ -385,7 +396,7 @@ pub(crate) fn bookmark_suggestions(
     history: &[HistoryEntry],
 ) -> Vec<Suggestion> {
     let folded = query.trim().to_lowercase();
-    let parts: Vec<_> = folded.split_whitespace().collect();
+    let bookmark_query = BookmarkQuery::new(&folded);
     let history_visits = visit_counts(history);
     let mut open_tabs: HashMap<&str, &Tab> = HashMap::with_capacity(tabs.len());
     for tab in tabs {
@@ -398,10 +409,10 @@ pub(crate) fn bookmark_suggestions(
             let score = if folded.is_empty() {
                 BookmarkMatch::Site
             } else {
-                bookmark_score(&folded, &parts, bookmark)?
+                bookmark_query.score(bookmark)?
             };
             let visits = history_visits
-                .get(bookmark.url.as_str())
+                .get(bookmark.url.as_ref())
                 .copied()
                 .unwrap_or_default();
             // The index preserves tree order for ties, including at the cutoff.
@@ -428,17 +439,13 @@ pub(crate) fn bookmark_suggestions(
                 "" => host.to_owned(),
                 folders => format!("{folders} · {host}"),
             };
-            let action = open_tabs.get(bookmark.url.as_str()).map_or_else(
-                || Action::VisitRecent(bookmark.url.clone()),
+            let action = open_tabs.get(bookmark.url.as_ref()).map_or_else(
+                || Action::VisitRecent(bookmark.url.to_string()),
                 |tab| Action::SwitchTab(tab.id()),
             );
             Suggestion {
                 section: Section::Bookmarks,
-                title: if bookmark.title.is_empty() {
-                    bookmark.url.clone()
-                } else {
-                    bookmark.title.clone()
-                },
+                title: bookmark.label(),
                 detail,
                 glyph: Glyph::Bookmark,
                 action,
@@ -556,7 +563,7 @@ pub(crate) fn site_completion<'a>(
         .chain(
             bookmarks
                 .iter()
-                .map(|bookmark| (bookmark.url.as_str(), bookmark.title.as_str(), 0, true)),
+                .map(|bookmark| (bookmark.url.as_ref(), bookmark.title.as_ref(), 0, true)),
         )
         .chain(
             tabs.iter()
@@ -647,39 +654,53 @@ fn same_page(left: &str, right: &str) -> bool {
     page(left) == page(right)
 }
 
-/// How a bookmark matches the lower-cased query, if it does.
-fn bookmark_score(query: &str, parts: &[&str], bookmark: &BookmarkHint) -> Option<BookmarkMatch> {
-    let shown = (!query.contains("xn--")).then(|| editing_address(&bookmark.url));
-    let folded_shown = shown
-        .as_deref()
-        .filter(|shown| *shown != bookmark.url.as_str())
-        .map(str::to_ascii_lowercase);
-    let url = folded_shown
-        .as_deref()
-        .or(bookmark.folded_url.as_deref())
-        .unwrap_or(&bookmark.url);
-    let address_match = url.contains(query);
-    let host = address::host_for_address(url);
-    let site = host.strip_prefix("www.").unwrap_or(host);
-    if !query.contains(' ') && (site.starts_with(query) || host.starts_with(query)) {
-        return Some(BookmarkMatch::Site);
+struct BookmarkQuery<'a> {
+    text: &'a str,
+    parts: Vec<&'a str>,
+    use_raw_url: bool,
+    can_match_site: bool,
+}
+
+impl<'a> BookmarkQuery<'a> {
+    fn new(folded: &'a str) -> Self {
+        Self {
+            text: folded,
+            parts: folded.split_whitespace().collect(),
+            use_raw_url: folded.contains("xn--"),
+            can_match_site: !folded.contains(' '),
+        }
     }
-    let title = bookmark.folded_title.as_ref();
-    if title.starts_with(query) {
-        return Some(BookmarkMatch::Title);
+
+    fn score(&self, bookmark: &BookmarkHint) -> Option<BookmarkMatch> {
+        let url = match (&bookmark.folded_display_url, self.use_raw_url) {
+            (Some(shown), false) => shown.as_ref(),
+            _ => bookmark.folded_url.as_deref().unwrap_or(&bookmark.url),
+        };
+        let address_match = url.contains(self.text);
+        if address_match && self.can_match_site {
+            let host = address::host_for_address(url);
+            let site = host.strip_prefix("www.").unwrap_or(host);
+            if site.starts_with(self.text) || host.starts_with(self.text) {
+                return Some(BookmarkMatch::Site);
+            }
+        }
+        let title = bookmark.folded_title.as_ref();
+        if title.starts_with(self.text) {
+            return Some(BookmarkMatch::Title);
+        }
+        let fields = [title, bookmark.folders.folded.as_str(), url];
+        if self.parts.iter().all(|&part| {
+            fields.iter().any(|field| {
+                field.contains(part)
+                    && field
+                        .split(|ch: char| !ch.is_alphanumeric())
+                        .any(|word| word.starts_with(part))
+            })
+        }) {
+            return Some(BookmarkMatch::Words);
+        }
+        address_match.then_some(BookmarkMatch::Address)
     }
-    let fields = [title, bookmark.folders.folded.as_str(), url];
-    if parts.iter().all(|&part| {
-        fields.iter().any(|field| {
-            field.contains(part)
-                && field
-                    .split(|ch: char| !ch.is_alphanumeric())
-                    .any(|word| word.starts_with(part))
-        })
-    }) {
-        return Some(BookmarkMatch::Words);
-    }
-    address_match.then_some(BookmarkMatch::Address)
 }
 
 /// Match word prefixes across fields without joining or lowercasing the catalogue per keystroke.
@@ -779,12 +800,12 @@ mod tests {
             assert_eq!(results.len(), MAX_BOOKMARK_SCOPE_RESULTS);
             let expected = std::iter::once(last).chain(&bookmarks);
             for (result, bookmark) in results.iter().zip(expected) {
-                assert_eq!(result.action, Action::VisitRecent(bookmark.url.clone()));
+                assert_eq!(result.action, Action::VisitRecent(bookmark.url.to_string()));
             }
         }
         assert_eq!(
             find("exa", &bookmarks, &history)[0].action,
-            Action::VisitRecent(last.url.clone())
+            Action::VisitRecent(last.url.to_string())
         );
     }
 
@@ -923,6 +944,29 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    #[test]
+    fn bookmarks_match_displayed_hosts_but_explicit_punycode_uses_the_stored_url() {
+        let bookmarks = [
+            hint("Encoded", "https://www.xn--bcher-kva.de/Guide", ""),
+            hint("Unicode", "https://www.bücher.de/Guide", ""),
+        ];
+        let displayed = if cfg!(feature = "ladybird-bridge") {
+            "BÜCH"
+        } else {
+            "BCHER"
+        };
+        assert_eq!(
+            bookmark_suggestions(displayed, &[], &bookmarks, &[]).len(),
+            2
+        );
+        let encoded = bookmark_suggestions("XN--BCHER-KVA.DE/GUI", &[], &bookmarks, &[]);
+        assert_eq!(encoded.len(), 1);
+        assert_eq!(
+            encoded[0].action,
+            Action::VisitRecent(bookmarks[0].url.to_string())
+        );
     }
 
     #[test]
