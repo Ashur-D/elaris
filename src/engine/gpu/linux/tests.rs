@@ -5,6 +5,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::{Completion, GpuSurface, RuneFrame};
 
+#[test]
+fn x11_tries_vulkan_without_wayland_feedback() {
+    let unasked = || panic!("X11 has no Wayland modifier list");
+    assert!(super::wants_dmabufs(false, true, false, unasked));
+    assert!(!super::wants_dmabufs(false, false, false, unasked));
+    assert!(!super::wants_dmabufs(false, true, true, unasked));
+    assert!(super::wants_dmabufs(true, true, false, || true));
+    assert!(!super::wants_dmabufs(true, true, false, || false));
+    assert!(!super::wants_dmabufs(true, true, true, unasked));
+}
+
 fn counted_surface() -> (GpuSurface, Arc<AtomicU64>) {
     let gpu = GpuSurface::new();
     let wakes = Arc::new(AtomicU64::new(0));
@@ -13,6 +24,19 @@ fn counted_surface() -> (GpuSurface, Arc<AtomicU64>) {
         counted.fetch_add(1, Ordering::Relaxed);
     });
     (gpu, wakes)
+}
+
+#[test]
+fn a_late_window_import_error_cannot_disable_a_starting_wayland_page() {
+    let gpu = GpuSurface::new();
+    let linux = gpu.linux();
+    linux.hosted.store(true, Ordering::Release);
+    linux.rune_failed.store(true, Ordering::Release);
+    assert!(!gpu.feedback().rune_failed);
+    gpu.set_hosted(false);
+    assert!(!gpu.feedback().rune_failed);
+    linux.rune_failed.store(true, Ordering::Release);
+    assert!(gpu.feedback().rune_failed);
 }
 
 #[test]

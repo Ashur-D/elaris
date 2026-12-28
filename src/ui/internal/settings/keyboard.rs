@@ -39,11 +39,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
                 .find(|conflict| conflict.shortcut == Some(*shortcut));
             action(cx, *shortcut, title, conflict)
         });
-        sections.push(section(heading, cx.theme, rows));
+        sections.push(section(heading, "", cx.theme, rows));
     }
     if sections.len() == 1 {
         sections.push(super::section(
             "Results",
+            "",
             cx.theme,
             [super::row::unmatched(
                 cx,

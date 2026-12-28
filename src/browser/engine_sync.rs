@@ -104,7 +104,8 @@ impl Browser {
                         scrolled_horizontally,
                     },
                 ) => {
-                    polled.changed |= self.wheel_result(id, cancelled || scrolled_horizontally);
+                    polled.changed |=
+                        self.wheel_result(id, cancelled || scrolled_horizontally, &mut polled);
                 }
                 Update::Tab(id, crate::engine::TabUpdate::Slept { kept, blockers }) => {
                     // A Save request later in this batch also needs the view to stay alive.

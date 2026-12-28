@@ -137,6 +137,18 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
         state.set_up_restarted_engine();
     }
     let mut polled = state.browser.poll_noticed();
+    if let Some(id) = state.browser.active_tab().map(|tab| tab.id()) {
+        if polled.committed.iter().any(|(tab, ..)| *tab == id) {
+            state.browser.reset_wheel_zoom();
+        } else {
+            for (tab, step) in polled.wheel_zooms.drain(..) {
+                if tab == id {
+                    state.change_page_zoom(id, step);
+                    polled.changed = true;
+                }
+            }
+        }
+    }
     // A prepared foreground link can activate its opener's space inside poll.
     state.follow_space_profile();
     polled.changed |= state.poll_extension_windows(restarted, tx);

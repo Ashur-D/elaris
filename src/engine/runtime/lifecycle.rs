@@ -217,6 +217,10 @@ impl Runtime {
             };
             gpu.on_completed(move || waker.wake());
         }
+        #[cfg(target_os = "linux")]
+        if surface.gpu.is_none() && super::super::gpu::enabled() {
+            view.set_gpu_frames(false)?;
+        }
         self.views.insert(
             tab,
             View {
@@ -229,6 +233,8 @@ impl Runtime {
                 preview_committed: false,
                 thumbnail_capture: ThumbnailCapture::default(),
                 timing: Timing::default(),
+                #[cfg(target_os = "linux")]
+                frame_route: None,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 released_serial: 0,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]

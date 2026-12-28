@@ -96,7 +96,7 @@ const pages = docs();
 const code = source();
 const taught = lessons(new URL("answers.md", import.meta.url));
 const sync = async () => {
-  if (open.size) code.update().catch(error => console.warn(`Couldn't update the source. ${error.message}`));
+  code.update().catch(error => console.warn(`Couldn't update the source. ${error.message}`));
   try {
     await github.sync();
     await github.releases();
@@ -108,7 +108,7 @@ const sync = async () => {
     console.warn(`GitHub sync failed. ${error.message}`);
   }
 };
-setInterval(sync, 10 * 60_000).unref();
+setInterval(sync, 5 * 60_000).unref();
 const battles = arena(scope, `${import.meta.dirname}/.arena.json`, async (channel, message, data) => {
   const target = await client.guilds.cache.get(guildId).channels.fetch(channel);
   return target.messages.edit(message, data);
@@ -117,7 +117,8 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github) }), onCommand.offer, Date.now, {
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github),
+  refresh: () => Promise.all([github.refresh(), code.refresh()]), commits: code.commits }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), draw: drawing(), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });

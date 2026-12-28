@@ -23,14 +23,14 @@ use super::entry::Entry;
 pub(super) static PROFILES: Entry = Entry::new(
     "profiles",
     "Profiles",
-    "Profiles keep history, bookmarks, site data and, unless they are shared, settings separate. They share passkeys and system credentials.",
+    "Profiles keep history, bookmarks and site data separate. They share passkeys and system credentials.",
 )
 .keywords(&["accounts", "people", "users", "switch", "work", "personal", "containers", "sign-ins"]);
 
 pub(super) static SHARE_SETTINGS: Entry = Entry::new(
     "share-settings",
     "Share settings across profiles",
-    "Choose settings for every profile to use. Each profile's own come back when you turn this off.",
+    "Choose which settings to use everywhere. Turn sharing off to bring back each profile’s own settings.",
 )
 .keywords(&["sync", "same", "all profiles", "appearance", "tabs", "search", "shortcuts"])
 .when(AppState::can_share_settings);

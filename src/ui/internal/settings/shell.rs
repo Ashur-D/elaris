@@ -9,23 +9,26 @@ use elaris_ui::{El, Key, ScrollSpec, Tx, col, row, text};
 use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
-use crate::ui::internal::layout::header;
 use crate::ui::theme;
 
 use super::entry::Category;
 use super::nav::nav;
 use super::results::results;
 use super::search;
-use super::{CATEGORIES, SCROLL};
+use super::{CATEGORIES, SCROLL, style};
 
 pub(super) const SEARCH_FIELD: &str = "settings-search-field";
-const NAV_SCROLL: &str = "settings-nav-scroll";
 
 pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     let query = cx.state.settings_search.text.trim();
-    let nav = nav(CATEGORIES, current.nav.key, cx);
+    let sections = if query.is_empty() {
+        (current.sections)(cx)
+    } else {
+        Vec::new()
+    };
+    let nav = nav(CATEGORIES, current.nav.key, &sections, cx);
     let body = if query.is_empty() {
-        page(cx, current)
+        page(cx, current, sections)
     } else {
         results(cx, query)
     };
@@ -33,40 +36,39 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
-            .fill(cx.theme.overlay_well)
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
-            .px(space::S3 + space::S1 / 2.0)
-            .pt(theme::PAGE_TOP_PADDING + space::S1)
-            .gap(space::S3 + space::S1)
-            .child(
-                text("Settings")
-                    .font(theme::PAGE_CATEGORY_TITLE)
-                    .color(cx.theme.text)
-                    .role("heading")
-                    .px(theme::PAGE_NAV_ROW_PADDING),
-            )
+            .px(space::S2)
+            .py(space::S1)
+            .gap(space::S3)
             .child(search_field(cx))
-            .child(
-                col()
-                    .key(NAV_SCROLL)
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .pb(space::S6)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(nav),
-            );
+            .child(nav);
         row()
             .key("settings")
             .w_full()
             .h_full()
             .min_h(0.0)
+            .fill(cx.theme.overlay_well)
+            .py(space::S2)
+            .pr(space::S2)
             .child(sidebar)
-            .child(content.grow(1.0).min_w(0.0).h_full())
+            .child(
+                content
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .fill(
+                        cx.theme
+                            .internal_page
+                            .mix(cx.theme.settings_panel, 0.4)
+                            .alpha(1.0),
+                    )
+                    .border(1.0, cx.theme.separator)
+                    .radius(style::SECTION_RADIUS)
+                    .continuous_corners()
+                    .clip_rounded(style::SECTION_RADIUS),
+            )
     } else {
         if cx.narrow() && query.is_empty() && current.nav.key != "settings-general" {
             content = super::super::overflow(content.h_full(), theme::PAGE_MIN_WIDTH)
@@ -123,27 +125,35 @@ fn inset(cx: &PageContext) -> f32 {
 }
 
 pub(super) fn control_width(cx: &PageContext) -> f32 {
-    theme::PAGE_CONTROL_WIDTH.min(cx.width - 2.0 * (inset(cx) + theme::PAGE_GROUP_PADDING))
+    theme::PAGE_CONTROL_WIDTH
+        .min(cx.width - 2.0 * (inset(cx) + theme::PAGE_GROUP_PADDING + space::S1))
 }
 
-/// A page's heading and summary above its sections.
-fn page(cx: &mut PageContext, current: &Category) -> El {
+/// A page's heading above its sections.
+fn page(cx: &PageContext, current: &Category, sections: Vec<El>) -> El {
     col()
         .key(current.nav.key)
         .w_full()
-        .gap(if cx.compact {
-            space::S3 + space::S2
+        .gap(style::SECTION_GAP)
+        .child(
+            heading(cx, current.nav.title)
+                .description(current.summary)
+                .pb(if cx.compact { 0.0 } else { space::S2 }),
+        )
+        .children(sections)
+}
+
+pub(super) fn heading(cx: &PageContext, title: &str) -> El {
+    text(title)
+        .font(if cx.compact {
+            theme::PAGE_CATEGORY_TITLE
         } else {
-            theme::PAGE_SECTION_GAP
+            theme::PAGE_TITLE
         })
-        .child(header(
-            current.nav.icon,
-            current.nav.title,
-            (!cx.compact).then_some(current.summary),
-            cx.theme,
-            cx.compact,
-        ))
-        .children((current.sections)(cx))
+        .color(cx.theme.text)
+        .role("heading")
+        .px(space::S1)
+        .wrap()
 }
 
 /// Results and pages share one scrolling column, so whichever replaces the other starts at its
@@ -196,6 +206,6 @@ fn search_field(cx: &PageContext) -> El {
         !cx.state.settings_search.text.is_empty(),
         clear_search,
     )
-    .fill(theme.settings_panel)
+    .fill(theme.text.alpha(if theme.dark { 0.08 } else { 0.055 }))
     .border(1.0, theme.separator)
 }
