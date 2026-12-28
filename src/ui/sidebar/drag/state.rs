@@ -452,6 +452,17 @@ impl TabDragState {
         Some(rect[axis] >= top - 0.5 && rect[axis] + rect[axis + 2] <= top + height + 0.5)
     }
 
+    /// How far below the top of the list that row or header is, while all of it shows.
+    pub(crate) fn row_top(&self, tab: TabId, folder: Option<FolderId>) -> Option<f32> {
+        let rect = match folder {
+            Some(folder) => *self.folder_rects.get(&folder)?,
+            None => self.tab_rect(tab)?,
+        };
+        let axis = usize::from(!self.horizontal);
+        self.row_whole(tab, folder)?
+            .then_some(rect[axis] - self.viewport?[axis])
+    }
+
     pub(crate) fn record_placeholder(&mut self, section: TabSection, rect: [f32; 4]) {
         if valid_rect(rect) {
             self.placeholder = Some((section, rect));

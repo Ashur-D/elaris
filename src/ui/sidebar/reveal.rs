@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Scrolling the tab list to the active tab's row when that row changes, or when the list gets too
-//! short for it. A list scrolled away by hand otherwise stays where it is.
+//! short for it. A list scrolled away by hand otherwise stays where it is, also while another space
+//! is on screen: it comes back at the same place, and only an active tab that changed meanwhile
+//! scrolls it, as far as that tab needs. Going back from a page to the tab before it also goes back
+//! to where the list was.
 
-use elaris_session::spaces::SpaceId;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use elaris_session::spaces::{SpaceId, Spaces};
 use elaris_ui::Tx;
 
+use super::drag::{PreviewItem, RowKind};
 use super::tabs::{covering_folder, reveal_folder, reveal_tab};
 use crate::app::AppState;
-use crate::tab::{FolderId, TabId, TabSection};
-use crate::ui::split_tabs;
+use crate::tab::{FolderId, Tab, TabId, TabSection};
+use crate::ui::{split_tabs, theme};
 
 /// Which row stands for the active tab, and in which list.
 #[derive(Clone, Copy, PartialEq)]
@@ -22,25 +30,111 @@ struct Place {
     leader: Option<TabId>,
 }
 
+/// How a space's list was while it was last there.
 #[derive(Default)]
-pub(super) struct Reveal {
-    /// Where the active tab's row was while a list was last there.
+struct View {
+    /// Where the active tab's row was.
     active: Option<Place>,
-    /// How tall that list was, how far it was scrolled, and whether the row showed whole in it.
+    /// How tall the list was, how far it was scrolled, and whether the row showed whole in it.
     height: f32,
     offset: f32,
     shown: bool,
-    /// When a row was last asked for.
-    asked: Option<f64>,
-    /// The space of the list that was laid out last, whose scroll offset is the one kept.
+    /// How far below the top of the list the row was, or the header of the collapsed folder over
+    /// it, while it showed whole.
+    row: Option<f32>,
+    /// The tabs that were active before this one, with the offset and `row` the list had for each,
+    /// the latest last. Going back to one goes back there, unless the list was scrolled by hand
+    /// since.
+    back: Vec<(Place, f32, Option<f32>)>,
+}
+
+/// Whether a row `top` below the top of a list `height` tall shows whole.
+fn fits(top: f32, height: f32) -> bool {
+    (-0.5..=height - theme::ROW_HEIGHT + 0.5).contains(&top)
+}
+
+impl View {
+    /// Takes in how far the list was scrolled since the last poll.
+    fn scrolled_to(&mut self, offset: f32) {
+        let top = self.row.map(|top| top + self.offset - offset);
+        self.row = top.filter(|top| fits(*top, self.height));
+        self.offset = offset;
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Reveal {
+    /// The list of the space on screen.
+    view: View,
+    /// The space `view` is of.
+    space: Option<SpaceId>,
+    /// The lists of the spaces this window left, until it goes back to them.
+    left: HashMap<SpaceId, View>,
+    /// The space of the list that was laid out last, whose scroll offset is the live one.
     pub(super) listed: Option<SpaceId>,
+    /// The user scrolled the list since the last poll.
+    pub(super) by_hand: Rc<Cell<bool>>,
 }
 
 impl Reveal {
-    /// Whether a row was asked for at `clock`, in this frame.
-    pub(super) fn asked_at(&self, clock: f64) -> bool {
-        self.asked == Some(clock)
+    /// How far the list of `space` was scrolled when it was last there. `live` is the offset of
+    /// the list laid out last.
+    pub(super) fn offset(&self, space: SpaceId, live: f32) -> f32 {
+        if self.listed.is_none_or(|listed| listed == space) {
+            live
+        } else if self.space == Some(space) {
+            self.view.offset
+        } else {
+            self.left.get(&space).map_or(0.0, |view| view.offset)
+        }
     }
+
+    /// Puts the list that was left away and takes out the one of `space`. The strip of
+    /// `horizontal` tabs is one list for every space, so it keeps none.
+    fn enter(&mut self, space: SpaceId, live: f32, horizontal: bool, spaces: &Spaces) {
+        if self.space == Some(space) {
+            return;
+        }
+        let mut view = std::mem::take(&mut self.view);
+        if horizontal {
+            self.space = Some(space);
+            return;
+        }
+        if let Some(left) = self.space.replace(space) {
+            // The new list may be laid out already, which makes the live offset its own.
+            if self.listed == Some(left) {
+                view.scrolled_to(live);
+            }
+            self.left.insert(left, view);
+        }
+        self.view = self.left.remove(&space).unwrap_or_default();
+        self.left.retain(|space, _| spaces.contains(*space));
+    }
+}
+
+/// Scrolls the preview a swipe pulls in to where the list of `space` will open. Its folders show
+/// flat, so the active tab's row goes where it will be rather than the offset.
+pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
+    let reveal = &state.sidebar.reveal;
+    tx.scroll_from("space-ghost", reveal.offset(space, 0.0));
+    let Some(tab) = state.browser.remembered_tab(space) else {
+        return;
+    };
+    let row = format!("ghost-{}", tab.raw());
+    match reveal.left.get(&space) {
+        Some(view) if view.active.is_some_and(|place| place.tab == tab) => {
+            if let Some(top) = view.row {
+                tx.scroll_key_to(row, top);
+            }
+        }
+        _ => tx.scroll_into_view_in("space-ghost", row),
+    }
+}
+
+/// The key of the line that holds `tab`, or the header of the collapsed `covering` folder.
+fn line_key(state: &AppState, tab: &Tab, covering: Option<FolderId>) -> String {
+    let row = covering.map_or(RowKind::Item(PreviewItem::Tab(tab.id())), RowKind::Header);
+    super::tabs::line_key(state, tab.section(), row, None, "")
 }
 
 /// Whether the sidebar has a tab list to scroll.
@@ -60,45 +154,92 @@ fn has_list(state: &AppState) -> bool {
 /// to another section, folder or split, or when the list gets too short for it. Returns whether it
 /// asked.
 pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
+    let mut offset = state.tab_drag.scroll_live().get()[0];
+    let space = state.browser.active_space();
+    let horizontal = state.horizontal_tabs();
+    let reveal = &mut state.sidebar.reveal;
+    // Before another space's list takes its place.
+    if reveal.by_hand.take() || state.tab_drag.drag_over() {
+        reveal.view.back.clear();
+    }
+    reveal.enter(space, offset, horizontal, state.browser.spaces());
     if !has_list(state) {
         return false;
     }
-    let offset = state.tab_drag.scroll_live().get()[0];
+    // Until this space's own list is laid out, the offset and height are those of another.
+    let laid_out = horizontal || state.sidebar.reveal.listed == Some(space);
     if state.tab_drag.drag_over() {
         // A drag scrolls the list itself, and the list stays where that leaves it.
-        let reveal = &mut state.sidebar.reveal;
-        reveal.shown &= offset == reveal.offset;
+        let view = &mut state.sidebar.reveal.view;
+        view.shown &= !laid_out || offset == view.offset;
         return false;
     }
     let Some(tab) = state.browser.active_tab() else {
         // The list of an empty space is another one, so the next tab's row is asked for afresh.
-        state.sidebar.reveal.active = None;
+        state.sidebar.reveal.view.active = None;
         return false;
     };
     let (id, section) = (tab.id(), tab.section());
     let at = Place {
         tab: id,
-        space: state.browser.active_space(),
+        space,
         section,
         folder: tab.folder(),
         leader: split_tabs::members(state, section, id).map(|panes| panes[0]),
     };
     let covering = covering_folder(state, tab);
     let height = state.tab_drag.list_height();
-    let last = &state.sidebar.reveal;
+    let last = &state.sidebar.reveal.view;
     // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
     // either.
-    let cut_off = last.shown
+    let cut_off = laid_out
+        && last.shown
         && height < last.height
         && state.tab_drag.row_whole_in(last.height, id, covering) != Some(false);
     // A favourite has no row in the list.
     let asks = (state.horizontal_tabs() || section != TabSection::Favourite)
         && (last.active != Some(at) || cut_off);
+    let from = last.active.filter(|from| !horizontal && from.tab != id);
+    let returns = from.and_then(|_| last.back.iter().rposition(|(place, ..)| *place == at));
+    if !asks && !laid_out && from.is_none() {
+        return false;
+    }
     // A long list forgets the row it no longer has room for. Until it scrolls, that row still
     // counts as shown, as it was before the list got shorter.
     let whole = state.tab_drag.row_whole(id, covering);
-    let shown = asks || whole.unwrap_or(last.shown && offset == last.offset);
-    if asks {
+    let shown = asks
+        || if laid_out {
+            whole.unwrap_or(last.shown && offset == last.offset)
+        } else {
+            last.shown
+        };
+    let row = state.tab_drag.row_top(id, covering);
+    let row = row.filter(|_| laid_out && !asks);
+    let mut top = None;
+    if let Some(index) = returns {
+        let view = &mut state.sidebar.reveal.view;
+        (_, offset, top) = view.back[index];
+        view.offset = offset;
+        view.back.truncate(index);
+        // Before the row below is asked for, so the list moves on only if that row needs it.
+        tx.scroll_from("tabs-scroll", offset);
+    } else if let Some(from) = from {
+        let view = &mut state.sidebar.reveal.view;
+        view.back
+            .retain(|(place, ..)| state.browser.tab(place.tab).is_some());
+        if laid_out {
+            view.scrolled_to(offset);
+        }
+        view.back.push((from, view.offset, view.row));
+    }
+    if let Some(top) = top.filter(|top| asks && laid_out && fits(*top, height)) {
+        // Tabs opened or closed above it since don't move it.
+        let key = match covering {
+            Some(folder) => super::tabs::folder_key(folder),
+            None => super::tabs::tab_key(state, id, section),
+        };
+        tx.scroll_key_to(format!("{}/{key}", line_key(state, tab, covering)), top);
+    } else if asks {
         match covering {
             Some(folder) if state.horizontal_tabs() => tx.scroll_into_view_in(
                 crate::ui::horizontal_tabs::SCROLL,
@@ -108,13 +249,13 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
             None => reveal_tab(state, tab, tx),
         }
     }
-    let reveal = &mut state.sidebar.reveal;
-    reveal.active = Some(at);
-    reveal.height = height;
-    reveal.offset = offset;
-    reveal.shown = shown;
-    if asks {
-        reveal.asked = Some(tx.clock());
+    let view = &mut state.sidebar.reveal.view;
+    view.active = Some(at);
+    view.shown = shown;
+    view.row = row;
+    if laid_out {
+        view.height = height;
+        view.offset = offset;
     }
-    asks
+    asks || returns.is_some()
 }

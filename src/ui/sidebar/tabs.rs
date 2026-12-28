@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use elaris_ui::{El, GrowthSpec, MotionSource, ScrollSpec, col};
+use elaris_ui::{El, GrowthSpec, MotionSource, ScrollSource, ScrollSpec, col};
 
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
@@ -182,13 +182,7 @@ pub(super) fn ghost_page(
     };
     let pinned = rows("ghost-pinned-rows", TabSection::Pinned);
     let regular = rows("ghost-regular-rows", TabSection::Regular);
-    let mut page = col()
-        .key("space-ghost-content")
-        .w_full()
-        .gap(theme::TAB_GAP);
-    if let Some(header) = super::spaces::heading(state, theme, space, None) {
-        page = page.child(header);
-    }
+    let mut page = col().w_full().gap(theme::TAB_GAP);
     let new_tab = state.settings.new_tab_position;
     let profile = state.browser.space_profile(space);
     let has_favourites = state.browser.tabs().iter().any(|tab| {
@@ -223,7 +217,14 @@ pub(super) fn ghost_page(
         })
         .inert()
         .a11y_hidden()
-        .child(page)
+        .child(
+            // The real list has no gap under its heading.
+            col()
+                .key("space-ghost-content")
+                .w_full()
+                .children(super::spaces::heading(state, theme, space, None))
+                .child(page),
+        )
 }
 
 /// A tab's row in a swipe's preview.
@@ -361,14 +362,9 @@ pub(super) fn view(
     }
 
     let scroll_live = state.tab_drag.scroll_live();
+    let by_hand = Rc::clone(&state.sidebar.reveal.by_hand);
     let space = state.browser.active_space();
-    // Another space's offset means nothing to this list.
-    let listed = state.sidebar.reveal.listed;
-    let resume = if listed.is_none_or(|listed| listed == space) {
-        scroll_live.get()[0]
-    } else {
-        0.0
-    };
+    let resume = state.sidebar.reveal.offset(space, scroll_live.get()[0]);
     let scroll = col()
         .key("tabs-scroll")
         .w_full()
@@ -378,10 +374,10 @@ pub(super) fn view(
             stick_bottom: false,
         })
         .always_bounce_y()
-        .on_mount(move |state: &mut AppState, tx| {
-            // A row asked for in this frame wins over the old offset.
-            if resume > 0.0 && !state.sidebar.reveal.asked_at(tx.clock()) {
-                tx.scroll_to_instant("tabs-scroll", 0.0, resume);
+        .on_mount(move |_: &mut AppState, tx| {
+            // A row asked for in this frame scrolls on from here.
+            if resume > 0.0 {
+                tx.scroll_from("tabs-scroll", resume);
             }
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
@@ -402,6 +398,12 @@ pub(super) fn view(
             tx.live_only();
         })
         .on_scroll_offset(move |position| {
+            if matches!(
+                position.source,
+                ScrollSource::Direct | ScrollSource::Momentum
+            ) {
+                by_hand.set(true);
+            }
             scroll_live.set([position.offset[1], position.max[1]]);
         })
         .on_secondary_press(|state: &mut AppState, press, _| {

@@ -16,6 +16,7 @@ mod panels;
 mod pinned_grid;
 mod pinned_rows;
 mod reveal;
+mod scroll_memory;
 mod split_drag;
 mod split_rows;
 mod tab_actions;
