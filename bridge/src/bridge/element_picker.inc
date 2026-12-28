@@ -164,6 +164,11 @@ static bool same_in_quirks_mode(StringView a, StringView b) {
     return a.equals_ignoring_ascii_case(b);
 }
 
+// The tree has HTML tags in upper case and those of other namespaces as written. A rule's tag can match both.
+static bool same_css_tag(Optional<String const&> a, Optional<String const&> b) {
+    return a.has_value() && b.has_value() && a->equals_ignoring_ascii_case(*b);
+}
+
 // An incomplete scan cannot establish that a name is unique. Reject the whole pick at the limit.
 static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<PickedStep> const& path) {
     struct Description {
@@ -208,7 +213,7 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
             auto attributes = node.get_object("attributes"sv);
             auto id = attributes.has_value() ? attributes->get_string("id"sv) : Optional<String const&>{};
             for (auto& step : steps) {
-                if (tag == step.tag) {
+                if (same_css_tag(tag, step.tag)) {
                     step.peers.add(step.classes, classes);
                     for (size_t bit = 0; bit < step.classes.size(); ++bit)
                         for (auto name : classes)
@@ -226,8 +231,15 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
         auto const& step = steps[i];
         ClassCounts siblings;
         for (auto const& child : path[i].parent->get_array("children"sv)->values()) {
-            if (is_element(child) && child.as_object().get_string("name"sv) == step.tag)
-                siblings.add(step.classes, element_classes(child.as_object()));
+            if (!is_element(child))
+                continue;
+            auto tag = child.as_object().get_string("name"sv);
+            if (!same_css_tag(tag, step.tag))
+                continue;
+            // `nth-of-type` counts each namespace on its own, so a position could name both.
+            if (tag != step.tag)
+                return {};
+            siblings.add(step.classes, element_classes(child.as_object()));
         }
         JsonObject json;
         json.set("tag"sv, step.tag);
@@ -308,7 +320,8 @@ static void preview_matching_nodes(ElarisLadybirdView& handle, PickedNode const&
             if (nodes.size() == limit)
                 break;
             auto id = element->get_i64("id"sv);
-            if (element == target || !id.has_value() || element->get_string("name"sv) != target->get_string("name"sv))
+            if (element == target || !id.has_value() ||
+                !same_css_tag(element->get_string("name"sv), target->get_string("name"sv)))
                 continue;
             if (matches(*element))
                 nodes.append(Web::UniqueNodeID(*id));
