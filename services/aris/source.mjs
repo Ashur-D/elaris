@@ -12,15 +12,15 @@ const run = promisify(execFile);
 
 // Finds the parts of Elaris's public source that best match a question, straight from Git, so no local edits or secrets are read.
 export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/main", most = 14_000 } = {}) {
-  const git = async (...args) => (await run("git", args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 10_000 })).stdout;
+  const git = async (...args) => (await run("git", args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 5000 })).stdout;
 
   async function matching(word) {
     try {
-      const found = await git("grep", "-l", "-i", "-I", "-F", "-e", word, ref, "--", ...folders);
+      const found = await git("grep", "--threads=2", "-l", "-i", "-I", "-F", "-e", word, ref, "--", ...folders);
       return found.trim().split("\n").map(line => line.slice(ref.length + 1));
     } catch (error) {
-      // Git exits with 1 when nothing matches.
-      if (error.code === 1) return [];
+      // Git exits with 1 when nothing matches, and is stopped when the computer is too busy. The other words are enough then.
+      if (error.code === 1 || error.killed) return [];
       throw error;
     }
   }
