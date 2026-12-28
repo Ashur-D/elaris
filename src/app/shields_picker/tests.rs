@@ -387,6 +387,10 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
         },
     };
     save(&mut ui);
+    ui.repeat_key(undo());
+    ui.frame(0.1);
+    assert!(ui.state.filter_undo.is_some());
+    assert!(ui.state.filter_save.is_none());
     ui.key(undo());
     ui.frame(0.1);
     ui.update(|state, tx| {
