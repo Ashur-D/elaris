@@ -8,6 +8,10 @@ import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
 
+try {
+  process.loadEnvFile(new URL(".env", import.meta.url));
+} catch {}
+
 function required(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`Missing ${name}`);

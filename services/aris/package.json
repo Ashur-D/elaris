@@ -4,7 +4,7 @@
   "type": "module",
   "engines": { "node": ">=22.12" },
   "scripts": {
-    "start": "node --env-file-if-exists=.env index.mjs",
+    "start": "node index.mjs",
     "test": "node --test *.test.mjs"
   },
   "dependencies": {
