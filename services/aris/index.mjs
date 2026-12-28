@@ -5,12 +5,15 @@ import { chat, link } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
 import { command, issues } from "./issues.mjs";
+import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
 import { memory } from "./memory.mjs";
+import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
 import { vote, voteCommand } from "./vote.mjs";
+import { welcome } from "./welcome.mjs";
 
 try {
   process.loadEnvFile(new URL(".env", import.meta.url));
@@ -29,7 +32,8 @@ if (dailyChannel && !channels.has(dailyChannel)) {
   throw new Error("DISCORD_DAILY_CHANNEL_ID must be one of DISCORD_CHANNEL_IDS.");
 }
 const logChannel = process.env.DISCORD_LOG_CHANNEL_ID?.trim();
-if (![guildId, ...channels, ...logChannel ? [logChannel] : []].every(id => /^\d{17,20}$/.test(id))) {
+const releaseChannel = process.env.DISCORD_RELEASE_CHANNEL_ID?.trim();
+if (![guildId, ...channels, ...[logChannel, releaseChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
@@ -53,10 +57,16 @@ const filed = reports(github, async ({ user, channel }, text) => {
     allowedMentions: { users: [user] }, flags: MessageFlags.SuppressEmbeds,
   });
 }, new URL(".reports.json", import.meta.url));
+const news = releases(github, run, async data => (await client.channels.fetch(releaseChannel)).send(data),
+  `${import.meta.dirname}/.release.json`);
+const taught = lessons(new URL("answers.md", import.meta.url));
 const sync = async () => {
   try {
     await github.sync();
-    if (client.isReady()) await filed.check();
+    await github.releases();
+    if (!client.isReady()) return;
+    if (releaseChannel) await news.check();
+    await filed.check();
   } catch (error) {
     console.warn(`GitHub sync failed. ${error.message}`);
   }
@@ -71,8 +81,8 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search), onCommand.offer, Date.now, {
-  ...answers, notes: memory(new URL("memory.md", import.meta.url)),
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest }), onCommand.offer, Date.now, {
+  ...answers, greet: welcome(`${import.meta.dirname}/.welcomed.json`), notes: memory(new URL("memory.md", import.meta.url)),
 });
 
 client.on(Events.Error, () => console.error("Discord connection error."));
@@ -129,7 +139,8 @@ client.on(Events.ShardReady, async () => {
   markOnline();
 });
 client.on(Events.MessageCreate, message => {
-  onMessage(message).catch(() => console.warn("Discord reply failed."));
+  const handle = message.channelId === logChannel ? taught.onReply : onMessage;
+  handle(message).catch(() => console.warn("Discord reply failed."));
 });
 client.on(Events.MessageReactionAdd, (reaction, user) => {
   answers.onReaction(reaction, user).catch(error => console.warn(`Couldn't log a reaction. ${error.message}`));

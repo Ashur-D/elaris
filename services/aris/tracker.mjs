@@ -18,6 +18,7 @@ export function tracker(request = fetch, file) {
   let items = new Map();
   let since;
   let heldUntil = 0;
+  let listed = { time: 0, releases: [] };
   // Restarting continues from the saved copy instead of downloading everything again.
   try {
     const saved = JSON.parse(readFileSync(file, "utf8"));
@@ -43,10 +44,16 @@ export function tracker(request = fetch, file) {
 
   // Newest first. GitHub dates a release by the commit it was built from.
   async function releases() {
-    if (Date.now() < heldUntil) return [];
+    if (Date.now() < heldUntil || Date.now() - listed.time < 5 * 60_000) return listed.releases;
     const list = await (await get(`${repo}/releases?per_page=20`)).json();
-    return list.filter(release => !release.draft).map(({ tag_name, created_at }) => ({ name: tag_name.replace(/^v/, ""), built: created_at }));
+    listed = { time: Date.now(), releases: list.filter(release => !release.draft).map(release => ({
+      name: release.tag_name.replace(/^v/, ""), built: release.created_at, published: release.published_at,
+      prerelease: release.prerelease, body: release.body ?? "", url: release.html_url,
+    })) };
+    return listed.releases;
   }
+
+  const latest = () => listed.releases.find(release => !release.prerelease);
 
   async function sync() {
     if (Date.now() < heldUntil) return;
@@ -89,5 +96,5 @@ export function tracker(request = fetch, file) {
     ].join("\n");
   }
 
-  return { sync, search, releases, get: number => items.get(number) };
+  return { sync, search, releases, latest, get: number => items.get(number) };
 }

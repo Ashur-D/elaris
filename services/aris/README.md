@@ -58,6 +58,8 @@ Aris reads these for every message, so edits apply without a restart:
 
 - `personality.md`: who Aris is and how it talks.
 - `guide.md`: what it knows about using Elaris.
+- `welcome.md`: how it greets new members.
+- `answers.md`: answers staff taught it. Git ignores it because it quotes members.
 - `memory.md`: what it was asked to remember. Git ignores it because it holds members' notes and Discord IDs.
 
 Members can say "Aris, remember I'm on Linux", "what do you remember about me?" or "forget me". Aris only keeps facts that
@@ -69,7 +71,18 @@ with questions. Aris keeps up to 15 per member and 50 for everyone.
 
 Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel** and **Send Messages**.
 Aris posts the question and its answer there when someone reacts 👎 to a reply or tells it an answer
-was wrong, and when it can't answer an Elaris question. Use these to improve `guide.md`. Everyone in that channel can read quotes from every channel Aris uses.
+was wrong, and when it can't answer an Elaris question. Everyone in that channel can read quotes from every channel Aris uses.
+
+Members with **Manage Server** can reply to a logged question with the right answer. Aris saves it in `answers.md` and uses it
+over the guide from then on, in every channel. Reply `undo` to remove it, or edit the file.
+
+## Welcomes and releases
+
+When Discord posts a join message in a listed channel, Aris replies with `welcome.md`, where `{member}` becomes the member's
+name. Each person is greeted once, and at most five a minute. `.welcomed.json` keeps their Discord IDs.
+
+Set `DISCORD_RELEASE_CHANNEL_ID` to have Aris post a short summary of each new stable GitHub release there, within about ten
+minutes. The first run only records the current release. Until `release` in `luna.mjs` is updated, Aris also answers from the new notes.
 
 ## Run
 

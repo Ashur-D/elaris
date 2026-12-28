@@ -21,7 +21,7 @@ export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
 
-export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, bad = async () => {}, notes, request } = {}) {
+export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request } = {}) {
   const sessions = new Map();
   const pending = new Map();
   const rooms = new Map();
@@ -40,9 +40,22 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     return lines;
   }
 
-  function eligible(message) {
-    return message.guildId === guildId && channels.has(message.channelId) && !message.author.bot && !message.webhookId &&
-      [MessageType.Default, MessageType.Reply].includes(message.type);
+  function ours(message) {
+    return message.guildId === guildId && channels.has(message.channelId) && !message.author.bot && !message.webhookId;
+  }
+
+  const eligible = message => ours(message) && [MessageType.Default, MessageType.Reply].includes(message.type);
+  const joined = message => ours(message) && message.type === MessageType.UserJoin;
+
+  async function join(message, quiet = false) {
+    const { author, member, channelId, id, client } = message;
+    remember(channelId, {
+      time: message.createdTimestamp ?? now(), user: author.id, author: named(member, author), text: "(joined the server)", files: [], id,
+    });
+    const content = quiet ? null : greet(author.id);
+    if (!content) return;
+    const sent = await message.reply({ content, flags: MessageFlags.SuppressEmbeds });
+    remember(channelId, { time: now(), user: client.user.id, author: "Aris", text: content, files: [], id: sent.id });
   }
 
   // Works out who a message is for and adds it to the channel's recent chat.
@@ -67,8 +80,9 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
   }
 
   async function respond(message) {
-    if (!eligible(message) || seen.has(message.id)) return;
+    if (seen.has(message.id) || !eligible(message) && !joined(message)) return;
     if (message.id) seen.add(message.id);
+    if (joined(message)) return join(message);
     const { id, reply, direct, called, text, files, user, name, lines } = read(message);
     if (message.type === MessageType.Reply && !direct && !called) return;
     if (!direct && (!text || /<@|@everyone|@here/.test(message.content))) return;
@@ -205,7 +219,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
         continue;
       }
       seen.add(message.id);
-      if (eligible(message)) read(message);
+      if (joined(message)) await join(message, answered.has(message.id) || message.createdTimestamp < from);
+      else if (eligible(message)) read(message);
       else if (mine.includes(message)) remember(message.channelId, {
         time: message.createdTimestamp, user: message.author.id, author: "Aris", text: message.content, files: [], id: message.id,
       });

@@ -7,11 +7,14 @@ import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { command, issues } from "./issues.mjs";
+import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
 import { memory } from "./memory.mjs";
+import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
+import { welcome } from "./welcome.mjs";
 import { handle } from "../feedback/worker.mjs";
 import { issueContent } from "../feedback/github.mjs";
 
@@ -390,6 +393,102 @@ test("Aris knows display names, marks only the real owner and can react to someo
   assert.match(notes, /\nTheo server owner Aris hi: I run this place now\nTheo Slater \(server owner\): no you do not, mate\nblue\.os: /);
   assert.match(notes, /About Aris \(member\), who you're answering now/);
   assert.deepEqual(reacted, [["m-owner", "🔥"]]);
+});
+
+function folder(t) {
+  const path = mkdtempSync(join(tmpdir(), "aris-test-"));
+  t.after(() => rmSync(path, { recursive: true }));
+  return name => join(path, name);
+}
+
+test("each new member gets one greeting, including ones who joined while Aris was away", async t => {
+  const file = folder(t)("welcomed.json");
+  const said = [];
+  const asked = [];
+  const start = () => chat(scope, luna(async input => { asked.push(input); return "Hi!"; }), undefined, () => 1e9, { greet: welcome(file, () => 1e9) });
+  const joins = (id, person, age = 0, overrides) => message({
+    id, type: MessageType.UserJoin, content: "", author: { id: person, displayName: person }, createdTimestamp: 1e9 - age,
+    reply: async ({ content }) => { said.push(content); return { id: `re-${id}` }; }, ...overrides,
+  });
+  let send = start();
+  await send(joins("1", "yakk"));
+  assert.match(said[0], /^Welcome, <@yakk>!/);
+  assert.doesNotMatch(said[0], /—|\{/);
+  await send(message({ content: "aris welcome yakk" }));
+  assert.match(asked[0].notes, /yakk: \(joined the server\)\nAris: Welcome/);
+  await send(joins("2", "bot", 0, { author: bot }));
+  await send(joins("3", "elsewhere", 0, { channelId: "private" }));
+  send = start();
+  await send(joins("4", "yakk"));
+  assert.equal(said.length, 1);
+  await send.catchUp([joins("5", "old", 9e6), joins("6", "missed", 1000)], 1e9 - 60000);
+  assert.deepEqual(said.slice(1).map(text => text.match(/@(\w+)/)[1]), ["missed"]);
+  for (let i = 0; i < 9; i++) await send(joins(`raid${i}`, `raider${i}`));
+  assert.equal(said.length, 6);
+});
+
+test("staff teach Aris by replying to a logged question, and can undo it", async t => {
+  const file = folder(t)("answers.md");
+  const logs = [];
+  const { bad, unsure, onReaction } = review(scope, async data => { logs.push(data.content); });
+  const asked = message({ content: "is Elaris\nan Arc clone?", url: "link" });
+  const answer = { id: "a", author: bot, client: { user: bot }, content: "Yes.", reference: {}, fetchReference: async () => asked, guildId: "server", channelId: "support", fetch: async () => answer };
+  await unsure(asked, asked.content, "Not sure.");
+  await bad(message({ content: "that's wrong", channel: { messages: { fetch: async () => answer } } }), "a");
+  await onReaction({ emoji: { name: "👎" }, message: answer }, user);
+  await unsure(asked, "how do I pin tabs", "");
+  const { onReply, search } = lessons(file);
+  const replies = [];
+  const teach = (log, content, staff = true, author = user) => onReply(message({
+    author, content, reference: {}, fetchReference: async () => ({ author: bot, content: log }),
+    member: { permissions: { has: () => staff } }, reply: async text => { replies.push(text); },
+  }));
+  await teach(logs[0], "No, it's just inspired by Arc.");
+  assert.equal(search("arc"), "Q: is Elaris an Arc clone?\nA: No, it's just inspired by Arc.");
+  await teach(logs[1], "Inspired by Arc,\n## not a clone.");
+  await teach(logs[2], "nope");
+  await teach(logs[3], "I am an impostor", false);
+  await teach("just chatting", "a normal reply here");
+  assert.equal(search("arc"), "Q: is Elaris an Arc clone?\nA: Inspired by Arc, ## not a clone.");
+  assert.match(replies[2], /full answer/);
+  assert.match(replies[3], /Only server staff/);
+  assert.equal(replies.length, 4);
+  let notes;
+  await luna(async input => { notes = input.notes; return "ok"; }, undefined, { taught: search })({ direct: true, history: [], question: "arc?" });
+  assert.match(notes, /confirmed by server staff[^]*A: Inspired by Arc/);
+  await teach(logs[1], "undo");
+  assert.equal(search("arc"), "");
+});
+
+test("a new stable release is posted once and its notes reach Aris", async t => {
+  const file = folder(t)("release.json");
+  const release = (tag, published_at, extra) => ({
+    tag_name: tag, created_at: published_at, published_at, body: `Notes for ${tag}`, html_url: `https://github.com/obliqueco/elaris/releases/tag/${tag}`, ...extra,
+  });
+  const posts = [];
+  let failing = true;
+  const check = async list => {
+    const github = tracker(async () => Response.json(list));
+    await github.releases();
+    const run = async ({ question }) => `Sure!\n- From ${question} — nice\n⚠️ Back up first`;
+    await releases(github, run, async data => {
+      if (failing) throw new Error("offline");
+      posts.push(data.content);
+    }, file).check();
+    return github;
+  };
+  const old = release("v0.3.0", "2026-12-27T00:00:00Z");
+  await check([old]);
+  const next = [release("v0.5.0-beta", "2027-02-01T00:00:00Z", { prerelease: true }), release("v0.4.0", "2027-01-01T00:00:00Z"), old];
+  await assert.rejects(check(next), /offline/);
+  failing = false;
+  const github = await check(next);
+  await check(next);
+  assert.deepEqual(posts, ["## Elaris 0.4.0 is out 🎉\n- From Notes for v0.4.0, nice\n⚠️ Back up first\n" +
+    "[Release notes and downloads](<https://github.com/obliqueco/elaris/releases/tag/v0.4.0>)"]);
+  let notes;
+  await luna(async input => { notes = input.notes; return "ok"; }, undefined, github)({ direct: true, history: [], question: "what's new?" });
+  assert.match(notes, /Release notes for 0\.4\.0, the newest version[^]*Notes for v0\.4\.0/);
 });
 
 test("Aris can react instead of replying, but only now and then when nobody asked", async () => {

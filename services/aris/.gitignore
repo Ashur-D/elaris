@@ -9,4 +9,9 @@ node_modules/
 .vote.json.tmp
 .reports.json
 memory.md
+answers.md
+.release.json
+.release.json.tmp
+.welcomed.json
+.welcomed.json.tmp
 .online
