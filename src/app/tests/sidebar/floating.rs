@@ -63,6 +63,33 @@ fn reaching_the_window_edge_floats_the_sidebar_in_at_once() {
 }
 
 #[test]
+fn dragging_from_the_page_to_the_window_edge_leaves_the_sidebar_hidden() {
+    each_layout(|side, toolbar| {
+        let mut runtime = elaris_ui::Runtime::new(
+            collapsed(side, toolbar),
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.pointer_move(480.0, 320.0);
+        runtime.pointer_down(480.0, 320.0);
+        assert!(runtime.pressing(), "the page holds the press");
+        runtime.pointer_move(from_edge(side, 2.0), 320.0);
+        run(&mut runtime, 0.5);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: held");
+
+        runtime.pointer_up(from_edge(side, 2.0), 320.0);
+        runtime.pointer_move(480.0, 320.0);
+        runtime.frame(0.0);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: released");
+        runtime.pointer_move(from_edge(side, 2.0), 320.0);
+        runtime.frame(0.0);
+        assert!(runtime.state.sidebar.peeking, "{side:?}: back unpressed");
+    });
+}
+
+#[test]
 fn the_floating_sidebar_forgives_a_short_way_past_its_edge() {
     each_layout(|side, toolbar| {
         let mut runtime = peeking_runtime(collapsed(side, toolbar));

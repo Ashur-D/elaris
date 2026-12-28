@@ -325,6 +325,12 @@ pub(crate) fn peek(
         return along_edge(el().key("sidebar-peek-zone"))
             .w(width)
             .observes_resize_edges()
+            // Opens on the next frame. Any wait above zero also ignores a pointer that comes with
+            // a button held, as when a selection is dragged to the window's edge.
+            .hover_delays(
+                std::time::Duration::from_nanos(1),
+                std::time::Duration::ZERO,
+            )
             .on_hover_change(|state: &mut AppState, inside, tx| {
                 if !inside {
                     tx.live_only();
