@@ -2,15 +2,16 @@
 
 //! Desktop defaults for the interface. Rune already follows the desktop colour scheme.
 
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use elaris_core::settings::Settings;
 use elaris_ui::{DesktopSetting, DesktopSettingWatch, desktop_setting};
 
 /// Hyprland advertises Wayland blur even when its global blur switch is off.
-#[derive(Default)]
 pub(crate) struct Blur {
-    check: Option<(std::path::PathBuf, elaris_ui::Latest<Backdrop>)>,
+    check: Option<(PathBuf, elaris_ui::Latest<Backdrop>)>,
     pub(crate) desktop: Backdrop,
 }
 
@@ -30,24 +31,55 @@ pub(crate) enum Backdrop {
     },
 }
 
-impl Blur {
-    pub(crate) fn start(&mut self, waker: elaris_ui::Waker) {
-        let (Some(runtime), Some(instance)) = (
-            std::env::var_os("XDG_RUNTIME_DIR"),
-            std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE"),
-        ) else {
-            return;
-        };
-        if std::path::Path::new(&instance).file_name() != Some(instance.as_os_str()) {
-            return;
-        }
-        let socket = std::path::PathBuf::from(runtime)
+fn hyprland_socket(
+    desktop: &str,
+    runtime: Option<&OsStr>,
+    instance: Option<&OsStr>,
+) -> Result<PathBuf, Backdrop> {
+    if let (Some(runtime), Some(instance)) = (runtime, instance)
+        && Path::new(runtime).is_absolute()
+        && Path::new(instance).file_name() == Some(instance)
+    {
+        return Ok(Path::new(runtime)
             .join("hypr")
             .join(instance)
-            .join(".socket.sock");
-        self.desktop = Backdrop::Unknown;
-        self.check = Some((socket, elaris_ui::Latest::new(waker)));
-        self.refresh();
+            .join(".socket.sock"));
+    }
+    if desktop
+        .split(':')
+        .any(|name| name.eq_ignore_ascii_case("Hyprland"))
+    {
+        Err(Backdrop::Unknown)
+    } else {
+        Err(Backdrop::Unasked)
+    }
+}
+
+impl Default for Blur {
+    fn default() -> Self {
+        // The first frame can request a backdrop before the native ready hook runs.
+        let socket = if cfg!(test) || elaris_ui::is_headless() {
+            Err(Backdrop::Unasked)
+        } else {
+            hyprland_socket(
+                &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+                std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+                std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref(),
+            )
+        };
+        Self {
+            desktop: socket.as_ref().err().copied().unwrap_or(Backdrop::Unknown),
+            check: socket.ok().map(|path| (path, elaris_ui::Latest::default())),
+        }
+    }
+}
+
+impl Blur {
+    pub(crate) fn start(&mut self, waker: elaris_ui::Waker) {
+        if let Some((_, check)) = &mut self.check {
+            check.set_waker(waker);
+            self.refresh();
+        }
     }
 
     pub(crate) fn refresh(&self) {
@@ -269,6 +301,31 @@ mod tests {
     use elaris_core::appearance::Accent;
     use elaris_core::appearance::AccentColor;
     use elaris_core::config;
+
+    #[test]
+    fn hyprland_needs_a_valid_socket_even_when_wayland_advertises_blur() {
+        let runtime = Some(OsStr::new("/run/user/1000"));
+        let instance = Some(OsStr::new("instance"));
+        for (dir, name) in [
+            (None, instance),
+            (Some(OsStr::new("")), instance),
+            (Some(OsStr::new("relative")), instance),
+            (runtime, None),
+            (runtime, Some(OsStr::new(""))),
+            (runtime, Some(OsStr::new(".."))),
+            (runtime, Some(OsStr::new("other/instance"))),
+        ] {
+            assert_eq!(
+                hyprland_socket("wlroots:hYpRlAnD:other", dir, name),
+                Err(Backdrop::Unknown)
+            );
+            assert_eq!(hyprland_socket("KDE", dir, name), Err(Backdrop::Unasked));
+        }
+        assert_eq!(
+            hyprland_socket("", runtime, instance).unwrap(),
+            Path::new("/run/user/1000/hypr/instance/.socket.sock")
+        );
+    }
 
     #[test]
     fn hyprland_blur_is_trusted_only_as_far_as_it_answers() {
