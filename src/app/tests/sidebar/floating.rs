@@ -69,7 +69,9 @@ fn only_a_rest_on_the_window_edge_floats_the_sidebar_in() {
             assert!(!runtime.state.sidebar.peeking, "{side:?}: a throw past it");
         }
         runtime.pointer_move(from_edge(side, 2.0), 320.0);
-        run(&mut runtime, 0.1);
+        run(&mut runtime, 0.05);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: too soon");
+        run(&mut runtime, 0.03);
         assert!(runtime.state.sidebar.peeking, "{side:?}: a rest");
     });
 }

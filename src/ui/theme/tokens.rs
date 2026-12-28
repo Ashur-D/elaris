@@ -192,7 +192,7 @@ pub(crate) const SPLIT_MARKER_THICKNESS: f32 = 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 38.0;
 /// The window-edge target that floats a collapsed sidebar over the page.
 pub(crate) const SIDEBAR_HOT_ZONE: f32 = 6.0;
-/// How long the pointer rests on that target before the sidebar floats in, so brushing the
+/// How long the pointer stays on that target before the sidebar floats in, so brushing the
 /// window's edge doesn't bring it.
 pub(crate) const SIDEBAR_PEEK_DWELL: std::time::Duration = std::time::Duration::from_millis(60);
 /// How far past the floating sidebar the pointer still counts as on it.
