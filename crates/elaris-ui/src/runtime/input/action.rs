@@ -318,6 +318,9 @@ pub(crate) fn merge(tx: &mut Tx, one: Tx) {
 /// runs at a time and hosts report ends in order, so each belongs to the oldest open drag: it
 /// runs before any later drag's start, and after its own start when both are queued.
 pub(in crate::runtime) fn order_drag_ends(queue: ActionQueue, ended: Vec<(String, crate::DragOutcome)>, open: &mut usize) -> ActionQueue {
+    if ended.is_empty() && !queue.iter().any(|a| matches!(a, Action::DragStart(_) | Action::DragEnd(..))) {
+        return queue;
+    }
     let mut ended = ended.into_iter().map(|(path, outcome)| Queued { action: Action::DragEnd(path, outcome), at: None, input: true });
     let mut out = Vec::with_capacity(queue.len() + ended.len());
     for queued in queue {
