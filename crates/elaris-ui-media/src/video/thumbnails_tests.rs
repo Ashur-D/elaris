@@ -254,35 +254,24 @@ fn explicit_cancel_settles_remaining_slots_and_unblocks_wait() {
 
 #[test]
 fn cancelled_queued_batches_prune_on_enqueue_while_uncancelled_keep_fifo() {
+    let _pool = crate::lock::lock(&super::thumbnails::WORKER_POOL_TESTS);
     let worker_cap = 4usize.min(std::thread::available_parallelism().map_or(1, |n| n.get()));
-    let entered = Arc::new((Mutex::new(0usize), Condvar::new()));
-    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let entered = Arc::new(Barrier::new(worker_cap + 1));
+    let drain_one = Arc::new(Barrier::new(2));
+    let release_others = Arc::new(Barrier::new(worker_cap));
 
     let mut blockers = Vec::with_capacity(worker_cap);
     for i in 0..worker_cap {
         let entered = entered.clone();
-        let gate = gate.clone();
+        let gate = if i == 0 { drain_one.clone() } else { release_others.clone() };
         let opener: TestOpener = Arc::new(move |_, _, _, _| {
-            {
-                let mut n = entered.0.lock().unwrap();
-                *n += 1;
-                entered.1.notify_all();
-            }
-            let mut open = gate.0.lock().unwrap();
-            while !*open {
-                open = gate.1.wait(open).unwrap();
-            }
+            entered.wait();
+            gate.wait();
             Ok(Box::new(FnDecoder { decode: move |at, _, _| Ok(solid_frame(i as u8, 1, 2, at)), dropped: None }))
         });
         blockers.push(Thumbnails::request(format!("hold-{i}.mp4")).at(0.0).start_with_decoder(opener));
     }
-
-    {
-        let mut n = entered.0.lock().unwrap();
-        while *n < worker_cap {
-            n = entered.1.wait(n).unwrap();
-        }
-    }
+    entered.wait();
 
     let mut cancelled_tokens = Vec::with_capacity(68);
     let mut live_batches = Vec::with_capacity(3);
@@ -341,17 +330,16 @@ fn cancelled_queued_batches_prune_on_enqueue_while_uncancelled_keep_fifo() {
     let unreleased = cancelled_tokens.iter().filter(|t| Arc::strong_count(t) > 1).count();
     let live_queued = live_batches.iter().all(|(t, _)| Arc::strong_count(t) == 2);
 
-    // Always release workers before asserting so a failing assertion cannot leave workers parked.
-    {
-        let mut open = gate.0.lock().unwrap();
-        *open = true;
-        gate.1.notify_all();
+    drain_one.wait();
+    for (_, strip) in &live_batches {
+        strip.wait();
     }
+    // Always release workers before asserting so a failing assertion cannot leave workers parked.
+    release_others.wait();
     for blocker in &blockers {
         blocker.wait();
     }
     for (_, strip) in &live_batches {
-        strip.wait();
         assert!(strip.is_done());
         assert!(strip.frame(0).unwrap().is_ready());
     }

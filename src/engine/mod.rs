@@ -40,10 +40,10 @@ pub(crate) use updates::{TabUpdate, Update, update_tab};
 
 pub(crate) use owner::Owner;
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -346,32 +346,27 @@ pub(crate) struct Engine {
     wake: Wake,
 }
 
-/// Queues commands in order and wakes the engine on drop, including on early returns. Batches
-/// joined by [`Self::through`] wake it once, when the last of them drops.
+/// Queues commands in order. Joined batches borrow the outer batch's flag, so only the outer
+/// batch wakes the engine on drop, including on early returns.
 pub(crate) struct CommandBatch<'a> {
     engine: &'a Engine,
-    wake: Rc<BatchWake>,
-}
-
-struct BatchWake {
-    wake: Wake,
-    queued: Cell<bool>,
+    queued: Cow<'a, Cell<bool>>,
 }
 
 impl CommandBatch<'_> {
     /// This batch for commands of another owner on the same engine, sent through its `engine`.
-    pub(crate) fn through<'b>(&self, engine: &'b Engine) -> CommandBatch<'b> {
-        debug_assert!(Arc::ptr_eq(&self.wake.wake, &engine.wake));
+    pub(crate) fn through<'b>(&'b self, engine: &'b Engine) -> CommandBatch<'b> {
+        debug_assert!(Arc::ptr_eq(&self.engine.wake, &engine.wake));
         CommandBatch {
             engine,
-            wake: Rc::clone(&self.wake),
+            queued: Cow::Borrowed(&self.queued),
         }
     }
 
     pub(crate) fn send(&self, command: Command) {
         let command = self.engine.scoped(command);
         if self.engine.queue(command) {
-            self.wake.queued.set(true);
+            self.queued.set(true);
         }
     }
 
@@ -386,10 +381,11 @@ impl CommandBatch<'_> {
     }
 }
 
-impl Drop for BatchWake {
+impl Drop for CommandBatch<'_> {
     fn drop(&mut self) {
-        if self.queued.get()
-            && let Some(wake) = self.wake.get()
+        if let Cow::Owned(queued) = &self.queued
+            && queued.get()
+            && let Some(wake) = self.engine.wake.get()
         {
             wake();
         }
@@ -807,10 +803,7 @@ impl Engine {
     pub(crate) fn batch(&self) -> CommandBatch<'_> {
         CommandBatch {
             engine: self,
-            wake: Rc::new(BatchWake {
-                wake: Arc::clone(&self.wake),
-                queued: Cell::new(false),
-            }),
+            queued: Cow::Owned(Cell::new(false)),
         }
     }
 

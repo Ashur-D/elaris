@@ -12,7 +12,7 @@ fn history_import_counts_only_new_addresses_after_storage_confirms_the_write() {
     let visits = vec![("https://history.test/".into(), "Example".into(), 1234, 2)];
     assert_eq!(storage.history().import(visits.clone()).unwrap(), 1);
     assert_eq!(storage.history().import(visits).unwrap(), 0);
-    assert_eq!(storage.history().recent(10).len(), 1);
+    assert_eq!(storage.history().frequent(10).len(), 1);
 }
 
 #[test]

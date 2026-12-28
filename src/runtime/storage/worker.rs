@@ -312,7 +312,7 @@ pub(super) fn run_worker(
                         .snapshot
                         .write()
                         .expect("history snapshot lock poisoned");
-                    snapshot.revision = snapshot.revision.wrapping_add(1);
+                    snapshot.list_revision.entries = snapshot.list_revision.entries.wrapping_add(1);
                 } else {
                     elaris_core::log::warn!("storage", "could not save tab archive");
                 }
@@ -632,6 +632,7 @@ fn mutate_history(
     for entries in snapshot.searches.values_mut() {
         entries.clear();
     }
+    snapshot.list_revision.removals = snapshot.list_revision.removals.wrapping_add(1);
     drop(snapshot);
     refresh_history(history, shared);
     Ok(())

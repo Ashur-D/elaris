@@ -56,6 +56,33 @@ fn space_mode_changes_chrome_and_internal_pages_but_not_the_web_backing() {
 }
 
 #[test]
+fn equal_strength_washes_keep_even_lightness_around_the_wheel() {
+    let settings = Settings::default();
+    for dark in [false, true] {
+        let mut lightest = 0.0_f32;
+        let mut darkest = 1.0_f32;
+        for hue in (0..360).step_by(10) {
+            let mix = SpaceTheme {
+                colors: [ThemePoint {
+                    hue,
+                    saturation: 80,
+                }; 3],
+                intensity: 70,
+                ..Default::default()
+            };
+            let wash = for_mix(&settings, mix, dark).wash.unwrap();
+            let [lightness, a, b, _] = wash.colors[0].to_oklab();
+            lightest = lightest.max(lightness);
+            darkest = darkest.min(lightness);
+            assert!((0.04..0.09).contains(&a.hypot(b)), "{dark} {hue}");
+            let [_, home_a, home_b, _] = wash.home[0].to_oklab();
+            assert!(home_a.hypot(home_b) < a.hypot(b));
+        }
+        assert!(lightest - darkest < 0.02, "{dark}: {darkest}..{lightest}");
+    }
+}
+
+#[test]
 fn mixed_chrome_stays_legible_at_the_edges_of_the_wheel() {
     let settings = Settings::default();
     follow_compositor_blur(true);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::components::browser_logo;
+use super::components::browser_logo::BrowserLogo;
 use super::{components, icons, theme};
 use crate::app::{
     AppState,
@@ -548,7 +548,8 @@ fn logo_id(source: Source) -> String {
     format!("setup-logo-{}", source.label())
 }
 
-fn source_tile(source: Source, selected: bool, fg: Color, tint: Color) -> El {
+fn source_tile(logo: &BrowserLogo, selected: bool, fg: Color, tint: Color) -> El {
+    let source = logo.source;
     let mark = el()
         .size(19., 19.)
         .radius(10.)
@@ -588,7 +589,7 @@ fn source_tile(source: Source, selected: bool, fg: Color, tint: Color) -> El {
             .items_center()
             .gap(14.)
             .child(
-                browser_logo::view(source, theme::SETUP_TILE_LOGO)
+                logo.view(theme::SETUP_TILE_LOGO)
                     .key(logo_id(source))
                     .matched(logo_id(source)),
             )
@@ -620,7 +621,7 @@ fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
             setup
                 .sources
                 .iter()
-                .map(|&source| source_tile(source, setup.selected == Some(source), fg, tint)),
+                .map(|logo| source_tile(logo, setup.selected == Some(logo.source), fg, tint)),
         );
         if count * (theme::SETUP_TILE_HEIGHT + space::S3) > h - 80. {
             list = list
@@ -702,7 +703,7 @@ fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
 }
 
 /// The chosen browser's logo on the left hands a stream of bookmarks to Elaris on the right.
-fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
+fn transfer_stage(state: &AppState, setup: &Setup, transfer: &Transfer) -> El {
     let import = &state.bookmark_import;
     let source = transfer.source;
     let e = transfer.elapsed;
@@ -726,14 +727,15 @@ fn transfer_stage(state: &AppState, transfer: &Transfer) -> El {
         logo_dx = (t * 42.).sin() * 7. * k;
         logo_dy = 0.;
     }
-    let sender = if complete {
-        el().size(0., 0.)
-    } else {
-        browser_logo::view(source, theme::SETUP_TRANSFER_LOGO)
-            .key(logo_id(source))
-            .matched(logo_id(source))
-            .offset(logo_dx, logo_dy)
-    };
+    let sender =
+        if !complete && let Some(logo) = setup.sources.iter().find(|logo| logo.source == source) {
+            logo.view(theme::SETUP_TRANSFER_LOGO)
+                .key(logo_id(source))
+                .matched(logo_id(source))
+                .offset(logo_dx, logo_dy)
+        } else {
+            el().size(0., 0.)
+        };
 
     // Bookmarks travel along an arc: a ribbon of dots that thins out once the read has ended.
     let stream_out = after.map_or(0., |t| ease_out(span(t, 0., 0.35)));
@@ -836,7 +838,7 @@ fn bookmarks(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
     let status = state.bookmark_import.status.as_ref();
     let completed = transfer.landed.is_some() && !status.is_some_and(|s| s.failed);
     let partial = completed && status.is_some_and(|s| s.partial);
-    let body = transfer_stage(state, transfer);
+    let body = transfer_stage(state, setup, transfer);
     page(
         if partial {
             "Some items didn’t transfer"

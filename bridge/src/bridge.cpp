@@ -27,6 +27,7 @@
 #include <elaris_ladybird.h>
 
 #include "file_drag.h"
+#include "network_preview.h"
 #include "private_downloads.h"
 #if defined(AK_OS_MACOS)
 #include "resize_macos.h"
@@ -244,9 +245,7 @@ struct PendingPermission {
 
 struct InspectorRequest {
     u64 sequence{};
-    bool text{};
-    bool truncated{};
-    std::string preview;
+    NetworkPreview body;
 };
 
 struct Inspector {
