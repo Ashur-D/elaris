@@ -13,6 +13,19 @@ fn run(runtime: &mut elaris_ui::Runtime<AppState>, seconds: f64) {
     }
 }
 
+/// Handles what is queued, then lets `seconds` pass with nothing happening.
+fn wait(runtime: &mut elaris_ui::Runtime<AppState>, seconds: f64) {
+    run(runtime, 0.02);
+    runtime.frame(seconds);
+    run(runtime, 0.02);
+}
+
+/// Tells the window and the app that it gained or lost focus, as the host does.
+fn focus(runtime: &mut elaris_ui::Runtime<AppState>, focused: bool) {
+    runtime.window_focus(focused);
+    runtime.update(|state, tx| crate::app::on_window_focus(state, focused, tx));
+}
+
 fn collapsed(side: SidebarSide, toolbar: bool) -> AppState {
     let mut state = AppState::new(Some("one.example"));
     state.settings.sidebar_side = side;
@@ -171,7 +184,7 @@ fn leaving_the_window_across_its_edge_keeps_the_floating_sidebar_until_the_point
                 run(&mut runtime, 0.1);
                 assert_eq!(runtime.state.sidebar.peeking, stays, "{exit}");
                 if stays {
-                    run(&mut runtime, 10.0);
+                    wait(&mut runtime, 10.0);
                     assert!(runtime.state.sidebar.peeking, "{exit}: no time limit");
                 }
             }
@@ -187,7 +200,7 @@ fn coming_back_to_the_floating_sidebar_keeps_it_and_to_the_page_closes_it() {
             let shown = runtime.presented("sidebar-peek").unwrap().0;
             runtime.pointer_move(from_edge(side, 1.0), 320.0);
             runtime.pointer_leave();
-            run(&mut runtime, 5.0);
+            wait(&mut runtime, 5.0);
             runtime.pointer_move(from_edge(side, back), 320.0);
             run(&mut runtime, 1.0);
             assert!(runtime.state.sidebar.peeking, "{side:?}, {back} in");
@@ -195,7 +208,7 @@ fn coming_back_to_the_floating_sidebar_keeps_it_and_to_the_page_closes_it() {
 
             runtime.pointer_move(from_edge(side, 1.0), 320.0);
             runtime.pointer_leave();
-            run(&mut runtime, 5.0);
+            wait(&mut runtime, 5.0);
             runtime.pointer_move(480.0, 320.0);
             run(&mut runtime, 0.1);
             assert!(runtime.state.sidebar.peeking, "{side:?}: on the page");
@@ -233,7 +246,7 @@ fn crossing_the_window_edge_too_fast_for_the_hot_zone_floats_the_sidebar_in() {
             run(&mut runtime, 0.05);
             assert_eq!(runtime.state.sidebar.peeking, crosses, "{exit}");
             runtime.update(|state, _| state.browser.set_window_focus(false));
-            run(&mut runtime, 5.0);
+            wait(&mut runtime, 5.0);
             assert_eq!(runtime.state.sidebar.peeking, crosses, "{exit}");
             if !crosses {
                 continue;
@@ -247,6 +260,93 @@ fn crossing_the_window_edge_too_fast_for_the_hot_zone_floats_the_sidebar_in() {
             runtime.pointer_leave();
             run(&mut runtime, 0.5);
             assert!(!runtime.state.sidebar.peeking, "{exit}: left elsewhere");
+        }
+    });
+}
+
+#[test]
+fn losing_focus_opens_and_keeps_nothing_while_the_pointer_stays_in_the_window() {
+    each_layout(|side, toolbar| {
+        let mut runtime = elaris_ui::Runtime::new(
+            collapsed(side, toolbar),
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        // No resize band beside the strip that opens it, so the pointer rests clear of it.
+        runtime.set_maximized(true);
+        focus(&mut runtime, true);
+        runtime.frame(0.0);
+        runtime.pointer_move(480.0, 320.0);
+        runtime.frame(0.0);
+        runtime.pointer_move(from_edge(side, 8.0), 320.0);
+        run(&mut runtime, 0.2);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: resting");
+        focus(&mut runtime, false);
+        run(&mut runtime, 0.4);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: unfocused");
+
+        let mut runtime = peeking_runtime(collapsed(side, toolbar));
+        focus(&mut runtime, true);
+        runtime.pointer_move(from_edge(side, 100.0), 320.0);
+        run(&mut runtime, 0.2);
+        focus(&mut runtime, false);
+        run(&mut runtime, 0.4);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}: it closes");
+        runtime.pointer_leave();
+        run(&mut runtime, 0.4);
+        assert!(
+            !runtime.state.sidebar.peeking,
+            "{side:?}: too far in to cross the edge once it is closed"
+        );
+    });
+}
+
+#[test]
+fn crossing_the_window_edge_counts_whether_focus_goes_before_or_after() {
+    each_layout(|side, toolbar| {
+        for (shown, from) in [(false, 8.0), (true, 1.0), (true, 100.0)] {
+            for focus_first in [true, false] {
+                // Both in one frame, or a few apart.
+                for apart in [0.0, 0.05] {
+                    let mut runtime = elaris_ui::Runtime::new(
+                        collapsed(side, toolbar),
+                        crate::ui::view,
+                        (960.0, 640.0),
+                        elaris_ui::Env::new(false, 1.0),
+                    );
+                    runtime.set_maximized(true);
+                    focus(&mut runtime, true);
+                    runtime.frame(0.0);
+                    if shown {
+                        runtime.pointer_move(from_edge(side, 2.0), 320.0);
+                        run(&mut runtime, 0.5);
+                    }
+                    runtime.pointer_move(from_edge(side, from), 320.0);
+                    run(&mut runtime, 0.02);
+                    assert_eq!(runtime.state.sidebar.peeking, shown);
+
+                    if focus_first {
+                        focus(&mut runtime, false);
+                        run(&mut runtime, apart);
+                        runtime.pointer_leave();
+                    } else {
+                        runtime.pointer_leave();
+                        run(&mut runtime, apart);
+                        focus(&mut runtime, false);
+                    }
+                    let exit = format!(
+                        "{side:?}, shown: {shown}, from {from}, focus first: {focus_first}, {apart} apart"
+                    );
+                    run(&mut runtime, 0.3);
+                    assert!(runtime.state.sidebar.peeking, "{exit}");
+                    wait(&mut runtime, 10.0);
+                    assert!(runtime.state.sidebar.peeking, "{exit}: no time limit");
+                    runtime.pointer_move(480.0, 320.0);
+                    run(&mut runtime, 0.3);
+                    assert!(!runtime.state.sidebar.peeking, "{exit}: back on the page");
+                }
+            }
         }
     });
 }

@@ -58,8 +58,9 @@ pub(crate) struct SidebarState {
     pub(in crate::ui) peek_inside: bool,
     /// The pointer's last position in the window, until it leaves.
     peek_pointer: Option<[f32; 2]>,
-    /// From its last position, leaving the window crosses the sidebar's own edge of it.
-    peek_faces_edge: bool,
+    /// How far in from the sidebar's own edge of the window the pointer last was, while leaving
+    /// from there can only cross that edge.
+    peek_exit: Option<f32>,
     /// The pointer left the window across that edge, which keeps the floating sidebar until it
     /// comes back.
     peek_left_across: bool,
@@ -111,7 +112,7 @@ impl Default for SidebarState {
             promoting_peek: false,
             peek_inside: false,
             peek_pointer: None,
-            peek_faces_edge: false,
+            peek_exit: None,
             peek_left_across: false,
             peek_hide_at: None,
             peek_rect: [0.0; 4],
@@ -184,7 +185,7 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.sidebar.close_revision = state.sidebar.close_revision.wrapping_add(1);
     state.sidebar.peeking = false;
     state.sidebar.peek_closing = false;
-    state.sidebar.peek_faces_edge = false;
+    state.sidebar.peek_exit = None;
     state.sidebar.peek_left_across = false;
     state.sidebar.peek_hide_at = None;
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
@@ -483,13 +484,18 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
     } else {
         header::height(state)
     };
-    let reach = state.page_inset() + state.sidebar.width;
     let window = if side.is_some() {
-        // Going out with a button held is a drag, even if the pointer never moves in between.
-        window.on_any_press(|state: &mut AppState, _, _, tx| {
-            state.sidebar.peek_faces_edge = false;
-            tx.live_only();
-        })
+        window
+            // Going out with a button held is a drag, even if the pointer never moves in between.
+            .on_any_press(|state: &mut AppState, _, _, tx| {
+                state.sidebar.peek_exit = None;
+                tx.live_only();
+            })
+            .on_pointer_exit(|state: &mut AppState, tx| {
+                if !leave_window(state, tx) {
+                    tx.live_only();
+                }
+            })
     } else {
         window
     };
@@ -503,16 +509,11 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
                 let distance = if right { point.w - point.x } else { point.x };
                 // Clear of the corners, which resize the window diagonally.
                 let from_corner = point.y.min(point.h - point.y);
-                let reach = if state.sidebar.peeking {
-                    reach
-                } else {
-                    theme::SIDEBAR_PEEK_EXIT
-                };
-                state.sidebar.peek_faces_edge = !point.pressing
+                let crosses = !point.pressing
                     && point.y >= top
-                    && distance <= reach
                     && from_corner > theme::SIDEBAR_PEEK_CORNER
                     && distance < from_corner;
+                state.sidebar.peek_exit = crosses.then_some(distance);
                 changed |= track_pointer(state, Some([point.x, point.y]), tx);
             }
             if !changed {
@@ -524,7 +525,11 @@ pub(crate) fn observe_edges(window: El, state: &AppState) -> El {
             let mut changed = left && reveal.is_some() && header::set_top_hover(state, false, tx);
             if side.is_some() {
                 if left {
-                    changed |= leave_window(state, tx);
+                    // The pointer went onto something above the window's content.
+                    if tx.hovered().is_some() {
+                        state.sidebar.peek_exit = None;
+                    }
+                    changed |= track_pointer(state, None, tx);
                 } else {
                     state.sidebar.peek_left_across = false;
                     schedule_hide(state, tx);
@@ -553,20 +558,31 @@ fn can_float(state: &AppState) -> bool {
         && state.browser.fullscreen_tab().is_none()
 }
 
-/// The pointer left the window, or went onto something above it. Leaving across the sidebar's own
-/// edge floats it in and keeps it. Returns whether the view changes with it.
+/// The pointer left the window. Across the sidebar's own edge, from on the floating sidebar or
+/// right by the edge, that floats it in and keeps it. Returns whether the view changes with it.
 fn leave_window(state: &mut AppState, tx: &mut Tx) -> bool {
-    let faced_edge = std::mem::take(&mut state.sidebar.peek_faces_edge);
-    if faced_edge && tx.hovered().is_none() && can_float(state) {
-        let shown = state.sidebar.peeking;
-        state.sidebar.peek_left_across = shown || !peek_held(state);
-        if !shown && state.sidebar.peek_left_across {
-            state.sidebar.peek_pointer = None;
-            float_in(state, tx);
-            return true;
-        }
+    let shown = state.sidebar.peeking;
+    let reach = if shown {
+        state.page_inset() + state.sidebar.width
+    } else {
+        theme::SIDEBAR_PEEK_EXIT
+    };
+    let crossed = state
+        .sidebar
+        .peek_exit
+        .take()
+        .is_some_and(|from| from <= reach);
+    if !crossed || !can_float(state) || (!shown && peek_held(state)) {
+        return false;
     }
-    track_pointer(state, None, tx)
+    state.sidebar.peek_pointer = None;
+    state.sidebar.peek_left_across = true;
+    if shown {
+        schedule_hide(state, tx);
+    } else {
+        float_in(state, tx);
+    }
+    !shown
 }
 
 /// Returns whether the view changes with it.
