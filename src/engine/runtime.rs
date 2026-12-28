@@ -65,9 +65,6 @@ struct View {
     /// A new frame is waiting for Rune's GPU to finish with a surface.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     gpu_waiting: bool,
-    /// A tiled buffer could not be shown, and the engine was asked for CPU frames instead.
-    #[cfg(target_os = "linux")]
-    bitmap_requested: bool,
     /// The Compositor shows the frames in a layer of its own (`ViewCommand::HostLayer`).
     hosted: bool,
     /// The fullscreen state the page is laying out for. The last frame stays until it is done.

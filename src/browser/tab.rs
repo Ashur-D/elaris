@@ -305,6 +305,8 @@ pub(crate) struct Applied {
     pub(crate) frames: u64,
     #[cfg(target_os = "linux")]
     pub(crate) bitmap: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) graphics_error: bool,
     /// Asked to sleep, and waiting for Ladybird's answer.
     pub(crate) sleep_requested: bool,
     /// The URL to restore if the engine closes this view, even if the address changes meanwhile.

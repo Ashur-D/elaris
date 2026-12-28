@@ -381,7 +381,6 @@ impl AppState {
             zoom_chip: None,
             toasts: Default::default(),
             close_prompt: None,
-            cpu_notice_shown: false,
             navigation_menu: None,
             reload_menu: None,
             context_menu: None,

@@ -52,6 +52,10 @@ impl Runtime {
             }
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
+        if surface.gpu.is_none() && surface.graphics_error() {
+            return Err("Web pages require Vulkan DMA-BUF support".into());
+        }
         let key = self.bind(context.key, context.lease)?;
         let view = self.ladybird.create_view_in(tab.raw(), display, key)?;
         if let ContextKey::Private(profile) = key {
@@ -218,8 +222,16 @@ impl Runtime {
             gpu.on_completed(move || waker.wake());
         }
         #[cfg(target_os = "linux")]
-        if surface.gpu.is_none() && super::super::gpu::enabled() {
-            view.set_gpu_frames(false)?;
+        if surface.gpu.is_none() {
+            if surface.graphics_error() {
+                return Err("Web pages require Vulkan DMA-BUF support".into());
+            }
+            if !super::super::gpu::bitmaps_allowed() && !cfg!(test) {
+                return Err("Web pages require a GPU surface".into());
+            }
+            if super::super::gpu::enabled() {
+                view.set_gpu_frames(false)?;
+            }
         }
         self.views.insert(
             tab,
@@ -239,8 +251,6 @@ impl Runtime {
                 released_serial: 0,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 gpu_waiting: false,
-                #[cfg(target_os = "linux")]
-                bitmap_requested: false,
                 hosted: false,
                 laying_out: None,
                 laid_out: None,

@@ -24,6 +24,8 @@ pub(super) struct FrameGate {
     scale: Option<f64>,
     /// The serial of the frame on show.
     serial: Option<u64>,
+    #[cfg(target_os = "linux")]
+    rejected_through: u64,
     /// A renderer handoff may replay the current frame before the next layout finishes.
     allow_stale_once: bool,
     popup: Option<PopupPaint>,
@@ -63,6 +65,10 @@ impl FrameGate {
 
     /// Whether to show the frame with `serial`, laid out at `scale`.
     pub(super) fn check(&self, serial: u64, scale: f64) -> Verdict {
+        #[cfg(target_os = "linux")]
+        if serial <= self.rejected_through {
+            return Verdict::Stale;
+        }
         if self.serial == Some(serial) {
             Verdict::Duplicate
         } else if !self.allow_stale_once && !self.matches_scale(scale) {
@@ -118,6 +124,13 @@ impl FrameGate {
 
     pub(super) fn forget_frame(&mut self) {
         self.serial = None;
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn reject_frame(&mut self, serial: u64) {
+        self.forget_frame();
+        self.allow_stale_once = false;
+        self.rejected_through = self.rejected_through.max(serial);
     }
 
     /// Lets a renderer handoff replay the displayed frame even if a resize is still settling.
@@ -195,6 +208,20 @@ mod tests {
         gate.shown(2);
         assert_eq!(gate.check(2, 1.0), Verdict::Duplicate);
         assert_eq!(gate.check(3, 1.0), Verdict::Show { skipped: 0 });
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn retry_and_handoff_wait_for_a_new_frame_after_an_import_failure() {
+        let mut gate = FrameGate::default();
+        gate.shown(3);
+        gate.reject_frame(4);
+        assert!(!gate.has_frame());
+        assert_eq!(gate.check(4, 1.0), Verdict::Stale);
+        gate.replay_current_frame();
+        assert_eq!(gate.check(3, 1.0), Verdict::Stale);
+        assert_eq!(gate.check(4, 1.0), Verdict::Stale);
+        assert_eq!(gate.check(5, 1.0), Verdict::Show { skipped: 0 });
     }
 
     #[test]

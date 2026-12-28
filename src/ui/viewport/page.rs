@@ -165,6 +165,12 @@ pub(super) fn page(
     let focused = state.browser.focused_side() == side;
     let mut internal = false;
     if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
+        if !tab.is_internal() && tab.surface.graphics_error() {
+            return page
+                .w_full()
+                .h_full()
+                .child(super::crash::graphics_error(tab, theme));
+        }
         if tab.page_covered {
             return page.w_full().h_full().inert().a11y_hidden();
         }
@@ -503,7 +509,22 @@ pub(super) fn pixel_layer() -> El {
 
 /// Shows the page's frames in `pane`: Rune's GPU samples Ladybird's own surface where it can,
 /// and otherwise the engine copies each frame into pixels.
-pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface) -> El {
+pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface, theme: &Theme) -> El {
+    if surface.graphics_error() {
+        return el()
+            .w_full()
+            .h_full()
+            .center()
+            .fill(theme.page)
+            .role("alert")
+            .child(
+                elaris_ui::text(
+                    "GPU rendering unavailable. Check your Vulkan driver and restart Elaris.",
+                )
+                .wrap()
+                .color(theme.text),
+            );
+    }
     // Keep the surface directly under the interactive pane; the pane supplies the Rune clip,
     // while a hosted CALayerHost receives its mask above.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
