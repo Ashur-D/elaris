@@ -22,12 +22,14 @@ struct Pan {
 
 fn stretch(offset: f64, max: f64, delta: f64, excess: &mut f64) -> f64 {
     let edge = offset.clamp(0.0, max);
-    let raw = edge + (offset - edge) * 20.0 + delta;
+    let past = offset - edge;
+    let reversing = max > 0.0 && past * delta < 0.0;
+    let raw = if reversing { edge + delta } else { edge + past * 20.0 + delta };
     let boundary = raw.clamp(0.0, max);
     let mut over = raw - boundary;
     if over * *excess > 0.0 { over += *excess; }
     *excess = 0.0;
-    if over.abs() < 10.0 && (offset - edge) * over <= 0.0 {
+    if over.abs() < 10.0 && past * over <= 0.0 {
         *excess = over;
         boundary
     } else {
@@ -76,6 +78,16 @@ impl RuntimeCore {
             self.scroll.host.released = None;
             self.scroll.host.suppress_tail = false;
             if let Some(pan) = &mut self.scroll.host.pan { pan.excess = 0.0; }
+        }
+    }
+
+    pub(in crate::runtime) fn reverses_host_return(&self, dx: f32, dy: f32) -> bool {
+        let Some(pan) = self.scroll.host.pan.as_ref().filter(|p| p.returning) else { return false };
+        let Some(st) = self.scroll.scrolls.get(&pan.id) else { return false };
+        if pan.horizontal {
+            st.x.max > 0.0 && st.x.toward(f64::from(dx)) * pan.past < 0.0
+        } else {
+            st.max > 0.0 && f64::from(dy) * pan.past > 0.0
         }
     }
 

@@ -73,6 +73,9 @@ impl RuntimeCore {
             let now = self.now_clock();
             let pending = self.wheel_pending();
             let (dx, dy) = crate::runtime::scroll_x::shift_scroll_delta(ev);
+            if ev.precise && !ev.momentum && self.scroll.wheel_momentum() && self.reverses_host_return(dx, dy) {
+                self.wheel_began();
+            }
             if self.scroll.wheel_delta(now, dx, dy, ev.mods, pending) { self.trackpad_lost(); }
         }
         // A notch or not is the run's to decide, not each delta's.

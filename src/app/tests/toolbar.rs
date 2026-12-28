@@ -25,6 +25,73 @@ fn center(runtime: &Runtime<AppState>, key: &str) -> [f32; 2] {
     [x + w / 2.0, y + h / 2.0]
 }
 
+fn click(window: &mut Runtime<AppState>, key: &str) {
+    let [x, y] = center(window, key);
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(window);
+}
+
+fn click_menu_row(window: &mut Runtime<AppState>, title: &str) {
+    let key = window
+        .elements()
+        .into_iter()
+        .find(|el| !el.exiting && el.role == "menuitem" && el.label.as_deref() == Some(title))
+        .and_then(|el| el.key)
+        .expect(title);
+    click(window, &key);
+}
+
+#[test]
+fn browser_menu_opens_into_the_window_and_keeps_zoom_controls_live() {
+    use elaris_core::settings::TabLayout::{Horizontal, Vertical};
+    for layout in [Horizontal, Vertical] {
+        let mut state = AppState::new(Some("https://example.com"));
+        state.set_tab_layout(layout);
+        let mut window = runtime(state);
+        let [_, y, _, h] = rect(&window, "toolbar-menu").unwrap();
+        click(&mut window, "toolbar-menu");
+        let [left, top, width, height] = rect(&window, "toolbar-menu-menu").unwrap();
+        assert!(left >= 0.0 && left + width <= 960.0);
+        if layout == Horizontal {
+            assert!(top >= y + h);
+        } else {
+            assert!(top + height <= y);
+        }
+        for (key, expected) in [
+            ("browser-zoom-in", 110),
+            ("browser-zoom-in", 120),
+            ("browser-zoom-out", 110),
+            ("browser-zoom-reset", 100),
+        ] {
+            click(&mut window, key);
+            let browser = &window.state.browser;
+            assert_eq!(browser.page_zoom(browser.active_tab().unwrap()), expected);
+            assert_eq!(window.state.open_dropdown, Some("toolbar-menu"));
+        }
+        click(&mut window, "browser-menu-space-item0");
+        click_menu_row(&mut window, "New space");
+        assert!(window.state.making_space());
+        assert!(window.state.open_dropdown.is_none());
+        assert!(window.state.open_menu_submenu.is_none());
+    }
+}
+
+#[test]
+fn browser_menu_keeps_the_settings_cog_available_in_customize_toolbar() {
+    let mut window = runtime(AppState::new(Some("one.example")));
+    click(&mut window, "toolbar-menu");
+    click_menu_row(&mut window, "More tools");
+    click_menu_row(&mut window, "Customize Toolbar…");
+    assert!(window.state.toolbar_customize.is_some());
+    let cog = center(&window, "toolbar-tile-settings");
+    let [x, y] = center(&window, "toolbar-menu");
+    drag(&mut window, cog, [x - 8.0, y]);
+    assert!(window.state.toolbar().contains(ToolbarItem::Settings));
+    assert!(window.state.toolbar().contains(ToolbarItem::Menu));
+}
+
 fn begin_drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
     runtime.pointer_move(from[0], from[1]);
     runtime.pointer_down(from[0], from[1]);
@@ -532,7 +599,7 @@ fn collapsing_the_sidebar_while_customizing_keeps_the_row_being_edited() {
     settle(&mut window);
     assert!(window.state.collapsed_bar());
     let from = center(&window, "toolbar-tile-history");
-    let [x, y] = center(&window, "toolbar-settings");
+    let [x, y] = center(&window, "toolbar-menu");
     drag(&mut window, from, [x + 8.0, y]);
     assert_eq!(
         window.state.toolbar().end.last(),
@@ -661,8 +728,9 @@ fn the_sidebar_shows_each_area_in_the_order_the_settings_keep() {
     assert!(x(&runtime, "back").unwrap() < x(&runtime, "reload").unwrap());
     // The end area is the sidebar's bottom row.
     let back = rect(&runtime, "back").unwrap();
-    let settings = rect(&runtime, "sidebar-settings").unwrap();
-    assert!(settings[1] > back[1] + 100.0);
+    let menu = rect(&runtime, "toolbar-menu").unwrap();
+    assert!(menu[1] > back[1] + 100.0);
+    assert!(rect(&runtime, "sidebar-settings").is_none());
 
     runtime.update(|state, _| {
         state.settings.toolbar = Toolbar {

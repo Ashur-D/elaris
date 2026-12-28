@@ -709,6 +709,11 @@ fn a_floating_sidebar_covers_the_pages_corners_at_the_window_edge() {
 #[test]
 fn a_floating_sidebar_leaves_out_the_buttons_its_toolbar_shows() {
     let mut state = AppState::new(Some("one.example"));
+    state
+        .settings
+        .toolbar
+        .end
+        .push(elaris_core::settings::ToolbarItem::Settings);
     state.settings.collapsed_toolbar = true;
     state.settings.hide_idle_downloads_button = false;
     state.sidebar.collapsed = true;
@@ -722,6 +727,7 @@ fn a_floating_sidebar_leaves_out_the_buttons_its_toolbar_shows() {
             .count()
     };
     assert_eq!(labelled("Downloads"), 1);
+    assert_eq!(labelled("Browser menu"), 1);
     let panel = element_rect(&runtime, "sidebar-peek").unwrap();
     let settings = element_rect(&runtime, "sidebar-settings").expect("the sidebar keeps Settings");
     assert!(settings[0] >= panel[0] && settings[0] + settings[2] <= panel[0] + panel[2]);

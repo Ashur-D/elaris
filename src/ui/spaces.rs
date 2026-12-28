@@ -37,4 +37,4 @@ pub(super) fn dot(cell: f32, color: Color) -> El {
 pub(super) use editor::view as editor;
 #[cfg(test)]
 pub(crate) use fields::engine_options;
-pub(super) use switcher::{switcher, titlebar_width};
+pub(super) use switcher::{management_menu, space_items, switcher, titlebar_width};
