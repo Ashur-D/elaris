@@ -29,6 +29,7 @@ and for past results.
 | `css-animation.html` | A CSS animation | `shown` ≈ 60/s, `skipped 0`, `Drawn` p50 ≈ 16.7 ms |
 | `js-animation.html` | A `requestAnimationFrame` animation driven by script | Same as above |
 | `scroll.html` | The page scrolling itself every frame | Same as above |
+| [`scroll-pacing.html`](pages/scroll-pacing.html) | Timed scrolling in any browser | About 60 callbacks/s, few gaps over 25 ms |
 | `idle.html` | Nothing moving | Almost no lines: both threads sleep |
 | `color-scheme.html` | `prefers-color-scheme`, by CSS and by script | Both lines match the appearance picker, and change with it |
 | `passkeys.html` | WebAuthn `create()` / `get()` timings and feature support | Support table all true; runs succeed. Needs `http://localhost`, not `file://` (see below) |
@@ -42,6 +43,19 @@ python3 -m http.server 8123 --directory benchmarks
 
 Real sites are worth checking too, by scrolling them with a touchpad. `https://slaterlabs.dev` (a
 Next.js site) was used for the measurements in the performance notes.
+
+### Compare scroll pacing
+
+Open [scroll-pacing.html](pages/scroll-pacing.html) locally in optimized builds of Elaris,
+standalone Ladybird and Helium, one at a time on the same monitor. Match the viewport size,
+scale and zoom. In each browser, click **Run test** and keep the tab in front without scrolling
+or resizing. After a 3-second warm-up the page scrolls for 12 seconds. Run three times and
+compare the median callback rate, p95 and p99 gaps and number of gaps over 25 ms.
+
+The page measures `requestAnimationFrame`, not monitor presentations. If callbacks are smooth
+but motion still stutters, check the [Linux frame path](../docs/performance/webview.md#linux-untested-on-a-gpu)
+and compare desktop captures at the monitor's refresh rate. Don't compare a headless run with
+a foreground one.
 
 Keep the window in front while measuring: Rune stops drawing a covered window.
 
