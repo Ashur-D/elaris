@@ -660,7 +660,13 @@ impl super::AppState {
     fn reset_tab_chrome(&mut self) {
         self.cancel_tab_drag();
         self.hover_highlight = None;
+        // A sidebar list that stays where it is doesn't report its layout again.
+        let viewport = self.tab_drag.sidebar_viewport();
+        let viewport = viewport.filter(|_| !self.horizontal_tabs());
         self.tab_drag = Default::default();
+        if let Some(viewport) = viewport {
+            self.tab_drag.set_viewport(viewport);
+        }
         self.dismiss_context_menu();
         self.dismiss_page_menu();
         crate::ui::dismiss_tab_preview(self);

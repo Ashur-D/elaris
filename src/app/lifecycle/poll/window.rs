@@ -52,6 +52,7 @@ pub(super) fn poll_interactions(state: &mut AppState, tx: &mut Tx) -> bool {
             .tab_drag
             .forget_empty_pinned(state.browser.shown_tabs());
     }
+    crate::ui::measure_row(state);
     state.tab_drag.sync_membership(&state.browser);
     if state
         .renaming_tab

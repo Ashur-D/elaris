@@ -39,8 +39,9 @@ struct View {
     height: f32,
     offset: f32,
     shown: bool,
-    /// How far below the top of the list the row was, or the header of the collapsed folder over
-    /// it, while it showed whole.
+    /// The collapsed folder whose header stood for the row, and how far below the top of the list
+    /// the row or header was while it showed whole.
+    covering: Option<FolderId>,
     row: Option<f32>,
     /// The tabs that were active before this one, with the offset and `row` the list had for each,
     /// the latest last. Going back to one goes back there, unless the list was scrolled by hand
@@ -51,15 +52,6 @@ struct View {
 /// Whether a row `top` below the top of a list `height` tall shows whole.
 fn fits(top: f32, height: f32) -> bool {
     (-0.5..=height - theme::ROW_HEIGHT + 0.5).contains(&top)
-}
-
-impl View {
-    /// Takes in how far the list was scrolled since the last poll.
-    fn scrolled_to(&mut self, offset: f32) {
-        let top = self.row.map(|top| top + self.offset - offset);
-        self.row = top.filter(|top| fits(*top, self.height));
-        self.offset = offset;
-    }
 }
 
 #[derive(Default)]
@@ -77,6 +69,14 @@ pub(super) struct Reveal {
 }
 
 impl Reveal {
+    /// Forgets where every list was, but not which one is laid out.
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            listed: self.listed,
+            ..Self::default()
+        };
+    }
+
     /// How far the list of `space` was scrolled when it was last there. `live` is the offset of
     /// the list laid out last.
     pub(super) fn offset(&self, space: SpaceId, live: f32) -> f32 {
@@ -103,7 +103,7 @@ impl Reveal {
         if let Some(left) = self.space.replace(space) {
             // The new list may be laid out already, which makes the live offset its own.
             if self.listed == Some(left) {
-                view.scrolled_to(live);
+                view.offset = live;
             }
             self.left.insert(left, view);
         }
@@ -112,22 +112,41 @@ impl Reveal {
     }
 }
 
+/// Notes where the row of the tab that was active last is. Runs before a poll drops the rows of a
+/// space that was left.
+pub(crate) fn measure_row(state: &mut AppState) {
+    let reveal = &mut state.sidebar.reveal;
+    if reveal.listed.is_some() && reveal.listed == reveal.space {
+        let view = &mut reveal.view;
+        view.row = view
+            .active
+            .and_then(|place| state.tab_drag.row_top(place.tab, view.covering));
+    }
+}
+
 /// Scrolls the preview a swipe pulls in to where the list of `space` will open. Its folders show
 /// flat, so the active tab's row goes where it will be rather than the offset.
 pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
-    let reveal = &state.sidebar.reveal;
-    tx.scroll_from("space-ghost", reveal.offset(space, 0.0));
-    let Some(tab) = state.browser.remembered_tab(space) else {
+    let view = state.sidebar.reveal.left.get(&space);
+    let left = view.map_or(0.0, |view| view.offset);
+    let Some(tab) = state.browser.tab_to_show(space) else {
+        tx.scroll_from("space-ghost", left);
         return;
     };
+    let unchanged = view.filter(|view| view.active.is_some_and(|place| place.tab == tab));
+    let before = view.and_then(|view| view.back.iter().rfind(|(place, ..)| place.tab == tab));
+    let (offset, top) = match (unchanged, before) {
+        (Some(view), _) => (view.offset, view.row),
+        (None, Some((_, offset, top))) => (*offset, *top),
+        (None, None) => (left, None),
+    };
+    tx.scroll_from("space-ghost", offset);
     let row = format!("ghost-{}", tab.raw());
-    match reveal.left.get(&space) {
-        Some(view) if view.active.is_some_and(|place| place.tab == tab) => {
-            if let Some(top) = view.row {
-                tx.scroll_key_to(row, top);
-            }
-        }
-        _ => tx.scroll_into_view_in("space-ghost", row),
+    let height = state.tab_drag.list_height();
+    if let Some(top) = top.filter(|top| fits(*top, height)) {
+        tx.scroll_key_to(row, top);
+    } else if top.is_some() || unchanged.is_none() {
+        tx.scroll_into_view_in("space-ghost", row);
     }
 }
 
@@ -213,8 +232,6 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         } else {
             last.shown
         };
-    let row = state.tab_drag.row_top(id, covering);
-    let row = row.filter(|_| laid_out && !asks);
     let mut top = None;
     if let Some(index) = returns {
         let view = &mut state.sidebar.reveal.view;
@@ -228,17 +245,22 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         view.back
             .retain(|(place, ..)| state.browser.tab(place.tab).is_some());
         if laid_out {
-            view.scrolled_to(offset);
+            view.offset = offset;
         }
         view.back.push((from, view.offset, view.row));
     }
-    if let Some(top) = top.filter(|top| asks && laid_out && fits(*top, height)) {
+    if let Some(top) = top.filter(|top| asks && fits(*top, height)) {
         // Tabs opened or closed above it since don't move it.
         let key = match covering {
             Some(folder) => super::tabs::folder_key(folder),
             None => super::tabs::tab_key(state, id, section),
         };
-        tx.scroll_key_to(format!("{}/{key}", line_key(state, tab, covering)), top);
+        let key = if covering.is_none() && super::tabs::tiled(state, tab) {
+            key
+        } else {
+            format!("{}/{key}", line_key(state, tab, covering))
+        };
+        tx.scroll_key_to(key, top);
     } else if asks {
         match covering {
             Some(folder) if state.horizontal_tabs() => tx.scroll_into_view_in(
@@ -250,9 +272,12 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
     let view = &mut state.sidebar.reveal.view;
+    if view.active != Some(at) {
+        view.row = None;
+    }
     view.active = Some(at);
     view.shown = shown;
-    view.row = row;
+    view.covering = covering;
     if laid_out {
         view.height = height;
         view.offset = offset;

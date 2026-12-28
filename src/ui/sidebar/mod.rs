@@ -140,7 +140,7 @@ impl SidebarState {
     pub(crate) fn reset_strip(&mut self) {
         self.horizontal_strip_width = None;
         self.overflow_menu_open = false;
-        self.reveal = Default::default();
+        self.reveal.reset();
         self.preferred_tab_widths.get_mut().clear();
     }
 

@@ -3,7 +3,7 @@
 //! The tab list comes back where it was left: after another space, a page or a fold.
 
 use super::AppState;
-use crate::tab::{Tab, TabId};
+use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::settings::SidebarSide;
 use elaris_session::spaces::SpaceId;
 use elaris_ui::{Env, GesturePhase, Runtime, WheelEvent};
@@ -158,6 +158,37 @@ fn a_swipe_keeps_the_active_tab_still_below_a_collapsed_folder() {
     assert!((offset(&window) - y).abs() < 0.5);
 }
 
+/// The space then opens at its first tab, where the list was for it, and so does the preview.
+#[test]
+fn a_swipe_previews_the_tab_that_stands_in_for_a_closed_one() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    settle_mid_list(&mut window, &tabs);
+    switch(&mut window, work);
+    window.update(|state, _| state.browser.close_tab(tabs[60]));
+    run(&mut window);
+    let previewed = swipe(&mut window, -1.0, tabs[0]);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), tabs[0]);
+    let landed = row_top(&window, tabs[0]).unwrap();
+    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+}
+
+#[test]
+fn a_swipe_in_a_window_that_got_smaller_previews_the_active_tab() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    window.update(|state, _| state.activate(tabs[60]));
+    run(&mut window);
+    let row = row_top(&window, tabs[60]).unwrap();
+    assert!(row > 400.0, "{row}");
+    switch(&mut window, work);
+    window.set_viewport((960.0, 400.0), 1.0);
+    run(&mut window);
+    let previewed = swipe(&mut window, -1.0, tabs[60]);
+    run(&mut window);
+    assert!(in_view(&window, tabs[60]));
+    let landed = row_top(&window, tabs[60]).unwrap();
+    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+}
+
 /// As a list scrolled by hand stays put, it also does across a visit to another space.
 #[test]
 fn a_list_left_scrolled_away_from_its_active_tab_comes_back_there() {
@@ -269,6 +300,78 @@ fn going_back_from_a_page_goes_back_to_where_the_list_was() {
     }
     window.update(|state, _| state.activate(tabs[60]));
     run(&mut window);
+    let back = row_top(&window, tabs[60]).unwrap();
+    assert!((back - row).abs() < 1.0, "{back} vs {row}");
+}
+
+/// A list short enough to keep all its rows built says where they are a frame after a scroll.
+#[test]
+fn going_back_from_a_page_in_a_shorter_list_goes_back_to_where_it_was() {
+    let (mut window, [(_, tabs), _]) = two_spaces();
+    window.update(|state, _| {
+        for tab in &tabs[80..] {
+            state.browser.close_tab(*tab);
+        }
+    });
+    run(&mut window);
+    settle_mid_list(&mut window, &tabs);
+    let row = row_top(&window, tabs[60]).unwrap();
+    window.state.open_tab_in_front("elaris://history").unwrap();
+    run(&mut window);
+    window.update(|state, _| state.activate(tabs[60]));
+    run(&mut window);
+    let back = row_top(&window, tabs[60]).unwrap();
+    assert!((back - row).abs() < 1.0, "{back} vs {row}");
+}
+
+/// Its row comes back to the same place although the list above it changed.
+#[test]
+fn going_back_to_a_tab_from_another_space_goes_back_to_where_its_row_was() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    settle_mid_list(&mut window, &tabs);
+    let row = row_top(&window, tabs[60]).unwrap();
+    window.update(|state, _| state.activate(tabs[61]));
+    run(&mut window);
+    switch(&mut window, work);
+    window.update(|state, _| {
+        for tab in &tabs[10..13] {
+            state.browser.close_tab(*tab);
+        }
+    });
+    run(&mut window);
+    window.update(|state, _| state.activate(tabs[60]));
+    run(&mut window);
+    let back = row_top(&window, tabs[60]).unwrap();
+    assert!((back - row).abs() < 1.0, "{back} vs {row}");
+}
+
+#[test]
+fn going_back_to_a_pinned_tile_goes_back_to_where_it_was() {
+    let (mut window, [(_, tabs), _]) = two_spaces();
+    window.update(|state, _| {
+        state.set_pinned_tabs_grid(true);
+        for (index, tab) in tabs[..100].iter().enumerate() {
+            let pinned = TabSection::Pinned;
+            state.browser.move_tab_to(*tab, pinned, index).unwrap();
+        }
+        state.activate(tabs[60]);
+    });
+    run(&mut window);
+    let y = offset(&window) + 200.0;
+    scroll_to(&mut window, y);
+    assert!(in_view(&window, tabs[60]));
+    let row = row_top(&window, tabs[60]).unwrap();
+    window.update(|state, _| state.activate(tabs[110]));
+    run(&mut window);
+    window.update(|state, _| {
+        for tab in &tabs[..10] {
+            state.browser.close_tab(*tab);
+        }
+    });
+    run(&mut window);
+    window.update(|state, _| state.activate(tabs[60]));
+    run(&mut window);
+    assert!(in_view(&window, tabs[60]));
     let back = row_top(&window, tabs[60]).unwrap();
     assert!((back - row).abs() < 1.0, "{back} vs {row}");
 }
