@@ -166,7 +166,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             )
             .child(
                 Button::new("Try Again")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Neutral)
                     .on_press(|state: &mut AppState| state.request_history_page())
                     .build(kit),
             ),
@@ -193,7 +193,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             )
             .child(
                 Button::new("Clear Search")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Neutral)
                     .on_press_tx(AppState::clear_history_search)
                     .build(kit),
             )

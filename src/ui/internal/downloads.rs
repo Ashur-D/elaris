@@ -56,7 +56,7 @@ fn empty(state: &AppState, filtering: bool, cx: &PageContext) -> El {
         )
         .child(
             Button::new("Clear Filter")
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Neutral)
                 .on_press_tx(AppState::clear_downloads_filter)
                 .build(&cx.kit),
         );
