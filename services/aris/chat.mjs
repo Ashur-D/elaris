@@ -189,14 +189,17 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, {
         if (!answer) return;
       }
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
-      const sent = answer.report ? await offer(message, answer.report) :
-        await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
+      let sent;
+      if (answer.report) sent = await offer(message, answer.report);
+      else {
+        if (speak) sent = await voice.reply(message, content, voiceMode === "requested");
+        sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
+      }
       remember(message.channelId, { time: now(), user: id, author: "Aris", text: content, files: shown, id: sent.id });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();
       sessions.set(key, { turns, lastId: sent.id, expiry });
-      if (speak) await voice.reply(message, content, voiceMode === "requested");
     } finally {
       clearInterval(typing);
       if (pending.get(user) === turn) pending.delete(user);

@@ -98,15 +98,18 @@ function conversation(render) {
   };
 }
 
-test("requested speech follows the public text, reads only the answer, and bypasses the spontaneous cooldown", async () => {
+test("requested speech replaces the public text, reads only the answer, and bypasses the spontaneous cooldown", async () => {
   const chat = conversation();
   await chat.ask("Aris, celebrate!", "VOICE: We did it!");
   await chat.ask("Aris, send a voice note explaining Peek", "Try **Shift-click** on a link. https://example.org");
   await chat.ask("Aris, read that out loud", "Shift-click a link.");
   assert.deepEqual(chat.spoken, ["We did it!", "Try Shift-click on a link.", "Shift-click a link."]);
-  assert.equal(chat.sent[0].content, "We did it!");
-  assert.equal(chat.sent[2].content, "Try **Shift-click** on a link. https://example.org");
-  assert.deepEqual(chat.sent.map(s => s.flags), Array(3).fill([MessageFlags.SuppressEmbeds, MessageFlags.IsVoiceMessage]).flat());
+  assert.equal(chat.sent.length, 3);
+  for (const data of chat.sent) {
+    assert.equal(data.content, undefined);
+    assert.equal(data.flags, MessageFlags.IsVoiceMessage);
+    assert.equal(data.files.length, 1);
+  }
 });
 
 test("spontaneous speech is scoped, rate limited and never replays missed chat or text-only replies", async () => {

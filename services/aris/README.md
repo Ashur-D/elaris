@@ -172,7 +172,8 @@ disable victory clips. Audio failures don’t affect payouts or replay a match.
 Restart Aris after setup. Try “Aris, send a voice note explaining Peek”.
 When addressed directly, Aris can also choose a spoken reply for a joke or
 celebration, at most once per channel every 30 minutes. “Text only” skips
-audio. The text goes first; only that answer is synthesized locally, without
+audio. Voice replies have no duplicate text. If generation or delivery fails,
+Aris sends the text instead. Only the answer is synthesized locally, without
 an audio API or saved chat recordings. Missed messages are text only. The bot
 needs `ffmpeg` on its PATH or in `/opt/homebrew/bin`. Move the `venv` directory
 out of the way and restart to disable chat speech.

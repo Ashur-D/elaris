@@ -13,11 +13,11 @@ const python = join(folder, "venv/bin/python");
 const script = fileURLToPath(new URL("voice.py", import.meta.url));
 const run = promisify(execFile);
 
-async function send(channel, { duration, waveform, audio }) {
-  await channel.send({
+function note({ duration, waveform, audio }) {
+  return {
     flags: MessageFlags.IsVoiceMessage,
     files: [{ attachment: Buffer.from(audio, "base64"), name: "voice-message.ogg", duration, waveform }],
-  });
+  };
 }
 
 export async function announce(channel, winner, file = notes) {
@@ -28,7 +28,7 @@ export async function announce(channel, winner, file = notes) {
     if (error.code === "ENOENT") return;
     throw error;
   }
-  if (clips[winner]) await send(channel, clips[winner]);
+  if (clips[winner]) await channel.send(note(clips[winner]));
 }
 
 export async function synthesize(text) {
@@ -49,8 +49,8 @@ export function voiceReplies(now = Date.now, render = synthesize) {
     if (/\b(?:no voice|no audio|text[- ]only|don['’]?t (?:speak|read|send|use)|without (?:a )?(?:voice|audio))\b/i.test(question)) return;
     const speech = /\b(?:read|say|speak)\b.{0,60}\b(?:aloud|out loud)\b|\bhear your voice\b/i;
     const audio = /\b(?:answer|respond|reply|say|send|give|record|speak|make|use)\b.{0,60}\b(?:voice|audio|voicenote)\b/i;
-    const note = /\bvoice[- ]?(?:note|message|reply|clip)\b(?: please| pls)?[?!. ]*$/i;
-    return speech.test(question) || audio.test(question) || note.test(question) ? "requested" : "optional";
+    const voiceNote = /\bvoice[- ]?(?:note|message|reply|clip)\b(?: please| pls)?[?!. ]*$/i;
+    return speech.test(question) || audio.test(question) || voiceNote.test(question) ? "requested" : "optional";
   }
 
   async function reply(message, content, requested) {
@@ -63,7 +63,7 @@ export function voiceReplies(now = Date.now, render = synthesize) {
     last.set(message.channelId, time);
     active++;
     try {
-      await send(message.channel, await render(text));
+      return await message.reply(note(await render(text)));
     } catch {
       console.warn("Chat voice note unavailable.");
     } finally {
