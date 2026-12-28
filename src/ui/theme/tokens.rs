@@ -32,6 +32,7 @@ pub(crate) const SETUP_TILE_WIDTH: f32 = 304.0;
 pub(crate) const SETUP_TILE_HEIGHT: f32 = 64.0;
 pub(crate) const SETUP_TILE_LOGO: f32 = 34.0;
 pub(crate) const SETUP_TRANSFER_LOGO: f32 = 84.0;
+pub(crate) const SETUP_RESULT_LOGO: f32 = 48.0;
 pub(crate) const SETUP_TRANSFER_GAP: f32 = 150.0;
 pub(crate) const SETUP_TRANSFER_DOTS: usize = 7;
 /// A new browser window's size.

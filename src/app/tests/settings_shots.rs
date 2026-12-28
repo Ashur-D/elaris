@@ -62,6 +62,13 @@ fn settings_screenshots() {
                 "gallery-focus",
                 "onboarding-import",
                 "onboarding-import-selected",
+                "onboarding-result",
+                "onboarding-result-repeat",
+                "onboarding-result-partial",
+                "onboarding-result-denied",
+                "onboarding-result-ardia",
+                "import-result",
+                "import-result-partial",
                 "onboarding-look",
                 "onboarding-look-horizontal",
                 "onboarding-preferences",
@@ -190,7 +197,7 @@ fn settings_screenshots() {
                     _ => size,
                 };
                 let state = if key.starts_with("onboarding-") {
-                    use crate::app::onboarding::{Step, tests::setup_at};
+                    use crate::app::onboarding::{Step, tests::setup_at, tests::setup_landed};
                     let mut state =
                         AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
                     let mut setup = setup_at(match key {
@@ -206,6 +213,9 @@ fn settings_screenshots() {
                     }
                     if key.ends_with("-selected") {
                         setup.selected = Some(setup.sources[1].source);
+                    }
+                    if key.starts_with("onboarding-result") {
+                        setup = setup_landed(state.bookmark_import.show_result(key));
                     }
                     if key.starts_with("onboarding-swipe-") {
                         use elaris_core::settings::SidebarSide;
@@ -428,6 +438,11 @@ fn site_panel(state: &AppState, cx: &mut elaris_ui::Cx<AppState>) -> elaris_ui::
 }
 
 pub(super) fn fixture(key: &'static str) -> AppState {
+    if key.starts_with("import-result") {
+        let mut state = fixture("settings-bookmarks");
+        state.bookmark_import.show_result(key);
+        return state;
+    }
     if key.starts_with("containers-") {
         let root = tempfile::tempdir().unwrap();
         let host = crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path()))
