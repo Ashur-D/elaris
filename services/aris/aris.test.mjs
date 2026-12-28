@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MessageFlags, MessageType } from "discord.js";
+import { MessageFlags, MessageType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex, usageText } from "./codex.mjs";
 import { docs, guideVersion } from "./docs.mjs";
@@ -873,6 +873,19 @@ test("contributors can ask about older messages, which never reach public channe
   });
   const help = channel("help", "contributors", 250);
   const support = channel("support", "general", 30);
+  const restricted = channel("restricted", "restricted", 10);
+  const unreadable = channel("unreadable", "unreadable", 10);
+  const everyone = { id: "server" };
+  for (const [room, bits] of [
+    [support, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]],
+    [restricted, [PermissionFlagsBits.ReadMessageHistory]],
+    [unreadable, [PermissionFlagsBits.ViewChannel]],
+  ]) {
+    room.permissionsFor = role => {
+      assert.equal(role, everyone);
+      return new PermissionsBitField(bits);
+    };
+  }
   const all = await readBack(help, () => "ash", { before: "now" });
   assert.equal(all.split("\n").length, 250);
   assert.match(all, /^\[28 Dec, \d\d:\d\d\] ash: contributors message 0\n/);
@@ -880,17 +893,20 @@ test("contributors can ask about older messages, which never reach public channe
   assert.match(await readBack(help, () => "ash", { before: "now", room: 200 }), /message 247[^]*message 249$/);
 
   const asked = [];
-  const send = chat({ ...scope, open: new Set(["help"]) }, luna(async input => { asked.push(input); return "ok"; }));
-  const guild = { channels: { cache: new Map([["help", help], ["support", support]]) } };
+  const send = chat({ ...scope, channels: new Set([...scope.channels, "restricted", "unreadable"]), open: new Set(["help"]) }, luna(async input => { asked.push(input); return "ok"; }));
+  const guild = { roles: { everyone }, channels: { cache: new Map([["help", help], ["support", support], ["restricted", restricted], ["unreadable", unreadable]]) } };
   const say = (where, content) => send(message({ id: "now", channelId: where.id, channel: where, guild, content }));
   await say(help, "aris what bugs did I find?");
   assert.match(asked[0].notes, /# Earlier messages[^]*## This channel\n\[[^]*contributors message 249/);
   assert.doesNotMatch(asked[0].notes, /general message/);
   await send(message({ id: "later", channelId: "help", channel: help, guild, content: "aris check general too" }));
   assert.match(asked[1].notes, /## #general\n\[[^]*general message 29/);
+  await send(message({ id: "restricted-check", channelId: "help", channel: help, guild, content: "aris check general, restricted and unreadable too" }));
+  assert.match(asked[2].notes, /## #general\n\[[^]*general message 29/);
+  assert.doesNotMatch(asked[2].notes, /## #restricted|restricted message|## #unreadable|unreadable message/);
   await send(message({ id: "public", channelId: "support", channel: support, guild, content: "aris what was said in contributors?" }));
-  assert.doesNotMatch(asked[2].notes, /Earlier messages|contributors message/);
-  assert.match(asked[2].rules, /only see the last few messages/);
+  assert.doesNotMatch(asked[3].notes, /Earlier messages|contributors message/);
+  assert.match(asked[3].rules, /only see the last few messages/);
 });
 
 test("Aris stays out of other people's conversations, and stops when told to be quiet", async () => {

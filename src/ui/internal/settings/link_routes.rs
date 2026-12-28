@@ -32,7 +32,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
     } else {
         String::new()
     };
-    let picker = Dropdown::new("route-default", LINK_ROUTES.title)
+    let picker = Dropdown::setting("route-default", LINK_ROUTES.title)
         .options(options)
         .current(current)
         .on_choose(AppState::set_default_link_space)
@@ -127,6 +127,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
     }
     section_content(
         "Links from other apps",
+        "",
         theme,
         add,
         settings_rows(theme, rows),
@@ -167,7 +168,7 @@ fn editor(cx: &mut PageContext) -> El {
         .border(1.0, theme.control_border)
         .focus_within_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .child(field);
-    let scope = Dropdown::new("route-scope", "Match websites")
+    let scope = Dropdown::setting("route-scope", "Match websites")
         .options([
             ("", "This site only"),
             (".", "Site and subdomains"),
@@ -176,7 +177,7 @@ fn editor(cx: &mut PageContext) -> El {
         .current(draft.scope)
         .on_choose(|state, value| state.route_editor.scope = value)
         .build(state, theme, cx.overlays);
-    let destination = Dropdown::new("route-space", "Open in")
+    let destination = Dropdown::setting("route-space", "Open in")
         .options(destinations(state))
         .current(draft.space.clone())
         .on_choose(|state, space| state.route_editor.space = space)

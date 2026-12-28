@@ -27,7 +27,7 @@ const MEMORY_SAVER: Entry = Entry::new(
 const KEEP_AWAKE: Entry = Entry::new(
     "keep-awake-sites",
     "Always keep these sites awake",
-    "Good for email, chat and music. Includes their subdomains.",
+    "Add a site like mail.example.com to keep it and its subdomains running in the background.",
 )
 .keywords(&["exclude", "allow list", "memory saver", "never hibernate"])
 .when(saver_on);
@@ -57,7 +57,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         for site in &cx.state.settings.keep_awake_sites {
             rows.push(kept_site(site, cx));
         }
-        sections.push(section("Exceptions", cx.theme, rows));
+        sections.push(section(
+            "Exceptions",
+            "Sites that should never sleep",
+            cx.theme,
+            rows,
+        ));
     }
     if cx.state.can_set_spare_renderer() {
         let switch = cx.switch(
@@ -68,6 +73,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         );
         sections.push(section(
             "New tabs",
+            "Trade a little memory for a faster start",
             cx.theme,
             [marked(
                 cx,
@@ -89,12 +95,13 @@ fn mode_section(mode: MemorySaver, cx: &PageContext) -> El {
     let theme = cx.theme;
     super::section_content(
         "Memory Saver",
+        "",
         theme,
         None,
         col()
             .w_full()
             .gap(theme::PAGE_SECTION_TITLE_GAP)
-            .child(marked(cx, MEMORY_SAVER.key(), caption(cx)))
+            .child(marked(cx, MEMORY_SAVER.key(), caption(cx)).px(theme::PAGE_GROUP_PADDING))
             .child(super::settings_rows(theme, modes(mode, cx))),
     )
 }

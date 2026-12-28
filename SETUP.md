@@ -113,7 +113,7 @@ export PKG_CONFIG_PATH="$CMAKE_PREFIX_PATH/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG
 
 If you provision dependencies yourself, see [Ladybird's build requirements](https://github.com/LadybirdBrowser/ladybird/blob/master/Documentation/BuildInstructionsLadybird.md) and select versions compatible with the pinned revision. Full Linux builds require Vulkan DMA-BUF support, DRM development files and `glslangValidator` (`glslang-tools` on Debian/Ubuntu, `glslang` on Arch, Fedora and openSUSE). After installing missing packages, rerun `./elaris setup --build`. UI-only builds don't need the shader compiler.
 
-For GPU page presentation, install a Vulkan driver for your GPU. See [Linux page frames](docs/performance/webview.md#linux-untested-on-a-gpu) to check which path your desktop is using.
+Desktop web pages require a hardware Vulkan driver with DMA-BUF sharing. Software Vulkan alone is not enough. Native settings still work without it. See [Linux page frames](docs/performance/webview.md#linux-untested-on-a-gpu) to check which path your desktop is using.
 
 ### Linux window controls
 

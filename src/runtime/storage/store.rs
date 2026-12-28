@@ -35,6 +35,10 @@ fn quit_cleanup_marker(paths: &Paths) -> std::path::PathBuf {
     paths.application_dir.join("quit-cleanup-pending")
 }
 
+fn history_cleared_marker(directory: &std::path::Path, profile: u64) -> std::path::PathBuf {
+    directory.join(format!("session-cleared-{profile}"))
+}
+
 pub(crate) struct Storage {
     #[cfg(test)]
     pub(super) join_on_drop: bool,
@@ -115,7 +119,22 @@ pub(crate) struct ConfigUpdates {
 impl Storage {
     #[cfg(test)]
     pub(crate) fn open(paths: Paths) -> io::Result<Self> {
-        Self::open_holding(paths, Arc::default(), (), None)
+        let cutoff = Self::last_history_clear(&paths, elaris_core::context::ProfileId::DEFAULT);
+        Self::open_holding(paths, Arc::default(), (), None, cutoff)
+    }
+
+    pub(crate) fn last_history_clear(
+        home: &Paths,
+        profile: elaris_core::context::ProfileId,
+    ) -> Option<u64> {
+        history_cleared_marker(&home.application_dir, profile.raw())
+            .metadata()
+            .ok()?
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|duration| duration.as_secs())
     }
 
     /// Opens storage whose worker keeps `held` until every queued write has finished, which can be
@@ -126,6 +145,7 @@ impl Storage {
         unsaved: Arc<UnsavedConfig>,
         held: impl Send + 'static,
         global_privacy_control: Option<Arc<AtomicBool>>,
+        last_history_clear: Option<u64>,
     ) -> io::Result<Self> {
         crate::startup_perf::measure_once("profile_directory_initialization", || {
             paths.create_directories()?;
@@ -188,7 +208,9 @@ impl Storage {
             report: elaris_core::dev::var("ELARIS_STORAGE_PERF").is_some(),
             ..QueueMetrics::default()
         });
-        let shared = Arc::new(SharedHistory::default());
+        let mut history = SharedHistory::default();
+        history.snapshot.get_mut().unwrap().last_clear = last_history_clear;
+        let shared = Arc::new(history);
         let worker_shared = Arc::clone(&shared);
         let config = Arc::new(Mutex::new(ConfigState::default()));
         let worker_config = Arc::clone(&config);
@@ -412,16 +434,11 @@ impl Storage {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    fn history_cleared_marker(&self, profile: u64) -> std::path::PathBuf {
-        self.application_dir
-            .join(format!("session-cleared-{profile}"))
-    }
-
     /// Records that `profile`'s history was cleared, so windows saved before profiles shared one
     /// session file never bring its regular tabs back. Never undone: those files stay on disk.
     pub(crate) fn record_history_cleared(&self, profile: u64) -> io::Result<()> {
         session::write_private_atomic(
-            &self.history_cleared_marker(profile),
+            &history_cleared_marker(&self.application_dir, profile),
             b"cleared\n",
             "session cleared",
         )
@@ -430,7 +447,10 @@ impl Storage {
     /// Whether `profile`'s history was ever cleared. A marker that cannot be checked counts as
     /// present.
     pub(crate) fn history_cleared(&self, profile: u64) -> bool {
-        !matches!(self.history_cleared_marker(profile).try_exists(), Ok(false))
+        !matches!(
+            history_cleared_marker(&self.application_dir, profile).try_exists(),
+            Ok(false)
+        )
     }
 
     pub(crate) fn history(&self) -> &HistoryHandle {

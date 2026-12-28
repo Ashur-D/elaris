@@ -10,8 +10,16 @@ use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::theme::{self, Theme};
 
-/// The dialog's width inside its padding.
-const FIELD_WIDTH: f32 = 272.0;
+const PANEL_WIDTH: f32 = 304.0;
+const FIELD_WIDTH: f32 = PANEL_WIDTH - 2.0 * theme::DIALOG_ACTION_INSET;
+
+pub(super) fn field_height(state: &AppState) -> f32 {
+    if !state.making_space() && crate::ui::window::size(state)[1] < 408.0 {
+        theme::ACTION_HEIGHT
+    } else {
+        theme::FIELD_HEIGHT + space::S1
+    }
+}
 
 pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     let editor = state.spaces_ui.editor.as_ref()?;
@@ -27,6 +35,9 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     };
     let kit = theme.dialog_kit();
     let well = theme.dialog_well();
+    let height = field_height(state);
+    let compact = height == theme::ACTION_HEIGHT && !editor.confirm_delete;
+    let action_height = height.min(theme::FIELD_HEIGHT);
     let empty = editor.name.text.is_empty();
     let name = fields::name(theme, editor)
         .placeholder("Space Name...", theme.text_muted.alpha(0.65))
@@ -34,10 +45,10 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
         .align(if empty { Align::Start } else { Align::Center })
         .align_y(Align::Center)
         .caret(theme.accent, theme.selection)
-        .h(40.0)
+        .h(height)
         .pl(if empty { 84.0 } else { space::S3 })
         .pr(space::S3)
-        .radius(20.0)
+        .radius(height / 2.0)
         .fill(well)
         .on_input_change(|state: &mut AppState, _| {
             if let Some(editor) = state.spaces_ui.editor.as_mut() {
@@ -51,11 +62,11 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     let mut body = col()
         .key("space-sections")
         .w_full()
-        .grow(1.0)
+        .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .gap(space::S3)
-        .pt(space::S2)
+        .gap(if compact { space::S2 } else { space::S3 })
+        .pt(if compact { 0.0 } else { space::S2 })
         .child(
             text(title)
                 .role("heading")
@@ -93,10 +104,8 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
         button
             .build(&kit)
             .key(key)
-            .w(0.0)
-            .grow(1.0)
-            .h(36.0)
-            .radius(18.0)
+            .h(action_height)
+            .radius(action_height / 2.0)
     };
     let (cancel, submit, key) = if editor.confirm_delete {
         (
@@ -115,19 +124,8 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             "space-save",
         )
     };
-    let actions = row()
-        .w_full()
-        .gap(space::S2)
-        .pt(space::S2)
-        .child(action(cancel, "space-cancel"))
-        .child(action(submit, key));
-    let height = if editor.confirm_delete {
-        208.0
-    } else if creating {
-        364.0
-    } else {
-        412.0
-    };
+    let actions =
+        widgets::dialog_actions(&kit, [action(cancel, "space-cancel"), action(submit, key)]);
     let panel = widgets::block_pointer(col())
         .key(if creating {
             "space-creator"
@@ -135,17 +133,16 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             "space-editor"
         })
         .w_full()
-        .max_w(304.0)
-        .h(height)
+        .max_w(PANEL_WIDTH)
         .shrink()
         .min_h(0.0)
-        .padding(16.0)
-        .radius(theme::DIALOG_RADIUS)
+        .pt(theme::DIALOG_ACTION_INSET)
+        .radius(theme::DIALOG_ACTION_INSET + action_height / 2.0)
         .continuous_corners()
         .fill(theme.overlay_panel)
         .border(1.0, theme.overlay_border)
         .transition(theme::overlay_reveal(state.reduced_motion()))
-        .child(body)
+        .child(body.px(theme::DIALOG_ACTION_INSET))
         .child(actions);
     Some(
         col()

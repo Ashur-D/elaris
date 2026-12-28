@@ -475,8 +475,6 @@ pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
     super::detach::closing(state);
     super::cross_window_drag::clear(state.window_id);
     state.closing_tab_transfer();
-    #[cfg(all(target_os = "linux", feature = "linux-updates"))]
-    super::linux_updates::unregister_window(state.window_id);
     super::unregister_window(state.window_id);
     crate::engine::unregister_window_waker(state.window_id);
     for storage in state
@@ -556,8 +554,6 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     super::detach::closing(state);
     super::cross_window_drag::clear(state.window_id);
     state.closing_tab_transfer();
-    #[cfg(all(target_os = "linux", feature = "linux-updates"))]
-    super::linux_updates::unregister_window(state.window_id);
     super::unregister_window(state.window_id);
     crate::engine::unregister_window_waker(state.window_id);
     if state.browser.private && super::private_windows_of(state.engine_owner().profile) == 0 {

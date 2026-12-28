@@ -189,8 +189,7 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
     #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
     let borderless = app::LinuxDecorations::current() == app::LinuxDecorations::Elaris;
     let app = app
-        // F6 moves between window regions from wherever focus is, a text field or the page included.
-        .on_key_capture(ui::focus_regions::capture)
+        .on_key_capture(shortcuts::capture)
         .window_options(WindowOptions {
             transparent: true,
             #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
@@ -296,16 +295,12 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
 
 fn start_window_workers(handle: elaris_ui::AppHandle<app::AppState>) {
     let wake_handle = handle.clone();
-    let performance_handle = handle.clone();
+    let app_handle = handle.clone();
     let waker: elaris_ui::Waker = Arc::new(move || wake_handle.wake());
     #[cfg(target_os = "macos")]
     let menu_handle = handle.clone();
-    #[cfg(all(target_os = "linux", feature = "linux-updates"))]
-    let update_handle = handle.clone();
     handle.update(move |state, _| {
-        #[cfg(all(target_os = "linux", feature = "linux-updates"))]
-        app::linux_updates::register_window(state.window_id, update_handle);
-        app::register_performance_handle(state.window_id, performance_handle);
+        app::register_app_handle(state.window_id, app_handle);
         app::start_workers(state, waker);
         #[cfg(target_os = "macos")]
         menu::register_window(state.window_id, menu_handle);

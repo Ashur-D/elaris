@@ -8,6 +8,7 @@ use elaris_ui_kit::{Button, ButtonVariant, Checkbox, Dialog, Kit};
 use crate::app::AppState;
 use crate::app::bookmarks::SelectionDialog;
 use crate::ui::components::menu::Dropdown;
+use crate::ui::components::widgets;
 use crate::ui::theme::{self, Theme};
 
 pub(super) fn show_menu(state: &mut AppState, id: BookmarkId) {
@@ -205,19 +206,18 @@ pub(super) fn dialog(
         }
     };
     let close = |state: &mut AppState| state.bookmarks.page.set_dialog(None);
-    let actions = row()
-        .w_full()
-        .gap(space::S2)
-        .justify_end()
-        .child(
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
             Button::new("Cancel")
                 .variant(ButtonVariant::Neutral)
                 .on_press(close)
                 .build(&kit)
                 .key("bookmarks-cancel")
                 .autofocus(),
-        )
-        .child(confirm.build(&kit).key("bookmarks-confirm"));
+            confirm.build(&kit).key("bookmarks-confirm"),
+        ],
+    );
     Dialog::new("bookmarks-action", title)
         .open(true)
         .fit()
@@ -228,8 +228,7 @@ pub(super) fn dialog(
             col()
                 .w_full()
                 .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_SECTION_GAP)
+                .gap(space::S2)
                 .child(body)
                 .children(state.bookmarks.error.as_ref().map(|error| {
                     text(error.clone())
@@ -237,9 +236,9 @@ pub(super) fn dialog(
                         .color(theme.text)
                         .wrap()
                         .role("alert")
-                }))
-                .child(actions),
+                })),
         )
+        .child(actions)
         .build(&kit, overlays);
     overlays.extend(layer);
 }

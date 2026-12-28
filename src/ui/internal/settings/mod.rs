@@ -37,8 +37,8 @@ pub(in crate::ui) use visual::layout_sketch;
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::tok::type_;
-use elaris_ui::{El, col, row, text};
+use elaris_ui::tok::{space, type_};
+use elaris_ui::{El, Span, col, icon, rich, row, text};
 
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
@@ -52,6 +52,7 @@ use nav::NavItem;
 pub(super) const SCROLL: &str = "settings-scroll";
 pub(crate) const ABOUT_CATEGORY: &str = "settings-about";
 const KEYBOARD_CATEGORY: &str = "settings-keyboard";
+const SECTION_PREFIX: &str = "settings-section-";
 
 pub(super) const ACTIONS: &[PageAction] = &[
     PageAction {
@@ -72,10 +73,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-general",
             title: "General",
             short: "General",
-            group: Some("Browser"),
             icon: &icons::SETTINGS,
         },
-        summary: "Startup, downloads and profiles",
+        summary: "Choose what opens at launch, where files go and how you switch profiles.",
         entries: general::ENTRIES,
         sections: general::sections,
     },
@@ -84,10 +84,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-appearance",
             title: "Appearance",
             short: "Style",
-            group: Some("Browser"),
             icon: &icons::PALETTE,
         },
-        summary: "Colours, fonts and window effects",
+        summary: "Change the colours, type and window effects you see in Elaris.",
         entries: appearance::ENTRIES,
         sections: appearance::sections,
     },
@@ -96,10 +95,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-layout",
             title: "Tabs & sidebar",
             short: "Tabs",
-            group: Some("Browser"),
             icon: &icons::SIDEBAR,
         },
-        summary: "Layout, pinned tabs, split view and links",
+        summary: "Arrange your tabs, address bar and split panes.",
         entries: layout::ENTRIES,
         sections: layout::sections,
     },
@@ -108,7 +106,6 @@ static CATEGORIES: &[Category] = &[
             key: "settings-search",
             title: "Search",
             short: "Search",
-            group: Some("Browser"),
             icon: &icons::SEARCH,
         },
         summary: "Choose where the address bar sends your searches.",
@@ -120,7 +117,6 @@ static CATEGORIES: &[Category] = &[
             key: "settings-privacy",
             title: "Privacy & security",
             short: "Privacy",
-            group: Some("Websites"),
             icon: &icons::LOCK,
         },
         summary: "Control what websites can track and what Elaris remembers.",
@@ -132,10 +128,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-sites",
             title: "Site settings",
             short: "Sites",
-            group: Some("Websites"),
             icon: &icons::SITE_CONTROLS,
         },
-        summary: "Zoom, autoplay and permissions",
+        summary: "Set page zoom and autoplay, or review permissions for a single site.",
         entries: sites::ENTRIES,
         sections: sites::sections,
     },
@@ -144,10 +139,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-performance",
             title: "Performance",
             short: "Memory",
-            group: Some("More"),
             icon: &icons::ACTIVITY,
         },
-        summary: "Balance memory use and speed.",
+        summary: "Put idle tabs to sleep and choose which sites stay active.",
         entries: memory::ENTRIES,
         sections: memory::sections,
     },
@@ -156,10 +150,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-bookmarks",
             title: "Bookmarks & import",
             short: "Import",
-            group: Some("More"),
             icon: &icons::STAR,
         },
-        summary: "Bring data from another browser or export your bookmarks.",
+        summary: "Bring your bookmarks, open tabs and history into Elaris.",
         entries: bookmarks::ENTRIES,
         sections: bookmarks::sections,
     },
@@ -168,10 +161,9 @@ static CATEGORIES: &[Category] = &[
             key: KEYBOARD_CATEGORY,
             title: "Keyboard shortcuts",
             short: "Shortcuts",
-            group: Some("More"),
             icon: &icons::KEYBOARD,
         },
-        summary: "Find a command or change its keys.",
+        summary: "Find a command and change the keys you use to run it.",
         entries: keyboard::ENTRIES,
         sections: keyboard::sections,
     },
@@ -180,10 +172,9 @@ static CATEGORIES: &[Category] = &[
             key: "settings-advanced",
             title: "Advanced",
             short: "Advanced",
-            group: Some("More"),
             icon: &icons::SYSTEM,
         },
-        summary: "System preferences, configuration and reset",
+        summary: "Edit the configuration file or restore the default settings.",
         entries: advanced::ENTRIES,
         sections: advanced::sections,
     },
@@ -192,7 +183,6 @@ static CATEGORIES: &[Category] = &[
             key: "settings-experimental",
             title: "Experimental",
             short: "Labs",
-            group: Some("More"),
             icon: &icons::FLASK,
         },
         summary: "Try features that are still in development.",
@@ -204,10 +194,9 @@ static CATEGORIES: &[Category] = &[
             key: ABOUT_CATEGORY,
             title: "About",
             short: "About",
-            group: Some("More"),
             icon: &icons::INFO,
         },
-        summary: "Version, updates and acknowledgements",
+        summary: "Check your version of Elaris and see if an update is available.",
         entries: about::ENTRIES,
         sections: about::sections,
     },
@@ -259,8 +248,8 @@ pub(super) fn view(cx: &mut PageContext) -> El {
 
 /// A settings section, keyed by its title so tests and focus can find it. Its rows pad
 /// themselves, so each is a [`row::setting`] or another full row.
-fn section(title: &str, theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
-    section_content(title, theme, None, settings_rows(theme, rows))
+fn section(title: &str, hint: &str, theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
+    section_content(title, hint, theme, None, settings_rows(theme, rows))
 }
 
 /// A section introduced by `entry`'s description under its heading, for a group whose rows
@@ -279,34 +268,61 @@ fn captioned_section(
         .wrap();
     section_content(
         title,
+        "",
         cx.theme,
         action,
         col()
             .w_full()
             .gap(theme::PAGE_ROW_PADDING)
-            .child(row::marked(cx, entry.key(), caption))
+            .child(row::marked(cx, entry.key(), caption).px(theme::PAGE_GROUP_PADDING))
             .child(settings_rows(cx.theme, rows)),
     )
 }
 
-fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) -> El {
+fn section_content(title: &str, hint: &str, theme: &Theme, action: Option<El>, content: El) -> El {
+    let heading = if hint.is_empty() {
+        text(title)
+            .font(theme::PAGE_SECTION_TITLE)
+            .color(theme.text)
+    } else {
+        rich(
+            format!("{title}   →   {hint}"),
+            vec![
+                Span::new(0, title.len())
+                    .bold()
+                    .size(theme::PAGE_SECTION_TITLE.size)
+                    .color(theme.text),
+                Span::new(title.len(), title.len() + "   →   ".len()).color(theme.icon.alpha(0.55)),
+            ],
+        )
+        .font(type_::BODY)
+        .color(theme.text_muted)
+        .label(title)
+        .description(hint)
+    };
     let header = row()
+        .key("section-heading")
         .w_full()
+        .min_h(theme::FIELD_HEIGHT + space::S1 / 2.0)
+        .px(theme::PAGE_GROUP_PADDING)
+        .py(space::S1)
+        .gap(space::S2)
         .center_y()
         .child(
-            text(title)
-                .font(theme::DIALOG_TITLE)
-                .wrap()
-                .color(theme.text)
-                .role("heading")
-                .w(0.0)
-                .grow(1.0),
+            icon(style::section_icon(title), theme::ICON + space::S1 / 2.0)
+                .color(theme.icon)
+                .a11y_hidden(),
         )
+        .child(heading.wrap().role("heading").w(0.0).grow(1.0))
         .children(action);
     col()
-        .key(format!("settings-section-{title}"))
+        .key(format!("{SECTION_PREFIX}{title}"))
         .w_full()
-        .gap(theme::PAGE_SECTION_TITLE_GAP)
+        .radius(style::SECTION_RADIUS)
+        .continuous_corners()
+        .fill(theme.text.alpha(if theme.dark { 0.07 } else { 0.055 }))
+        .px(space::S1)
+        .pb(space::S1)
         .child(header)
         .child(content)
 }
@@ -314,7 +330,8 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 fn settings_group(theme: &Theme) -> El {
     widgets::group(theme)
         .fill(theme.settings_panel.alpha(1.0))
-        .border(1.0, theme.separator)
+        .border(1.0, theme.separator.alpha(0.07))
+        .shadow(1.0, space::S1, theme.tab_active_shadow)
 }
 
 /// Settings groups resize immediately when their contents change.

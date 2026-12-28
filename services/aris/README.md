@@ -136,7 +136,8 @@ For each question there, it sends OpenAI:
 - Up to 14,000 characters of matching source from `main`. Aris reads it from its own ref, so
   your branches and files don't change. It never reads local edits.
 - Up to 300 earlier messages, or 40,000 characters, from that channel when someone talks to Aris, and from a listed public channel they name. They come from
-  Discord each time and aren't saved. Public channels never get this, so nothing said in a private channel can end up in one.
+  Discord each time and aren't saved. Named channels must allow everyone to view the channel and read its message history;
+  public channels never get these older messages.
 - `AGENTS.md` and `CONTRIBUTING.md`, so its suggestions follow the project's rules.
 - The public diffs of pull requests someone asks about: by number, by author ("the PRs from Ash"), their own ("my PRs") or all the open ones.
   That's up to 12 pull requests and 500,000 characters. If it's more, the biggest lose tests and docs first, and Aris is told what it can't see.
