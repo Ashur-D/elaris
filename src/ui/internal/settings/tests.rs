@@ -53,6 +53,17 @@ fn spacing_between_layout_previews_stays_even_when_selection_changes() {
 }
 
 #[test]
+fn webpage_themes_switch_is_searchable_and_reversible() {
+    let mut ui = runtime(settings_state("settings-experimental"));
+    let hits = search("webpage themes", &ui.state, CATEGORIES);
+    assert_eq!(hits[0].category, "settings-experimental");
+    for enabled in [true, false] {
+        click(&mut ui, "page-switch-0-webpage-themes");
+        assert_eq!(ui.state.settings.webpage_themes, enabled);
+    }
+}
+
+#[test]
 fn settings_switch_fallback_tracks_live_state_and_keeps_the_native_frame() {
     let mut ui = runtime(settings_state("settings-general"));
     let key = "page-switch-0-confirm-quit";
