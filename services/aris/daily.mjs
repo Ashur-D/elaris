@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, LabelBuilder, MessageFlags, ModalBuilder,
   SlashCommandBuilder, StringSelectMenuBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle,
 } from "discord.js";
 import { features, matchesShortcut } from "./features.mjs";
+import { gameStore } from "./game-store.mjs";
 
 export const dailyCommand = new SlashCommandBuilder()
   .setName("daily")
@@ -16,36 +16,36 @@ function draw(pool) {
 
 function newRound(date, previous) {
   const names = Object.keys(features);
-  const remaining = previous?.remaining.filter(name => features[name]) ?? [];
+  const remaining = previous.remaining?.filter(name => features[name]) ?? [];
   const refill = !remaining.length;
-  if (refill) remaining.push(...names.filter(name => name !== previous?.answer));
+  if (refill) remaining.push(...names.filter(name => name !== previous.answer));
   const answer = draw(remaining);
-  if (refill && names.includes(previous?.answer)) remaining.push(previous.answer);
+  if (refill && names.includes(previous.answer)) remaining.push(previous.answer);
   const others = names.filter(name => name !== answer);
   const choices = [answer, ...Array.from({ length: 5 }, () => draw(others))].sort();
   return { date, answer, remaining, choices, players: {} };
 }
 
-function card(round, content, play = true) {
-  const row = new ActionRowBuilder();
-  if (play) row.addComponents(new ButtonBuilder().setLabel("Play").setStyle(ButtonStyle.Primary)
-    .setCustomId(`daily:play:${round.date}`));
-  row.addComponents(new ButtonBuilder().setLabel("Leaderboard").setStyle(ButtonStyle.Secondary)
-    .setCustomId(`daily:scores:${round.date}`));
+function invitation(round) {
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setLabel("Play").setStyle(ButtonStyle.Primary).setCustomId(`daily:play:${round.date}`),
+    new ButtonBuilder().setLabel("Refresh scores").setStyle(ButtonStyle.Secondary)
+      .setCustomId(`daily:scores:${round.date}`),
+  );
   const reset = Date.parse(round.date) / 1000 + 86400;
   return {
-    content: `${content}\n-# Elaris Daily · ${round.date} UTC · Next puzzle <t:${reset}:R>`,
+    content: [
+      "## Guess the Elaris feature",
+      "Three clues. One guess. **Play** opens your private clues and starts the clock.",
+      "**100** for the feature · up to **60** for speed · **25** for its shortcut",
+      "Lose one speed point per second. Closing the form won’t pause the clock.",
+      "### Today’s top scores",
+      leaderboard(round),
+      `-# Elaris Daily · ${round.date} UTC · Next puzzle <t:${reset}:R>`,
+    ].join("\n"),
     components: [row],
+    allowedMentions: { parse: [] },
   };
-}
-
-function invitation(round) {
-  return card(round, [
-    "## Guess the Elaris feature",
-    "Three clues. One guess. **Play** opens your private clues and starts the clock.",
-    "**100** for the feature · up to **60** for speed · **25** for its shortcut",
-    "Lose one speed point per second. Closing the form won’t pause the clock.",
-  ].join("\n"));
 }
 
 function puzzle(round, user) {
@@ -71,47 +71,30 @@ function result(round, player) {
   const shortcut = features[round.answer].shortcut;
   const title = points ? `Correct! ${points} points` : "Not quite · 0 points";
   const breakdown = points ? `\n100 feature + ${speed} speed + ${bonus} shortcut` : "";
-  return card(round, `## ${title}\n**${round.answer}** · \`Cmd+${shortcut}\` or \`Ctrl+${shortcut}\`\n` +
-    `You answered in ${(elapsed / 1000).toFixed(1)}s.${breakdown}`, false);
+  return {
+    content: `## ${title}\n**${round.answer}** · \`Cmd+${shortcut}\` or \`Ctrl+${shortcut}\`\n` +
+      `You answered in ${(elapsed / 1000).toFixed(1)}s.${breakdown}`,
+    flags: MessageFlags.Ephemeral,
+  };
 }
 
-function leaderboard(round, user) {
+function leaderboard(round) {
   const ranked = Object.entries(round.players).filter(([, p]) => p.points)
     .sort(([, a], [, b]) => b.points - a.points || a.elapsed - b.elapsed);
-  const lines = ranked.flatMap(([id, p], i) => i < 10 || id === user
-    ? [`**${i + 1}.** <@${id}> · **${p.points} pts** · ${(p.elapsed / 1000).toFixed(1)}s`] : []);
-  return card(round, `## Today’s top scores\n${lines.join("\n") || "No solves yet. Be the first!"}`,
-    round.players[user]?.points === undefined);
+  return ranked.slice(0, 10).map(([id, p], i) =>
+    `**${i + 1}.** <@${id}> · **${p.points} pts** · ${(p.elapsed / 1000).toFixed(1)}s`
+  ).join("\n") || "No solves yet. Be the first!";
 }
 
 export function daily({ guildId, channels }, file, now = Date.now) {
-  let round;
+  const { read, save } = gameStore(file);
   let posting = false;
 
-  function save() {
-    try {
-      writeFileSync(`${file}.tmp`, JSON.stringify(round), { mode: 0o600 });
-      renameSync(`${file}.tmp`, file);
-    } catch (error) {
-      round = undefined;
-      throw error;
-    }
-  }
-
   function today(time) {
-    if (!round) {
-      try {
-        round = JSON.parse(readFileSync(file, "utf8"));
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-    }
+    const round = read();
     const date = new Date(time).toISOString().slice(0, 10);
-    if (round?.date !== date) {
-      round = newRound(date, round);
-      save();
-    }
-    return round;
+    if (round.date !== date) save(newRound(date, round));
+    return read();
   }
 
   async function announce(send) {
@@ -120,7 +103,7 @@ export function daily({ guildId, channels }, file, now = Date.now) {
     posting = true;
     try {
       await send(invitation(current));
-      if (current === round) {
+      if (current === read()) {
         current.posted = true;
         save();
       }
@@ -140,12 +123,12 @@ export function daily({ guildId, channels }, file, now = Date.now) {
     const current = today(time);
     const user = interaction.user.id;
     const player = current.players[user];
-    if (id === `daily:scores:${current.date}` && interaction.isButton()) return reply(leaderboard(current, user));
+    if (command) return interaction.reply(invitation(current));
+    if (id === `daily:scores:${current.date}` && interaction.isButton()) return interaction.update(invitation(current));
     const play = id === `daily:play:${current.date}` && interaction.isButton();
     const guess = id === `daily:guess:${current.date}:${user}` && interaction.isModalSubmit();
-    if (!command && !play && !guess) return reply({ content: "That round isn’t available. Run /daily to play." });
-    if (player?.points !== undefined) return reply(result(current, player));
-    if (command) return reply(invitation(current));
+    if (!play && !guess) return reply({ content: "That round isn’t available. Run /daily to play." });
+    if (player?.points !== undefined) return interaction.reply(result(current, player));
     if (play) {
       if (!player) {
         current.players[user] = { start: time };
@@ -162,7 +145,8 @@ export function daily({ guildId, channels }, file, now = Date.now) {
     player.bonus = correct && matchesShortcut(shortcut, features[current.answer]) ? 25 : 0;
     player.points = correct ? 100 + player.speed + player.bonus : 0;
     save();
-    return reply(result(current, player));
+    await interaction.update(invitation(current));
+    return interaction.followUp(result(current, player));
   }
 
   return { interact, announce };

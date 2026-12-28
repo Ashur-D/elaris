@@ -27,8 +27,16 @@ function input(user, customId, overrides = {}) {
     isButton: () => !!customId && !overrides.fields,
     isModalSubmit: () => !!overrides.fields,
     showModal: modal => modal.toJSON(),
-    reply: data => {
+    update: data => {
+      assert.equal(data.flags, undefined);
+      return data;
+    },
+    followUp: data => {
       assert.equal(data.flags, MessageFlags.Ephemeral);
+      return data;
+    },
+    reply: data => {
+      assert.equal(data.flags, customId || overrides.channelId === "other" ? MessageFlags.Ephemeral : undefined);
       return data;
     },
     ...overrides,
@@ -36,7 +44,7 @@ function input(user, customId, overrides = {}) {
 }
 
 function button(card, label) {
-  return card.components[0].toJSON().components.find(b => b.label === label)?.custom_id;
+  return card.components?.[0].toJSON().components.find(b => b.label === label)?.custom_id;
 }
 
 function submit(user, modal, choice, shortcut = "") {
@@ -53,7 +61,7 @@ test("daily opens the same three private clues and six choices for every player"
   assert.equal(dailyCommand.toJSON().name, "daily");
   const lobby = await game.interact(input("one"));
   const play = button(lobby, "Play");
-  const scores = button(lobby, "Leaderboard");
+  const scores = button(lobby, "Refresh scores");
   assert.match((await game.interact(input("one", scores))).content, /No solves/);
   const first = await game.interact(input("one", play));
   const second = await game.interact(input("two", play, { channelId: "support" }));
@@ -78,20 +86,28 @@ test("reopening and restarting preserve the clock, bonus and one submission acro
   assert.deepEqual(await restarted.interact(input("one", play)), modal);
   game.advance(7800);
   const correct = submit("one", modal, answer, `Command+${features[answer].shortcut}`);
+  correct.update = data => {
+    assert.match(data.content, /<@one>.*173 pts/);
+    assert.ok(!data.content.includes(answer));
+    assert.deepEqual(data.allowedMentions, { parse: [] });
+  };
   const wrong = submit("one", modal, choices.find(name => name !== answer));
   const [result, duplicate] = await Promise.all([restarted.interact(correct), restarted.interact(wrong)]);
   assert.match(result.content, /173 points/);
   assert.match(result.content, /48 speed \+ 25 shortcut/);
   assert.equal(button(result, "Play"), undefined);
   assert.equal(duplicate.content, result.content);
-  assert.equal((await game.launch().interact(input("one", undefined, { channelId: "support" }))).content,
+  const shared = await game.launch().interact(input("one", undefined, { channelId: "support" }));
+  assert.ok(!shared.content.includes(answer));
+  assert.equal((await game.launch().interact(input("one", button(shared, "Play"), { channelId: "support" }))).content,
     result.content);
   assert.ok(!JSON.stringify(game.state()).includes("Command+"));
 });
 
 test("speed bottoms out, wrong guesses stay at zero and the leaderboard is spoiler-free", async t => {
   const game = setup(t);
-  const play = button(await game.interact(input("slow")), "Play");
+  const lobby = await game.interact(input("slow"));
+  const play = button(lobby, "Play");
   const slow = await game.interact(input("slow", play));
   const { answer, choices } = game.state();
   game.advance(90_000);
@@ -106,7 +122,7 @@ test("speed bottoms out, wrong guesses stay at zero and the leaderboard is spoil
   assert.match(lost.content, /0 points/);
   assert.ok(lost.content.includes(answer));
   assert.equal((await game.interact(submit("miss", miss, answer))).content, lost.content);
-  const scores = await game.interact(input("slow", button(result, "Leaderboard")));
+  const scores = await game.interact(input("slow", button(lobby, "Refresh scores")));
   assert.match(scores.content, /<@fast>.*158 pts.*\n.*<@slow>.*100 pts/);
   assert.doesNotMatch(scores.content, /<@miss>/);
   assert.ok(!scores.content.includes(answer));
@@ -146,7 +162,7 @@ test("automatic invitations retry failed sends, survive restarts and rotate the 
   assert.equal(posts.length, Object.keys(features).length);
   assert.deepEqual(answers, new Set(Object.keys(features)));
   assert.ok(button(posts[0], "Play"));
-  assert.ok(button(posts[0], "Leaderboard"));
+  assert.ok(button(posts[0], "Refresh scores"));
 });
 
 test("shortcuts accept macOS symbols and Linux names but require the right keys", () => {
