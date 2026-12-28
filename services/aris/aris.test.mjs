@@ -475,6 +475,42 @@ test("forum posts written while Aris was away are found unless someone has repli
   assert.deepEqual(await missedPosts(threads, 5), []);
 });
 
+test("when the Codex limit is nearly used up, Aris saves it for Elaris questions and says so once", async () => {
+  let used = 79;
+  const replies = [];
+  const asked = [];
+  const send = chat(scope, async ({ question }) => { asked.push(question); return "Sure."; }, undefined, () => 0, { usage: () => used });
+  const say = content => send(message({
+    content, author: { id: String(asked.length + replies.length) }, reply: async data => { replies.push(data.content ?? data); return { id: "r" }; },
+  }));
+  await say("aris sing me a song");
+  used = 80;
+  const fan = { id: "fan" };
+  const sing = { content: "aris sing another one", author: fan, reply: async data => { replies.push(data); } };
+  await send(message(sing));
+  await send(message(sing));
+  await say("aris how do I pin a tab?");
+  assert.deepEqual(asked, ["aris sing me a song", "aris how do I pin a tab?"]);
+  assert.equal(replies.filter(text => /saving what’s left/.test(text)).length, 1);
+});
+
+test("a run of banter in a help channel gets one pointer to the chat channel", async () => {
+  const replies = [];
+  let time = 0;
+  const send = chat(scope, async () => "Ha.", undefined, () => time, { chatChannel: "help" });
+  const say = (content, channelId) => send(message({
+    content, channelId, author: { id: String(time) }, reply: async data => { replies.push(data.content); return { id: "r" }; },
+  }));
+  for (let i = 0; i < 12; i++) {
+    time += 30000;
+    await say("aris tell me a joke", "support");
+    await say("aris tell me a joke", "help");
+    await say("aris how do I pin a tab?", "support");
+  }
+  assert.equal(replies.filter(text => text.includes("<#help>")).length, 1);
+  assert.match(replies.find(text => text.includes("<#help>")), /^Ha\./);
+});
+
 function folder(t) {
   const path = mkdtempSync(join(tmpdir(), "aris-test-"));
   t.after(() => rmSync(path, { recursive: true }));

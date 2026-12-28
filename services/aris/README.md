@@ -122,9 +122,12 @@ to use a different login folder. A reply that takes over 12 seconds is retried o
 The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` on the server. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet. Luna requests are
-limited to six per member per minute, 30 per minute overall and 500 per UTC
+limited to six per member per minute, 30 per minute overall and 3,000 per UTC
 day. Unpinged fragments under three words are skipped, and unpinged messages pause for 15 minutes when the
 Codex allowance runs out. Limits are in memory and reset on restart, not a cap on Codex usage.
+
+Aris checks the account's Codex limits every two minutes. Once either is 80% used, it only answers forum posts and messages that
+look like they're about Elaris. Set `DISCORD_CHAT_CHANNEL_ID` to have it suggest that channel when another one fills up with banter.
 
 ## Elaris Daily
 

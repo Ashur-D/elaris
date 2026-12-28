@@ -4,6 +4,9 @@ import { load, pictures } from "./images.mjs";
 import { voiceReplies } from "./voice.mjs";
 
 const minute = 60_000;
+const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
+  `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
+  `error|broke|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
 
 function shorten(text, limit) {
   if (text.length <= limit) return text;
@@ -24,13 +27,15 @@ export function link(text) {
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
-  unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  usage = () => 0, chatChannel, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
   const rooms = new Map();
   const reacted = new Map();
   const seen = new Set();
+  const saving = new Map();
+  const banter = new Map();
   let pausedUntil = 0;
   let requests = [];
   let day;
@@ -83,6 +88,17 @@ export function chat(scope, ask, offer, now = Date.now, {
     return { id, reply, direct, called, text, files, user, name, lines };
   }
 
+  // Points people to the off-topic channel now and then when a help channel fills up with banter.
+  function nudge(channelId) {
+    if (!chatChannel || channelId === chatChannel) return "";
+    const time = now();
+    const { times = [], told = -Infinity } = banter.get(channelId) ?? {};
+    const recent = [...times.filter(other => time - other < 15 * minute), time];
+    const tell = recent.length >= 8 && time - told > 30 * minute;
+    banter.set(channelId, { times: recent, told: tell ? time : told });
+    return tell ? `\n-# Let’s carry on in <#${chatChannel}>, so help questions stay easy to spot here.` : "";
+  }
+
   async function respond(message, catchingUp = false) {
     if (seen.has(message.id) || !eligible(message) && !joined(message)) return;
     if (message.id) seen.add(message.id);
@@ -109,7 +125,16 @@ export function chat(scope, ask, offer, now = Date.now, {
     const before = pending.get(user);
     if (before && !poster && !direct && !called) return;
     if (requests.filter(entry => entry.user === user).length >= 6) return;
-    if (count >= 500 || requests.length >= 30) {
+    const onTopic = inForum || topics.test(text) || !text ||
+      sessions.get(key)?.turns.some(({ role, content }) => role === "user" && topics.test(content));
+    if (!onTopic && usage() >= 80) {
+      if ((direct || called) && time - (saving.get(user) ?? -Infinity) > 6 * 60 * minute) {
+        saving.set(user, time);
+        await message.reply("I’m running low, so I’m saving what’s left for Elaris questions. Ask me one any time!");
+      }
+      return;
+    }
+    if (count >= 3000 || requests.length >= 30) {
       if (direct) await message.reply("I’m at my chat limit. Try again later or use /issue for feedback.");
       return;
     }
@@ -214,7 +239,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       if (answer.report) sent = await offer(message, answer.report);
       else {
         if (speak) sent = await voice.reply(message, content, voiceMode === "requested");
-        sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
+        const aside = turn.direct && !onTopic ? nudge(message.channelId) : "";
+        sent ??= await message.reply({ content: link(content) + aside, flags: MessageFlags.SuppressEmbeds });
       }
       remember(message.channelId, { time: now(), user: id, author: "Aris", text: content, files: shown, id: sent.id });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];

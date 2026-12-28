@@ -122,6 +122,13 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     if (error.message !== "Codex timed out") throw error;
     return attempt(request);
   });
+  // How much of the ChatGPT account's tightest Codex limit is used, as a percentage.
+  run.usage = async () => {
+    const { ready, call } = server ??= start();
+    await ready;
+    const { rateLimits } = await call("account/rateLimits/read");
+    return Math.max(rateLimits?.primary?.usedPercent ?? 0, rateLimits?.secondary?.usedPercent ?? 0);
+  };
   run.stop = () => server?.child.kill();
   return run;
 }
