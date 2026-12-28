@@ -251,6 +251,10 @@ struct InspectorRequest {
 struct Inspector {
     std::map<u64, InspectorRequest> requests;
     bool recording{true};
+    bool elements_visible{true};
+    bool tree_pending{};
+    bool tree_dirty{};
+    size_t tree_size{};
     u64 sequence{};
     u64 document{};
     i64 overlay_node{};

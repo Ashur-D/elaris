@@ -104,8 +104,10 @@ the patched engine. Use `elaris_ladybird_download_smoke` to check the private re
 
 ## Page developer tools
 
-Use **Developer → Developer Tools** (Command-Option-I on macOS, Control-Shift-I on
-Linux) or **Inspect Element** in the page menu. The dock belongs to the tab. Use
+Use **Developer → Developer Tools** (Command-Shift-I on macOS, Control-Shift-I on
+Linux) or **Inspect Element** in the page menu. Command-Option-I also works on
+macOS. For the Performance Inspector, use Command-Option-Shift-I on macOS or
+Control-Alt-Shift-I on Linux. The dock belongs to the tab. Use
 the crosshair to pick an element. Click a CSS declaration to draft an inline
 override, or select an attribute to edit it. Press Enter or Apply to update
 the live document. The Console and
@@ -126,6 +128,13 @@ the request ID identifies the inspected document so commands from before a navig
 cannot edit the next page. No remote debugging port is opened. Closing the dock
 releases the callbacks, mutation listener and picker. The Shields picker needs
 the same callbacks and is only available when the dock is closed.
+
+The [invalidation patch](patches/devtools-invalidation.patch) lets Elements ask
+WebContent for one change notification without serializing the mutated subtree.
+The bridge rearms it when requesting the next snapshot, spacing automatic updates
+from 400 ms to 2 s based on tree size. Other panels stop the watch. Standard
+Ladybird mutation listeners still receive full records. Remove this patch when
+upstream provides a lightweight one-shot DOM watch.
 
 The [overlay patch](patches/devtools-overlay.patch) adds one opt-in layout query
 to WebContent. It returns viewport geometry and accessibility data without changing

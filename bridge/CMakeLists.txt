@@ -128,7 +128,9 @@ function(elaris_add_ladybird_bridge)
         Services/WebContent/ConnectionFromClient.cpp
         Services/WebContent/ConnectionFromClient.h
         Services/WebContent/WebContentServer.ipc
-        THEN devtools-overlay)
+        Services/WebContent/PageClient.cpp
+        Services/WebContent/PageClient.h
+        THEN devtools-overlay devtools-invalidation)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)
@@ -191,11 +193,11 @@ function(elaris_add_ladybird_bridge)
             pkg_check_modules(ELARIS_GIO REQUIRED IMPORTED_TARGET gio-2.0)
             target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/external_url_handler_linux.cpp")
             target_link_libraries(${target} PRIVATE PkgConfig::ELARIS_GIO)
-            # The GPU the window system presents on, for the Compositor to paint on.
-            if(USE_VULKAN_DMABUF_IMAGES)
-                target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/presentation_gpu_linux.cpp")
-                target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+            if(NOT USE_VULKAN_DMABUF_IMAGES)
+                message(FATAL_ERROR "Elaris requires Ladybird's Vulkan DMA-BUF support on Linux. Install glslangValidator and Vulkan development files, then rerun ./elaris setup --build.")
             endif()
+            target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/presentation_gpu_linux.cpp")
+            target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
         endif()
         target_compile_features(${target} PRIVATE cxx_std_20)
         target_include_directories(${target} PUBLIC "${ELARIS_BRIDGE_DIR}/include")

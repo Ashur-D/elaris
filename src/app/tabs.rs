@@ -659,15 +659,6 @@ impl super::AppState {
         self.begin_close(targets, CloseAction::Window { quit: false })
     }
 
-    /// Asks this window's pages to unload as part of quitting the app.
-    #[cfg(any(
-        target_os = "macos",
-        all(target_os = "linux", feature = "linux-updates")
-    ))]
-    pub(crate) fn request_quit_close(&mut self, tx: &mut Tx) {
-        self.request_window_unload(true, tx);
-    }
-
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
     pub(crate) fn update_can_restart(&mut self, tx: &mut Tx) -> bool {
         if self.browser.any_unfinished_downloads() {
@@ -721,43 +712,20 @@ impl super::AppState {
         }
     }
 
-    #[cfg_attr(
-        not(any(
-            target_os = "macos",
-            all(target_os = "linux", feature = "linux-updates")
-        )),
-        allow(unused_variables)
-    )]
     fn close_window_approved(&mut self, quit: bool, tx: &mut Tx) {
-        #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         if quit {
-            if self.update_can_restart(tx) {
-                super::linux_updates::window_approved(self.window_id, tx);
-            } else {
-                super::linux_updates::cancel_preflight();
-            }
-            return;
+            super::quit::approved(self, tx);
+        } else {
+            tx.close_window();
         }
-        #[cfg(target_os = "macos")]
-        if quit {
-            crate::platform::macos::menu::quit_window_approved(self.window_id, tx);
-            return;
-        }
-        tx.close_window();
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn close_window_cancelled(&mut self, quit: bool) {
         // A hidden favourite may have come on screen to ask whether it could close.
         self.browser.reconcile_visible_selection();
         self.cancel_extension_close();
-        #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         if quit {
-            super::linux_updates::cancel_preflight();
-        }
-        #[cfg(target_os = "macos")]
-        if quit {
-            crate::platform::macos::menu::quit_cancelled();
+            super::quit::cancel();
         }
     }
 

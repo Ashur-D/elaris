@@ -2,13 +2,13 @@
 
 use elaris::engine_api::AuthenticationCredentials;
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, ScrollSpec, col, row, text};
+use elaris_ui::{El, ScrollSpec, col, text};
 use elaris_ui_kit::{Dialog, TextInput};
 
 use crate::app::AppState;
 use crate::engine::ViewCommand;
 use crate::tab::{AuthenticationDialog, TabId};
-use crate::ui::components::controls;
+use crate::ui::components::{controls, widgets};
 use crate::ui::theme::{self, Theme};
 
 pub(super) fn view(
@@ -74,20 +74,17 @@ pub(super) fn view(
                 .wrap(),
         );
     }
-    let actions = row()
-        .w_full()
-        .justify_end()
-        .gap(space::S2)
-        .child(
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
             controls::editor_cancel()
                 .on_press(move |state: &mut AppState| answer(state, id, request_id, false))
                 .build(&kit),
-        )
-        .child(
             controls::editor_submit("Sign in")
                 .on_press(move |state: &mut AppState| answer(state, id, request_id, true))
                 .build(&kit),
-        );
+        ],
+    );
     let dialog = Dialog::new(key, "Sign in");
     let dialog = match scope {
         Some(host) => dialog.scope(host),
@@ -105,11 +102,9 @@ pub(super) fn view(
                 .shrink()
                 .min_h(0.0)
                 .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_ROW_GAP)
-                .child(fields.child(username).child(password))
-                .child(actions),
+                .child(fields.child(username).child(password)),
         )
+        .child(actions)
         .build(&kit, layer);
 }
 
