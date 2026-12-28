@@ -420,3 +420,50 @@ fn dropping_a_split_row_on_an_open_picker_shows_the_whole_split() {
     assert!(browser.parked_splits.is_empty());
     assert_eq!(browser.active_tab().unwrap().id(), b);
 }
+
+#[test]
+fn a_tab_dropped_past_the_sidebar_splits_the_page_but_not_the_toolbar_workbench() {
+    use elaris_ui::{Env, Runtime};
+
+    for customize in [false, true] {
+        let mut state = AppState::new(Some("one.example"));
+        let first = state.browser.active_tab().unwrap().id();
+        let second = state.browser.open_tab("two.example").unwrap();
+        state
+            .browser
+            .move_tab_to(first, TabSection::Favourite, 0)
+            .unwrap();
+        state.activate(first);
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        runtime.frame(0.0);
+        if customize {
+            runtime.update(|state, tx| state.open_toolbar_customize(tx));
+        }
+        runtime.frame(1.0);
+
+        let [_, tile_y, _, tile_h] =
+            element_rect(&runtime, &format!("favourite-{}", first.raw())).unwrap();
+        let [page_x, ..] = runtime.state.split_rect;
+        let target = [page_x + 40.0, tile_y + tile_h / 2.0];
+        let [x, y, _, h] = element_rect(&runtime, &format!("tab-{}", second.raw())).unwrap();
+        runtime.pointer_move(x + 24.0, y + h / 2.0);
+        runtime.pointer_down(x + 24.0, y + h / 2.0);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_move(target[0], target[1]);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(
+            runtime.state.split_preview,
+            (!customize).then_some(crate::ui::viewport::DropPreview::Side(0))
+        );
+        runtime.pointer_up(target[0], target[1]);
+        runtime.frame(1.0 / 60.0);
+
+        assert_eq!(runtime.state.toolbar_customize.is_some(), customize);
+        assert_eq!(runtime.state.browser.split.is_none(), customize);
+        assert_eq!(
+            runtime.state.browser.tab(second).unwrap().section(),
+            TabSection::Regular
+        );
+    }
+}

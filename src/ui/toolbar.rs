@@ -1068,6 +1068,11 @@ pub(in crate::ui) fn track_drags(state: &AppState, window: El) -> El {
     )
 }
 
+/// Whether the [`workbench`] stands in for the page, which then takes no tab drops.
+pub(in crate::ui) fn covers_page(state: &AppState) -> bool {
+    state.toolbar_customize.is_some() && state.browser.fullscreen_tab().is_none()
+}
+
 /// The page area while customizing: every button as a tile to drag onto the toolbar, and the
 /// place to drop one to take it off. The dragged button follows the pointer in `overlays`.
 pub(in crate::ui) fn workbench(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> El {
