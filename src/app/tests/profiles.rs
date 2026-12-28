@@ -2258,6 +2258,8 @@ fn a_window_closed_while_saving_an_element_filter_still_gives_it_to_the_profile(
     let (mut state, tab, fake) = with_a_loaded_work_page(&host);
     let work = state.browser.tab(tab).unwrap().profile();
     let services = host.services(work).unwrap();
+    crate::app::shields::configure(&services);
+    let resume = services.storage().stall();
     let mut tx = elaris_ui::Tx::default();
     state.start_shields_picker(&mut tx);
     state.pick_shields_element(tab, [20., 30.]);
@@ -2280,12 +2282,23 @@ fn a_window_closed_while_saving_an_element_filter_still_gives_it_to_the_profile(
     crate::app::window_closed(&mut state, &mut tx);
 
     let shared = services.shared();
-    let config = shared
-        .settings(elaris_core::settings::Settings::default())
-        .0
-        .content_blocking;
-    assert_eq!(config.custom_filters, "work.example###ad");
+    let config = || {
+        shared
+            .settings(elaris_core::settings::Settings::default())
+            .0
+            .content_blocking
+    };
+    assert_eq!(config().custom_filters, "", "storage has not saved it yet");
+    drop(resume);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while config().custom_filters != "work.example###ad" {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the profile never got the filter"
+        );
+        std::thread::yield_now();
+    }
+    let config = config();
     while !shared
         .shields
         .policy(&config, false)

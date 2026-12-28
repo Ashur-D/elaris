@@ -25,7 +25,7 @@ use elaris_core::profiles::{ProfileInfo, ProfileLease, ProfileRegistry, ProfileS
 
 use crate::storage::{Paths, Storage, UnsavedConfig};
 pub(crate) use permission_answer::PermissionAnswer;
-pub(crate) use shared::ProfileShared;
+pub(crate) use shared::{FilterWrite, ProfileShared};
 pub(crate) use sharing::Sharing;
 
 /// How long opening a profile waits for its old storage worker to exit. The worker has finished its

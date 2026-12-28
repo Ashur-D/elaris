@@ -760,6 +760,20 @@ impl Storage {
         workers.swap_remove(index).thread
     }
 
+    /// Stalls the worker, like a slow disk, until the returned sender is used or dropped.
+    pub(crate) fn stall(&self) -> mpsc::Sender<()> {
+        struct Stall(Receiver<()>);
+        impl Drop for Stall {
+            fn drop(&mut self) {
+                let _ = self.0.recv();
+            }
+        }
+        let (resume, stalled) = mpsc::channel();
+        let command = Command::Release(Box::new(Stall(stalled)));
+        assert!(self.metrics.enqueue(&self.commands, command).is_ok());
+        resume
+    }
+
     pub(crate) fn startup_data_ready(&self) -> bool {
         self.startup_data
             .lock()

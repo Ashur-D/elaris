@@ -3,8 +3,9 @@
 //! User-authored content-blocker subscriptions and rules.
 
 use std::path::Path;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 
+use crate::profiles::FilterWrite;
 use crate::shields::Job;
 use crate::tab::TabId;
 use elaris_core::context::ProfileId;
@@ -30,9 +31,7 @@ enum Edit {
 pub(super) struct FilterSave {
     owner: ProfileId,
     edit: Edit,
-    original: String,
-    filters: String,
-    reply: Receiver<Result<(), String>>,
+    write: FilterWrite,
 }
 
 impl AppState {
@@ -275,9 +274,11 @@ impl AppState {
                     self.filter_save = Some(FilterSave {
                         owner,
                         edit,
-                        original,
-                        filters,
-                        reply,
+                        write: FilterWrite {
+                            original,
+                            filters,
+                            reply,
+                        },
                     });
                 } else {
                     self.filters_written(owner, edit, original, filters, tx);
@@ -305,7 +306,7 @@ impl AppState {
         let Some(pending) = &self.filter_save else {
             return false;
         };
-        let result = match pending.reply.try_recv() {
+        let result = match pending.write.reply.try_recv() {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("Configuration storage stopped.".into()),
             Ok(result) => result,
@@ -314,13 +315,12 @@ impl AppState {
         true
     }
 
-    /// Waits for a filter save that a closing window started. Only that window knows of it, so it
-    /// has to pass the filters on to the profile's other windows.
-    pub(super) fn finish_filter_save(&mut self, tx: &mut Tx) {
-        if let Some(pending) = &self.filter_save {
-            let result = pending.reply.recv();
-            let result = result.unwrap_or_else(|_| Err("Configuration storage stopped.".into()));
-            self.filters_saved(result, tx);
+    /// Leaves a filter save that a closing window started to its profile, which outlives it.
+    pub(super) fn hand_over_filter_save(&mut self) {
+        if let Some(pending) = self.filter_save.take() {
+            self.as_profile(pending.owner, |state| {
+                state.shared.adopt_filter_write(pending.write);
+            });
         }
     }
 
@@ -328,9 +328,9 @@ impl AppState {
         let Some(FilterSave {
             owner,
             edit,
-            original,
-            filters,
-            ..
+            write: FilterWrite {
+                original, filters, ..
+            },
         }) = self.filter_save.take()
         else {
             return;

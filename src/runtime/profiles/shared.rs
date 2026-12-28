@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use super::Sharing;
@@ -24,6 +25,13 @@ thread_local! {
         std::cell::RefCell::new(ProfileShared::detached());
 }
 
+/// A write of the custom filters that storage has yet to answer.
+pub(crate) struct FilterWrite {
+    pub(crate) original: String,
+    pub(crate) filters: String,
+    pub(crate) reply: Receiver<Result<(), String>>,
+}
+
 #[derive(Default)]
 pub(crate) struct ProfileShared {
     pub(crate) shields: crate::shields::Service,
@@ -32,6 +40,8 @@ pub(crate) struct ProfileShared {
     sharing: Arc<Sharing>,
     permissions: OnceLock<RwLock<SharedPermissions>>,
     settings_revision: AtomicU64,
+    /// Filter writes whose window closed before storage answered.
+    filter_writes: Mutex<Vec<FilterWrite>>,
     permissions_revision: AtomicU64,
     saved_download_history: Mutex<Option<String>>,
     download_history_write_pending: AtomicBool,
@@ -67,6 +77,7 @@ impl ProfileShared {
 
     /// The profile's own settings and its site decisions as they are now.
     pub(super) fn preferences(&self) -> Preferences {
+        self.apply_filter_writes();
         let settings = self.settings.get().and_then(|shared| shared.read().ok());
         let permissions = self.permissions.get().and_then(|shared| shared.read().ok());
         Preferences {
@@ -78,10 +89,12 @@ impl ProfileShared {
     /// This profile's settings as its windows see them, shared ones included, with their revision.
     pub(crate) fn settings(&self, initial: Settings) -> (Settings, u64) {
         let own = self.settings.get_or_init(|| RwLock::new(initial));
+        self.apply_filter_writes();
         self.seen(&own.read().expect("shared settings poisoned"))
     }
 
     pub(crate) fn settings_since(&self, revision: u64) -> Option<(Settings, u64)> {
+        self.apply_filter_writes();
         if self.settings_revision() == revision {
             return None;
         }
@@ -93,6 +106,52 @@ impl ProfileShared {
             .expect("shared settings poisoned");
         let (settings, current) = self.seen(&own);
         (current != revision).then_some((settings, current))
+    }
+
+    /// Takes over a filter write from a closing window. The filters count for the profile as soon
+    /// as a window reads its settings after storage saved them, which wakes every window.
+    pub(crate) fn adopt_filter_write(&self, write: FilterWrite) {
+        self.filter_writes
+            .lock()
+            .expect("filter writes poisoned")
+            .push(write);
+    }
+
+    fn apply_filter_writes(&self) {
+        let mut writes = self.filter_writes.lock().expect("filter writes poisoned");
+        if writes.is_empty() {
+            return;
+        }
+        let mut saved = Vec::new();
+        writes.retain_mut(|write| match write.reply.try_recv() {
+            Err(TryRecvError::Empty) => true,
+            Ok(Ok(())) => {
+                saved.push((
+                    std::mem::take(&mut write.original),
+                    std::mem::take(&mut write.filters),
+                ));
+                false
+            }
+            // The error can quote the filters, which name sites.
+            Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
+                elaris_core::log::error!("shields", "a closed window's filters were not saved");
+                false
+            }
+        });
+        drop(writes);
+        for (original, filters) in saved {
+            self.set_own_settings(&Settings::default(), |own| {
+                let mut next = own.clone();
+                if next.content_blocking.custom_filters == original {
+                    next.content_blocking.custom_filters = filters;
+                }
+                next
+            });
+            if let Some(config) = self.read_settings(|own| own.content_blocking.clone()) {
+                self.shields
+                    .submit(crate::shields::Job::Configure(config, false));
+            }
+        }
     }
 
     /// Both only grow, so the sum moves whenever either does.
