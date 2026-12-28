@@ -17,6 +17,7 @@ import { memory } from "./memory.mjs";
 import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
+import { source } from "./source.mjs";
 import { tracker } from "./tracker.mjs";
 import { welcome } from "./welcome.mjs";
 import { handle } from "../feedback/worker.mjs";
@@ -723,6 +724,51 @@ test("a new release switches Aris to its docs and tells staff the guide is behin
   await check(latest());
   assert.equal(told.length, 1);
   assert.match(told[0], /9\.0\.0 is out, but `guide\.md` still describes/);
+});
+
+test("in contributor channels Aris has no limits, answers at length and gets matching source", async () => {
+  const asked = [];
+  const searched = [];
+  const replies = [];
+  let answer = "Sure.";
+  const code = async query => { searched.push(query); return "## src/ui/sidebar.rs, line 1\nfn slide() {}"; };
+  const ask = luna(async input => { asked.push(input); return answer; }, undefined, { code });
+  const send = chat({ ...scope, open: new Set(["help"]) }, ask, undefined, () => 0, { usage: () => 95 });
+  const say = (content, channelId = "help") => send(message({
+    channelId, content, channel: { sendTyping: async () => {} }, react: async () => {},
+    reply: async data => { replies.push(data.content ?? data); return { id: "r" + replies.length }; },
+  }));
+  for (let i = 0; i < 20; i++) await say("aris tell me a joke");
+  assert.equal(replies.length, 20);
+  answer = "Try this:\n```css\na { color: #333; }\n```\n" + "Long explanation. ".repeat(80);
+  await say("how would you centre a div?");
+  assert.equal(replies.at(-1), answer.trim());
+  assert.match(asked.at(-1).rules, /Nobody pinged you[^]*Nothing is off topic/);
+  assert.doesNotMatch(asked.at(-1).rules, /BLOCK|350 characters/);
+  assert.match(asked.at(-1).notes, /source on main[^]*fn slide/);
+  assert.equal(asked.at(-1).timeout, 90000);
+  assert.equal(asked.at(-1).history.length, 12);
+  answer = "```js\n" + "x();\n".repeat(900);
+  await say("aris write a lot");
+  assert.ok(replies.at(-1).length <= 2000);
+  assert.match(replies.at(-1), /\n```$/);
+
+  const count = searched.length;
+  answer = "No.";
+  await say("aris tell me a joke", "support");
+  assert.match(replies.at(-1), /saving what’s left/);
+  await say("aris how do I pin a tab?", "support");
+  assert.match(asked.at(-1).rules, /BLOCK/);
+  assert.doesNotMatch(asked.at(-1).notes, /fn slide/);
+  assert.equal(searched.length, count);
+});
+
+test("source search finds the named file and the code behind a question, only from committed files", async () => {
+  const find = source({ ref: "HEAD" });
+  assert.match(await find("how does tracker.mjs wait for GitHub's hourly limit?"), /^## services\/aris\/tracker\.mjs, line \d+\n/);
+  assert.match(await find("where are tabs put to sleep"), /^## src\/browser\/sleep\.rs/m);
+  assert.doesNotMatch(await find("what is in .env DISCORD_TOKEN --help"), /^## services\/aris\/\.env/m);
+  assert.equal(await find("hm"), "");
 });
 
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {

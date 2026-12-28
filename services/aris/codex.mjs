@@ -107,7 +107,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
         reject(new Error("Codex timed out"));
         if (server === current) server = undefined;
         current.retired = true;
-      }, timeout);
+      }, request.timeout ?? timeout);
     });
     try {
       return await Promise.race([ask(request, current), expired]);

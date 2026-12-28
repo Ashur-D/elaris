@@ -4,9 +4,13 @@ import { place, readPost } from "./forum.mjs";
 import { load, pictures } from "./images.mjs";
 import { limits } from "./limits.mjs";
 import { voiceReplies } from "./voice.mjs";
+import { outsideCode } from "./words.mjs";
 
 const minute = 60_000;
 const working = { down: () => false, answered() {}, failed() {} };
+// How long Aris remembers a conversation, and how much of it, in public channels and in the open ones for contributors.
+const brief = { memory: 10 * minute, quote: 300, question: 1500, answer: 350, turns: 2, attention: 2 * minute };
+const roomy = { memory: 60 * minute, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 10 * minute };
 const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
@@ -16,7 +20,8 @@ const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split
 function shorten(text, limit) {
   if (text.length <= limit) return text;
   const start = text.slice(0, limit - 1).toWellFormed();
-  return `${start.replace(/\s+\S*$/, "").trimEnd()}…`;
+  const cut = `${start.replace(/\s+\S*$/, "").trimEnd()}…`;
+  return cut.split("```").length % 2 ? cut : `${cut}\n\`\`\``;
 }
 
 // Names come from members, so keep them from looking like another line of the chat.
@@ -28,7 +33,8 @@ function named(member, user, ownerId) {
 }
 
 export function link(text) {
-  return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
+  const linked = outsideCode(text, part => part.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)"));
+  return linked.length > 2000 ? text : linked;
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
@@ -46,9 +52,10 @@ export function chat(scope, ask, offer, now = Date.now, {
 
   // Unpinged messages only make sense next to what others just said.
   function remember(channelId, line) {
-    const lines = (rooms.get(channelId) ?? []).filter(({ time, id }) => now() - time < 10 * minute && (!id || id !== line.id));
+    const { memory, quote } = scope.open?.has(channelId) ? roomy : brief;
+    const lines = (rooms.get(channelId) ?? []).filter(({ time, id }) => now() - time < memory && (!id || id !== line.id));
     rooms.set(channelId, line.text || line.files.length ?
-      [...lines, { ...line, text: shorten(line.text, 300) }].slice(-20) : lines);
+      [...lines, { ...line, text: shorten(line.text, quote) }].slice(-20) : lines);
     return lines;
   }
 
@@ -119,6 +126,8 @@ export function chat(scope, ask, offer, now = Date.now, {
     if (joined(message)) return join(message);
     const { id, reply, direct, called, text, files, user, name, lines } = read(message);
     const inForum = place(scope, message) === "forum";
+    const open = !!scope.open?.has(message.channelId);
+    const size = open ? roomy : brief;
     const poster = inForum && message.channel.ownerId === user;
     if (message.type === MessageType.Reply && !direct && !called) return;
     if (inForum && !poster && !direct && !called) return;
@@ -136,10 +145,10 @@ export function chat(scope, ask, offer, now = Date.now, {
     const before = pending.get(user);
     if (before && !poster && !answering && !direct && !called) return;
     const asked = text || lines.findLast(line => line.user === user && line.text)?.text || "";
-    const onTopic = inForum || topics.test(asked) || files.length > 0 || answering || sessions.get(key)?.support;
+    const onTopic = open || inForum || topics.test(asked) || files.length > 0 || answering || sessions.get(key)?.support;
     // Overhearing everything would use up the account, so unpinged messages only count if they could be about Elaris.
-    const answered = lines.some(line => line.toId === user && time - line.time < 2 * minute);
-    if (!direct && !called && !poster && !topics.test(text) && !answered && !answering) return;
+    const answered = lines.some(line => line.toId === user && time - line.time < size.attention);
+    if (!direct && !called && !poster && !topics.test(text) && !(open && text.includes("?")) && !answered && !answering) return;
     if (!onTopic && limit.chattedOut(user)) return refuse(message, direct || called);
     if (!onTopic && usage() >= 80) {
       if ((direct || called) && time - (saving.get(user) ?? -Infinity) > 6 * 60 * minute) {
@@ -148,14 +157,14 @@ export function chat(scope, ask, offer, now = Date.now, {
       }
       return;
     }
-    if (limit.busy(user)) {
+    if (!open && limit.busy(user)) {
       if ((direct || called) && time - (slowed.get(user) ?? -Infinity) > 60 * minute) {
         slowed.set(user, time);
         await message.reply("I can only answer so many messages. Try again later, or use /issue for bugs and suggestions.");
       }
       return;
     }
-    limit.asked(user);
+    if (!open) limit.asked(user);
     // People often add details in several messages. The newest one gets a single answer that covers them all.
     const follows = (poster || answering) && !direct && !called;
     if ((poster || answering) && before?.follows === message.channelId) before.replaced = true;
@@ -202,21 +211,21 @@ export function chat(scope, ask, offer, now = Date.now, {
       const kept = shown === about?.files && about !== told ? [] : shown;
       const question = shorten(text || mine.findLast(line => line.text)?.text ||
         (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
-          "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), 1500);
+          "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), size.question);
       let history = sessions.get(key)?.turns ?? [];
       if (reply && message.reference?.messageId && message.reference.messageId !== sessions.get(key)?.lastId) {
         const referenced = await message.fetchReference().catch(() => null);
         if (referenced?.author.id === id && referenced.content) {
-          history = [{ role: "assistant", content: shorten(referenced.content, 350) }];
+          history = [{ role: "assistant", content: shorten(referenced.content, size.answer) }];
         }
       }
       const mode = !catchingUp && !post ? voice?.mode(question) : undefined;
-      const voiceMode = turn.direct || mode === "requested" ? mode : undefined;
+      const voiceMode = turn.direct && !open || mode === "requested" ? mode : undefined;
       let answer;
       try {
         const images = shown.length ? await load(shown, request) : [];
         answer = await ask({
-          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering,
+          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open,
           earlier: !files.length && !post,
         });
       } catch (error) {
@@ -238,7 +247,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         limit.block(user);
         return refuse(message, direct || called);
       }
-      const chatting = answer.chat || !onTopic;
+      const chatting = !open && (answer.chat || !onTopic);
       if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
       if (chatting) limit.chatted(user);
       if (answer.voice || answer.chat) answer = answer.text;
@@ -272,7 +281,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         answer = answer.text;
         if (!answer) return;
       }
-      const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
+      const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, size.answer);
       let sent;
       if (answer.report) sent = await offer(message, answer.report);
       else {
@@ -282,9 +291,9 @@ export function chat(scope, ask, offer, now = Date.now, {
       remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id,
         asked: !chatting && content.includes("?"),
       });
-      const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
-      // Every conversation starts afresh ten minutes after it began, however busy it is.
-      const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), 10 * minute).unref();
+      const turns = [...history.slice(-size.turns), { role: "user", content: question }, { role: "assistant", content }];
+      // Every conversation starts afresh a while after it began, however busy it is.
+      const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), size.memory).unref();
       sessions.set(key, { turns, lastId: sent.id, support: !chatting, expiry });
     } finally {
       clearInterval(typing);

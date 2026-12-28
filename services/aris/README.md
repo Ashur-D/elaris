@@ -125,6 +125,13 @@ The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` o
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet.
 
+## Contributor channels
+
+Set `DISCORD_OPEN_CHANNEL_IDS` to private channels, also listed in `DISCORD_CHANNEL_IDS`, where Aris should help with anything. It has no
+message or small-talk limits there, remembers an hour of conversation, writes up to 1,900 characters and can use up to 90 seconds.
+It also searches the committed source on `origin/main` for code that matches each question and sends up to 14,000 characters of it to OpenAI.
+It never reads local edits, and still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
+
 ## When Codex stops working
 
 If Aris loses its ChatGPT sign-in, uses up its Codex limit or fails three times in a row, it mentions the server owner in the review

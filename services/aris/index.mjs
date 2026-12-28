@@ -14,6 +14,7 @@ import { memory } from "./memory.mjs";
 import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
+import { source } from "./source.mjs";
 import { tracker } from "./tracker.mjs";
 import { vote, voteCommand } from "./vote.mjs";
 import { welcome } from "./welcome.mjs";
@@ -36,13 +37,15 @@ if (dailyChannel && !channels.has(dailyChannel)) {
 }
 const logChannel = process.env.DISCORD_LOG_CHANNEL_ID?.trim();
 const releaseChannel = process.env.DISCORD_RELEASE_CHANNEL_ID?.trim();
+const open = new Set((process.env.DISCORD_OPEN_CHANNEL_IDS ?? "").split(",").map(id => id.trim()).filter(Boolean));
+if (![...open].every(id => channels.has(id))) throw new Error("DISCORD_OPEN_CHANNEL_IDS must be among DISCORD_CHANNEL_IDS.");
 const forums = new Set((process.env.DISCORD_FORUM_IDS ?? "").split(",").map(id => id.trim()).filter(Boolean));
 if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Boolean)].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
-const scope = { guildId, channels, forums };
+const scope = { guildId, channels, forums, open };
 const tellStaff = async (content, ping) => {
   if (!logChannel) return;
   const channel = await client.channels.fetch(logChannel);
@@ -108,7 +111,7 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages }), onCommand.offer, Date.now, {
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: source() }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });
