@@ -693,3 +693,41 @@ fn scrolling_measures_the_hovered_element_again_without_restarting_the_picker() 
     assert_ne!(now, shown);
     assert!(!previews.is_empty() && previews.iter().all(|preview| *preview == (now, true)));
 }
+
+#[test]
+fn a_changed_number_of_similar_elements_is_confirmed_again() {
+    let (mut state, _fake, id) = page();
+    state.browser.private = true;
+    let mut tx = elaris_ui::Tx::default();
+    let path = |count: u32| {
+        format!(
+            r#"{{"path":[{{"tag":"DIV","nth":1,"classes":["promo"],"peers":[[1,{count}]],"siblings":[[1,1]]}},
+            {{"tag":"BODY","nth":1}},{{"tag":"HTML","nth":1}}]}}"#
+        )
+    };
+    let reply = |state: &mut AppState, tx: &mut elaris_ui::Tx, count| {
+        let request = state.shields_picker.as_ref().unwrap().request.unwrap();
+        let mut polled = Polled::default();
+        polled.picked_elements.push((id, request, path(count)));
+        assert!(state.poll_shields_picker(&polled, tx));
+    };
+    state.start_shields_picker(&mut tx);
+    state.pick_shields_element(id, [20., 30.]);
+    reply(&mut state, &mut tx, 3);
+    state.toggle_similar_elements();
+    assert_eq!(state.element_review().unwrap().hides(), 3);
+
+    state.recheck_element();
+    reply(&mut state, &mut tx, 40);
+    assert_eq!(state.shared.shields.private_filters(), "");
+    assert_eq!(state.element_review().unwrap().hides(), 40);
+    assert!(!state.element_pending());
+
+    state.recheck_element();
+    reply(&mut state, &mut tx, 40);
+    assert!(state.element_review().is_none());
+    assert_eq!(
+        state.shared.shields.private_filters(),
+        "news.example##div.promo"
+    );
+}

@@ -686,14 +686,29 @@ impl AppState {
         }
         let proposal = selector::propose(&host, path);
         if let Some(review) = &picker.review {
-            let same = proposal
+            let choice = proposal
                 .as_ref()
-                .and_then(|proposal| proposal.choices.first())
-                .is_some_and(|choice| match &choice.similar {
-                    Some(similar) if review.similar => similar.rule == review.rule(),
-                    _ => !review.similar && choice.rule == review.rule(),
-                });
-            if same {
+                .and_then(|proposal| proposal.choices.first());
+            // How many elements the reviewed rule hides now.
+            let count = choice.and_then(|choice| match &choice.similar {
+                Some(similar) if review.similar => {
+                    (similar.rule == review.rule()).then_some(similar.count)
+                }
+                _ => (!review.similar && choice.rule == review.rule()).then_some(1),
+            });
+            if let Some(count) = count.filter(|count| *count != review.hides()) {
+                let picker = self.shields_picker.as_mut().unwrap();
+                picker.request = None;
+                let review = picker.review.as_mut().unwrap();
+                if let Some(similar) = &mut review.choices[review.index].similar {
+                    similar.count = count;
+                }
+                self.outline_review();
+                self.toasts.show(
+                    tx,
+                    format!("This now hides {count} elements. Confirm again."),
+                );
+            } else if count.is_some() {
                 let filters = self.custom_content_blocker_filters.text.clone();
                 self.commit_custom_content_blocker_rules(filters, tx);
             } else {
