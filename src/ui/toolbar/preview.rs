@@ -37,25 +37,26 @@ impl Preview {
         })
     }
 
+    /// `area`'s row during a drag. The proposed layout is there before a drop has a place, unseen
+    /// and matching the targets, so its buttons move from where the targets show them.
     pub(super) fn show(
-        &self,
+        preview: Option<&Self>,
         state: &AppState,
         theme: &Theme,
         area: ToolbarArea,
         bar: Bar,
         targets: El,
     ) -> El {
-        let items = self.toolbar.area(area);
         let original = super::area_items(state, area, bar);
-        let frame = area_row(area, bar);
-        if self.slot.0 != area && items == original {
-            return frame.child(targets);
-        }
+        let preview = preview
+            .filter(|preview| preview.slot.0 == area || preview.toolbar.area(area) != original);
+        let items = preview.map_or(original, |preview| preview.toolbar.area(area));
+        let slot = preview.map(|preview| preview.slot);
         let motion = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);
         let spacing = customize_spacing(state, area, bar, items);
         let mut parts = Vec::new();
         for (index, &item) in items.iter().enumerate() {
-            let button = if self.slot == (area, index) {
+            let button = if slot == Some((area, index)) {
                 let slot = el()
                     .key("toolbar-drop-box")
                     .h(theme::ICON_BUTTON)
@@ -102,6 +103,11 @@ impl Preview {
                     .w(buttons_width(original.len().max(1)))
             }
         };
-        frame.child(targets.dim(0.0)).child(view)
+        let (targets, view) = if preview.is_some() {
+            (targets.dim(0.0), view)
+        } else {
+            (targets, view.dim(0.0))
+        };
+        area_row(area, bar).child(targets).child(view)
     }
 }

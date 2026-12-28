@@ -263,6 +263,40 @@ fn the_horizontal_end_takes_a_drop_during_the_first_preview_frame() {
 }
 
 #[test]
+fn the_first_preview_moves_buttons_from_where_they_were() {
+    use ToolbarItem::*;
+    let mut window = customizing_with_room(
+        Toolbar {
+            start: vec![Back, Spacer, Menu, NewTab, Spacer, Reload],
+            end: vec![Settings],
+        },
+        ToolbarArea::Start,
+        300.0,
+    );
+    let tile = center(&window, "toolbar-tile-history");
+    let target = rect(&window, "toolbar-new_tab").unwrap();
+    let to = [target[0] + 2.0, target[1] + target[3] / 2.0];
+    let drawn = |window: &Runtime<AppState>| {
+        window
+            .presented("preview-toolbar-new_tab")
+            .expect("the preview draws New Tab")
+            .0[0]
+    };
+    begin_drag(&mut window, tile, to);
+    window.frame(0.016);
+    assert!(rect(&window, "toolbar-drop-box").is_some());
+    let first = drawn(&window);
+    settle(&mut window);
+    let landed = drawn(&window);
+    assert_eq!(landed, target[0] + 16.0);
+    assert!(
+        (target[0]..target[0] + 8.0).contains(&first),
+        "New Tab starts from {}, not {first}",
+        target[0]
+    );
+}
+
+#[test]
 fn releasing_a_reordered_button_keeps_the_preview_positions() {
     let mut state = AppState::new(Some("one.example"));
     state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);

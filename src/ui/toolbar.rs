@@ -240,9 +240,17 @@ pub(in crate::ui) fn area_with_glass(
         .key("toolbar-targets")
         .instant_changes();
     let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
-    let frame = match &customizing.preview {
-        Some(preview) => preview.show(state, theme, area, bar, targets),
-        None => area_row(area, bar).child(targets),
+    let frame = if dragging.is_some() {
+        Preview::show(
+            customizing.preview.as_ref(),
+            state,
+            theme,
+            area,
+            bar,
+            targets,
+        )
+    } else {
+        area_row(area, bar).child(targets)
     };
     Some(frame.frame_motion(elaris_ui::Anim::INSTANT))
 }
