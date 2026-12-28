@@ -116,11 +116,8 @@ fn escape_and_navigation_discard_late_results() {
 }
 
 #[test]
-fn private_or_uncommitted_pages_cannot_arm_the_picker() {
+fn uncommitted_pages_cannot_arm_the_picker() {
     let (mut state, _fake, id) = page();
-    state.browser.private = true;
-    assert!(!state.can_start_shields_picker());
-    state.browser.private = false;
     let tab = state.browser.tab_mut(id).unwrap();
     tab.update(TabUpdate::Navigation("https://other.example".into()));
     assert!(!state.can_start_shields_picker());
@@ -287,16 +284,12 @@ fn rejected_write_does_not_publish_the_rule_or_offer_undo() {
 }
 
 #[test]
-fn shortcut_respects_site_policy_private_windows_and_docked_tools() {
+fn shortcut_respects_site_policy_and_docked_tools() {
     let (mut state, _fake, id) = page();
     let mut tx = elaris_ui::Tx::default();
     let toggle = |state: &mut AppState, tx: &mut elaris_ui::Tx| {
         crate::shortcuts::dispatch(state, crate::shortcuts::Shortcut::ZapElement, tx);
     };
-    state.browser.private = true;
-    toggle(&mut state, &mut tx);
-    assert!(state.shields_picker.is_none());
-    state.browser.private = false;
     state.settings.content_blocking.enabled = false;
     toggle(&mut state, &mut tx);
     assert!(state.shields_picker.is_none());
@@ -527,4 +520,51 @@ fn the_picker_keeps_hiding_elements_until_escape_and_undoes_the_last() {
     ui.key(Key::Escape.into());
     ui.frame(0.1);
     assert!(ui.state.shields_picker.is_none());
+}
+
+#[test]
+fn private_windows_hide_elements_only_until_they_close() {
+    let (mut state, _fake, id) = page();
+    state.browser.private = true;
+    state.settings.content_blocking.custom_filters = "news.example###saved".into();
+    let mut tx = elaris_ui::Tx::default();
+    let rules = |state: &AppState, private| {
+        let config = &state.settings.content_blocking;
+        let policy = state.shared.shields.policy(config, private);
+        policy.rules.to_str().unwrap().to_owned()
+    };
+    let hide = |state: &mut AppState, tx: &mut elaris_ui::Tx| {
+        state.start_shields_picker(tx);
+        state.review_elements(proposal(&["news.example###ad"]), false);
+        let draft = state.custom_content_blocker_filters.text.clone();
+        state.commit_custom_content_blocker_rules(draft, tx);
+        assert!(state.picking_element(id) && state.element_review().is_none());
+        assert!(rules(state, true).ends_with("news.example###ad\n"));
+        state.dismiss_element_picker(tx);
+    };
+
+    hide(&mut state, &mut tx);
+    assert!(state.filter_save.is_none());
+    assert_eq!(rules(&state, false), "");
+    assert_eq!(
+        state.settings.content_blocking.custom_filters,
+        "news.example###saved"
+    );
+    let undo = state.toasts.shown.last().unwrap().id;
+    crate::toast::Toasts::run_action(&mut state, undo, &mut tx);
+    assert_eq!(rules(&state, true), "");
+
+    hide(&mut state, &mut tx);
+    assert!(state.site_shields().unwrap().hidden);
+    state.apply_shields(crate::shields::Action::Restore, &mut tx);
+    let review = state.element_review().unwrap();
+    assert!(review.choices.len() == 1 && review.rule() == "news.example###ad");
+    let draft = state.custom_content_blocker_filters.text.clone();
+    state.commit_custom_content_blocker_rules(draft, &mut tx);
+    assert_eq!(rules(&state, true), "");
+    assert!(!state.site_shields().unwrap().hidden);
+
+    hide(&mut state, &mut tx);
+    state.shared.shields.clear_private();
+    assert_eq!(rules(&state, true), "");
 }

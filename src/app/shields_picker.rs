@@ -114,8 +114,7 @@ fn host(tab: &Tab) -> Option<String> {
 impl AppState {
     fn picker_target(&self) -> Option<&Tab> {
         self.browser.active_tab().filter(|tab| {
-            !self.browser.private
-                && !self.is_mini()
+            !self.is_mini()
                 && self.browser.engine_ready()
                 && self.browser.input_page() == Some(tab.id())
                 && (self.content_blocking_dialog.is_none() || self.element_review().is_some())
@@ -143,9 +142,7 @@ impl AppState {
         if self.dismiss_element_picker(tx) {
             return;
         }
-        let message = if self.browser.private {
-            "Hide elements in a regular window"
-        } else if self.filter_save.is_some() {
+        let message = if self.filter_save.is_some() {
             "Saving custom filters…"
         } else if self
             .browser
@@ -404,20 +401,26 @@ impl AppState {
         })
     }
 
+    /// The filters the picker edits for the active page. Those of private windows are never saved.
+    pub(super) fn page_filters(&self) -> String {
+        if self.browser.private {
+            return self.shared.shields.private_filters();
+        }
+        let settings = self.site_preferences().0;
+        settings.content_blocking.custom_filters.clone()
+    }
+
     pub(super) fn restore_shields_elements(&mut self, host: &str, tx: &mut Tx) {
         if !self.can_start_shields_picker() {
             return;
         }
-        let choices: Vec<_> = Self::hidden_elements(
-            &self.site_preferences().0.content_blocking.custom_filters,
-            host,
-        )
-        .rev()
-        .map(|rule| Choice {
-            rule: rule.to_owned(),
-            similar: None,
-        })
-        .collect();
+        let choices: Vec<_> = Self::hidden_elements(&self.page_filters(), host)
+            .rev()
+            .map(|rule| Choice {
+                rule: rule.to_owned(),
+                similar: None,
+            })
+            .collect();
         if !choices.is_empty() {
             self.start_shields_picker(tx);
             if let Some(picker) = &self.shields_picker
@@ -431,12 +434,7 @@ impl AppState {
     }
 
     fn review_elements(&mut self, proposal: Proposal, restoring: bool) {
-        let original = self
-            .site_preferences()
-            .0
-            .content_blocking
-            .custom_filters
-            .clone();
+        let original = self.page_filters();
         let Some(picker) = &mut self.shields_picker else {
             return;
         };
@@ -575,7 +573,7 @@ impl AppState {
         }
         let picker = self.shields_picker.as_ref().unwrap();
         if let Some(review) = &picker.review
-            && review.original != self.site_preferences().0.content_blocking.custom_filters
+            && review.original != self.page_filters()
         {
             if review.restoring {
                 self.cancel_shields_picker();

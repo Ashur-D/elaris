@@ -241,14 +241,21 @@ impl AppState {
         filters: String,
         tx: &mut Tx,
     ) {
-        let result = if self.browser.private || self.filter_save.is_some() {
+        let private = self.browser.private;
+        let result = if self.filter_save.is_some() || private && edit == Edit::Editor {
             Err("Custom filters cannot be changed right now.".into())
+        } else if private {
+            self.shared
+                .shields
+                .replace_private_filters(&original, &filters)
+                .map(|()| None)
         } else if self.settings_of(owner).content_blocking.custom_filters != original {
             Err("Filters changed. Review the current rules before trying again.".into())
         } else {
             self.profile_storage(owner)
                 .ok_or_else(|| "Configuration storage is unavailable.".to_owned())
                 .and_then(|storage| storage.replace_filters(original.clone(), filters.clone()))
+                .map(Some)
         };
         match edit {
             Edit::Hide(_) => self.resume_shields_picker(tx),
@@ -263,13 +270,17 @@ impl AppState {
                     Edit::Hide(id) | Edit::Restore(id) => Some((id, None)),
                     _ => None,
                 };
-                self.filter_save = Some(FilterSave {
-                    owner,
-                    edit,
-                    original,
-                    filters,
-                    reply,
-                });
+                if let Some(reply) = reply {
+                    self.filter_save = Some(FilterSave {
+                        owner,
+                        edit,
+                        original,
+                        filters,
+                        reply,
+                    });
+                } else {
+                    self.filters_written(owner, edit, original, filters, tx);
+                }
             }
             Err(error) => self.filter_write_error(edit, error, tx),
         }
@@ -327,6 +338,19 @@ impl AppState {
             return true;
         }
         self.filters_changed_in(owner);
+        self.filters_written(owner, edit, original, filters, tx);
+        true
+    }
+
+    /// Reports a finished filter change, with an undo for the ones the element picker makes.
+    fn filters_written(
+        &mut self,
+        owner: ProfileId,
+        edit: Edit,
+        original: String,
+        filters: String,
+        tx: &mut Tx,
+    ) {
         let message = match edit {
             Edit::Editor => {
                 if owner == self.window_profile()
@@ -339,11 +363,11 @@ impl AppState {
                     }
                 }
                 self.toasts.show(tx, "Custom filters saved");
-                return true;
+                return;
             }
             Edit::Undo => {
                 self.toasts.show(tx, "Filter change undone");
-                return true;
+                return;
             }
             Edit::Hide(_) => "Element hidden",
             Edit::Restore(_) => "Element filter removed",
@@ -358,7 +382,6 @@ impl AppState {
         if let Some((_, id)) = &mut self.filter_undo {
             *id = Some(toast);
         }
-        true
     }
 
     /// Applies the saved filters of `profile` to its pages here.

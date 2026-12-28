@@ -242,6 +242,8 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
         .child(
             text(if restoring {
                 selector.to_owned()
+            } else if state.browser.private {
+                "Until you close your private windows".to_owned()
             } else {
                 "Applies to this site and its subdomains".to_owned()
             })

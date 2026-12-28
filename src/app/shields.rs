@@ -152,9 +152,8 @@ impl AppState {
                 .map(|s| s.log.iter().rev().cloned().collect())
                 .unwrap_or_default(),
             picker: config.enabled && !paused && !excluded && self.can_start_shields_picker(),
-            hidden: !private
-                && self.can_start_shields_picker()
-                && Self::hidden_elements(&config.custom_filters, &host)
+            hidden: self.can_start_shields_picker()
+                && Self::hidden_elements(&self.page_filters(), &host)
                     .next()
                     .is_some(),
         })

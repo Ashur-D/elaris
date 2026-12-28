@@ -145,8 +145,8 @@ fn actions(private: bool, hidden: bool) -> impl Iterator<Item = Action> {
     ]
     .into_iter()
     .filter(move |a| match a {
-        Action::Restore => !private && hidden,
-        Action::ToggleLog | Action::Pick => !private,
+        Action::Restore => hidden,
+        Action::ToggleLog => !private,
         _ => true,
     })
 }

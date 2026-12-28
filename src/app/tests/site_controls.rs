@@ -313,6 +313,7 @@ fn shields_only_shows_available_counts_and_keeps_logs_out_of_private_windows() {
     });
     check(&mut panel, "0 requests blocked");
     assert!(panel.presented("site-shields-pause").is_some());
+    assert!(panel.presented("site-shields-pick").is_some());
     for key in [
         "site-shields-site",
         "site-shields-log",
