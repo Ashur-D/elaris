@@ -17,11 +17,14 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
         let (mut stream, _) = listener.accept().unwrap();
         let mut lines = BufReader::new(&stream).lines();
         while matches!(lines.next(), Some(Ok(line)) if !line.is_empty()) {}
-        let page = r#"<!doctype html><base href="/edition/"><article>
+        // Discarded anchors alone would exhaust the 1 MiB projection budget.
+        let hidden = format!(r#"<a href="{}">privateLink</a>"#, "x".repeat(4096)).repeat(256);
+        let page = format!(
+            r#"<!doctype html><base href="/edition/"><article>
           <h1>Lake survey</h1><p>Follow the <a href="map" onclick="privateHandler()">map</a>.</p>
           <img alt="Gravel beach" width="32" height="32" src="data:,">
           <p style="display:none">privateDisplay</p><p style="visibility:hidden">privateVisibility</p>
-          <div style="visibility:hidden">privateParent<span>privateChild</span>
+          <div style="visibility:hidden">privateParent<span>privateChild</span>{hidden}
             <article style="visibility:visible">Visible story</article>
             <img alt="privateImage" width="32" height="32" src="data:,">
           </div>
@@ -32,7 +35,8 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
           <p hidden>privateHidden</p><aside>privateSidebar</aside>
           <input value="privateInput"><textarea>privateField</textarea>
           <iframe srcdoc="<p>privateFrame</p>"></iframe>
-          <script type="application/json">"privateScript"</script></article>"#;
+          <script type="application/json">"privateScript"</script></article>"#
+        );
         write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
@@ -70,6 +74,10 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
             break snapshot.expect("page answered").0;
         }
     };
+    assert!(
+        !snapshot.is_empty(),
+        "hidden hrefs exhausted the projection budget"
+    );
     let json: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
     assert_eq!(json["base"], format!("{origin}/edition/"));
     for expected in ["Lake survey", "Gravel beach", r#""href":"map""#] {
