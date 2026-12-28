@@ -314,6 +314,42 @@ fn input_that_can_change_the_chrome_still_rebuilds_it() {
 }
 
 #[test]
+fn switching_tabs_under_the_pointer_needs_no_follow_up_view() {
+    let mut state = AppState::new(Some("one.example"));
+    let second = state.browser.open_tab("two.example").unwrap();
+    let (mut window, _fake) = window(state);
+    window.poll = Some(crate::app::poll);
+    window.check_live_only(false);
+    settle(&mut window);
+
+    let key = KeyEvent {
+        key: Key::Command('2'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    };
+    window.key(key.clone());
+    window.key_up(key);
+    window.frame(0.016);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
+    assert_eq!(builds(&mut window, 0.016), 0);
+}
+
+#[test]
+fn crossing_the_page_edge_without_hover_ui_skips_the_view_but_sends_leave() {
+    let (mut window, fake) = page_window();
+    window.check_live_only(false);
+    window.pointer_leave();
+    assert_eq!(builds(&mut window, 0.016), 0);
+    assert!(fake.commands.try_iter().any(|command| matches!(
+        command, Command::View(_, ViewCommand::Mouse(event)) if event.kind == MouseKind::Leave
+    )));
+    window.pointer_move(AT.0, AT.1);
+    assert_eq!(builds(&mut window, 0.016), 0);
+}
+
+#[test]
 fn the_link_address_goes_when_the_pointer_leaves_the_page() {
     let (mut window, _fake) = page_window();
     window.check_live_only(false);
