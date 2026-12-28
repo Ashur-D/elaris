@@ -209,6 +209,7 @@ fn append_entries(entries: &[Entry], menu: &mut PopupMenu, picks: &mut Vec<Optio
     let mut after_row = false;
     for entry in entries {
         let row = match entry {
+            Entry::Control(..) => continue,
             Entry::Item(item) => {
                 let row = item.popup_item(picks.len().to_string());
                 picks.push(item.selection());

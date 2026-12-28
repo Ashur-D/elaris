@@ -62,6 +62,10 @@ impl Theme {
                 focus: hover,
             };
         }
+        self.context_menu_style()
+    }
+
+    pub(crate) fn context_menu_style(&self) -> MenuStyle<'_> {
         let inset = 6.0;
         let panel = if self.dark {
             self.overlay_panel.mix(Color::WHITE, 0.032)
@@ -75,7 +79,7 @@ impl Theme {
         };
         MenuStyle {
             theme: self,
-            context,
+            context: true,
             radius: 15.0,
             inset,
             row_height: 26.0,
