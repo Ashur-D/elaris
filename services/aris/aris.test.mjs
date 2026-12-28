@@ -264,6 +264,39 @@ test("a thumbs down or an unanswered question reaches the private channel once",
   assert.match(posts[2].content, /Couldn’t answer[^]*> How do I import bookmarks\?$/);
 });
 
+test("telling Aris an answer was wrong logs the complaint with that answer, and anyone can follow up on its picture", async () => {
+  const posts = [];
+  const replies = [];
+  const answer = {
+    author: bot, content: "Themes were removed.", reference: { messageId: "q" },
+    fetchReference: async () => ({ content: "where are themes?" }),
+  };
+  const fetched = [];
+  const channel = { sendTyping: async () => {}, messages: { fetch: async id => { fetched.push(id); return answer; } } };
+  const said = { channel, url: "link", reply: async ({ content }) => { replies.push(content); return { id: `r${replies.length}` }; } };
+  let next = "Themes were removed.";
+  const asked = [];
+  const { bad } = review(scope, async data => { posts.push(data.content); });
+  const request = async () => new Response("pixels", { headers: { "content-type": "image/webp" } });
+  const send = chat(scope, luna(async input => { asked.push(input); return next; }), undefined, () => 0, { bad, request });
+  const picture = { contentType: "image/png", width: 1, height: 1, proxyURL: "https://media.discordapp.net/a.png" };
+  await send(message({ ...said, content: "where are themes?", attachments: new Map([["a", picture]]) }));
+  next = "BAD UNSURE Sorry, they're in Settings → Appearance.";
+  await send(message({ ...said, author: { id: "other" }, content: "aris that's wrong" }));
+  assert.equal(asked[1].images.length, 1);
+  next = "BAD";
+  await send(message({
+    ...said, type: MessageType.Reply, mentions: { repliedUser: bot }, reference: { messageId: "older" },
+    fetchReference: async () => answer, content: "bad answer",
+  }));
+  await new Promise(setImmediate);
+  assert.deepEqual(fetched, ["r1", "older"]);
+  assert.equal(replies[1], "Sorry, they're in Settings → Appearance.");
+  assert.match(replies[2], /flagged it for Theo/);
+  assert.match(posts[0], /Told it was wrong[^]*> aris that's wrong[^]*> where are themes\?[^]*> Themes were removed\./);
+  assert.match(posts[1], /> bad answer/);
+});
+
 test("Aris can react instead of replying, but only now and then when nobody asked", async () => {
   let time = 0;
   const reactions = [];

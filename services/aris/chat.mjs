@@ -13,7 +13,7 @@ export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
 
-export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, request } = {}) {
+export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, bad = async () => {}, request } = {}) {
   const sessions = new Map();
   const pending = new Map();
   const rooms = new Map();
@@ -24,10 +24,10 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
   let count = 0;
 
   // Unpinged messages only make sense next to what others just said.
-  function remember(channelId, author, text, files = []) {
+  function remember(channelId, author, text, files = [], id) {
     const time = now();
     const lines = (rooms.get(channelId) ?? []).filter(line => time - line.time < 10 * minute);
-    const line = { time, author, text: shorten(text, 300), files };
+    const line = { time, author, text: shorten(text, 300), files, id };
     rooms.set(channelId, text || files.length ? [...lines, line].slice(-12) : lines);
     return lines;
   }
@@ -79,7 +79,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     if (turn.direct) type();
     try {
       let shown = files;
-      let recent = lines.map(line => `${line.author}: ${line.text}${line.files?.length ? " [picture]" : ""}`).join("\n");
+      let recent = lines.map(line => `${line.author}: ${line.text}${line.files.length && line.author !== "Aris" ? " [picture]" : ""}`).join("\n");
       if (message.type === MessageType.Reply && !reply) {
         const original = await message.fetchReference().catch(() => null);
         if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1000)}`;
@@ -87,7 +87,10 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       }
       // A bare ping, or a question about a picture, is about whatever they sent just before it.
       const mine = lines.filter(line => line.author === name && time - line.time < 3 * minute);
+      const last = lines.findLast(line => line.author === "Aris");
       if (turn.direct && !shown.length) shown = mine.findLast(line => line.files.length)?.files ?? [];
+      // Anyone can follow up on the picture Aris just talked about.
+      if (!shown.length && last && time - last.time < 3 * minute) shown = last.files;
       const question = shorten(text || mine.findLast(line => line.text)?.text ||
         (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
           "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), 1500);
@@ -115,6 +118,11 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
         await message.react(answer.react);
         return;
       }
+      if (answer.bad) {
+        bad(message, reply ? message.reference?.messageId : last?.id)
+          .catch(error => console.warn(`Couldn't log a correction. ${error.message}`));
+        answer = answer.text || "Sorry about that. I’ve flagged it for Theo.";
+      }
       if (answer.unsure) {
         unsure(message, shown.length ? `${question} [picture]` : question, answer.text)
           .catch(error => console.warn(`Couldn't log a question. ${error.message}`));
@@ -124,7 +132,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
       const sent = answer.report ? await offer(message, answer.report) :
         await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
-      remember(message.channelId, "Aris", content);
+      remember(message.channelId, "Aris", content, shown, sent.id);
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();

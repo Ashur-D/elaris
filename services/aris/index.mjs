@@ -69,7 +69,7 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search), onCommand.offer, Date.now, { unsure: answers.unsure });
+const onMessage = chat(scope, luna(run, github.search), onCommand.offer, Date.now, answers);
 
 client.on(Events.Error, () => console.error("Discord connection error."));
 client.once(Events.ClientReady, async ready => {

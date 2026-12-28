@@ -56,8 +56,8 @@ Update both after a release, then restart Aris.
 ## Review answers
 
 Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel** and **Send Messages**.
-Aris posts the question and its answer there when someone reacts 👎 to a reply, and when it can't answer
-an Elaris question. Use these to improve `guide.md`. Everyone in that channel can read quotes from every channel Aris uses.
+Aris posts the question and its answer there when someone reacts 👎 to a reply or tells it an answer
+was wrong, and when it can't answer an Elaris question. Use these to improve `guide.md`. Everyone in that channel can read quotes from every channel Aris uses.
 
 ## Run
 
