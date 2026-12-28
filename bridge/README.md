@@ -168,8 +168,9 @@ results. Reader View yields to DevTools and the Shields picker.
 
 Elaris draws native text without running page code, loading markup, fetching
 resources or saving a copy. The original page stays loaded behind the reader
-and can still update. HTTP(S) links without credentials use normal navigation.
-PDFs use the separate PDF viewer.
+and can still update. A primary click or keyboard activation follows HTTP(S)
+links without credentials in the current tab. Reader ignores middle clicks on
+links. PDFs use the separate PDF viewer.
 
 With the Rust boundary environment below, run
 `cargo test --locked --features ladybird-bridge --test ladybird_reader` for the

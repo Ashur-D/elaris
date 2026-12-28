@@ -640,3 +640,69 @@ fn reader_owns_page_keys_and_size_until_escape() {
     )));
     assert_eq!(ui.state.browser.input_page(), Some(id));
 }
+
+fn reader_window() -> Runtime<AppState> {
+    use crate::browser::reader::{Article, Block, Link, Reader};
+    let (mut ui, _fake) = page_window();
+    ui.update(|state, _| {
+        let id = state.browser.active_tab().unwrap().id();
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.reader = Reader::Open(Box::new(Article {
+            request: 7,
+            blocks: vec![
+                Block {
+                    text: "Read the next chapter".into(),
+                    links: vec![Link {
+                        range: 0.."Read the next chapter".len(),
+                        url: "https://example.com/next".into(),
+                    }],
+                    ..Default::default()
+                },
+                Block {
+                    text: "A river bends across the floodplain and runs out to the sea.".into(),
+                    ..Default::default()
+                },
+            ],
+            size: 19,
+            dark: None,
+        }));
+    });
+    settle(&mut ui);
+    ui
+}
+
+#[test]
+fn reader_middle_click_keeps_the_live_page_and_primary_click_follows_the_link() {
+    let mut ui = reader_window();
+    let [x, y, _, _] = ui.presented("reader-7-block-0").unwrap().0;
+    let (x, y) = (x + 20.0, y + 14.0);
+    let tab = ui.state.browser.active_tab().unwrap();
+    let (id, original) = (tab.id(), tab.url.clone());
+    ui.button_down(x, y, elaris_ui::PointerButton::Middle);
+    ui.button_up(x, y, elaris_ui::PointerButton::Middle);
+    settle(&mut ui);
+    let tab = ui.state.browser.tab(id).unwrap();
+    assert_eq!(tab.url, original);
+    assert!(tab.reading());
+    ui.pointer_down(x, y);
+    ui.pointer_up(x, y);
+    settle(&mut ui);
+    let tab = ui.state.browser.tab(id).unwrap();
+    assert_eq!(tab.url, "https://example.com/next");
+    assert!(!tab.reading());
+}
+
+#[test]
+fn reader_link_still_opens_from_the_keyboard() {
+    let mut ui = reader_window();
+    ui.update(|_, tx| tx.focus("reader-7-theme", false));
+    settle(&mut ui);
+    press(&mut ui, Key::Tab);
+    settle(&mut ui);
+    press(&mut ui, Key::Enter);
+    settle(&mut ui);
+    assert_eq!(
+        ui.state.browser.active_tab().unwrap().url,
+        "https://example.com/next"
+    );
+}

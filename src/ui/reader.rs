@@ -82,7 +82,9 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
             paragraph(block, size, &theme).key(format!("reader-{request}-block-{index}"));
         if !block.links.is_empty() {
             line = line.on_link(move |state: &mut AppState, url, tx| {
-                if select_article(state, id, request).is_none() {
+                if tx.button() == elaris_ui::PointerButton::Middle
+                    || select_article(state, id, request).is_none()
+                {
                     return;
                 }
                 if let Err(error) = state.browser.navigate(id, url) {
