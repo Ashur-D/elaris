@@ -44,4 +44,4 @@ button:hover { border-color: var(--muted); }
 </section>
 <button type="button" id="%action_id%" data-url="%failed_url%" onclick="%action_handler%" autofocus><span class="network">Try Again</span><span class="certificate">Go Back</span></button>
 </main></body></html>)HTML"_string);
-}
+} // namespace Web
