@@ -412,8 +412,8 @@ fn shown(state: &AppState, area: ToolbarArea, bar: Bar, pins: usize) -> Vec<(usi
     shown
 }
 
-/// Whether `area` shows anything but spacers in the vertical layout.
-pub(in crate::ui) fn has_buttons(state: &AppState, area: ToolbarArea) -> bool {
+/// Whether `area` keeps its row in the vertical layout: a spacer alone holds the row open.
+pub(in crate::ui) fn holds_row(state: &AppState, area: ToolbarArea) -> bool {
     visible_items(
         state,
         area,
@@ -421,7 +421,8 @@ pub(in crate::ui) fn has_buttons(state: &AppState, area: ToolbarArea) -> bool {
         Bar::Vertical,
         pin_count(state),
     )
-    .any(|(_, item)| item != ToolbarItem::Spacer)
+    .next()
+    .is_some()
 }
 
 /// The width of `count` buttons side by side.

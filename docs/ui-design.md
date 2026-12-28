@@ -387,6 +387,9 @@ choices, `<select>` lists, the Downloads popover and the Settings dropdowns (`Dr
 category list is. Each highlight is concentric with the panel, so `MENU_ITEM_RADIUS` is
 `MENU_RADIUS - MENU_INSET`. Opening reveals the panel, and rows fade and move in from the edge
 nearest the trigger, using `OVERLAY_ROW_STAGGER` up to `OVERLAY_ROW_MAX_DELAY`.
+A row shows a shortcut only when pressing it runs the row's command on the row's target. Shortcuts
+mostly act on the active tab, so the menu of another tab, or of a folder, leaves them out
+(`MenuItem::shortcut_if`).
 Point-anchored context menus choose
 the side that fits, or the side with more room when the menu must scroll. Reduced motion removes
 the movement and stagger.
@@ -394,7 +397,8 @@ the movement and stagger.
 On macOS the tab, bookmarks bar, web page and internal page context menus are the system's own
 `NSMenu`, through Elaris UI's `Tx::popup_menu`. A menu opts in with `.native()` and keeps one builder: the
 rows become native items, the page header's Back, Forward and Reload become rows, group labels
-become disabled rows, and icons and shortcut hints are left out. Dismissing it runs `on_close`.
+become disabled rows, icons with an SF Symbol keep one, and shortcuts become key equivalents.
+Dismissing it runs `on_close`.
 Tests and the `linux-ui` preview keep the in-window panel described here, as do Linux and the
 other menus, popovers and dropdowns.
 

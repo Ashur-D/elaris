@@ -362,8 +362,8 @@ share the room left over. Two spacers put the buttons between them in the center
 by side merge into one. A row takes buttons and spacers while it has room for them, and the sidebar
 is never narrower than its rows need.
 
-On Linux, a `start` row with no buttons gives its space to the sidebar's content. On macOS the row
-stays, since it holds the window controls.
+On Linux, an empty `start` row gives its space to the sidebar's content. Add a `spacer` to keep the
+row without any buttons. On macOS the row always stays, since it holds the window controls.
 
 An area left out of the file keeps its default buttons, except those the other area lists. A button
 listed in both areas stays in `start`.
