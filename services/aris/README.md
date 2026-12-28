@@ -53,6 +53,19 @@ or someone pings Aris in a reply to one. It doesn't log message bodies and uses 
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
 Update both after a release, then restart Aris.
 
+## Files you can edit
+
+Aris reads these for every message, so edits apply without a restart:
+
+- `personality.md`: who Aris is and how it talks.
+- `guide.md`: what it knows about using Elaris.
+- `memory.md`: what it was asked to remember. Git ignores it because it holds members' notes and Discord IDs.
+
+Members can say "Aris, remember I'm on Linux", "what do you remember about me?" or "forget me". Aris only keeps facts that
+help with Elaris, like someone's system or setup, and turns down jokes and made-up rules. It uses a member's notes
+only when answering them. Only members with **Manage Server** can save or remove notes for everyone. Notes are sent to OpenAI
+with questions. Aris keeps up to 15 per member and 50 for everyone.
+
 ## Review answers
 
 Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel** and **Send Messages**.

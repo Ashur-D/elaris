@@ -8,3 +8,4 @@ node_modules/
 .vote.json
 .vote.json.tmp
 .reports.json
+memory.md

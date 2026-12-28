@@ -1,4 +1,4 @@
-import { MessageFlags, MessageType } from "discord.js";
+import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { load, pictures } from "./images.mjs";
 
 const minute = 60_000;
@@ -13,7 +13,7 @@ export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
 
-export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, bad = async () => {}, request } = {}) {
+export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, bad = async () => {}, notes, request } = {}) {
   const sessions = new Map();
   const pending = new Map();
   const rooms = new Map();
@@ -104,7 +104,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       let answer;
       try {
         const images = shown.length ? await load(shown, request) : [];
-        answer = await ask({ direct, named, recent, history, question, images });
+        answer = await ask({ direct, named, recent, history, question, images, remembered: notes?.recall(user) });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
@@ -117,6 +117,11 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
         reacted.set(message.channelId, time);
         await message.react(answer.react);
         return;
+      }
+      if (answer.remember || answer.forget) {
+        if (!notes) return;
+        const staff = message.member?.permissions.has(PermissionFlagsBits.ManageGuild) ?? false;
+        answer = answer.remember ? notes.remember(user, staff, answer.remember) : notes.forget(user, staff, answer.forget);
       }
       if (answer.bad) {
         bad(message, reply ? message.reference?.messageId : last?.id)

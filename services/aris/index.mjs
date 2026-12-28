@@ -5,6 +5,7 @@ import { codex } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
+import { memory } from "./memory.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
@@ -69,7 +70,9 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search), onCommand.offer, Date.now, answers);
+const onMessage = chat(scope, luna(run, github.search), onCommand.offer, Date.now, {
+  ...answers, notes: memory(new URL("memory.md", import.meta.url)),
+});
 
 client.on(Events.Error, () => console.error("Discord connection error."));
 client.once(Events.ClientReady, async ready => {
