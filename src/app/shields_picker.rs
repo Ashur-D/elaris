@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use elaris_core::context::ProfileId;
 use elaris_core::permissions::PermissionStore;
+use elaris_core::settings::Settings;
 use elaris_ui::{Key, KeyEvent, Tx};
 
 use super::AppState;
@@ -475,6 +476,22 @@ impl AppState {
         settings.content_blocking.custom_filters.clone()
     }
 
+    /// Whether [`Self::page_filters`] is `text`, without copying the filters.
+    fn page_filters_are(&self, text: &str) -> bool {
+        if self.browser.private {
+            return self.shared.shields.private_filters_are(text);
+        }
+        let same = |settings: &Settings| settings.content_blocking.custom_filters == text;
+        match self.page_owner() {
+            Ok(None) => same(&self.settings),
+            Ok(Some(owner)) => owner
+                .shared()
+                .read_settings(same)
+                .unwrap_or_else(|| self.page_filters() == text),
+            Err(()) => text.is_empty(),
+        }
+    }
+
     pub(super) fn restore_shields_elements(&mut self, host: &str, tx: &mut Tx) {
         if !self.can_start_shields_picker() {
             return;
@@ -654,7 +671,7 @@ impl AppState {
         }
         let picker = self.shields_picker.as_ref().unwrap();
         if let Some(review) = &picker.review
-            && review.original != self.page_filters()
+            && !self.page_filters_are(&review.original)
         {
             if review.restoring {
                 self.cancel_shields_picker();

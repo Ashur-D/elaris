@@ -164,6 +164,10 @@ impl Service {
         self.state.lock().unwrap().private.text.clone()
     }
 
+    pub fn private_filters_are(&self, text: &str) -> bool {
+        self.state.lock().unwrap().private.text == text
+    }
+
     /// Replaces the filters of private windows if they are still `original`.
     pub fn replace_private_filters(&self, original: &str, filters: &str) -> Result<(), String> {
         let rules = elaris_core::shields::prepare_rules(filters)?.rules;
