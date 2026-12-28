@@ -610,17 +610,17 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
             );
             assert!(theme.menu_press().a > theme.menu_hover().a);
             let frosted = paint(theme.menu_glass(theme.overlay_panel), worst_backdrop);
+            let tick = theme.menu_accent_ink();
             for surface in [theme.overlay_panel, frosted] {
-                assert!(
-                    contrast(theme.text, surface) >= 4.5,
-                    "menu text (dark={dark}, accent={accent:?})"
-                );
-                assert!(
-                    contrast(theme.menu_accent_ink(), surface) >= 3.0,
-                    "menu tick (dark={dark}, accent={accent:?})"
-                );
-                for state in [theme.menu_hover(), theme.menu_press()] {
-                    let bg = paint(state, surface);
+                let focused = paint(theme.menu_hover(), surface);
+                let backgrounds = [
+                    surface,
+                    focused,
+                    paint(theme.menu_press(), surface),
+                    paint(theme.menu_hover(), focused),
+                    paint(theme.menu_press(), focused),
+                ];
+                for bg in backgrounds {
                     assert!(
                         contrast(theme.text, bg) >= 4.5,
                         "menu row text (dark={dark}, accent={accent:?})"
@@ -628,6 +628,10 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
                     assert!(
                         contrast(theme.icon, bg) >= 3.0,
                         "menu row icon (dark={dark}, accent={accent:?})"
+                    );
+                    assert!(
+                        contrast(tick, bg) >= 3.0,
+                        "menu tick (dark={dark}, accent={accent:?})"
                     );
                 }
             }
@@ -650,13 +654,19 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
         };
         let mixed = for_mix(&settings, mix, dark);
         let frosted = paint(mixed.menu_glass(mixed.overlay_panel), worst_backdrop);
+        let tick = mixed.menu_accent_ink();
         for surface in [mixed.overlay_panel, frosted] {
-            assert!(contrast(mixed.text, surface) >= 4.5);
-            assert!(contrast(mixed.menu_accent_ink(), surface) >= 3.0);
-            for state in [mixed.menu_hover(), mixed.menu_press()] {
-                let bg = paint(state, surface);
+            let focused = paint(mixed.menu_hover(), surface);
+            for bg in [
+                surface,
+                focused,
+                paint(mixed.menu_press(), surface),
+                paint(mixed.menu_hover(), focused),
+                paint(mixed.menu_press(), focused),
+            ] {
                 assert!(contrast(mixed.text, bg) >= 4.5);
                 assert!(contrast(mixed.icon, bg) >= 3.0);
+                assert!(contrast(tick, bg) >= 3.0);
             }
         }
     }

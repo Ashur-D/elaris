@@ -125,21 +125,29 @@ pub(crate) fn surface(
     content: El,
 ) -> El {
     let glass = theme::window_panel_glass(state);
-    crate::ui::components::surface::popover(block_pointer(col()), radius, fill, theme)
-        .glass_surface(
-            glass,
-            theme.menu_glass(fill),
-            theme::MENU_BACKDROP_BLUR,
-            radius,
-        )
+    let tint = theme.menu_glass(fill);
+    let panel = crate::ui::components::surface::popover(block_pointer(col()), radius, fill, theme)
+        .glass_surface(glass, tint, theme::MENU_BACKDROP_BLUR, radius)
         .key(format!("{key}-menu"))
         .role(role)
         .focus_group()
         .min_w(min_width)
         .items_stretch()
         .padding(theme::MENU_INSET)
-        .transition(reveal)
-        .child(content)
+        .transition(reveal);
+    let panel = if cfg!(elaris_ui = "macos") && glass {
+        panel.child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(tint)
+                .inert()
+                .a11y_hidden(),
+        )
+    } else {
+        panel
+    };
+    panel.child(content)
 }
 
 /// Where a panel grows from: the edge that touches its trigger, and the side of that edge it

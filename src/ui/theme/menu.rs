@@ -67,6 +67,8 @@ impl Theme {
 
     pub(crate) fn context_menu_style(&self) -> MenuStyle<'_> {
         let inset = 6.0;
+        let hover = self.menu_hover();
+        let press = self.menu_press();
         let panel = if self.dark {
             self.overlay_panel.mix(Color::WHITE, 0.032)
         } else {
