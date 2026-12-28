@@ -53,6 +53,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWeb/DOM/Element.cpp
         Libraries/LibWeb/DOM/Node.cpp
         Libraries/LibWeb/Page/EventHandler.cpp
+        Libraries/LibWeb/UIEvents/MouseEvent.cpp
         Libraries/LibWebView/NavigationLoader.cpp
         Libraries/LibWebView/NavigationLoader.h
         Libraries/LibWebView/WebContentPage.cpp
@@ -97,6 +98,7 @@ function(elaris_add_ladybird_bridge)
     set_property(SOURCE "${CMAKE_BINARY_DIR}/elaris-disable-reporting/compiled/Libraries/LibWebView/ReportSubmission.cpp"
         TARGET_DIRECTORY LibWebView APPEND PROPERTY COMPILE_DEFINITIONS "ELARIS_APPLICATION_VERSION=\"${elaris_version}\"")
     target_include_directories(LibWebView PRIVATE "${ELARIS_BRIDGE_DIR}/src")
+    target_include_directories(LibWeb PRIVATE "${ELARIS_BRIDGE_DIR}/src")
     elaris_patch_ladybird(private-request-servers
         Libraries/LibWebView/Application.cpp
         Libraries/LibWebView/RequestServerManager.cpp

@@ -3,7 +3,7 @@
 //! Translates Rune input into Ladybird page input. Rune reports points; pages take device pixels.
 
 use elaris::engine_api::{
-    Key, KeyEvent, MouseEvent, MouseKind, PinchEvent, WheelPhase, button, modifier,
+    Key, KeyEvent, LinkClick, MouseEvent, MouseKind, PinchEvent, WheelPhase, button, modifier,
 };
 use elaris_ui::{GesturePhase, Key as RuneKey, KeyEvent as RuneKeyEvent, Mods};
 
@@ -64,6 +64,7 @@ pub(crate) fn pointer(
         clicks: clicks.try_into().unwrap_or(i32::MAX),
         locked_movement: None,
         press: 0,
+        link_click: LinkClick::default(),
     }
 }
 

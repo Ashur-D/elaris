@@ -297,7 +297,12 @@ pub enum Event {
         url: String,
         request: u64,
     },
-    /// A Shift-clicked hyperlink whose prepared navigation is still owned by its source view.
+    /// A link clicked to open in a new window, prepared as for `Peek`.
+    WindowLink {
+        url: String,
+        request: u64,
+    },
+    /// A link to open in Peek, whose prepared navigation is still owned by its source view.
     Peek {
         url: String,
         request: u64,

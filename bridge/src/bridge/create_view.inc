@@ -376,6 +376,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.kind = activate == Elaris::peek_disposition ? ELARIS_LADYBIRD_PEEK : ELARIS_LADYBIRD_NEW_TAB;
         if (activate == Elaris::mini_disposition)
             event.kind = ELARIS_LADYBIRD_MINI_LINK;
+        else if (activate == Elaris::window_disposition)
+            event.kind = ELARIS_LADYBIRD_WINDOW_LINK;
         event.view_id = handle->id;
         event.text = url.c_str();
         event.request_id = request;

@@ -4,7 +4,9 @@
 
 use super::split::Split;
 use super::{Browser, Command, Tab, TabId, ViewCommand};
+use elaris::engine_api::LinkClick;
 use elaris_core::context::ProfileId;
+use elaris_core::settings::PeekClick;
 
 pub(crate) const OUTSET: f32 = 4.0;
 pub(crate) const ACTION_SIZE: f32 = 32.0;
@@ -79,8 +81,18 @@ pub(crate) fn geometry([width, height]: [f32; 2]) -> Geometry {
     }
 }
 
-pub(crate) fn shift_only(mods: elaris_ui::Mods) -> bool {
-    mods.shift && !(mods.cmd || mods.ctrl || mods.alt || mods.logo)
+/// Who opens a link clicked with `mods` held, when `click` is the one that previews links. A
+/// Shift-click that does not preview opens a window, as in other browsers.
+pub(crate) fn link_click(click: PeekClick, mods: elaris_ui::Mods) -> LinkClick {
+    if mods.cmd || mods.ctrl || mods.logo || mods.shift == mods.alt {
+        return LinkClick::Engine;
+    }
+    match click {
+        PeekClick::Shift if mods.shift => LinkClick::Peek,
+        PeekClick::Alt if mods.alt => LinkClick::Peek,
+        _ if mods.shift => LinkClick::Window,
+        _ => LinkClick::Engine,
+    }
 }
 
 impl Browser {
@@ -125,10 +137,9 @@ impl Browser {
         self.start_peek(source, url.to_owned(), None)
     }
 
-    /// Opens the link the page menu `request` was opened on in Peek, whatever Shift-click does.
+    /// Opens the link the page menu `request` was opened on in Peek.
     pub(crate) fn peek_context_link(&mut self, source: TabId, point: [f32; 2], request: u64) {
         self.note_peek_origin(source, point);
-        self.menu_peek = Some(source);
         self.send(source, ViewCommand::PeekContext(request));
     }
 

@@ -17,8 +17,9 @@ use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState, 
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, BookmarksBar, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
-    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode,
-    Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
+    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PeekClick, PinnedClose,
+    ProfileSwitchMode, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode,
+    TabLayout, Toolbar,
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
@@ -440,10 +441,10 @@ impl super::AppState {
         }
     }
 
-    pub(crate) fn set_shift_click_peek(&mut self, enabled: bool) {
-        if self.settings.shift_click_peek != enabled {
-            self.settings.shift_click_peek = enabled;
-            self.save_setting(SettingsChange::ShiftClickPeek(enabled));
+    pub(crate) fn set_peek_click(&mut self, click: PeekClick) {
+        if self.settings.peek_click != click {
+            self.settings.peek_click = click;
+            self.save_setting(SettingsChange::PeekClick(click));
         }
     }
 

@@ -137,7 +137,7 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
         state.set_up_restarted_engine();
     }
     state.browser.switch_to_link_tabs = state.settings.switch_to_link_tabs;
-    state.browser.shift_click_peek = state.settings.shift_click_peek;
+    state.browser.peek_click = state.settings.peek_click;
     let mut polled = state.browser.poll_noticed();
     // A prepared foreground link can activate its opener's space inside poll.
     state.follow_space_profile();

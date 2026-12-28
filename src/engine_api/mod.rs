@@ -398,6 +398,20 @@ pub struct MouseEvent {
     /// `Down` only: names a press that can open a page menu, which its menu carries back. A page
     /// never gets the same one twice; 0 leaves the press unnamed.
     pub press: u64,
+    /// `Up` of the primary button only: who opens the link it clicks.
+    pub link_click: LinkClick,
+}
+
+/// Who opens a link the user clicks. The page sees the modifiers that were held either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinkClick {
+    /// The engine, by its own rules for the modifiers.
+    #[default]
+    Engine,
+    /// Elaris, in Peek. The page does not follow the link.
+    Peek,
+    /// Elaris, in a new window. The page does not follow the link.
+    Window,
 }
 
 /// A trackpad pinch at a device-pixel position in the view, zooming its visual viewport.

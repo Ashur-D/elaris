@@ -13,7 +13,7 @@ use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::{
     AddressBarPosition, BookmarksBar, CompactToolbarStyle, LAYOUT_PRESETS, NewTabPosition,
-    PinnedClose, SidebarSide,
+    PeekClick, PinnedClose, SidebarSide,
 };
 
 use super::entry::Entry;
@@ -141,12 +141,12 @@ const SWITCH_TO_LINK_TABS: Entry = Entry::new(
     },
 )
 .keywords(&["background", "foreground", "immediately", "focus", "new tab"]);
-const SHIFT_CLICK_PEEK: Entry = Entry::new(
-    "shift-click-peek",
-    "Preview links with Shift-click",
-    "Shows the page in Peek, over the current tab. When off, Shift-click opens a new window.",
+const PEEK_CLICK: Entry = Entry::new(
+    "peek-click",
+    "Preview links with",
+    "Shows the page in Peek, over the current tab. When this isn’t Shift-click, Shift-click opens a new window.",
 )
-.keywords(&["peek", "glance", "preview", "new window"]);
+.keywords(&["peek", "glance", "shift", "alt", "option", "modifier", "new window"]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
     "link-routes",
     "Open links in",
@@ -228,7 +228,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &FOLDER_DELETE,
     &AUTO_ARCHIVE,
     &SWITCH_TO_LINK_TABS,
-    &SHIFT_CLICK_PEEK,
+    &PEEK_CLICK,
     &LINK_ROUTES,
     &PINNED_CLOSE,
     &PINNED_RESTORE,
@@ -412,6 +412,11 @@ fn tabs(cx: &mut PageContext) -> El {
 
 /// What clicking a page's link with a key held or the middle button does.
 fn links(cx: &mut PageContext) -> El {
+    let click = Dropdown::new("peek-click", PEEK_CLICK.title)
+        .options(PeekClick::ALL.map(|click| (click, click.label())))
+        .current(cx.state.settings.peek_click)
+        .on_choose(AppState::set_peek_click)
+        .build(cx.state, cx.theme, cx.overlays);
     section(
         "Links",
         cx.theme,
@@ -422,12 +427,7 @@ fn links(cx: &mut PageContext) -> El {
                 |s| s.settings.switch_to_link_tabs,
                 AppState::set_switch_to_link_tabs,
             ),
-            preference(
-                cx,
-                &SHIFT_CLICK_PEEK,
-                |s| s.settings.shift_click_peek,
-                AppState::set_shift_click_peek,
-            ),
+            setting(cx, &PEEK_CLICK, click),
         ],
     )
 }

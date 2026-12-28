@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use elaris::engine_api::{FileDragStage, Key, MouseKind};
+use elaris::engine_api::{FileDragStage, Key, LinkClick, MouseKind};
 use elaris_ui::{
     GesturePhase, KeyEvent, MagnifyEvent, Mods, PointerButton, PointerMode, Tx, WheelEvent,
 };
@@ -120,7 +120,6 @@ impl Browser {
                     .is_some_and(|p| p.page.id() == id),
             );
             self.input.cmd_press = mods.cmd;
-            self.menu_peek = None;
             // Pane clicks can be delivered before the next frame's focus poll.
             if self.split.is_some() {
                 self.set_viewport_focus(true);
@@ -139,9 +138,12 @@ impl Browser {
             self.cancel_pointer(owner);
             return false;
         }
-        let peek_click = kind == MouseKind::Up
-            && button == PointerButton::Primary
-            && super::peek::shift_only(mods);
+        let link_click = if kind == MouseKind::Up && button == PointerButton::Primary {
+            super::peek::link_click(self.peek_click, mods)
+        } else {
+            LinkClick::default()
+        };
+        let peek_click = link_click == LinkClick::Peek;
         if peek_click {
             self.note_peek_origin(id, point);
         }
@@ -163,6 +165,7 @@ impl Browser {
         if opens_menu {
             event.press = self.input.menu_press;
         }
+        event.link_click = link_click;
         self.send(id, ViewCommand::Mouse(event));
         peek_click
     }

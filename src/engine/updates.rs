@@ -29,6 +29,8 @@ pub(crate) enum Update {
     NewTab(TabId, String, u64, bool),
     Popup(TabId, u64, bool, bool),
     MiniLink(TabId, String, u64),
+    /// A link clicked to open in a new window.
+    WindowLink(TabId, String, u64),
     /// The pending tab holding this tab's page source.
     SourceTab(TabId, u64, bool),
     ExtensionPopup(TabId, u64, String),
@@ -251,6 +253,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::NewTab(id, _, _, _)
         | Update::Popup(id, _, _, _)
         | Update::MiniLink(id, _, _)
+        | Update::WindowLink(id, _, _)
         | Update::SourceTab(id, _, _)
         | Update::ExtensionPopup(id, _, _)
         | Update::ExtensionSidebarOpen(id, _, _)

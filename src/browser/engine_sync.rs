@@ -303,14 +303,12 @@ impl Browser {
                     }
                 }
                 Update::Peek(source, url, request) => {
-                    let from_menu = self.menu_peek.take_if(|page| *page == source).is_some();
-                    if from_menu || self.shift_click_peek {
-                        polled.changed |= self.open_peek(source, url, request);
-                    } else {
-                        self.send(source, ViewCommand::DiscardPrepared(request));
-                        if self.can_peek(source, &url) {
-                            polled.window_links.push((source, url));
-                        }
+                    polled.changed |= self.open_peek(source, url, request);
+                }
+                Update::WindowLink(source, url, request) => {
+                    self.send(source, ViewCommand::DiscardPrepared(request));
+                    if self.can_peek(source, &url) {
+                        polled.window_links.push((source, url));
                     }
                 }
                 Update::MiniLink(source, url, request) => {

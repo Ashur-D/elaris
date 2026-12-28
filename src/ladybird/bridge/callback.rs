@@ -192,6 +192,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 url: text,
                 request: raw.request_id,
             },
+            224 => Event::WindowLink {
+                url: text,
+                request: raw.request_id,
+            },
             15 => Event::Peek {
                 url: text,
                 request: raw.request_id,

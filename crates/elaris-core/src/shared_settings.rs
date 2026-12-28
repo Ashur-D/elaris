@@ -138,7 +138,7 @@ groups! {
         PinnedRestoreHome => pinned_restore_home,
         PinnedOtherSitesInNewTab => pinned_other_sites_in_new_tab,
         SwitchToLinkTabs => switch_to_link_tabs,
-        ShiftClickPeek => shift_click_peek,
+        PeekClick => peek_click,
         Toolbar => toolbar,
         HorizontalToolbar => horizontal_toolbar,
         SplitViewLimit => split_view_limit,
