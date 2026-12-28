@@ -172,6 +172,15 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             }
             53 => Event::ValidationMessage(text),
             54 => Event::ScreenWakeLock(raw.value != 0),
+            55 | 56 => {
+                let [alpha, r, g, b] = raw.value.to_be_bytes();
+                let color = (alpha != 0).then_some([r, g, b]);
+                if raw.kind == 55 {
+                    Event::ThemeColor(color)
+                } else {
+                    Event::BackgroundColor(color)
+                }
+            }
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
             45 | 46 => match extension_event(raw, text) {
                 Some(event) => event,

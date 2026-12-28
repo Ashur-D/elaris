@@ -19,7 +19,7 @@ for popovers, glass and presentation.
 | `elaris-ui-core`, `-text`, `-gpu`, `-image`, `-media`, `-motion`, `-staging`, `-taffy`, `-edit`, `-spell`, `-highlights`, `-mermaid` | Rendering, text, GPU, media and layout building blocks |
 | `elaris-ui-theme-opencode` | A theme used by the kit's tests and examples only |
 | `procwatch` | Process sampling helper |
-| `vendor/` | Patched third-party crates (`winit`, `wgpu-hal`, `naga`, `parley_engine`, `sctk-adwaita`, `accesskit_*`, `tiny-skia-path`), each with a `.patch` that records the change and a `scripts/vendor-*.sh` that regenerates it. The engine's own patched crate, `adblock`, is in `bridge/vendor/` |
+| `vendor/` | Patched third-party crates (`winit`, `wgpu-hal`, `naga`, `parley_engine`, `sctk-adwaita`, `accesskit_*`, `tiny-skia-path`), each with a `.patch` that records the change and a `scripts/vendor-*.sh` that regenerates it. |
 
 Browser behaviour (tabs, history, sessions, permissions, downloads, navigation policy) stays in `src/` and
 `crates/elaris-core`. The framework never depends on them. See the layering in the ADR.

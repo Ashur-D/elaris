@@ -602,7 +602,7 @@ fn history_worker_reports_failed_writes_and_refreshes_omnibox_after_success() {
             history.take_events(7).as_slice(),
             [HistoryEvent::Mutation(7, Err(_))]
         ));
-        assert_eq!(history.recent(10).len(), 1);
+        assert_eq!(history.frequent(10).len(), 1);
         assert_eq!(history.search("github", 10).len(), 1);
     }
 

@@ -206,7 +206,13 @@ fn inspect_pick_edit_evaluate_and_read_script() {
         if let Event::Network(NetworkEvent::Finish(t)) = receive().1
             && t.id == resumed
         {
-            assert!(t.truncated);
+            assert!(
+                t.truncated,
+                "resumed response: size={}, error={:?}, preview bytes={:?}",
+                t.size,
+                t.error,
+                t.preview.as_ref().map(String::len),
+            );
             assert_eq!(t.preview.unwrap().len(), 32 * 1024);
             break;
         }

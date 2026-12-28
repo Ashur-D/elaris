@@ -86,7 +86,7 @@ fn background(state: &AppState, theme: &Theme) -> elaris_ui::Color {
         .active_tab()
         .filter(|tab| !tab.is_internal())
         .map_or(theme.internal_page, |tab| {
-            tab.surface.toolbar_background(theme.page)
+            tab.surface.toolbar_background(theme.web_page())
         })
 }
 

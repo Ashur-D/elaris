@@ -2,7 +2,7 @@ use elaris::ladybird::{Event, Ladybird};
 use elaris_core::downloads::{Status as DownloadStatus, Update as DownloadUpdate};
 use std::cell::Cell;
 use std::env;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -33,6 +33,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ensure_outside_user_downloads(&download_dir)?;
     let server = LocalDownloads::start()?;
     let saw_title = Rc::new(Cell::new(false));
+    let saw_theme = Rc::new(Cell::new(false));
+    let saw_background = Rc::new(Cell::new(false));
+    let callback_theme = Rc::clone(&saw_theme);
+    let callback_background = Rc::clone(&saw_background);
     let saw_frame = Rc::new(Cell::new(false));
     let download_updates = Rc::new(std::cell::RefCell::new(Vec::<DownloadUpdate>::new()));
     let callback_title = Rc::clone(&saw_title);
@@ -43,6 +47,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &profile_dir,
         move |_, event| match event {
             Event::Title(title) if title == "Elaris Bridge Smoke" => callback_title.set(true),
+            Event::NavigationCommitted(_) => {
+                callback_theme.set(false);
+                callback_background.set(false);
+            }
+            Event::ThemeColor(color) => callback_theme.set(color == Some([24, 100, 171])),
+            Event::BackgroundColor(color) => callback_background.set(color == Some([0, 128, 255])),
             Event::ReadyToPaint => callback_frame.set(true),
             Event::Download(download) => callback_downloads.borrow_mut().push(download),
             _ => {}
@@ -56,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The smoke page's background is rgb(0, 128, 255); its bottom-right pixel shows it.
     let mut saw_pixels = false;
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !saw_title.get() || !saw_pixels {
+    while !saw_title.get() || !saw_theme.get() || !saw_background.get() || !saw_pixels {
         browser.pump()?;
         if saw_frame.take()
             && let Some(frame) = view.frame()?
@@ -66,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             saw_pixels = rgba[rgba.len() - 4..] == [0, 128, 255, 255];
         }
         if Instant::now() >= deadline {
-            return Err("timed out waiting for the title and a 900x650 frame of the page".into());
+            return Err(format!("timed out waiting for title, colours and frame: title={}, theme={}, background={}, pixels={saw_pixels}", saw_title.get(), saw_theme.get(), saw_background.get()).into());
         }
         thread::sleep(Duration::from_millis(5));
     }
@@ -212,7 +222,9 @@ impl LocalDownloads {
         let thread = thread::spawn(move || {
             while !should_stop.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((stream, _)) => serve_download(stream),
+                    Ok((stream, _)) => {
+                        let _ = serve_download(stream);
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
                     }
@@ -241,30 +253,42 @@ impl Drop for LocalDownloads {
     }
 }
 
-fn serve_download(mut stream: TcpStream) {
-    let mut request = [0; 1024];
-    let _ = stream.read(&mut request);
-    let path = String::from_utf8_lossy(&request);
-    let body = if path.contains("/slow ") {
-        let header = b"HTTP/1.1 200 OK\r\nContent-Length: 16777216\r\nConnection: close\r\n\r\n";
-        if stream.write_all(header).is_err() {
-            return;
-        }
+fn serve_download(mut stream: TcpStream) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    let timeout = Some(Duration::from_secs(5));
+    stream.set_read_timeout(timeout)?;
+    stream.set_write_timeout(timeout)?;
+    let mut lines = BufReader::new((&stream).take(16 * 1024))
+        .lines()
+        .map_while(Result::ok);
+    let Some(request) = lines.next() else {
+        return Ok(());
+    };
+    if !lines.any(|line| line.is_empty()) {
+        return Ok(());
+    }
+
+    if request.starts_with("GET /slow ") {
+        stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 16777216\r\nConnection: close\r\n\r\n",
+        )?;
         let chunk = [b'x'; 16 * 1024];
         for _ in 0..1024 {
-            if stream.write_all(&chunk).is_err() {
-                return;
-            }
+            stream.write_all(&chunk)?;
             thread::sleep(Duration::from_millis(4));
         }
-        return;
+    } else if request.starts_with("GET /small ") {
+        let body = b"Rust FFI download fixture\n";
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )?;
+        stream.write_all(body)?;
     } else {
-        b"Rust FFI download fixture\n".as_slice()
-    };
-    let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(body);
+        stream.write_all(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )?;
+    }
+    Ok(())
 }

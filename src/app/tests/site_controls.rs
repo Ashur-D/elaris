@@ -214,6 +214,37 @@ fn shields_switch_changes_protection_without_opening_details() {
 }
 
 #[test]
+fn blocked_page_buttons_retry_or_pause_only_for_the_session() {
+    let mut state = AppState::new(Some(ORIGIN));
+    commit_navigation(&mut state);
+    let id = state.browser.active_tab().unwrap().id();
+    state
+        .browser
+        .tab_mut(id)
+        .unwrap()
+        .update(TabUpdate::LoadError(
+            "Elaris Shields blocked this page.".into(),
+        ));
+    let mut ui = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(true, 1.0));
+    ui.frame(0.0);
+    for (label, paused) in [("Try Again", false), ("Allow Anyway", true)] {
+        let [x, y, w, h] = ui
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("missing {label}"))
+            .rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        ui.frame(1.0);
+        assert_eq!(ui.state.site_shields().unwrap().paused, paused);
+        assert!(ui.state.settings.content_blocking.disabled_sites.is_empty());
+    }
+}
+
+#[test]
 fn shields_temporary_pause_is_not_a_saved_exception() {
     use crate::shields::Action;
     let mut ui = open();

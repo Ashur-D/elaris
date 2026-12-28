@@ -11,7 +11,7 @@ pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         0.0
     } else if state.horizontal_tabs() {
-        if state.settings.bookmarks_bar
+        if state.bookmarks_bar_visible()
             || state.compact_tabs()
             || !crate::ui::horizontal_tabs::tab_bar_visible(state)
         {
@@ -65,7 +65,7 @@ pub(crate) fn view(
         })
         .pb(inset)
         .h_full();
-    if state.toolbar_customize.is_some() && !fullscreen {
+    if crate::ui::toolbar::covers_page(state) {
         return viewport.child(crate::ui::toolbar::workbench(state, theme, overlays));
     }
     let floating = toolbar::floating(state);

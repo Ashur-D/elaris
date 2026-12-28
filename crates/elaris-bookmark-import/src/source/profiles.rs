@@ -63,9 +63,109 @@ impl Source {
 
 const FIREFOX_FILES: &[&str] = &[
     "places.sqlite",
+    "zen-sessions.jsonlz4",
     "sessionstore.jsonlz4",
     "sessionstore-backups/recovery.jsonlz4",
+    "sessionstore-backups/recovery.baklz4",
+    "sessionstore-backups/previous.jsonlz4",
 ];
+
+pub(crate) fn profile_dirs(root: &Path, firefox: bool) -> Vec<(String, String, PathBuf)> {
+    let names = if firefox {
+        firefox_names(root)
+    } else {
+        Vec::new()
+    };
+    let state: serde_json::Value = if firefox {
+        serde_json::Value::Null
+    } else {
+        read_limited(&root.join("Local State"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    };
+    let info = &state["profile"]["info_cache"];
+    let order = state["profile"]["profiles_order"].as_array();
+    let files = if firefox {
+        FIREFOX_FILES
+    } else {
+        CHROMIUM_FILES
+    };
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        let Ok(key) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir())
+            || !firefox && !chromium_name(&key) && info.get(&key).is_none()
+            || matches!(key.as_str(), "Guest Profile" | "System Profile")
+            || info[&key]["is_ephemeral"] == true
+            || !files.iter().any(|file| entry.path().join(file).exists())
+        {
+            continue;
+        }
+        let name = if firefox {
+            names
+                .iter()
+                .find(|(dir, _)| dir == &key)
+                .map(|(_, name)| name.as_str())
+                .unwrap_or_else(|| key.split_once('.').map_or(&*key, |(_, name)| name))
+        } else {
+            info[&key]["name"].as_str().unwrap_or(&key)
+        }
+        .to_owned();
+        dirs.push((key, name, entry.path()));
+    }
+    dirs.sort_by_cached_key(|(key, _, _)| {
+        (
+            order
+                .and_then(|order| order.iter().position(|id| id == key))
+                .or_else(|| names.iter().position(|(dir, _)| dir == key))
+                .unwrap_or(usize::MAX),
+            key.clone(),
+        )
+    });
+    if !firefox && dirs.is_empty() && files.iter().any(|file| root.join(file).exists()) {
+        dirs.push(("Default".into(), "Default".into(), root.to_owned()));
+    }
+    dirs
+}
+
+fn firefox_names(root: &Path) -> Vec<(String, String)> {
+    let parent = if root.ends_with("Profiles") {
+        root.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    let Ok(bytes) = read_limited(&parent.join("profiles.ini")) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for section in String::from_utf8_lossy(&bytes).split("[Profile").skip(1) {
+        let mut name = None;
+        let mut path = None;
+        for line in section
+            .lines()
+            .skip(1)
+            .map(str::trim)
+            .take_while(|s| !s.starts_with('['))
+        {
+            if let Some(value) = line.strip_prefix("Name=") {
+                name = Some(value);
+            }
+            if let Some(value) = line.strip_prefix("Path=") {
+                path = Some(parent.join(value));
+            }
+        }
+        if let (Some(name), Some(path)) = (name, path)
+            && path.parent() == Some(root)
+            && let Some(key) = path.file_name().and_then(|s| s.to_str())
+        {
+            names.push((key.to_owned(), name.to_owned()));
+        }
+    }
+    names
+}
 
 pub(super) fn has_chromium_data(data: &Path) -> bool {
     CHROMIUM_FILES.iter().any(|file| data.join(file).exists())

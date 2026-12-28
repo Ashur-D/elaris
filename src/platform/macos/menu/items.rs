@@ -177,6 +177,7 @@ pub(super) fn action_from_id(id: isize) -> Option<Action> {
         120 => Action::Shortcut(Shortcut::BookmarkAllTabs),
         121 => Action::Shortcut(Shortcut::Back),
         122 => Action::Shortcut(Shortcut::Forward),
+        123 => Action::Shortcut(Shortcut::NewWindow),
         124 => Action::Shortcut(Shortcut::SearchBookmarks),
         125 => Action::Shortcut(Shortcut::ViewSource),
         126 => Action::Shortcut(Shortcut::OpenDownloads),
@@ -212,6 +213,7 @@ fn shortcut_id(shortcut: Shortcut) -> isize {
         Shortcut::BookmarkAllTabs => 20,
         Shortcut::Back => 21,
         Shortcut::Forward => 22,
+        Shortcut::NewWindow => 23,
         Shortcut::SearchBookmarks => 24,
         Shortcut::ViewSource => 25,
         Shortcut::OpenDownloads => 26,
@@ -219,5 +221,16 @@ fn shortcut_id(shortcut: Shortcut) -> isize {
         Shortcut::ToggleDevTools => 28,
         Shortcut::ZapElement => 29,
         _ => -1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_window_finds_its_action_from_its_menu_item() {
+        let action = Action::Shortcut(Shortcut::NewWindow);
+        assert!(action_from_id(action_id(action)) == Some(action));
     }
 }

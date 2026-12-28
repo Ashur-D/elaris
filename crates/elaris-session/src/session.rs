@@ -3,7 +3,7 @@
 //! Versioned session snapshots. File permissions and atomic writes belong to the storage worker.
 use crate::folder_style::{FolderColor, FolderIcon};
 use crate::internal::InternalPage;
-use crate::spaces::{MAX_SPACES, Space, SpaceId, Spaces};
+use crate::spaces::{MAX_SPACES, Space, SpaceId, SpaceTheme, Spaces};
 use crate::split::{MAX_PANES, Split};
 use crate::tabs::{TabId, TabSection};
 use serde::{Deserialize, Serialize};
@@ -11,12 +11,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::sync::Arc;
 
+mod validation;
+
 const SESSION_VERSION: u8 = 5;
 /// Sessions that name the default profile of every space, the profile of every favourite and
 /// of every other tab outside its space's. Each window and space can mix profiles.
 const PROFILES_VERSION: u8 = 7;
 const CONTAINERS_VERSION: u8 = 8;
-const MAX_VERSION: u8 = CONTAINERS_VERSION;
 /// A collection that holds the windows of every profile. Each profile's own session file is
 /// read once, while the collection is still in the format before this one, and never again.
 const COLLECTION_FORMAT: u8 = 2;
@@ -90,6 +91,10 @@ pub struct Session {
 #[serde(deny_unknown_fields)]
 pub struct SessionSpace {
     pub id: SpaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    import_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remembered_tab: Option<usize>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -101,8 +106,12 @@ pub struct SessionSpace {
     /// session's identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<u64>,
-    #[serde(default, rename = "theme", skip_serializing)]
-    legacy_theme: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "SpaceTheme::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub theme: Option<SpaceTheme>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<usize>,
 }
@@ -161,8 +170,8 @@ pub struct SessionFolder {
 }
 
 /// Reads a value that does not parse as its default, so a session from another build keeps its
-/// tabs and only loses the folder metadata it cannot read.
-fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+/// tabs and only loses the metadata it cannot read.
+pub(crate) fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned + Default,
@@ -404,6 +413,7 @@ impl Session {
             || self.spaces.iter().any(|space| {
                 space.name != crate::spaces::default_name(1)
                     || space.color.is_some()
+                    || space.theme.is_some()
                     || space.symbol.is_some()
                     || space.search_engine.is_some()
                     || space
@@ -466,12 +476,14 @@ impl Session {
             .iter()
             .map(|space| SessionSpace {
                 id: space.id,
+                import_source: space.import_source.clone(),
+                remembered_tab: None,
                 name: space.name.clone(),
                 color: space.color.clone(),
                 symbol: space.icon.clone(),
                 search_engine: space.search_engine.clone(),
                 profile: Some(space.profile),
-                legacy_theme: None,
+                theme: space.theme,
                 tabs: Vec::new(),
             })
             .collect();
@@ -560,8 +572,10 @@ impl Session {
         }
         Spaces::from_saved(self.spaces.iter().map(|space| Space {
             id: space.id,
+            import_source: space.import_source.clone(),
             name: space.name.clone(),
             color: space.color.clone(),
+            theme: space.theme,
             icon: space.symbol.clone(),
             search_engine: space.search_engine.clone(),
             profile: space.profile.unwrap_or(owner),
@@ -756,6 +770,7 @@ impl Session {
             .collect();
         self.pinned = self.pinned.iter().filter_map(map).collect();
         for space in &mut self.spaces {
+            space.remembered_tab = space.remembered_tab.as_ref().and_then(map);
             space.tabs = space.tabs.iter().filter_map(map).collect();
         }
         let remap_split = |split: &SessionSplit| {
@@ -804,6 +819,7 @@ impl Session {
         for space in &mut self.spaces {
             if space.profile == Some(profile) {
                 space.profile = Some(crate::spaces::DEFAULT_PROFILE);
+                space.import_source = None;
             }
         }
     }
@@ -843,12 +859,14 @@ impl Session {
             };
             self.spaces.push(SessionSpace {
                 id: SpaceId::FIRST,
+                import_source: None,
+                remembered_tab: None,
                 name,
                 color: None,
                 symbol: None,
                 search_engine: None,
                 profile: None,
-                legacy_theme: None,
+                theme: None,
                 tabs: Vec::new(),
             });
         }
@@ -909,6 +927,11 @@ impl Session {
             self.spaces.push(SessionSpace {
                 id,
                 profile: Some(profile),
+                remembered_tab: space
+                    .remembered_tab
+                    .filter(|i| space.tabs.contains(i))
+                    .as_ref()
+                    .map(shift),
                 tabs: space.tabs.iter().map(shift).collect(),
                 ..space.clone()
             });
@@ -997,107 +1020,6 @@ impl Session {
             TabSection::Regular
         }
     }
-
-    pub fn is_supported(&self) -> bool {
-        matches!(self.version, 1..=MAX_VERSION)
-            && if self.version >= PROFILES_VERSION {
-                self.has_valid_owners()
-            } else {
-                self.favourite_profiles.is_empty()
-                    && self.favourite_spaces.is_empty()
-                    && self.tab_profiles.is_empty()
-                    && self.spaces.iter().all(|space| space.profile.is_none())
-            }
-            && if self.version == CONTAINERS_VERSION {
-                self.contexts.len() == self.tabs.len()
-                    && self
-                        .contexts
-                        .iter()
-                        .zip(self.tab_owners())
-                        .all(|(context, profile)| {
-                            context.profile == profile && context.container != 0
-                        })
-            } else {
-                self.contexts.is_empty()
-            }
-            && self
-                .spaces
-                .iter()
-                .all(|space| space.tabs.iter().all(|index| *index < self.tabs.len()))
-            && self
-                .identity
-                .is_none_or(|owner| owner.profile != 0 && owner.container != 0)
-            && (self.tabs.is_empty() || self.active_tab < self.tabs.len())
-            && self
-                .split
-                .iter()
-                .chain(&self.parked_splits)
-                .all(|split| split.is_valid(self.tabs.len()))
-            && self.favourites.iter().all(|index| *index < self.tabs.len())
-            && self.pinned.iter().all(|index| *index < self.tabs.len())
-            && self
-                .favourites
-                .iter()
-                .copied()
-                .collect::<HashSet<_>>()
-                .is_disjoint(&self.pinned.iter().copied().collect())
-            && self.tabs.iter().all(|tab| {
-                tab.favicon.as_deref().is_none_or(SessionFavicon::is_valid)
-                    && tab.pinned_page.as_ref().is_none_or(|page| {
-                        page.favicon.as_deref().is_none_or(SessionFavicon::is_valid)
-                    })
-            })
-    }
-}
-
-impl Session {
-    /// A version 7 session names a profile for every space and favourite, lists each favourite
-    /// once and every other tab in exactly one space, keeps either no favourite or each one's
-    /// entry in `favourite_spaces`, names other tabs' own profiles only for
-    /// tabs it has, and puts folders in its spaces. More spaces than a window holds would leave
-    /// some tabs in the wrong space.
-    fn has_valid_owners(&self) -> bool {
-        // What lists each tab: 0 for the favourites, then the spaces from 1.
-        let mut listed: Vec<Option<usize>> = vec![None; self.tabs.len()];
-        let favourites_unique = self.favourites.iter().all(|index| {
-            listed
-                .get_mut(*index)
-                .is_some_and(|slot| slot.replace(0).is_none())
-        });
-        let mut ids = Vec::new();
-        let spaces_valid = favourites_unique
-            && (1..=MAX_SPACES).contains(&self.spaces.len())
-            && self.identity.is_none()
-            && self.spaces.iter().all(|space| {
-                let unique = space.id.raw() != 0 && !ids.contains(&space.id);
-                ids.push(space.id);
-                unique && space.profile.is_some_and(|profile| profile != 0)
-            });
-        if !spaces_valid
-            || self.favourite_profiles.len() != self.favourites.len()
-            || self.favourite_profiles.contains(&0)
-            || !(self.favourite_spaces.is_empty()
-                || self.favourite_spaces.len() == self.favourites.len())
-            || self.tab_profiles.iter().any(|(index, profile)| {
-                *profile == 0 || listed.get(*index).is_none_or(Option::is_some)
-            })
-        {
-            return false;
-        }
-        let memberships_valid = (1..).zip(&self.spaces).all(|(position, space)| {
-            space.tabs.iter().all(|index| {
-                listed
-                    .get_mut(*index)
-                    .is_some_and(|slot| *slot.get_or_insert(position) == position)
-            })
-        }) && listed.iter().all(Option::is_some);
-        let first = self.spaces[0].id;
-        let folders_valid = self.folders.iter().all(|folder| {
-            let space = folder.space.unwrap_or(first);
-            self.spaces.iter().any(|saved| saved.id == space)
-        });
-        memberships_valid && folders_valid
-    }
 }
 
 impl SessionSplit {
@@ -1179,23 +1101,6 @@ impl SessionSplit {
             rows,
         })
     }
-
-    fn is_valid(&self, tabs: usize) -> bool {
-        self.left < tabs
-            && self.right < tabs
-            && self.left != self.right
-            && self.additional.iter().all(|index| *index < tabs)
-            && !self.additional.contains(&self.left)
-            && !self.additional.contains(&self.right)
-            && (self.rows.is_empty()
-                || (!self.rows.contains(&0)
-                    && self
-                        .rows
-                        .iter()
-                        .try_fold(0usize, |sum, row| sum.checked_add(*row))
-                        == Some(self.additional.len() + 2)))
-            && self.layout().is_some()
-    }
 }
 
 impl SessionFavicon {
@@ -1213,20 +1118,6 @@ impl SessionFavicon {
 
     pub fn shared_rgba(&self) -> Arc<[u8]> {
         self.rgba.clone()
-    }
-
-    fn is_valid(&self) -> bool {
-        self.width > 0
-            && self.height > 0
-            && usize::try_from(self.width)
-                .ok()
-                .and_then(|width| {
-                    usize::try_from(self.height)
-                        .ok()
-                        .and_then(|height| width.checked_mul(height))
-                })
-                .and_then(|pixels| pixels.checked_mul(4))
-                == Some(self.rgba.len())
     }
 }
 
@@ -1483,6 +1374,22 @@ mod tests {
     }
 
     #[test]
+    fn pins_can_repeat_but_cannot_name_a_favourite_or_missing_tab() {
+        let mut legacy = Session::new(vec![blank_tab(); 2], 0);
+        legacy.favourites = vec![1];
+        let mut upgraded = legacy.clone();
+        upgraded.upgrade("");
+        for mut session in [legacy, upgraded] {
+            session.pinned = vec![0, 0];
+            assert!(session.is_supported());
+            for index in [1, usize::MAX] {
+                session.pinned = vec![0, index];
+                assert!(!session.is_supported());
+            }
+        }
+    }
+
+    #[test]
     fn an_empty_window_keeps_a_space_the_user_set_up() {
         let untouched = v7(0, &Spaces::default());
         assert!(untouched.is_empty());
@@ -1646,6 +1553,30 @@ mod tests {
         session.retain_tabs(|index, _| index == 1);
         assert!(session.is_supported());
         assert_eq!(session.tab_container(0), Some(3));
+    }
+
+    #[test]
+    fn explicit_tab_owners_must_match_containers_and_do_not_replace_space_membership() {
+        let mut spaces = Spaces::default();
+        spaces.create("Work", None, None, 1).unwrap();
+        let mut session = v7(3, &spaces);
+        session.favourites = vec![0];
+        session.favourite_profiles = vec![2];
+        session.tab_profiles.insert(1, 3);
+        session.spaces[0].tabs = vec![1, 1, 2];
+        session.set_containers([2, 2, 2].into_iter());
+        assert!(session.is_supported());
+
+        for index in [0, 1] {
+            let mut damaged = session.clone();
+            damaged.contexts[index].profile = 1;
+            assert!(!damaged.is_supported());
+        }
+        session.spaces[1].tabs.push(1);
+        assert!(!session.is_supported());
+        session.spaces[1].tabs.clear();
+        session.spaces[0].tabs = vec![2];
+        assert!(!session.is_supported());
     }
 
     #[test]
@@ -1954,6 +1885,60 @@ mod tests {
         assert_eq!(reads.get(), assignments.len());
         assert_eq!(session.spaces[0].tabs, [2]);
         assert_eq!(session.spaces[1].tabs, [0, 4]);
+    }
+
+    #[test]
+    fn a_mix_alone_keeps_an_empty_window_restorable() {
+        let mut spaces = Spaces::default();
+        let mut theme = SpaceTheme {
+            count: 2,
+            mode: crate::spaces::ThemeMode::Light,
+            intensity: 0,
+            noise: 100,
+            ..SpaceTheme::default()
+        };
+        theme.colors[0].hue = 359;
+        assert!(spaces.set_theme(spaces.first(), Some(theme)));
+        let saved = encode(&[v7(0, &spaces)], true).unwrap();
+        let restored = decode(&saved).unwrap().unwrap().remove(0);
+        assert!(!restored.is_empty());
+        assert!(restored.has_restorable_tabs());
+        assert_eq!(restored.saved_spaces(), spaces);
+        spaces.set_theme(spaces.first(), None);
+        let cleared = v7(0, &spaces);
+        assert!(cleared.is_empty());
+        assert!(
+            serde_json::to_value(cleared).unwrap()["spaces"][0]
+                .get("theme")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_malformed_mix_does_not_cost_the_space_its_tabs_or_accent() {
+        use serde_json::json;
+        let mut spaces = Spaces::default();
+        let id = spaces.first();
+        spaces.set_color(id, Some("green".into()));
+        let mut saved = serde_json::to_value(v7(1, &spaces)).unwrap();
+        for (field, value) in [
+            ("/count", json!(0)),
+            ("/count", json!(4)),
+            ("/noise", json!(101)),
+            ("/intensity", json!(-1)),
+            ("/mode", json!("unknown")),
+            ("/colors", json!([])),
+            ("/colors/0/hue", json!(360)),
+            ("/colors/2/saturation", json!(101)),
+        ] {
+            let mut theme = json!(SpaceTheme::default());
+            *theme.pointer_mut(field).unwrap() = value;
+            saved["spaces"][0]["theme"] = theme;
+            let bytes = serde_json::to_vec(&saved).unwrap();
+            let restored = decode(&bytes).unwrap().unwrap().remove(0);
+            assert_eq!(restored.saved_spaces(), spaces);
+            assert_eq!(restored.tabs.len(), 1);
+        }
     }
 
     #[test]

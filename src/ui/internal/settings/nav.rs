@@ -38,11 +38,16 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
     let browsing = cx.state.settings_search.text.trim().is_empty();
     let mut list = col().w_full().gap(theme::PAGE_NAV_GAP);
     let mut strip = row().w_full().gap(theme::PAGE_NAV_GAP);
-    let per_row = if cx.width >= theme::PAGE_READING_WIDTH {
-        count
+    const MIN_DESTINATION_WIDTH: f32 = 72.0;
+    let scroll = !cx.side_nav && cx.width < theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP * 2.0;
+    let available = if scroll {
+        theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP
     } else {
-        count.div_ceil(2)
+        cx.width - 2.0 * space::S3
     };
+    let capacity = (available / MIN_DESTINATION_WIDTH) as usize;
+    let rows = count.div_ceil(capacity.max(1));
+    let per_row = count.div_ceil(rows.max(1));
 
     for (index, category) in categories.iter().enumerate() {
         let item = &category.nav;
@@ -66,21 +71,21 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
             list = list.child(entry.h(theme::FIELD_HEIGHT));
         } else {
             strip = strip.child(entry.h(theme::PAGE_NAV_ROW_HEIGHT).grow(1.0));
-            if index + 1 == per_row || index + 1 == count {
+            if (index + 1).is_multiple_of(per_row) || index + 1 == count {
                 list = list.child(strip);
                 strip = row().w_full().gap(theme::PAGE_NAV_GAP);
             }
         }
     }
 
-    let list = if cx.side_nav || cx.width >= theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP * 2.0 {
-        list
-    } else {
+    let list = if scroll {
         row()
             .w_full()
             .scroll_x()
             .scroll_edge_fade(space::S2)
-            .child(list.w(theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP))
+            .child(list.w(available))
+    } else {
+        list
     };
     col()
         .key("page-nav")

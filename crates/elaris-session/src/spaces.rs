@@ -31,16 +31,90 @@ impl SpaceId {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    Auto,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ThemePoint {
+    pub hue: u16,
+    pub saturation: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SpaceTheme {
+    pub colors: [ThemePoint; 3],
+    pub count: u8,
+    pub mode: ThemeMode,
+    pub intensity: u8,
+    pub noise: u8,
+    #[serde(default)]
+    pub noise_only: bool,
+}
+
+impl Default for SpaceTheme {
+    fn default() -> Self {
+        Self {
+            colors: [(216, 81), (272, 48), (12, 80)]
+                .map(|(hue, saturation)| ThemePoint { hue, saturation }),
+            count: 3,
+            mode: ThemeMode::Auto,
+            intensity: 68,
+            noise: 24,
+            noise_only: false,
+        }
+    }
+}
+
+impl SpaceTheme {
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self.mode {
+            ThemeMode::Auto => system_dark,
+            ThemeMode::Light => false,
+            ThemeMode::Dark => true,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        (1..=3).contains(&self.count)
+            && self.intensity <= 100
+            && self.noise <= 100
+            && self
+                .colors
+                .iter()
+                .all(|point| point.hue < 360 && point.saturation <= 100)
+    }
+
+    pub(crate) fn read<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Self>, D::Error> {
+        let theme: Option<Self> = crate::session::lenient(deserializer)?;
+        Ok(theme.filter(Self::valid))
+    }
+}
+
 /// How a space is named and drawn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Space {
     pub id: SpaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source: Option<String>,
     pub name: String,
     /// The accent the window has while this space is on screen, by its settings key. Unset follows
     /// the profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "SpaceTheme::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub theme: Option<SpaceTheme>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// The search provider this space searches with, by its settings key. Unset follows the
@@ -79,8 +153,10 @@ impl Spaces {
         Self {
             list: vec![Space {
                 id: SpaceId::FIRST,
+                import_source: None,
                 name: default_name(1),
                 color: None,
+                theme: None,
                 icon: None,
                 search_engine: None,
                 profile,
@@ -99,6 +175,7 @@ impl Spaces {
                 continue;
             }
             space.name = clean(&space.name);
+            space.theme = space.theme.filter(SpaceTheme::valid);
             if space.name.is_empty() {
                 space.name = default_name(list.len() + 1);
             }
@@ -177,13 +254,21 @@ impl Spaces {
         }
         self.list.push(Space {
             id,
+            import_source: None,
             name,
             color,
+            theme: None,
             icon: None,
             search_engine,
             profile,
         });
         Some(id)
+    }
+
+    pub fn set_import_source(&mut self, id: SpaceId, source: String) {
+        if let Some(space) = self.list.iter_mut().find(|s| s.id == id) {
+            space.import_source = Some(source);
+        }
     }
 
     /// The profile the space `id` browses with.
@@ -196,6 +281,7 @@ impl Spaces {
         match self.list.iter_mut().find(|space| space.id == id) {
             Some(space) if profile != 0 && space.profile != profile => {
                 space.profile = profile;
+                space.import_source = None;
                 true
             }
             _ => false,
@@ -236,12 +322,25 @@ impl Spaces {
         }
     }
 
-    /// Sets the accent colour `id` is drawn with, or none to follow its profile's. Whether
-    /// anything changed.
+    pub fn set_theme(&mut self, id: SpaceId, theme: Option<SpaceTheme>) -> bool {
+        if theme.is_some_and(|theme| !theme.valid()) {
+            return false;
+        }
+        match self.list.iter_mut().find(|space| space.id == id) {
+            Some(space) if space.theme != theme => {
+                space.theme = theme;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Choosing an accent, including following the profile's, replaces a custom mix.
     pub fn set_color(&mut self, id: SpaceId, color: Option<String>) -> bool {
         match self.list.iter_mut().find(|space| space.id == id) {
-            Some(space) if space.color != color => {
+            Some(space) if space.color != color || space.theme.is_some() => {
                 space.color = color;
+                space.theme = None;
                 true
             }
             _ => false,
@@ -288,6 +387,38 @@ mod tests {
         let spaces = Spaces::default();
         assert_eq!(spaces.len(), 1);
         assert_eq!(spaces.first(), SpaceId::FIRST);
+    }
+
+    #[test]
+    fn only_automatic_themes_follow_the_system() {
+        let mut theme = SpaceTheme::default();
+        assert!(theme.dark(true));
+        assert!(!theme.dark(false));
+        theme.mode = ThemeMode::Light;
+        assert!(!theme.dark(true));
+        theme.mode = ThemeMode::Dark;
+        assert!(theme.dark(false));
+    }
+
+    #[test]
+    fn a_mix_stays_with_its_space_and_can_reveal_the_previous_accent() {
+        let mut spaces = Spaces::default();
+        let home = spaces.first();
+        let blue = Some("blue".to_owned());
+        assert!(spaces.set_color(home, blue.clone()));
+        let theme = Some(SpaceTheme::default());
+        assert!(spaces.set_theme(home, theme));
+        assert!(!spaces.set_theme(home, theme));
+        let work = spaces.create("Work", None, None, 1).unwrap();
+        spaces.rename(home, "Home");
+        spaces.move_to(home, 1);
+        assert_eq!(spaces.get(home).unwrap().theme, theme);
+        assert_eq!(spaces.get(work).unwrap().theme, None);
+        assert!(spaces.set_theme(home, None));
+        assert_eq!(spaces.get(home).unwrap().color, blue);
+        spaces.set_theme(home, theme);
+        assert!(spaces.set_color(home, blue));
+        assert_eq!(spaces.get(home).unwrap().theme, None);
     }
 
     #[test]
@@ -380,8 +511,10 @@ mod tests {
     fn saved_spaces_are_repaired() {
         let saved = |id, name: &str| Space {
             id: SpaceId(id),
+            import_source: None,
             name: name.into(),
             color: None,
+            theme: None,
             icon: None,
             search_engine: None,
             profile: 1,

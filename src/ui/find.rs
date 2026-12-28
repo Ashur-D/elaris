@@ -48,7 +48,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         .continuous_corners()
         .fill(surface)
         .frosted(
-            theme::frosts(&state.settings),
+            theme::frosts(state),
             surface.alpha(theme::FIND_GLASS_ALPHA),
             theme::OMNIBOX_BACKDROP_BLUR,
         )

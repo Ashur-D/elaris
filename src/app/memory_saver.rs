@@ -117,7 +117,7 @@ impl AppState {
         if tab.asleep || tab.is_internal() {
             return Vec::new();
         }
-        let mut reasons = tab.awake_reasons();
+        let mut reasons: Vec<_> = tab.awake_reasons().collect();
         let mut add = |reason| {
             if !reasons.contains(&reason) {
                 reasons.push(reason);
@@ -260,24 +260,18 @@ impl AppState {
     /// The browser's ordered sleep candidates with their memory figures, and with the mode and site
     /// rules of each tab's own profile.
     fn sleep_candidates(&self, now: Instant) -> Vec<(MemorySaver, Candidate<TabId>)> {
-        let tabs: HashMap<_, _> = self
-            .browser
-            .tabs()
-            .iter()
-            .map(|tab| (tab.id(), tab))
-            .collect();
         self.browser
             .sleep_candidates(now)
-            .into_iter()
-            .filter_map(|mut candidate| {
-                let tab = tabs.get(&candidate.id)?;
+            .map(|(tab, mut candidate)| {
                 candidate.memory = self
                     .memory_saver
                     .tab_memory
                     .get(&candidate.id.raw())
                     .copied();
-                candidate.busy |= self.may_notify(tab) || self.keeps_site_awake(tab);
-                Some((self.memory_saver_of(tab.profile()), candidate))
+                if !candidate.busy {
+                    candidate.busy = self.may_notify(tab) || self.keeps_site_awake(tab);
+                }
+                (self.memory_saver_of(tab.profile()), candidate)
             })
             .collect()
     }

@@ -9,7 +9,8 @@ function readTabs(dia) {
     }
     const seen = new Set();
     const result = [];
-    for (const window of windows) {
+    for (let index = 0; index < windows.length; index++) {
+        const window = windows[index];
         const profiles = window.profiles();
         for (const profile of profiles.length ? profiles : [window]) {
             const name = profiles.length ? profile.name() : "";
@@ -21,6 +22,7 @@ function readTabs(dia) {
                     url: props.url,
                     title: props.title || props.name || "",
                     profile: name,
+                    window: String(index),
                     pinned: Boolean(props.ispinned || props.isPinned)
                 });
             }

@@ -577,5 +577,70 @@ mod linux_frame {
         assert_eq!(rt.take_resize_action(), Some(ResizeEdge::North));
         rt.pointer_up(200.0, 2.0);
     }
+
+    #[test]
+    fn an_observer_hears_the_pointer_under_a_resize_edge_that_keeps_everything_else() {
+        #[derive(Default)]
+        struct Seen {
+            observer: (bool, usize),
+            other: (bool, usize),
+            hovered: Option<String>,
+            presses: usize,
+            modal: bool,
+        }
+        fn view(s: &Seen, _: &mut Cx<Seen>) -> El {
+            let sheet = s.modal.then(|| el().key("sheet").size(120.0, 80.0).modal(true, |s: &mut Seen| s.modal = false));
+            el().key("root").w_full().h_full()
+                .observes_resize_edges()
+                .on_hover_change(|s: &mut Seen, inside, _| s.observer.0 = inside)
+                .on_pointer_move(|s: &mut Seen, _| s.observer.1 += 1)
+                .child(
+                    el().key("other").w_full().h_full().on_press(|s: &mut Seen| s.presses += 1)
+                        .on_hover_change(|s: &mut Seen, inside, _| s.other.0 = inside)
+                        .on_pointer_move(|s: &mut Seen, _| s.other.1 += 1),
+                )
+                .children(sheet)
+        }
+        let step = |rt: &mut Runtime<Seen>, x: f32| {
+            rt.pointer_move(x, 150.0);
+            rt.frame(0.02);
+            rt.update(|s, tx| s.hovered = tx.hovered().map(str::to_owned));
+        };
+
+        for borderless in [false, true] {
+            let mut rt = Runtime::new(Seen::default(), view, (400.0, 300.0), Env::new(true, 1.0));
+            if borderless {
+                rt.set_caption(Some(caption("appmenu:close", FLOATING)));
+            } else {
+                rt.set_server_resize_edges(Some(Sides::ALL));
+            }
+            rt.frame(0.0);
+            step(&mut rt, 8.0);
+            assert_eq!((rt.state.observer, rt.state.other), ((true, 1), (true, 1)));
+
+            step(&mut rt, 2.0);
+            assert_eq!(rt.state.observer, (true, 2), "the observer still has the pointer");
+            assert_eq!(rt.state.other, (false, 1), "what lies under the edge lost it");
+            assert_ne!(rt.state.hovered.as_deref(), Some("other"));
+            assert_eq!(rt.cursor(), Cursor::ResizeEw);
+            rt.pointer_down(2.0, 150.0);
+            assert_eq!(rt.take_resize_action(), Some(ResizeEdge::West));
+            rt.pointer_up(2.0, 150.0);
+            rt.frame(0.02);
+            assert_eq!(rt.state.presses, 0);
+            assert_eq!(rt.state.observer, (true, 3), "a release tells where the pointer is too");
+
+            rt.pointer_leave();
+            rt.frame(0.02);
+            assert!(!rt.state.observer.0, "leaving the window ends it");
+            step(&mut rt, 2.0);
+            assert_eq!((rt.state.observer, rt.state.other), ((true, 4), (false, 1)), "landing on the edge begins it");
+
+            rt.update(|s, _| s.modal = true);
+            rt.frame(0.02);
+            step(&mut rt, 3.0);
+            assert_eq!(rt.state.observer.1, 4, "nothing under an open modal hears it");
+        }
+    }
 }
 

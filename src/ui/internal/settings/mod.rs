@@ -13,6 +13,7 @@ mod blocking;
 mod bookmarks;
 mod engines;
 mod entry;
+mod experimental;
 mod general;
 mod keyboard;
 
@@ -185,6 +186,18 @@ static CATEGORIES: &[Category] = &[
         summary: "System preferences, configuration and reset",
         entries: advanced::ENTRIES,
         sections: advanced::sections,
+    },
+    Category {
+        nav: NavItem {
+            key: "settings-experimental",
+            title: "Experimental",
+            short: "Labs",
+            group: Some("More"),
+            icon: &icons::FLASK,
+        },
+        summary: "Try features that are still in development.",
+        entries: experimental::ENTRIES,
+        sections: experimental::sections,
     },
     Category {
         nav: NavItem {

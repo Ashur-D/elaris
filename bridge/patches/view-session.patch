@@ -1,8 +1,8 @@
 --- a/Libraries/LibWebView/ViewImplementation.cpp
 +++ b/Libraries/LibWebView/ViewImplementation.cpp
-@@ -133,8 +133,13 @@
+@@ -135,8 +135,13 @@
  }
- 
+
  ViewImplementation::ViewImplementation(IsPrivate is_private)
 -    : m_is_private(is_private)
 -    , m_session(Application::session_for_new_view(is_private))
@@ -16,7 +16,7 @@
      , m_document_cookie_version_buffer(Core::create_shared_version_buffer())
      , m_view_id(s_view_count++)
  {
-@@ -4339,13 +4344,13 @@
+@@ -4462,13 +4467,13 @@
  ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibility_state, Optional<CanonicalTraversable&> traversable)
  {
      if (!traversable.has_value()) {
@@ -29,23 +29,23 @@
      VERIFY(page().is_open());
 -    VERIFY(page().client().is_private() == m_is_private);
 +    VERIFY(&page().client().session() == &session());
- 
+
      if (m_window_handle.is_empty()) {
          m_window_handle = generate_random_uuid();
 --- a/Libraries/LibWebView/HeadlessWebView.h
 +++ b/Libraries/LibWebView/HeadlessWebView.h
 @@ -53,6 +53,7 @@
      }
- 
+
  protected:
 +    HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size, BrowsingSession&);
      HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size, IsPrivate = IsPrivate::No);
- 
+
      void propagate_web_content_crash(WebContentCrashReason);
 --- a/Libraries/LibWebView/HeadlessWebView.cpp
 +++ b/Libraries/LibWebView/HeadlessWebView.cpp
 @@ -70,7 +70,7 @@
- 
+
  NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create_child(HeadlessWebView& parent, CanonicalTraversable& traversable, IsOwnedByParent is_owned_by_parent)
  {
 -    auto view = adopt_own(*new HeadlessWebView(parent.m_theme, parent.m_viewport_size, parent.is_private()));
@@ -55,7 +55,7 @@
          view->set_owner_view(parent);
 @@ -81,7 +81,12 @@
  }
- 
+
  HeadlessWebView::HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size, IsPrivate is_private)
 -    : ViewImplementation(is_private)
 +    : HeadlessWebView(move(theme), viewport_size, *Application::session_for_new_view(is_private))

@@ -14,10 +14,10 @@ use crate::keybindings::{Chord, KeyBindings};
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::pinned_extensions::{PinnedExtension, PinnedExtensions};
 use crate::settings::{
-    AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
-    MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose,
-    ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
-    ToolbarArea, ToolbarItem, WindowDecorations,
+    AddressBarPosition, BookmarksBar, BrowsingDataKind, CompactToolbarStyle, ContentBlockList,
+    DownloadDirectory, MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle,
+    PinnedClose, ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode, TabLayout,
+    Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 use crate::shared_settings::{SettingsGroup, SharedSettings};
 use elaris_memory_saver::MemorySaver;
@@ -206,8 +206,14 @@ fn read(document: &DocumentMut) -> ConfigLoad {
     if let Some(value) = bool_value(document, "appearance", "pinned_tabs_grid", &mut issues) {
         settings.pinned_tabs_grid = value;
     }
-    if let Some(value) = bool_value(document, "appearance", "bookmarks_bar", &mut issues) {
-        settings.bookmarks_bar = value;
+    if let Some(value) = scalar_item(document, "appearance", "bookmarks_bar", &mut issues) {
+        match (value.as_bool(), value.as_str()) {
+            (Some(false), _) => settings.bookmarks_bar = BookmarksBar::Hidden,
+            (Some(true), _) => settings.bookmarks_bar = BookmarksBar::Always,
+            (_, Some("new_tab")) => settings.bookmarks_bar = BookmarksBar::NewTab,
+            _ => issues
+                .push("[appearance].bookmarks_bar must be false, true or \"new_tab\"".to_owned()),
+        }
     }
     if let Some(value) = bool_value(
         document,
@@ -511,6 +517,9 @@ fn read(document: &DocumentMut) -> ConfigLoad {
     }
     if let Some(value) = bool_value(document, "performance", "reduce_motion", &mut issues) {
         settings.reduce_motion = value;
+    }
+    if let Some(value) = bool_value(document, "experimental", "webpage_themes", &mut issues) {
+        settings.webpage_themes = value;
     }
     if let Some(value) = bool_value(document, "performance", "keep_spare_renderer", &mut issues) {
         settings.keep_spare_renderer = value;

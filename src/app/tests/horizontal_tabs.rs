@@ -4,7 +4,7 @@ use elaris_ui::{Env, Mods, Runtime};
 
 use super::*;
 use crate::ui::{horizontal_tabs, theme};
-use elaris_core::settings::{PageStyle, TabLayout};
+use elaris_core::settings::{BookmarksBar, PageStyle, TabLayout};
 
 fn runtime(state: AppState, width: f32) -> Runtime<AppState> {
     let mut runtime = Runtime::new(state, crate::ui::view, (width, 640.0), Env::new(false, 1.0));
@@ -387,17 +387,23 @@ fn horizontal_bookmarks_bar_toggles_from_chrome_and_keyboard() {
         settle(window);
     };
     for (key, label) in [
-        ("horizontal-tab-strip", "Show Bookmarks Bar"),
-        ("bookmarks-bar", "Hide Bookmarks Bar"),
+        ("horizontal-tab-strip", "Always Show"),
+        ("bookmarks-bar", "Always Hide"),
     ] {
         let [x, y] = center(rect(&window, key));
         window.secondary_down(x, y);
         window.secondary_up(x, y);
         settle(&mut window);
+        crate::ui::components::menu::open_submenu(
+            &mut window,
+            "sidebar-context-menu",
+            "Show Bookmarks Bar",
+        );
+        settle(&mut window);
         let item = window
             .elements()
             .into_iter()
-            .find(|item| item.role == "menuitem" && item.label.as_deref() == Some(label))
+            .find(|item| item.role == "menuitemcheckbox" && item.label.as_deref() == Some(label))
             .expect(label);
         click(&mut window, &item.key.unwrap());
         if key == "horizontal-tab-strip" {
@@ -428,7 +434,91 @@ fn horizontal_bookmarks_bar_toggles_from_chrome_and_keyboard() {
     assert!(window.presented("bookmarks-bar").is_none());
     window.update(|state, _| state.set_tab_layout(TabLayout::Vertical));
     toggle(&mut window);
-    assert!(!window.state.settings.bookmarks_bar);
+    assert_eq!(window.state.settings.bookmarks_bar, BookmarksBar::Hidden);
+}
+
+#[test]
+fn new_tab_only_bookmarks_bar_follows_selection_and_navigation() {
+    let mut state = AppState::new(Some("elaris://settings/layout"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let settings = state.browser.active_tab().unwrap().id();
+    let mut window = runtime(state, 960.0);
+    window.update(|_, tx| tx.scroll_into_view("setting-bookmarks-bar"));
+    settle(&mut window);
+    click(&mut window, "settings-bookmarks-bar-field");
+    let choice = window
+        .elements()
+        .into_iter()
+        .find(|row| row.role == "menuitem" && row.label.as_deref() == Some("New Tab page only"))
+        .unwrap();
+    click(&mut window, &choice.key.unwrap());
+    assert_eq!(window.state.settings.bookmarks_bar, BookmarksBar::NewTab);
+    assert!(window.presented("bookmarks-bar").is_none());
+    let without_bar = rect(&window, "page-layout")[1];
+
+    window.update(crate::app::new_tab);
+    settle(&mut window);
+    let new_tab = window.state.browser.active_tab().unwrap().id();
+    for (tab, visible) in [(new_tab, true), (settings, false), (new_tab, true)] {
+        window.update(|state, _| state.browser.activate_tab(tab));
+        settle(&mut window);
+        assert_eq!(window.presented("bookmarks-bar").is_some(), visible);
+        assert!(window.state.bookmarks.open_folders.is_empty());
+        assert_eq!(
+            crate::ui::viewport::page_origin(&window.state)[1],
+            rect(&window, "page-layout")[1]
+        );
+        if visible {
+            click(&mut window, "bookmarks-bar-all");
+            assert!(!window.state.bookmarks.open_folders.is_empty());
+        }
+    }
+    window.update(|state, _| {
+        state
+            .browser
+            .navigate(new_tab, "https://example.org/")
+            .unwrap()
+    });
+    settle(&mut window);
+    assert!(window.presented("bookmarks-bar").is_none());
+    assert!(window.state.bookmarks.open_folders.is_empty());
+    assert_eq!(rect(&window, "page-layout")[1], without_bar);
+    assert_eq!(window.state.settings.bookmarks_bar, BookmarksBar::NewTab);
+}
+
+#[test]
+fn native_bookmarks_bar_menu_can_limit_the_bar_to_new_tabs() {
+    let mut state = AppState::new(Some("https://example.org"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.toggle_bookmarks_bar();
+    let id = state
+        .bookmarks()
+        .add_link(
+            elaris_core::bookmarks::BookmarkId::BAR,
+            "Docs",
+            "https://docs.example/",
+            0,
+        )
+        .unwrap();
+    let mut window = runtime(state, 960.0);
+    window.poll = None;
+    window.update(|state, _| {
+        state.open_context_menu(None, elaris_ui::PointerPress { x: 380.0, y: 15.0 });
+    });
+    let menu = crate::ui::components::menu::queued_native(&mut window);
+    window.poll = Some(crate::app::poll);
+    window.update(|state, tx| menu.answer(state, Some("Only Show on New Tab Page"), tx));
+    settle(&mut window);
+    assert_eq!(window.state.settings.bookmarks_bar, BookmarksBar::NewTab);
+    assert!(window.presented("bookmarks-bar").is_none());
+    window.update(crate::app::new_tab);
+    settle(&mut window);
+    assert!(window.presented("bookmarks-bar").is_some());
+    assert!(window.state.omnibox.open);
+    click(&mut window, &format!("bookmark-{}", id.get()));
+    assert_eq!(active_url(&window.state), "https://docs.example/");
+    assert!(!window.state.omnibox.open);
+    assert!(window.presented("bookmarks-bar").is_none());
 }
 
 #[test]

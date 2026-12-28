@@ -132,6 +132,9 @@ impl AppState {
         if !self.browser.focus_space(id) {
             return;
         }
+        if left != id {
+            self.customize = None;
+        }
         self.refresh_active_page();
         // The list being left keeps its place while it slides away; folders show flat there.
         tx.scroll_to_instant("space-trail", 0.0, scrolled);

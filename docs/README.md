@@ -1,5 +1,13 @@
 # Elaris documentation
 
+## AI and external automation
+
+Elaris will never include AI features. That rules out built-in assistants, page summaries and other AI features, whether optional or enabled by default, running locally or hosted remotely.
+
+A future command-line interface could let external tools, including AI agents, control Elaris. The external tool would run the AI. The browser would only execute commands.
+
+## Guides
+
 | I want to… | Start here |
 | --- | --- |
 | Try the public beta | [Download Elaris](https://github.com/obliqueco/elaris/releases) · [Installation instructions](install.md) |

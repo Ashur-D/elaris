@@ -1,6 +1,131 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use elaris_session::spaces::{SpaceTheme, ThemeMode, ThemePoint};
+
+#[test]
+fn sorbet_swatches_and_wash_follow_only_the_active_points() {
+    let settings = Settings::default();
+    let mut mix = SpaceTheme::default();
+    assert_eq!(
+        mix.colors.map(|point| mix_color(point).hex()),
+        ["#5095fbff", "#c291edff", "#fb7250ff"]
+    );
+    let theme = |mix| for_mix(&settings, mix, false);
+    let three = theme(mix);
+    let [blue, lilac, peach] = three.wash.unwrap().colors;
+    assert_ne!(blue, lilac);
+    assert_ne!(lilac, peach);
+    mix.count = 2;
+    let two = theme(mix);
+    assert_eq!(two.wash.unwrap().colors[2], lilac);
+    mix.colors[2] = mix.colors[0];
+    assert_eq!(theme(mix).digest(), two.digest());
+    mix.count = 1;
+    assert_eq!(theme(mix).wash.unwrap().colors, [blue; 3]);
+    let mut changed = SpaceTheme::default();
+    changed.colors[1].hue = 100;
+    assert_ne!(theme(changed).digest(), three.digest());
+}
+
+#[test]
+fn space_mode_changes_chrome_and_internal_pages_but_not_the_web_backing() {
+    let settings = Settings::default();
+    for system_dark in [false, true] {
+        let draw = |mode| {
+            for_mix(
+                &settings,
+                SpaceTheme {
+                    mode,
+                    ..Default::default()
+                },
+                system_dark,
+            )
+        };
+        let light = draw(ThemeMode::Light);
+        let dark = draw(ThemeMode::Dark);
+        assert!(dark.dark && !light.dark);
+        assert_eq!(draw(ThemeMode::Auto).dark, system_dark);
+        assert_eq!(dark.web_page(), light.web_page());
+        assert_eq!(dark.web_page(), for_settings(&settings, system_dark).page);
+        assert!(contrast(dark.text, dark.page) >= 4.5);
+        assert!(contrast(light.text, light.page) >= 4.5);
+        assert!(dark.internal_page.luminance() < light.internal_page.luminance());
+        assert!(dark.settings_panel.luminance() < light.settings_panel.luminance());
+    }
+}
+
+#[test]
+fn equal_strength_washes_keep_even_lightness_around_the_wheel() {
+    let settings = Settings::default();
+    for dark in [false, true] {
+        let mut lightest = 0.0_f32;
+        let mut darkest = 1.0_f32;
+        for hue in (0..360).step_by(10) {
+            let mix = SpaceTheme {
+                colors: [ThemePoint {
+                    hue,
+                    saturation: 80,
+                }; 3],
+                intensity: 70,
+                ..Default::default()
+            };
+            let wash = for_mix(&settings, mix, dark).wash.unwrap();
+            let [lightness, a, b, _] = wash.colors[0].to_oklab();
+            lightest = lightest.max(lightness);
+            darkest = darkest.min(lightness);
+            assert!((0.04..0.09).contains(&a.hypot(b)), "{dark} {hue}");
+            let [_, home_a, home_b, _] = wash.home[0].to_oklab();
+            assert!(home_a.hypot(home_b) < a.hypot(b));
+        }
+        assert!(lightest - darkest < 0.02, "{dark}: {darkest}..{lightest}");
+    }
+}
+
+#[test]
+fn mixed_chrome_stays_legible_at_the_edges_of_the_wheel() {
+    let settings = Settings::default();
+    follow_compositor_blur(true);
+    for dark in [false, true] {
+        for hue in (0..360).step_by(10) {
+            let mix = SpaceTheme {
+                colors: [0, 95, 200].map(|offset| ThemePoint {
+                    hue: (hue + offset) % 360,
+                    saturation: 100,
+                }),
+                mode: if dark {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                },
+                intensity: 100,
+                ..Default::default()
+            };
+            let theme = for_mix(&settings, mix, !dark);
+            for stop in theme.wash.unwrap().colors {
+                let background = if dark {
+                    paint(stop, Color::WHITE)
+                } else {
+                    srgb_over(stop, Color::BLACK)
+                };
+                for layer in [Color::TRANSPARENT, theme.address_field, theme.tab_active] {
+                    let bg = paint(theme.press, paint(layer, background));
+                    for (ink, minimum) in [
+                        (theme.text, 4.5),
+                        (theme.text_muted, 4.5),
+                        (theme.focus, 3.0),
+                    ] {
+                        assert!(
+                            contrast(ink, bg) >= minimum,
+                            "dark={dark}, hue={hue}, {ink:?} on {bg:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    follow_compositor_blur(false);
+}
 
 #[test]
 fn selected_page_rows_keep_notes_metrics_and_actions_readable() {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::session_settings::shields_rejected;
 use super::view_commands::apply_to_view;
 use super::{
     Command, ContextKey, PrivateForceDarkChange, Runtime, Stage, TabUpdate, Update, ViewCommand,
@@ -245,12 +246,10 @@ impl Runtime {
     fn apply_tab_command(&mut self, command: Command) -> Option<Update> {
         let (tab, result) = match command {
             Command::Shields(key, policy) => {
-                return self.change_shields(key, policy).err().map(|_| {
-                    Update::ContentBlockerRulesRejected(
-                        "Could not apply Shields policy".into(),
-                        key,
-                    )
-                });
+                return self
+                    .change_shields(key, policy)
+                    .err()
+                    .map(|error| shields_rejected(key, &error));
             }
             Command::ShieldsSnapshot(tab, logging) => {
                 let snapshot = self.views.get(&tab)?.view.shields_snapshot(logging).ok()?;

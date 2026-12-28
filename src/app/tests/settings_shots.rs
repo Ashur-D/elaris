@@ -100,6 +100,8 @@ fn settings_screenshots() {
                 "address-loading",
                 "sidebar-player",
                 "sidebar-player-live",
+                "sidebar-player-stack",
+                "sidebar-player-stack-hover",
                 "confirm",
                 "clear-data",
                 "quit",
@@ -118,6 +120,8 @@ fn settings_screenshots() {
                 "tab-routing-editor",
                 "transfers",
                 "private",
+                "new-tab-default",
+                "new-tab-review",
                 "mini-private",
                 "commands",
                 "omnibox-links",
@@ -201,7 +205,7 @@ fn settings_screenshots() {
                         state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
                     }
                     if key.ends_with("-selected") {
-                        setup.selected = Some(setup.sources[1]);
+                        setup.selected = Some(setup.sources[1].source);
                     }
                     if key.starts_with("onboarding-swipe-") {
                         use elaris_core::settings::SidebarSide;
@@ -213,7 +217,11 @@ fn settings_screenshots() {
                             SidebarSide::Left
                         };
                     }
-                    crate::ui::components::browser_logo::preload();
+                    if setup.step == Step::Bookmarks {
+                        for logo in setup.sources.iter() {
+                            logo.load_blocking(logo.source.app().as_deref());
+                        }
+                    }
                     state.setup = Some(setup);
                     state
                 } else {
@@ -316,11 +324,16 @@ fn settings_screenshots() {
                 if key.starts_with("folders-") {
                     open_folder_panel(&mut runtime, key);
                 }
-                if matches!(key, "horizontal-extensions-hover" | "horizontal-site-hover") {
-                    let target = if key == "horizontal-site-hover" {
-                        "site-controls"
-                    } else {
-                        "toolbar-pinned-extension-bitwarden@example.com"
+                if matches!(
+                    key,
+                    "horizontal-extensions-hover"
+                        | "horizontal-site-hover"
+                        | "sidebar-player-stack-hover"
+                ) {
+                    let target = match key {
+                        "sidebar-player-stack-hover" => "sidebar-player",
+                        "horizontal-site-hover" => "site-controls",
+                        _ => "toolbar-pinned-extension-bitwarden@example.com",
                     };
                     let ([x, y, w, h], _) = runtime.presented(target).unwrap();
                     runtime.pointer_move(x + w / 2.0, y + h / 2.0);
@@ -461,6 +474,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         return state;
     }
     let route = match key {
+        "new-tab-default" | "new-tab-review" => "elaris://newtab",
         "library" | "library-empty" | "library-selection" => "elaris://bookmarks",
         "tab-archive" | "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
@@ -497,6 +511,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
+        "new-tab-default" => state.default_browser_banner = Some(DefaultBrowserBanner::Offer),
+        "new-tab-review" => state.default_browser_banner = Some(DefaultBrowserBanner::Review),
         "page-gallery" => state.gallery = crate::ui::internal::Gallery::rune_only(),
         "site-shields-summary" | "site-shields" => {
             if key == "site-shields" {
@@ -643,9 +659,26 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 crate::ui::peek::advance(&mut state, 0.2, &mut elaris_ui::Tx::default());
             }
         }
-        "sidebar-player" | "sidebar-player-live" => {
+        "sidebar-player"
+        | "sidebar-player-live"
+        | "sidebar-player-stack"
+        | "sidebar-player-stack-hover" => {
             let active = state.browser.active_tab().unwrap().id();
             let live = key.ends_with("live");
+            if key.starts_with("sidebar-player-stack") {
+                for (url, title) in [
+                    ("https://live.example.org/", "Live from the Barbican"),
+                    ("https://video.example.org/", "A walk through Kyoto"),
+                ] {
+                    let id = state.browser.open_tab(url).unwrap();
+                    let tab = state.browser.tab_mut(id).unwrap();
+                    tab.title = title.into();
+                    tab.playback = Some(elaris::engine_api::Playback {
+                        playing: true,
+                        ..Default::default()
+                    });
+                }
+            }
             let id = state
                 .browser
                 .open_tab("https://radio.example.org/")

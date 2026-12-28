@@ -610,14 +610,15 @@ impl DownloadList {
         limit: usize,
     ) -> (Vec<DownloadRef>, usize, usize) {
         let query = query.trim().to_lowercase();
+        let mut buffer = String::new();
+        let mut matches =
+            |field: &str| crate::search::lowercase_into(field, &mut buffer).contains(&query);
         let mut running = Vec::new();
         let mut finished = Vec::new();
         let (mut active, mut total) = (0, 0);
         for (slot, item) in self.items.iter().enumerate().rev() {
             if item.private != private
-                || !(query.is_empty()
-                    || item.filename.to_lowercase().contains(&query)
-                    || item.source_url.to_lowercase().contains(&query))
+                || !(query.is_empty() || matches(&item.filename) || matches(&item.source_url))
             {
                 continue;
             }
@@ -986,6 +987,17 @@ mod progress_tests {
         assert_eq!(list.search(false, "", 1).total, 3);
         assert_eq!(list.search(false, "example.com/file", 10).total, 3);
         assert_eq!(list.search(true, "report", 10).total, 1);
+    }
+
+    #[test]
+    fn download_filter_preserves_contextual_and_expanding_lowercase() {
+        let mut list = DownloadList::default();
+        let mut item = download(None, 0);
+        item.filename = "ΟΣ".into();
+        item.source_url = "https://example.com/İD".into();
+        list.push(item);
+        assert_eq!(list.index(false, "ος").0.len(), 1);
+        assert_eq!(list.index(false, "i\u{307}d").0.len(), 1);
     }
 
     #[test]

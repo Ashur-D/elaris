@@ -29,9 +29,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
-/// A default browser change's result, if the job made one, and what the system said afterwards.
-pub(super) type DefaultBrowserAnswer = (Option<Result<(), String>>, Option<bool>);
-
 /// The window's title when the page has none.
 pub(crate) const APP_NAME: &str = "Elaris";
 pub(super) const RECENTLY_CLOSED_LIMIT: usize = 10;
@@ -118,8 +115,8 @@ pub(crate) struct PressRipple {
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) radius: f32,
-    pub(crate) scale: f32,
-    pub(crate) opacity: f32,
+    pub(crate) scale: elaris_ui::Live<f32>,
+    pub(crate) opacity: elaris_ui::Live<f32>,
     pub(crate) id: u64,
     pub(crate) started: f64,
     pub(crate) until: f64,
@@ -144,6 +141,7 @@ pub(crate) struct AppState {
     /// The last omnibox suggestions, with every input they were computed from, so a frame that
     /// changed none of them reuses the result instead of recomputing it.
     pub(crate) suggestion_cache: RefCell<Option<(SuggestionCacheKey, Rc<[omnibox::Suggestion]>)>>,
+    pub(super) omnibox_history_revision: Option<(ProfileId, u64)>,
     /// The open Clear Browsing Data dialog.
     pub(crate) clear_data: Option<clear_data::ClearDataDialog>,
     /// Why the last Clear Browsing Data request of a profile failed.
@@ -263,6 +261,8 @@ pub(crate) struct AppState {
     pub(crate) form_picker: Option<crate::ui::form_picker::ActivePicker>,
     /// Last host preference, sampled at the window root for callbacks between frames.
     pub(crate) system_reduced_motion: Cell<bool>,
+    /// The window is driven by touch, so what a pointer reveals on hover shows without it.
+    pub(crate) hover_none: Cell<bool>,
     pub(crate) sidebar: SidebarState,
     pub(crate) hover_highlight: Option<crate::ui::components::hover_highlight::Target>,
     /// The animated icon under the pointer, which plays its motion glyph.
@@ -391,10 +391,7 @@ pub(crate) struct AppState {
     pub(crate) default_browser: Option<bool>,
     /// Why the last request to become the default browser failed, until the next request.
     pub(crate) default_browser_error: Option<String>,
-    /// The default browser being read or changed away from the UI thread.
-    pub(super) default_browser_work: elaris_ui::Latest<DefaultBrowserAnswer>,
-    /// Whether that work is a change whose result has not been taken yet.
-    pub(super) default_browser_setting: bool,
+    pub(crate) default_browser_banner: Option<super::DefaultBrowserBanner>,
     #[cfg(feature = "ladybird-bridge")]
     pub(super) storage_error: Option<String>,
     pub(super) last_saved_session: Option<Session>,
@@ -409,7 +406,6 @@ pub(crate) struct AppState {
     pub(super) recoverable_windows: Vec<Session>,
     /// Whether some profile's older windows could not be read, so the ones above are not all.
     pub(super) session_recovery_incomplete: bool,
-    pub(super) history_revision: u64,
     pub(crate) history_page: HistoryPage,
     pub(super) archive: super::archive::ArchiveState,
     pub(crate) downloads_page: DownloadsPage,

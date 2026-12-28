@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use elaris_core::settings::Settings;
+use super::Appearance;
 use elaris_ui::{
     App, Cx, El, NativePopover, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
 };
@@ -10,14 +10,13 @@ use elaris_ui::{
 use crate::app::AppState;
 use crate::tab::TabId;
 use crate::ui::permission_prompt::popover::{self, Answer, Request};
-use crate::ui::theme;
 
 #[derive(Clone, PartialEq)]
 struct Shown {
     window: u64,
     tab: TabId,
     request: Request,
-    settings: Settings,
+    appearance: Appearance,
     anchor: NativePopover,
     armed: bool,
     generation: u64,
@@ -55,7 +54,7 @@ fn view(shown: &Option<Shown>, cx: &mut Cx<Option<Shown>>) -> El {
     let Some(shown) = shown else {
         return elaris_ui::el();
     };
-    let theme = theme::for_settings(&shown.settings, cx.system_dark());
+    let theme = shown.appearance.palette(cx.system_dark());
     let generation = shown.generation;
     popover::content(
         &shown.request,
@@ -134,7 +133,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64) -> bool {
             tab,
             armed: request.armed(state, tab),
             request,
-            settings: state.drawn_settings(),
+            appearance: Appearance::from_window(state),
             anchor: super::popover(state, anchor),
             generation: host.generation,
         };
@@ -158,7 +157,7 @@ impl Host {
         }
         self.shown = Some(next.clone());
         self.handle.update(move |shown, tx| {
-            AppState::apply_interface_font(tx, &next.settings.font);
+            AppState::apply_interface_font(tx, &next.appearance.settings.font);
             *shown = Some(next);
         });
         if first {

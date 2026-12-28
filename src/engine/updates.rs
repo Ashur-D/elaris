@@ -106,6 +106,8 @@ pub(crate) enum TabUpdate {
     Title(String),
     Loading(bool),
     Favicon(Option<Favicon>),
+    ThemeColor(Option<[u8; 3]>),
+    BackgroundColor(Option<[u8; 3]>),
     Shields(elaris::engine_api::ShieldsSnapshot),
     History {
         back: bool,

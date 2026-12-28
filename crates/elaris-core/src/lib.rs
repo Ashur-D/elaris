@@ -22,6 +22,7 @@ pub mod permissions;
 pub mod pinned_extensions;
 pub mod processes;
 pub mod profiles;
+pub mod search;
 pub mod settings;
 pub mod shared_settings;
 pub mod shields;

@@ -329,16 +329,24 @@ impl Bookmarks {
     }
 
     fn items(&self) -> impl Iterator<Item = &Bookmark> {
-        let mut stack: Vec<&Bookmark> = vec![&self.other, &self.bar];
+        let mut roots = self.roots().into_iter();
+        let mut siblings: &[Bookmark] = &[];
+        let mut pending = Vec::new();
         std::iter::from_fn(move || {
-            while let Some(node) = stack.pop() {
-                stack.extend(node.children().iter().rev());
-                if !node.id.is_root() {
-                    return Some(node);
-                }
+            if siblings.is_empty() {
+                siblings = pending.pop().unwrap_or_default();
             }
-            None
+            let node = siblings.split_off_first().or_else(|| roots.next())?;
+            let children = node.children();
+            if !children.is_empty() {
+                if !siblings.is_empty() {
+                    pending.push(siblings);
+                }
+                siblings = children;
+            }
+            Some(node)
         })
+        .filter(|node| !node.id.is_root())
     }
 
     /// Every folder, each with how deep it sits, for a folder picker.
@@ -745,6 +753,22 @@ mod tests {
         assert_eq!(bookmarks.search("bbc CO").len(), 1);
         assert!(bookmarks.search("bbc docs").is_empty());
         assert!(bookmarks.search("  ").is_empty());
+    }
+
+    #[test]
+    fn traversal_resumes_siblings_at_each_depth_before_the_next_root() {
+        let (mut bookmarks, news, bbc, docs) = sample();
+        let nested = bookmarks.add_folder(news, "Nested", 0).unwrap();
+        let first = bookmarks
+            .add_link(nested, "Docs", "https://docs.rs/", 0)
+            .unwrap();
+        let empty = bookmarks.add_folder(news, "Empty", 0).unwrap();
+        let last = bookmarks.add_folder(BookmarkId::BAR, "Last", 0).unwrap();
+        assert_eq!(
+            bookmarks.items().map(|item| item.id).collect::<Vec<_>>(),
+            [news, bbc, nested, first, empty, last, docs]
+        );
+        assert_eq!(bookmarks.find_url("https://docs.rs/").unwrap().id, first);
     }
 
     #[test]

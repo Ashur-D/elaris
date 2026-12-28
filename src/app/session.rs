@@ -119,19 +119,25 @@ impl super::AppState {
         let session = &session;
         self.restore_spaces(session);
         let restore_home = self.restore_home_profiles(session);
+        let fresh = self.browser.tabs().is_empty();
         let restored = self
             .browser
             .restore_session_tabs(session, Restore::All, &restore_home);
         #[cfg(any(test, feature = "ladybird-bridge"))]
         {
-            let opened: std::collections::HashSet<_> = restored.iter().flatten().collect();
-            let web_tabs = self
-                .browser
-                .tabs()
-                .iter()
-                .filter(|tab| !tab.is_internal() && opened.contains(&tab.id()));
-            self.restored_session_profiles
-                .extend(web_tabs.map(|tab| (tab.profile(), tab.container_id())));
+            let owner =
+                |tab: &Tab| (!tab.is_internal()).then(|| (tab.profile(), tab.container_id()));
+            let profiles = &mut self.restored_session_profiles;
+            if fresh {
+                profiles.extend(self.browser.tabs().iter().filter_map(owner));
+            } else {
+                profiles.extend(
+                    restored
+                        .iter()
+                        .flatten()
+                        .filter_map(|&id| owner(self.browser.tab(id)?)),
+                );
+            }
         }
         let can_show = |id: &TabId| {
             self.browser
@@ -150,7 +156,14 @@ impl super::AppState {
             .and_then(|saved| saved.restore(&restored));
         self.browser.park_hidden_split();
         self.restore_parked_splits(session.parked_splits.iter(), &restored);
-        self.restore_folders(&session.folders, &restored, true);
+        self.restore_folders(&session.folders, &restored, Restore::All, fresh);
+        for space in &session.spaces {
+            if let Some(index) = space.remembered_tab
+                && let Some(Some(tab)) = restored.get(index)
+            {
+                self.browser.remember_space_tab(space.id, *tab);
+            }
+        }
         self.browser.trim_splits();
         if session.blank {
             self.browser.show_no_tab();
@@ -241,6 +254,7 @@ impl super::AppState {
         let session = &session;
         self.restore_spaces(session);
         let restore_home = self.restore_home_profiles(session);
+        let fresh = self.browser.tabs().is_empty();
         let restored =
             self.browser
                 .restore_session_tabs(session, Restore::Persistent, &restore_home);
@@ -250,7 +264,7 @@ impl super::AppState {
             session.split.iter().chain(&session.parked_splits),
             &restored,
         );
-        self.restore_folders(&session.folders, &restored, false);
+        self.restore_folders(&session.folders, &restored, Restore::Persistent, fresh);
         self.browser.trim_splits();
     }
 
@@ -266,14 +280,12 @@ impl super::AppState {
         &mut self,
         saved: &[SessionFolder],
         restored: &[Option<TabId>],
-        keep_regular: bool,
+        mode: Restore,
+        fresh: bool,
     ) {
         // A fresh window already has flat roots from batch insertion. Existing
         // tabs may still need their old folder and space assignments repaired.
-        if saved.is_empty()
-            && self.browser.folders().is_empty()
-            && self.browser.tabs().len() == restored.iter().flatten().count()
-        {
+        if fresh && saved.is_empty() && self.browser.folders().is_empty() {
             return;
         }
         let saved: Vec<SavedFolder> = saved
@@ -294,7 +306,8 @@ impl super::AppState {
                     .collect(),
             })
             .collect();
-        self.browser.restore_folders(&saved, keep_regular);
+        self.browser
+            .restore_folders(&saved, matches!(mode, Restore::All));
     }
 
     /// Parks each saved split among its `restored` tabs, by session index.
@@ -420,28 +433,11 @@ impl super::AppState {
                 })
             })
             .collect();
-        let active_tab = self
-            .browser
-            .active_tab()
-            .and_then(|active| {
-                self.browser
-                    .tabs()
-                    .iter()
-                    .position(|tab| tab.id() == active.id())
-            })
-            .unwrap_or_default();
+        let tab_index = |id| self.browser.tab_slot(id);
+        let active = self.browser.active_tab();
+        let active_tab = active.map(Tab::id).and_then(tab_index).unwrap_or_default();
         let mut session = Session::new_with_sections(tabs, active_tab, favourites, pinned);
-        session.blank = self.browser.active_tab().is_none() && !session.tabs.is_empty();
-        // Share one index for all relationships. A flat window needs no map.
-        let indices = std::cell::LazyCell::new(|| {
-            self.browser
-                .tabs()
-                .iter()
-                .enumerate()
-                .map(|(index, tab)| (tab.id(), index))
-                .collect::<std::collections::HashMap<_, _>>()
-        });
-        let tab_index = |id| indices.get(&id).copied();
+        session.blank = active.is_none() && !session.tabs.is_empty();
         let save_split = |split: &Split| SessionSplit::capture(split, tab_index);
         session.split = self.browser.split.as_ref().and_then(save_split);
         session.parked_splits = self
@@ -462,6 +458,9 @@ impl super::AppState {
             },
             |index| tabs.get(index).map_or(0, |tab| tab.profile().raw()),
         );
+        for space in &mut session.spaces {
+            space.remembered_tab = self.browser.remembered_tab(space.id).and_then(tab_index);
+        }
         session.set_favourite_spaces(|index| tabs.get(index).and_then(Tab::favourite_space));
         session.set_containers(tabs.iter().map(|tab| tab.container_id().raw()));
         let shared = self.session_shared();
@@ -479,7 +478,7 @@ impl super::AppState {
         // The launch page may load, redirect and retitle itself. Anything else, a load the user
         // asked for included, makes the window the user's for good.
         let launch = self.launched.take().filter(|launch| {
-            self.browser.active_tab().is_some_and(|tab| {
+            active.is_some_and(|tab| {
                 tab.id() == launch.tab
                     && !tab.left_landing_page
                     && !tab.can_go_back

@@ -65,12 +65,12 @@ prints diagnostics only.
 The [check](../tools/check_sandbox.py) matches direct children to the installed `libexec` (Linux) or `Contents/MacOS`
 (macOS) directory. [Elaris embeds Hub](../bridge/src/bridge/startup.inc), which launches the helpers. The UI/Hub,
 SystemProbe and macOS ProcessReaper are exceptions. The pinned
-[macOS CameraServer](https://github.com/LadybirdBrowser/ladybird/blob/839165a3e293f736395ac4268ce3c5ea1f489e99/Services/CameraServer/SandboxMacOS.cpp)
+[macOS CameraServer](https://github.com/LadybirdBrowser/ladybird/blob/20fa4e74ebbca7b0db7c9ecd9ccc37f28756c649/Services/CameraServer/SandboxMacOS.cpp)
 is also an exception. Review these against
-[Ladybird's process model](https://github.com/LadybirdBrowser/ladybird/blob/839165a3e293f736395ac4268ce3c5ea1f489e99/Documentation/ProcessArchitecture.md#sandboxing)
+[Ladybird's process model](https://github.com/LadybirdBrowser/ladybird/blob/20fa4e74ebbca7b0db7c9ecd9ccc37f28756c649/Documentation/ProcessArchitecture.md#sandboxing)
 and service implementations when changing the pin.
 
-On Linux the [zygote](https://github.com/LadybirdBrowser/ladybird/blob/839165a3e293f736395ac4268ce3c5ea1f489e99/Libraries/LibCore/Zygote.cpp)
+On Linux the [zygote](https://github.com/LadybirdBrowser/ladybird/blob/20fa4e74ebbca7b0db7c9ecd9ccc37f28756c649/Libraries/LibCore/Zygote.cpp)
 also runs as `ladybird-render`. It waits before sandbox setup. The check exempts a single-threaded launcher only
 when its sole non-stdio socket is an anonymous `SOCK_SEQPACKET` pair with Elaris. Each renderer closes that socket
 and receives stream IPC. The launcher never satisfies the WebContent requirement.
@@ -121,7 +121,7 @@ with training. Ordinary local builds retain `RelWithDebInfo`.
 
 When updating Ladybird, download the three `pgo-profile-*` ZIP artifacts from
 the matching upstream release run before they expire (currently
-[2026.52.0](https://github.com/LadybirdBrowser/ladybird/actions/runs/51099236834)).
+[2026.52.1](https://github.com/LadybirdBrowser/ladybird/actions/runs/52178388909)).
 Check the run's head SHA against the submodule pin. Save the original archives
 under `tools/pgo/<full-pin>/` as `macos-arm64.zip`, `linux-x86_64.zip` and
 `linux-aarch64.zip` (upstream Linux arm64). Verify `shasum -a 256 *.zip` against

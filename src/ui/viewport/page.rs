@@ -574,7 +574,15 @@ pub(super) fn page(
         }
     } else {
         internal = true;
-        page = page.child(crate::ui::internal::blank_page());
+        page = page.child(crate::ui::internal::blank_page(state, theme));
+    }
+    if internal && let Some(mix) = state.space_theme() {
+        page = page.child(
+            crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
+                .key(format!("pane-grain-{side}"))
+                .paint_order(-1)
+                .transition(Transition::none()),
+        );
     }
     page = page.children(super::arrange::grip(
         state,
@@ -662,13 +670,14 @@ pub(super) fn page(
             }
         })
         .on_hover_change(move |state: &mut AppState, inside, tx| {
-            if !inside {
-                super::arrange::track_grip(state, side, None);
-            }
+            let mut changed = !inside && super::arrange::track_grip(state, side, None);
             if let Some(id) = id.filter(|_| !inside && !internal) {
-                state
+                changed |= state
                     .browser
                     .hover_page(id, MouseKind::Leave, [0.0; 2], tx.mods());
+            }
+            if !changed {
+                tx.live_only();
             }
         })
         .on_wheel(move |state: &mut AppState, wheel, tx| {

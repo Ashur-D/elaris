@@ -14,17 +14,16 @@ use elaris_ui::{
     App, Cx, El, NativePopover, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec, Tx,
 };
 
+use super::Appearance;
 use crate::app::AppState;
 use crate::site_controls::{
     SiteControlAction, SiteControlEvent, SiteControlPresentation, SiteControlsPage,
 };
 use crate::ui::site_control_style as design;
 use crate::ui::site_permissions::{self, Panel};
-use crate::ui::theme;
-use elaris_core::settings::Settings;
 
 struct Popover {
-    settings: Settings,
+    appearance: Appearance,
     /// The site shown, once there is one.
     site: Option<SiteControlPresentation>,
     page: SiteControlsPage,
@@ -36,7 +35,7 @@ struct Popover {
 struct Shown {
     popover: NativePopover,
     size: (f32, f32),
-    settings: Settings,
+    appearance: Appearance,
     site: SiteControlPresentation,
     page: SiteControlsPage,
     done: Option<SiteControlAction>,
@@ -75,7 +74,7 @@ pub(crate) fn install(app: &mut App<AppState>) {
     let handle = app.overlay(
         spec,
         Popover {
-            settings: Settings::default(),
+            appearance: Appearance::default(),
             site: None,
             page: SiteControlsPage::default(),
             done: None,
@@ -93,8 +92,8 @@ fn view(popover: &Popover, cx: &mut Cx<Popover>) -> El {
     let Some(site) = &popover.site else {
         return elaris_ui::el();
     };
-    let theme = theme::for_settings(&popover.settings, cx.system_dark());
-    let reduced = popover.settings.reduce_motion || cx.is_reduced_motion();
+    let theme = popover.appearance.palette(cx.system_dark());
+    let reduced = popover.appearance.settings.reduce_motion || cx.is_reduced_motion();
     let panel = Panel {
         site,
         page: popover.page.clone(),
@@ -160,7 +159,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 host.show(Shown {
                     popover: super::popover(state, anchor),
                     size: site_permissions::size(&site, state.site_controls_page.clone()),
-                    settings: state.drawn_settings(),
+                    appearance: Appearance::from_window(state),
                     site,
                     page: state.site_controls_page.clone(),
                     done: state.site_action_done.map(|(action, _)| action),
@@ -186,8 +185,8 @@ impl Host {
             self.handle.resize(next.size);
         }
         self.handle.update(move |popover, tx| {
-            AppState::apply_interface_font(tx, &next.settings.font);
-            popover.settings = next.settings;
+            AppState::apply_interface_font(tx, &next.appearance.settings.font);
+            popover.appearance = next.appearance;
             popover.site = Some(next.site);
             popover.page = next.page;
             popover.done = next.done;

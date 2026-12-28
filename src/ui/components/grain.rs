@@ -33,6 +33,7 @@ pub(crate) fn layer(enabled: bool, grain: u8, scale: f32) -> El {
         .w_full()
         .h_full()
         .opacity(opacity)
+        .inert()
         .a11y_hidden();
     if opacity > 0.0 {
         let tile = TILE_PIXELS.with(|cell| cell.get_or_init(|| noise_pixels(TILE)).clone());
