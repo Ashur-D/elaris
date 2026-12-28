@@ -56,7 +56,9 @@ fn quit_shortcut_requires_two_presses_before_unloading_pages() {
             .any(|c| c == Command::PreflightClose(tab))
     );
     assert!(quit::pending());
-    fake.updates.send(Update::CloseDecision(tab, false)).unwrap();
+    fake.updates
+        .send(Update::CloseDecision(tab, false))
+        .unwrap();
     let polled = runtime.state.browser.poll();
     runtime.state.poll_tab_close(&polled, &mut Tx::default());
     assert!(!quit::pending());
@@ -92,7 +94,9 @@ fn quit_shortcut_leaves_modified_chords_and_recording_alone() {
         key: Key::Command('q'),
         mods: primary(true),
     });
-    runtime.state.toggle_recording(crate::shortcuts::Shortcut::NewTab);
+    runtime
+        .state
+        .toggle_recording(crate::shortcuts::Shortcut::NewTab);
     quit_key(&mut runtime, true, false);
     assert!(runtime.state.toasts.shown.is_empty());
     assert!(!quit::pending());
