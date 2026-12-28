@@ -280,6 +280,51 @@ fn window_resize_asks_for_a_frame_that_sends_the_page_its_size() {
 }
 
 #[test]
+fn close_shortcut_in_an_empty_space_waits_for_hidden_pages_to_agree() {
+    use crate::engine::{Command, Engine, Update};
+
+    let mut state = AppState::new(Some("draft.example"));
+    state.settings.confirm_quit = false;
+    let draft = state.browser.active_tab().unwrap().id();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    state.browser.tab_mut(draft).unwrap().engine.pending_load = None;
+    let empty = state
+        .browser
+        .create_space(
+            "Empty",
+            None,
+            None,
+            elaris_core::context::ProfileId::DEFAULT,
+        )
+        .unwrap();
+    state.switch_space(empty, &mut Tx::default());
+    let mut window = sidebar_window(state);
+    window.on_key = Some(crate::shortcuts::on_key);
+    window.poll = Some(crate::app::poll);
+    for approved in [false, true] {
+        assert!(window.state.browser.active_tab().is_none());
+        window.key(KeyEvent {
+            key: Key::Command('w'),
+            mods: super::page_undo::primary(false),
+        });
+        window.frame(0.016);
+        assert!(window.shell_request.is_none());
+        assert!(
+            fake.commands
+                .try_iter()
+                .any(|cmd| cmd == Command::PreflightClose(draft))
+        );
+        fake.updates
+            .send(Update::CloseDecision(draft, approved))
+            .unwrap();
+        window.frame(0.016);
+        assert_eq!(window.shell_request.is_some(), approved);
+        assert!(window.state.browser.tab(draft).is_some());
+    }
+}
+
+#[test]
 fn window_closes_when_a_page_never_answers_its_unload_check() {
     use crate::engine::Engine;
 

@@ -493,7 +493,7 @@ pub(crate) fn dispatch_with_repeat(
                 } else if state.browser.active_tab().is_some() {
                     tx.focus(ui::viewport::focus_key(&state.browser), false);
                 }
-            } else if shortcut == Shortcut::Close {
+            } else if shortcut == Shortcut::Close && state.close_requested(tx) {
                 tx.close_window();
             }
         }
