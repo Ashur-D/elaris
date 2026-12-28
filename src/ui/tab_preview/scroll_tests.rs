@@ -104,7 +104,7 @@ fn a_fast_flick_across_icons_moves_the_close_badge_without_rebuilding() {
         (element.scale, element.opacity)
     };
     let first = window.state.browser.tabs()[7].id();
-    let before = window.stats.commits;
+    let before = window.stats;
     let (_, [x, y]) = hover_row(&mut window, 7);
     for _ in 0..24 {
         window.frame(TICK);
@@ -134,7 +134,10 @@ fn a_fast_flick_across_icons_moves_the_close_badge_without_rebuilding() {
     let (scale, opacity) = badge(&window, last);
     assert!(scale > 0.99 && opacity > 0.99);
     assert!(window.presented("tab-preview").is_none());
-    assert_eq!(window.stats.commits, before);
+    // A narrower strip can remount virtual columns during the flick. That must not
+    // rebuild the view or relayout the window.
+    assert_eq!(window.stats.rebuilds, before.rebuilds);
+    assert_eq!(window.stats.relayouts, before.relayouts);
 
     settle(&mut window);
     assert_eq!(hover::displayed(&window.state), Some(last));

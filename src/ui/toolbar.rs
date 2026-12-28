@@ -4,6 +4,7 @@
 //! area becomes a workbench of every button, dragged onto the toolbar or back off it.
 
 mod extensions;
+mod menu;
 mod preview;
 
 use elaris_ui::tok::{space, type_};
@@ -852,7 +853,11 @@ fn button(
             .command_hint(Shortcut::OpenSettings)
             .on_press_tx(app::open_settings),
         ToolbarItem::Spaces => crate::ui::spaces::switcher(state, theme, layer, theme::ICON_BUTTON),
-        ToolbarItem::Profile | ToolbarItem::Menu => toolbar_menu(state, theme, item, layer),
+        ToolbarItem::Profile => profile_menu(state, theme, layer),
+        ToolbarItem::Menu => {
+            let up = bar == Bar::Vertical && area == ToolbarArea::End;
+            menu::button(state, theme, up, layer)
+        }
         ToolbarItem::Extensions => row()
             .key("horizontal-extensions")
             .center_y()
@@ -947,12 +952,10 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
     pins.min(limit) as f32 * theme::ICON_BUTTON
 }
 
-fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut Vec<El>) -> El {
-    use crate::ui::components::menu::{Menu, MenuItem, layout_presets};
-    let key = match item {
-        ToolbarItem::Profile => "toolbar-profile",
-        _ => "toolbar-menu",
-    };
+fn profile_menu(state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+    use crate::ui::components::menu::{Menu, MenuItem};
+    let key = "toolbar-profile";
+    let item = ToolbarItem::Profile;
     let open = state.open_dropdown == Some(key);
     let trigger = controls::icon_button(
         key,
@@ -974,47 +977,26 @@ fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut 
         .placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
         .on_close(|state: &mut AppState| state.open_dropdown = None);
     if open {
-        match item {
-            ToolbarItem::Profile => {
-                for profile in state.profile_list() {
-                    let id = profile.id;
-                    menu = menu.item(
-                        MenuItem::new(profile.name.clone())
-                            .checked(
-                                state
-                                    .window_profile_info()
-                                    .is_some_and(|current| current.id == id),
-                            )
-                            .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
-                            .on_select_tx(move |state, tx| {
-                                state.open_dropdown = None;
-                                state.switch_to_profile(id, tx);
-                            }),
-                    );
-                }
-                menu = menu.item(MenuItem::new("New Profile…").on_select(|state| {
-                    state.open_dropdown = None;
-                    state.edit_profile(None);
-                }));
-            }
-            _ => {
-                menu = layout_presets(state, menu, |state| state.open_dropdown = None)
-                    .item(
-                        MenuItem::new("Customize Toolbar…").on_select_tx(|state, tx| {
-                            state.open_dropdown = None;
-                            state.open_toolbar_customize(tx);
-                        }),
+        for profile in state.profile_list() {
+            let id = profile.id;
+            menu = menu.item(
+                MenuItem::new(profile.name.clone())
+                    .checked(
+                        state
+                            .window_profile_info()
+                            .is_some_and(|current| current.id == id),
                     )
-                    .item(MenuItem::new("History").on_select_tx(|state, tx| {
+                    .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
+                    .on_select_tx(move |state, tx| {
                         state.open_dropdown = None;
-                        app::open_history(state, tx);
-                    }))
-                    .item(MenuItem::new("Settings").on_select_tx(|state, tx| {
-                        state.open_dropdown = None;
-                        app::open_settings(state, tx);
-                    }));
-            }
+                        state.switch_to_profile(id, tx);
+                    }),
+            );
         }
+        menu = menu.item(MenuItem::new("New Profile…").on_select(|state| {
+            state.open_dropdown = None;
+            state.edit_profile(None);
+        }));
     }
     menu.build(state, theme, layer)
 }
