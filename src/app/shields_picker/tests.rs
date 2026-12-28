@@ -7,7 +7,7 @@ use elaris_ui::{Env, Runtime};
 
 const PAGE: &str = "https://news.example:8443/story";
 const PATH: &str =
-    r#"{"path":[{"nth":1,"tag":"IMG","id":"ad"},{"nth":1,"tag":"BODY"},{"nth":1,"tag":"HTML"}]}"#;
+    r#"{"path":[{"nth":1,"tag":"img","id":"ad"},{"nth":1,"tag":"body"},{"nth":1,"tag":"html"}]}"#;
 
 fn proposal(rules: &[&str]) -> Proposal {
     Proposal {
@@ -159,7 +159,7 @@ fn check_review(keep: &str) {
         state.pick_shields_element(id, [20., 30.]);
         let request = state.shields_picker.as_ref().unwrap().request.unwrap();
         let mut polled = Polled::default();
-        let path = r#"{"path":[{"tag":"IMG","nth":2,"siblings":[[0,3]]},{"tag":"DIV","id":"promotion","nth":1},{"tag":"BODY","nth":1},{"tag":"HTML","nth":1}]}"#;
+        let path = r#"{"path":[{"tag":"img","nth":2,"siblings":[[0,3]]},{"tag":"div","id":"promotion","nth":1},{"tag":"body","nth":1},{"tag":"html","nth":1}]}"#;
         polled.picked_elements.push((id, request, path.into()));
         assert!(state.poll_shields_picker(&polled, tx));
         assert!(state.custom_content_blocker_filters.text.ends_with("news.example###promotion > img:nth-of-type(2)"));
@@ -181,7 +181,7 @@ fn check_review(keep: &str) {
                     if let Command::View(tab, ViewCommand::RecheckElement { request_id, depth }) = command {
                         assert_eq!((tab, depth), (id, 1));
                         let mut polled = Polled::default();
-                        let path = r#"{"path":[{"tag":"DIV","id":"promotion","nth":1},{"tag":"BODY","nth":1},{"tag":"HTML","nth":1}]}"#;
+                        let path = r#"{"path":[{"tag":"div","id":"promotion","nth":1},{"tag":"body","nth":1},{"tag":"html","nth":1}]}"#;
                         polled.picked_elements.push((id, request_id, path.into()));
                         state.poll_shields_picker(&polled, tx);
                     }
@@ -425,8 +425,8 @@ fn a_cookie_wall_can_hide_its_like_and_unlock_scrolling_and_restore_removes_both
         let request = state.shields_picker.as_ref().unwrap().request.unwrap();
         let mut polled = Polled::default();
         let path = r#"{"path":[
-            {"tag":"DIV","nth":2,"id":"wall","classes":["consent"],"peers":[[1,3]],"siblings":[[1,3]]},
-            {"tag":"BODY","nth":1},{"tag":"HTML","nth":1}],"locked":{"body":false}}"#;
+            {"tag":"div","nth":2,"id":"wall","classes":["consent"],"peers":[[1,3]],"siblings":[[1,3]]},
+            {"tag":"body","nth":1},{"tag":"html","nth":1}],"locked":{"body":false}}"#;
         polled.picked_elements.push((id, request, path.into()));
         assert!(state.poll_shields_picker(&polled, tx));
     });
@@ -701,8 +701,8 @@ fn a_changed_number_of_similar_elements_is_confirmed_again() {
     let mut tx = elaris_ui::Tx::default();
     let path = |count: u32| {
         format!(
-            r#"{{"path":[{{"tag":"DIV","nth":1,"classes":["promo"],"peers":[[1,{count}]],"siblings":[[1,1]]}},
-            {{"tag":"BODY","nth":1}},{{"tag":"HTML","nth":1}}]}}"#
+            r#"{{"path":[{{"tag":"div","nth":1,"classes":["promo"],"peers":[[1,{count}]],"siblings":[[1,1]]}},
+            {{"tag":"body","nth":1}},{{"tag":"html","nth":1}}]}}"#
         )
     };
     let reply = |state: &mut AppState, tx: &mut elaris_ui::Tx, count| {

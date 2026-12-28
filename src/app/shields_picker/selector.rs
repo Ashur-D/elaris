@@ -8,6 +8,7 @@ type Counts = Vec<(u32, u32)>;
 /// One element between the picked element and the document.
 #[derive(serde::Deserialize)]
 struct Step {
+    /// As a rule names it.
     tag: String,
     /// Position among the siblings with the same tag.
     nth: u32,
@@ -229,12 +230,7 @@ fn unique(counts: &Counts, names: u32) -> Option<u32> {
 
 impl Step {
     fn selector(&self, classes: u32) -> String {
-        // Only HTML elements report uppercase tags. SVG tags are matched as written.
-        let mut selector = if self.tag.bytes().any(|c| c.is_ascii_lowercase()) {
-            self.tag.clone()
-        } else {
-            self.tag.to_ascii_lowercase()
-        };
+        let mut selector = self.tag.clone();
         for (bit, class) in self.classes.iter().enumerate() {
             if classes & 1 << bit != 0 {
                 selector.push('.');
@@ -326,8 +322,8 @@ pub(super) fn propose(host: &str, picked: &str) -> Option<Proposal> {
     let [elements @ .., body, html] = path.as_slice() else {
         return None;
     };
-    if !html.tag.eq_ignore_ascii_case("html")
-        || !body.tag.eq_ignore_ascii_case("body")
+    if html.tag != "html"
+        || body.tag != "body"
         || path.len() > 64
         || elements
             .iter()
@@ -385,8 +381,8 @@ mod tests {
                     .or_insert(json!([[(1 << classes) - 1, 1]]));
             }
         }
-        steps.push(json!({"tag":"BODY","nth":1}));
-        steps.push(json!({"tag":"HTML","nth":1}));
+        steps.push(json!({"tag":"body","nth":1}));
+        steps.push(json!({"tag":"html","nth":1}));
         json!({ "path": elements }).to_string()
     }
 
@@ -404,22 +400,22 @@ mod tests {
 
     #[test]
     fn a_lone_name_needs_no_position_or_ancestors() {
-        let around = json!({"tag":"DIV","id":"story","nth":3,"siblings":[[0,5]]});
+        let around = json!({"tag":"div","id":"story","nth":3,"siblings":[[0,5]]});
         assert_eq!(
-            rules(json!([{"tag":"DIV","id":"ad-slot_1","nth":4}, around]))[0],
+            rules(json!([{"tag":"div","id":"ad-slot_1","nth":4}, around]))[0],
             "news.example###ad-slot_1"
         );
         // The second class alone matches one of three asides.
         assert_eq!(
             rules(json!([
-                {"tag":"ASIDE","classes":["promo","wide"],"peers":[[1,2],[3,1]],"nth":2}, around
+                {"tag":"aside","classes":["promo","wide"],"peers":[[1,2],[3,1]],"nth":2}, around
             ])),
             ["news.example##aside.wide", "news.example###story"]
         );
         // No class is enough on its own, but two are.
         assert_eq!(
             rules(json!([
-                {"tag":"DIV","classes":["promo","wide"],"peers":[[1,2],[2,4],[3,1]]}
+                {"tag":"div","classes":["promo","wide"],"peers":[[1,2],[2,4],[3,1]]}
             ])),
             ["news.example##div.promo.wide"]
         );
@@ -427,10 +423,10 @@ mod tests {
 
     #[test]
     fn shared_names_are_told_apart_by_siblings_before_position() {
-        let story = json!({"tag":"DIV","id":"story"});
+        let story = json!({"tag":"div","id":"story"});
         let step = |siblings: Value| {
             rules(json!([
-                {"tag":"DIV","classes":["promo"],"peers":[[1,6]],"nth":3,"siblings":siblings}, story
+                {"tag":"div","classes":["promo"],"peers":[[1,6]],"nth":3,"siblings":siblings}, story
             ]))
             .remove(0)
         };
@@ -469,9 +465,9 @@ mod tests {
         ] {
             assert!(stable(name), "{name}");
         }
-        let generated = json!({"tag":"DIV","classes":["css-1x2y3z"]});
+        let generated = json!({"tag":"div","classes":["css-1x2y3z"]});
         assert_eq!(
-            rules(json!([generated, {"tag":"DIV","id":"story"}]))[0],
+            rules(json!([generated, {"tag":"div","id":"story"}]))[0],
             "news.example###story > div"
         );
         assert_eq!(rules(json!([generated])), ["news.example##div.css-1x2y3z"]);
@@ -479,18 +475,18 @@ mod tests {
 
     #[test]
     fn positions_layout_and_application_roots_are_not_site_rules() {
-        let root = json!({"tag":"DIV","id":"root"});
+        let root = json!({"tag":"div","id":"root"});
         for name in ["flex", "mt-4", "text-center", "active", "container"] {
             assert!(
-                rules(json!([{"tag":"DIV","classes":[name]}, root])).is_empty(),
+                rules(json!([{"tag":"div","classes":[name]}, root])).is_empty(),
                 "{name}"
             );
         }
         assert!(specific("text-ad"));
-        assert!(rules(json!([{"tag":"DIV"}, root])).is_empty());
+        assert!(rules(json!([{"tag":"div"}, root])).is_empty());
         assert_eq!(
             rules(json!([
-                {"tag":"DIV","classes":["sponsor"],"peers":[[1,9]],"nth":2,"siblings":[[1,3]]}, root
+                {"tag":"div","classes":["sponsor"],"peers":[[1,9]],"nth":2,"siblings":[[1,3]]}, root
             ])),
             ["news.example###root > div.sponsor:nth-of-type(2)"]
         );
@@ -500,7 +496,7 @@ mod tests {
     fn similar_elements_share_the_names_of_the_picked_one() {
         let similar = |classes: Value, peers: Value| {
             let picked = page(json!([
-                {"tag":"DIV","id":"slot","classes":classes,"peers":peers}
+                {"tag":"div","id":"slot","classes":classes,"peers":peers}
             ]));
             propose("news.example", &picked)
                 .unwrap()
@@ -524,7 +520,7 @@ mod tests {
     #[test]
     fn a_locked_page_offers_rules_that_the_engine_accepts() {
         let mut picked: Value =
-            serde_json::from_str(&page(json!([{"tag":"DIV","id":"wall"}]))).unwrap();
+            serde_json::from_str(&page(json!([{"tag":"div","id":"wall"}]))).unwrap();
         picked["locked"] = json!({"html":false,"body":true,"x,body":true});
         let unlock = propose("news.example", &picked.to_string()).unwrap().unlock;
         assert_eq!(
@@ -552,7 +548,7 @@ mod tests {
         ] {
             assert_eq!(
                 rules(json!([
-                    {"tag":"IMG","id":name,"classes":[name]}, {"tag":"AD-BOX","classes":["sponsor"]}
+                    {"tag":"img","id":name,"classes":[name]}, {"tag":"ad-box","classes":["sponsor"]}
                 ])),
                 [
                     "news.example##ad-box.sponsor > img",
@@ -574,7 +570,7 @@ mod tests {
         }
         assert!(rules(json!([])).is_empty());
         assert!(rules(json!([{"tag":"x,body","id":"ad"}])).is_empty());
-        assert!(rules(json!([{"tag":"DIV","id":"ad","nth":0}])).is_empty());
+        assert!(rules(json!([{"tag":"div","id":"ad","nth":0}])).is_empty());
         for picked in ["", "[]", "{}", r#"{"path":[]}"#] {
             assert!(propose("news.example", picked).is_none());
         }

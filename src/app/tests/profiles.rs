@@ -2272,7 +2272,7 @@ fn a_window_closed_while_saving_an_element_filter_still_gives_it_to_the_profile(
         })
         .unwrap();
     let mut polled = crate::browser::Polled::default();
-    let path = r#"{"path":[{"nth":1,"tag":"IMG","id":"ad"},{"nth":1,"tag":"BODY"},{"nth":1,"tag":"HTML"}]}"#;
+    let path = r#"{"path":[{"nth":1,"tag":"img","id":"ad"},{"nth":1,"tag":"body"},{"nth":1,"tag":"html"}]}"#;
     polled.picked_elements.push((tab, request, path.into()));
     assert!(state.poll_shields_picker(&polled, &mut tx));
     let filters = state.custom_content_blocker_filters.text.clone();
@@ -2352,7 +2352,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         })
         .unwrap();
     let mut polled = crate::browser::Polled::default();
-    let path = r#"{"path":[{"nth":1,"tag":"IMG","id":"ad"},{"nth":1,"tag":"BODY"},{"nth":1,"tag":"HTML"}]}"#;
+    let path = r#"{"path":[{"nth":1,"tag":"img","id":"ad"},{"nth":1,"tag":"body"},{"nth":1,"tag":"html"}]}"#;
     polled.picked_elements.push((tab, request, path.into()));
     assert!(state.poll_shields_picker(&polled, &mut tx));
 

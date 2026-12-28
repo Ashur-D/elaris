@@ -84,6 +84,18 @@ fn respond(mut stream: TcpStream) {
             <svg width="90" height="30"><a class="PROMO"><rect width="20" height="20"/></a><a class="wide"><rect x="40" width="20" height="20"/></a></svg>
             <script>document.title = document.compatMode</script>"#,
         ),
+        // Rules match local names, and only HTML ones in any case. The title has how many each matches.
+        Some("/tags") => (
+            "200 OK",
+            "",
+            r#"<style>body > * { display: block; height: 40px }</style>
+            <a class="promo wide">Ad</a><foreignobject class="slot">Ad</foreignobject><foreignobject class="slot">Ad</foreignobject>
+            <svg><foreignObject class="slot" width="90" height="30"><p>Ad</p></foreignObject></svg>
+            <script>const link = document.createElementNS("http://www.w3.org/2000/svg", "svg:a")
+            link.setAttribute("class", "PROMO")
+            document.querySelector("svg").append(link)
+            document.title = ["a.promo", "foreignobject.slot", "foreignObject.slot"].map(rule => document.querySelectorAll(rule).length)</script>"#,
+        ),
         Some("/cookies") => (
             "200 OK",
             "",
@@ -286,7 +298,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
-        assert_eq!(steps["path"][0]["tag"], "DIV");
+        assert_eq!(steps["path"][0]["tag"], "div");
         assert!(steps["path"][0].get("id").is_none());
         assert_eq!(steps["path"][1]["id"], "promotion");
         // Rules name neither of two classes that differ only by case, which a page in quirks mode mixes up.
@@ -338,7 +350,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         });
         let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
         let link = &steps["path"][0];
-        assert_eq!(link["tag"], "A");
+        assert_eq!(link["tag"], "a");
         assert_eq!(link["classes"], serde_json::json!(["", "wide"]));
         let mut peers: Vec<_> = link["peers"].as_array().unwrap().iter().collect();
         peers.sort_by_key(|count| count[0].as_u64());
@@ -354,6 +366,42 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         });
         let wide: serde_json::Value = serde_json::from_str(&wide).unwrap();
         assert_eq!(wide.as_array().unwrap().len(), 2);
+        view.load(&format!("{origin}/tags")).unwrap();
+        title_is("2,2,3", &mut app);
+        for (request, y, tag, classes, peers) in [
+            (50, 28, "a", ["", "wide"].as_slice(), None),
+            (52, 68, "foreignobject", &["slot"], Some(2)),
+            (54, 140, "foreignObject", &["slot"], Some(3)),
+        ] {
+            view.pick_element(request, [20, y]).unwrap();
+            let path = wait_for(&mut app, &events, |event| match event {
+                Event::PickedElement { request_id, path } if request_id == request => Some(path),
+                _ => None,
+            });
+            let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
+            let path = steps["path"].as_array().unwrap();
+            let index = path.iter().position(|step| step["tag"] == tag).unwrap();
+            assert_eq!(path[index]["classes"], serde_json::json!(classes));
+            let Some(peers) = peers else { continue };
+            assert_eq!(
+                path[index]["peers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|count| count[0] == 1)
+                    .map(|count| count[1].as_u64().unwrap())
+                    .sum::<u64>(),
+                peers
+            );
+            view.preview_element(request + 1, None, Some(index as u8), 1)
+                .unwrap();
+            let outlines = wait_for(&mut app, &events, |event| match event {
+                Event::ElementOverlay(id, json) if id == request + 1 => Some(json),
+                _ => None,
+            });
+            let outlines: serde_json::Value = serde_json::from_str(&outlines).unwrap();
+            assert_eq!(outlines.as_array().unwrap().len() as u64, peers);
+        }
     }
     for (restore, expected, gpc) in [
         (true, "cookies:persistent=1,session=1", true),

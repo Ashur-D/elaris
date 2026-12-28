@@ -3,7 +3,6 @@
 struct PickedStep {
     JsonObject const* node;
     JsonObject const* parent;
-    unsigned nth;
 };
 
 static void inspector_tree(ElarisLadybirdView*, JsonObject const&);
@@ -103,14 +102,12 @@ static bool find_picked_path(JsonObject const& parent, Web::UniqueNodeID target,
     auto children = parent.get_array("children"sv);
     if (!children.has_value() || depth >= 64)
         return false;
-    HashMap<String, unsigned> positions;
     for (auto const& child : children->values()) {
         if (!is_element(child))
             continue;
         auto const& node = child.as_object();
-        auto nth = ++positions.ensure(node.get_string("name"sv).value_or({}));
         if (is_picked(node, target) || find_picked_path(node, target, path, depth + 1)) {
-            path.append({&node, &parent, nth});
+            path.append({&node, &parent});
             return true;
         }
     }
@@ -164,9 +161,33 @@ static bool same_in_quirks_mode(StringView a, StringView b) {
     return a.equals_ignoring_ascii_case(b);
 }
 
-// The tree has HTML tags in upper case and those of other namespaces as written. A rule's tag can match both.
-static bool same_css_tag(Optional<String const&> a, Optional<String const&> b) {
-    return a.has_value() && b.has_value() && a->equals_ignoring_ascii_case(*b);
+static bool is_html(JsonObject const& element) {
+    return element.get_string("namespace"sv) == "http://www.w3.org/1999/xhtml"sv;
+}
+
+// The tag a rule for the element names. The tree has HTML tags in upper case and all others as written.
+static Optional<String> rule_tag(JsonObject const& element) {
+    auto name = element.get_string("name"sv);
+    // What precedes a colon is a prefix, which rules leave out, or part of the name. The tree does not tell which.
+    if (!name.has_value() || name->bytes().size() > 64 || name->contains(':'))
+        return {};
+    return is_html(element) ? name->to_ascii_lowercase() : *name;
+}
+
+enum class TagMatch { No, Unknown, Yes };
+
+// Whether a rule that names `tag` applies to the element. Rules name no namespace, and only HTML ignores the case.
+static TagMatch match_rule_tag(JsonObject const& element, StringView tag) {
+    auto name = element.get_string("name"sv);
+    if (!name.has_value())
+        return TagMatch::No;
+    auto local = name->bytes_as_string_view();
+    auto colon = local.find(':');
+    if (colon.has_value())
+        local = local.substring_view(*colon + 1);
+    if (is_html(element) ? !local.equals_ignoring_ascii_case(tag) : local != tag)
+        return TagMatch::No;
+    return colon.has_value() ? TagMatch::Unknown : TagMatch::Yes;
 }
 
 // An incomplete scan cannot establish that a name is unique. Reject the whole pick at the limit.
@@ -176,16 +197,16 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
         Optional<String const&> id;
         Vector<StringView> classes;
         ClassCounts peers;
-        // Classes that some element with this tag has in another case.
+        // Classes that a rule may match on an element it was not counted for.
         u32 ambiguous{};
         unsigned same_id{};
     };
     Vector<Description> steps;
     for (auto const& picked : path) {
-        auto tag = picked.node->get_string("name"sv);
-        if (!tag.has_value() || tag->bytes().size() > 64)
+        auto tag = rule_tag(*picked.node);
+        if (!tag.has_value())
             return {};
-        Description step{*tag, {}, rule_classes(*picked.node), {}};
+        Description step{tag.release_value(), {}, rule_classes(*picked.node), {}};
         if (auto attributes = picked.node->get_object("attributes"sv); attributes.has_value())
             step.id = attributes->get_string("id"sv);
         steps.append(AK::move(step));
@@ -208,16 +229,16 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
                 return {};
             auto const& node = child.as_object();
             pending.append(&node);
-            auto tag = node.get_string("name"sv);
             auto classes = element_classes(node);
             auto attributes = node.get_object("attributes"sv);
             auto id = attributes.has_value() ? attributes->get_string("id"sv) : Optional<String const&>{};
             for (auto& step : steps) {
-                if (same_css_tag(tag, step.tag)) {
+                if (auto match = match_rule_tag(node, step.tag); match != TagMatch::No) {
                     step.peers.add(step.classes, classes);
                     for (size_t bit = 0; bit < step.classes.size(); ++bit)
                         for (auto name : classes)
-                            if (name != step.classes[bit] && same_in_quirks_mode(name, step.classes[bit]))
+                            if ((match == TagMatch::Unknown || name != step.classes[bit]) &&
+                                same_in_quirks_mode(name, step.classes[bit]))
                                 step.ambiguous |= 1u << bit;
                 }
                 if (id.has_value() && step.id.has_value() && same_in_quirks_mode(*id, *step.id))
@@ -230,20 +251,26 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
     for (size_t i = 0; i < path.size(); ++i) {
         auto const& step = steps[i];
         ClassCounts siblings;
+        unsigned position = 0;
+        unsigned nth = 0;
         for (auto const& child : path[i].parent->get_array("children"sv)->values()) {
             if (!is_element(child))
                 continue;
-            auto tag = child.as_object().get_string("name"sv);
-            if (!same_css_tag(tag, step.tag))
+            auto const& node = child.as_object();
+            auto match = match_rule_tag(node, step.tag);
+            if (match == TagMatch::No)
                 continue;
             // `nth-of-type` counts each namespace on its own, so a position could name both.
-            if (tag != step.tag)
+            if (match == TagMatch::Unknown || node.get_string("namespace"sv) != path[i].node->get_string("namespace"sv))
                 return {};
-            siblings.add(step.classes, element_classes(child.as_object()));
+            ++position;
+            if (&node == path[i].node)
+                nth = position;
+            siblings.add(step.classes, element_classes(node));
         }
         JsonObject json;
         json.set("tag"sv, step.tag);
-        json.set("nth"sv, path[i].nth);
+        json.set("nth"sv, nth);
         if (step.id.has_value() && step.id->bytes().size() <= 80 && step.same_id == 1)
             json.set("id"sv, *step.id);
         JsonArray classes;
@@ -320,7 +347,8 @@ static void preview_matching_nodes(ElarisLadybirdView& handle, PickedNode const&
                     if (is_element(child))
                         elements.append(&child.as_object());
         }
-        if (!target)
+        auto tag = target ? rule_tag(*target) : Optional<String>{};
+        if (!tag.has_value())
             return;
         auto matches = [&](JsonObject const& element) {
             auto classes = element_classes(element);
@@ -333,8 +361,7 @@ static void preview_matching_nodes(ElarisLadybirdView& handle, PickedNode const&
             if (nodes.size() == limit)
                 break;
             auto id = element->get_i64("id"sv);
-            if (element == target || !id.has_value() ||
-                !same_css_tag(element->get_string("name"sv), target->get_string("name"sv)))
+            if (element == target || !id.has_value() || match_rule_tag(*element, *tag) == TagMatch::No)
                 continue;
             if (matches(*element))
                 nodes.append(Web::UniqueNodeID(*id));
