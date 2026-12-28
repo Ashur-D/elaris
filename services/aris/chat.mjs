@@ -1,5 +1,6 @@
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { load, pictures } from "./images.mjs";
+import { voiceReplies } from "./voice.mjs";
 
 const minute = 60_000;
 
@@ -21,7 +22,9 @@ export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
 
-export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request } = {}) {
+export function chat({ guildId, channels }, ask, offer, now = Date.now, {
+  unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+} = {}) {
   const sessions = new Map();
   const pending = new Map();
   const rooms = new Map();
@@ -79,7 +82,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     return { id, reply, direct, called, text, files, user, name, lines };
   }
 
-  async function respond(message) {
+  async function respond(message, catchingUp = false) {
     if (seen.has(message.id) || !eligible(message) && !joined(message)) return;
     if (message.id) seen.add(message.id);
     if (joined(message)) return join(message);
@@ -139,11 +142,12 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
           history = [{ role: "assistant", content: shorten(referenced.content, 350) }];
         }
       }
+      const voiceMode = turn.direct && !catchingUp ? voice?.mode(question) : undefined;
       let answer;
       try {
         const images = shown.length ? await load(shown, request) : [];
         answer = await ask({
-          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user),
+          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode,
         });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
@@ -152,6 +156,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
         return;
       }
       if (!answer || (!turn.direct && pending.get(user) !== turn)) return;
+      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && typeof answer === "string"));
+      if (answer.voice) answer = answer.text;
       if (answer.react && answer.to && turn.direct) {
         const who = answer.to.toLowerCase();
         const target = lines.findLast(line => line.id && line.author.toLowerCase().startsWith(who)) ??
@@ -190,6 +196,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();
       sessions.set(key, { turns, lastId: sent.id, expiry });
+      if (speak) await voice.reply(message, content, voiceMode === "requested");
     } finally {
       clearInterval(typing);
       if (pending.get(user) === turn) pending.delete(user);
@@ -215,7 +222,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     const waiting = new Set(missed.values());
     for (const message of ordered) {
       if (waiting.has(message)) {
-        await respond(message);
+        await respond(message, true);
         continue;
       }
       seen.add(message.id);

@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { gameStore } from "./game-store.mjs";
+import { announce } from "./voice.mjs";
 
 export const arenaCommand = new SlashCommandBuilder()
   .setName("arena")
@@ -76,7 +77,7 @@ function scorecard(player, match, user) {
   return lines.join("\n");
 }
 
-export function arena({ guildId, channels }, file, edit, now = Date.now) {
+export function arena({ guildId, channels }, file, edit, now = Date.now, speak = announce) {
   const { read, save } = gameStore(file);
   let opening = false;
   let editing = false;
@@ -150,10 +151,13 @@ export function arena({ guildId, channels }, file, edit, now = Date.now) {
     if (match.shown === match.hits.length || !channels.has(match.channel) || now() < retryAt) return;
     editing = true;
     try {
-      await edit(match.channel, match.message, board(match));
+      const updated = await edit(match.channel, match.message, board(match));
       match.shown = match.hits.length;
       match.finished = !!match.winner;
       save();
+      if (match.finished && updated?.channel) {
+        await speak(updated.channel, match.winner).catch(() => console.warn("Arena voice note unavailable."));
+      }
     } catch (error) {
       retryAt = now() + 60_000;
       throw error;

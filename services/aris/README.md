@@ -150,6 +150,33 @@ next stake is free. Points have no cash value and are separate from quiz scores.
 **My stats** is private. Keep `.arena.json` writable across restarts for the
 current match, Discord IDs, bets, balances and win/loss records.
 
+### Local voice notes
+
+To give Aris a voice, grant **Send Voice Messages** in the game channels and
+run this once as the account running the bot, from `services/aris`. Install
+[uv](https://docs.astral.sh/uv/) and FFmpeg with `libopus` first.
+
+```sh
+uv venv --python 3.12 ~/.local/share/aris/venv
+uv pip install --python ~/.local/share/aris/venv/bin/python piper-tts==1.9.2
+~/.local/share/aris/venv/bin/python voice.py
+```
+
+The first run downloads [Piper](https://github.com/OHF-Voice/piper1-gpl) and the
+[Kathleen voice](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/kathleen/low/MODEL_CARD).
+It renders the ten scripted victory lines locally. Only the winning clip goes
+to Discord, as a separate voice note after the public result. Re-run `voice.py`
+after editing the lines. Remove `~/.local/share/aris/arena-voice.json` to
+disable victory clips. Audio failures don’t affect payouts or replay a match.
+
+Restart Aris after setup. Try “Aris, send a voice note explaining Peek”.
+When addressed directly, Aris can also choose a spoken reply for a joke or
+celebration, at most once per channel every 30 minutes. “Text only” skips
+audio. The text goes first; only that answer is synthesized locally, without
+an audio API or saved chat recordings. Missed messages are text only. The bot
+needs `ffmpeg` on its PATH or in `/opt/homebrew/bin`. Move the `venv` directory
+out of the way and restart to disable chat speech.
+
 ## Feature Vote
 
 `/vote` posts a public ballot with links to feature requests. Pick one from the

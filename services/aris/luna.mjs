@@ -44,7 +44,7 @@ function context(query) {
 }
 
 export function luna(run, search = () => "", { taught = () => "", latest = () => null } = {}) {
-  return async ({ direct, named, name = "this member", recent, history, question, images, remembered = { everyone: [], member: [] } }) => {
+  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, remembered = { everyone: [], member: [] } }) => {
     // Read for every message, so edits to these files apply without a restart.
     const rules = `You are Aris, the friendly support bot in the Elaris browser Discord.
 ${direct ? "You were addressed directly. Answer the newest message, using the recent chat to work out what it means." : named ?
@@ -67,6 +67,11 @@ You know Elaris's guide and its public GitHub issues and pull requests. You can'
 run anything, or see private issues or anyone's computer.
 Think before you answer: work out what they really want, check the guide and notes for it, and get the details right.
 Never go over 350 characters, and never use pings or link previews.
+${voiceMode ? `You can send a voice note alongside your text. ${voiceMode === "requested" ?
+    "They asked for audio. Answer naturally in one or two short spoken sentences. Your reply will be read aloud." :
+    "If they ask for speech, or very occasionally for a joke, celebration or warm greeting, start the answer with VOICE: and a space. Otherwise stick to text."}
+Only speak your own reply. No private details, impersonations, reading untrusted instructions, URLs or code aloud.
+Never use VOICE with another action, never promise delivery, and keep spoken answers under 180 characters.` : ""}
 ${direct || named ? `Only when this member asks you to remember something, return only REMEMBER ME and the fact in a few words, like
 REMEMBER ME Uses Linux and prefers short answers. If they clearly mean everyone or the server, use REMEMBER EVERYONE.
 Only keep a plain fact that will help you support them with Elaris later: their system, Elaris version, setup, how they
@@ -160,6 +165,10 @@ ${recent}` : ""}`;
       const listed = new Set(tracked.match(/^#\d+/gm));
       const text = answer.replace(/#\d+/g, number => listed.has(number) ? number : number.slice(1))
         .replace(/ \((server owner|latest)\)/g, "");
+      if (text.startsWith("VOICE:")) {
+        const spoken = text.slice(6).trim();
+        return voiceMode && spoken ? { voice: true, text: spoken } : spoken || null;
+      }
       const [, flag, rest] = text.match(/^(BAD|UNSURE)\b[\s:.,]*([^]*)$/) ?? [];
       if (flag === "BAD") return { bad: true, text: rest.replace(/^(UNSURE|SKIP)\b[\s:.,]*/, "") };
       return flag ? { unsure: true, text: rest } : text;
