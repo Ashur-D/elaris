@@ -23,6 +23,13 @@ struct Node {
     children: Vec<Node>,
 }
 
+/// The least prose that makes an article, in characters.
+pub(super) const MIN_PROSE: usize = 120;
+
+/// How many links of a page can be followed, and the room their addresses may take.
+const MAX_LINKS: usize = 4096;
+const MAX_LINK_BYTES: usize = 1024 * 1024;
+
 /// Pick the strongest article, falling back to the main region and then the page's prose.
 /// Link directories, menus and collections of headings alone don't qualify.
 pub(super) fn extract(json: &str) -> Option<Vec<Block>> {
@@ -38,7 +45,11 @@ pub(super) fn extract(json: &str) -> Option<Vec<Block>> {
     article.flush();
     article.consider(0, 0);
     let (_, _, range) = article.best?;
-    Some(article.blocks.drain(range).collect())
+    let mut blocks: Vec<_> = article.blocks.drain(range).collect();
+    for block in &mut blocks {
+        block.links.retain(|link| !link.url.is_empty());
+    }
+    Some(blocks)
 }
 
 #[derive(Default)]
@@ -50,6 +61,7 @@ struct Extractor {
     lists: Vec<Option<usize>>,
     best: Option<(u8, usize, Range<usize>)>,
     links: usize,
+    link_bytes: usize,
 }
 
 impl Extractor {
@@ -72,7 +84,7 @@ impl Extractor {
                 prose += unlinked;
             }
         }
-        if prose >= 120
+        if prose >= MIN_PROSE
             && prose > linked
             && self
                 .best
@@ -122,12 +134,13 @@ impl Extractor {
             block.kind = kind;
             if let Some(url) = link {
                 self.links += 1;
-                if self.links > 512 {
-                    return None;
-                }
+                self.link_bytes += url.len();
+                // Past the budget only the text stays. The range still counts as linked in
+                // `consider`, so a long directory can't pass for prose.
+                let kept = self.links <= MAX_LINKS && self.link_bytes <= MAX_LINK_BYTES;
                 block.links.push(Link {
                     range: start..block.text.len(),
-                    url: url.to_owned(),
+                    url: if kept { url.to_owned() } else { String::new() },
                 });
             }
         }
@@ -333,6 +346,34 @@ mod tests {
             let snapshot = json!({"base":"https://example.org/", "nodes":[node]});
             assert!(extract(&snapshot.to_string()).is_none());
         }
+    }
+
+    #[test]
+    fn links_past_the_budget_stay_as_text_and_still_count_as_links() {
+        let link =
+            |label: &str, href: &str| json!({"tag":"a","href":href,"children":[{"text":label}]});
+        let page = |nodes: Vec<serde_json::Value>| {
+            json!({"base":"https://example.org/", "nodes":[{"tag":"article","children":nodes}]})
+                .to_string()
+        };
+        let cited = |count: usize, href: &str| {
+            let mut nodes = vec![json!({"tag":"p","children":[{"text":PROSE.repeat(count / 40)}]})];
+            nodes.extend((0..count).map(|_| json!({"tag":"p","children":[link("[1]", href)]})));
+            extract(&page(nodes)).unwrap()
+        };
+        let links = |blocks: &[Block]| blocks.iter().map(|block| block.links.len()).sum::<usize>();
+        // The live Lake article on Wikipedia has about 1,400.
+        assert_eq!(links(&cited(1400, "#note")), 1400);
+
+        let long = format!("/{}", "a".repeat(4000));
+        let blocks = cited(400, &long);
+        assert_eq!(links(&blocks), MAX_LINK_BYTES / (long.len() + 19));
+        assert_eq!(blocks.last().unwrap().text, "[1]");
+
+        let row = |_| json!({"tag":"p","children":(0..50).map(|_| link("A place in the index ", "/x")).collect::<Vec<_>>()});
+        let mut directory: Vec<_> = (0..150).map(row).collect();
+        directory.push(json!({"tag":"p","children":[{"text":PROSE}]}));
+        assert!(extract(&page(directory)).is_none());
     }
 
     #[test]
