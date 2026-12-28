@@ -266,6 +266,7 @@ static void emit_element_outlines(ElarisLadybirdView& handle) {
 static void preview_nodes(ElarisLadybirdView& handle, Vector<Web::UniqueNodeID> nodes) {
     handle.element_overlay_nodes = AK::move(nodes);
     handle.element_outlines.clear();
+    handle.element_outlines_moved = false;
     if (handle.element_overlay_nodes.is_empty())
         emit_element_outlines(handle);
     for (auto id : handle.element_overlay_nodes)
@@ -314,6 +315,16 @@ static void preview_matching_nodes(ElarisLadybirdView& handle, PickedNode const&
         }
         preview_nodes(handle, AK::move(nodes));
     });
+}
+
+// Measures the outlined nodes again after they moved, once any reply from before has arrived.
+static void refresh_element_outlines(ElarisLadybirdView& handle) {
+    if (handle.element_overlay_nodes.is_empty())
+        return;
+    if (handle.element_outlines.size() < handle.element_overlay_nodes.size())
+        handle.element_outlines_moved = true;
+    else
+        preview_nodes(handle, Vector<Web::UniqueNodeID>{handle.element_overlay_nodes});
 }
 
 static void preview_hovered_node(ElarisLadybirdView& handle, i64 id) {
@@ -377,8 +388,11 @@ static void element_geometry(ElarisLadybirdView& handle, WebView::DOMNodePropert
         read_element_containers(handle);
     }
     handle.element_outlines.must_append(AK::move(rect));
-    if (handle.element_outlines.size() == handle.element_overlay_nodes.size())
-        emit_element_outlines(handle);
+    if (handle.element_outlines.size() < handle.element_overlay_nodes.size())
+        return;
+    emit_element_outlines(handle);
+    if (handle.element_outlines_moved)
+        refresh_element_outlines(handle);
 }
 
 static void end_element_preview(ElarisLadybirdView* handle) {
@@ -443,15 +457,19 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
             element_geometry(*handle, AK::move(result));
         };
     }
-    handle->element_preview = request_id;
+    bool moved = std::exchange(handle->element_preview, request_id) != request_id;
     if (depth >= 0) {
         supersede_dom_trees(*handle);
         if (classes)
             preview_matching_nodes(*handle, handle->picked_nodes[depth], classes);
         else
             preview_nodes(*handle, {handle->picked_nodes[depth].id});
-    } else
+    } else {
         view.node_picker_hover({x, y});
+        // The node picker reports only a change of node, and scrolling can move the same one.
+        if (moved)
+            refresh_element_outlines(*handle);
+    }
     return succeed();
 }
 
