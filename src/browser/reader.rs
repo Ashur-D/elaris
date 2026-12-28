@@ -72,6 +72,10 @@ impl Tab {
         matches!(self.reader, Reader::Open(_))
     }
 
+    pub(crate) fn checking_reader(&self) -> bool {
+        matches!(self.reader, Reader::Checking(_))
+    }
+
     pub(super) fn forget_reader(&mut self) {
         self.reader = Reader::Off;
     }

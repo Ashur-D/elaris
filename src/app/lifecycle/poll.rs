@@ -212,8 +212,17 @@ fn poll_page_controls(
     }
 
     changed |= crate::ui::components::menu::poll_highlight(state, tx);
-    let context_menu_open =
-        state.context_menu().is_some() || state.page_menu.open() || state.reload_menu.is_some();
+    if let Some(deadline) = state.page_menu.reader_deadline
+        && (clock >= deadline || !state.browser.active_tab().is_some_and(Tab::checking_reader))
+    {
+        state.page_menu.reader_deadline = None;
+        changed = true;
+        // The view queues the popup after this poll. Present it without waiting for more input.
+        tx.wake_after(std::time::Duration::ZERO);
+    }
+    let context_menu_open = state.context_menu().is_some()
+        || (state.page_menu.open() && state.page_menu.reader_deadline.is_none())
+        || state.reload_menu.is_some();
     crate::ui::components::menu::present_native(state, tx, context_menu_open);
     changed |= crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
@@ -689,6 +698,13 @@ fn apply_page_updates(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
         if !state.omnibox.open && state.page_menu.receive(id, menu) {
             if page_actions {
                 state.browser.check_reader(id);
+                if crate::ui::components::menu::native_menus()
+                    && state.browser.tab(id).is_some_and(Tab::checking_reader)
+                {
+                    let deadline = tx.clock() + 0.100;
+                    state.page_menu.reader_deadline = Some(deadline);
+                    tx.wake_at(deadline);
+                }
             }
             // The menu arrives from the engine rather than from input, so ask Rune to animate it.
             tx.animated();

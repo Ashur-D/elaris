@@ -28,6 +28,8 @@ pub(crate) struct PageMenuState {
     /// The press the engine has yet to answer, and the `MouseEvent::press` naming it.
     pub(super) anchor: Option<(TabId, PointerPress, u64)>,
     current: Option<(TabId, PointerPress, PageMenu)>,
+    /// A system popup snapshots its rows once. Give Reader a short head start.
+    pub(crate) reader_deadline: Option<f64>,
     /// A menu on a native page, which Elaris builds without asking the engine.
     internal: Option<(TabId, PointerPress)>,
     /// Where in the page the menu opened, for a Peek of its link to grow from.
@@ -43,6 +45,7 @@ impl PageMenuState {
         let Some((owner, point, _)) = answered else {
             return false;
         };
+        self.reader_deadline = None;
         self.current = Some((owner, point, menu));
         true
     }
@@ -341,11 +344,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     let id = *id;
     let request = info.request;
     let page_actions = info.url.is_empty() && info.media.is_none();
-    // A system popup snapshots its rows once. Queue it after the Reader check answers.
-    if page_actions
-        && native_menus()
-        && matches!(tab.reader, crate::browser::reader::Reader::Checking(_))
-    {
+    if state.page_menu.reader_deadline.is_some() {
         return;
     }
     let mut menu = context_menu(KEY, el(), Some(*point), crate::ui::window::size(state)[1])

@@ -1394,3 +1394,59 @@ fn an_extension_item_in_the_page_menu_clicks_through_to_the_extension() {
     let sent: Vec<_> = fake.commands.try_iter().collect();
     assert!(sent.contains(&Command::View(tab, ViewCommand::ExtensionMenuItem(41))));
 }
+
+#[test]
+fn native_page_menu_wakes_after_a_delayed_reader_check() {
+    use crate::browser::reader::Reader;
+    use crate::ui::components::menu::with_native;
+
+    for answered in [true, false] {
+        let (mut runtime, fake, tab) = window(false);
+        let page = runtime.state.browser.tab_mut(tab).unwrap();
+        page.engine.pending_load = None;
+        page.update(TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
+        page.update(TabUpdate::Loading(false));
+        with_native(|| {
+            let press = right_click(&mut runtime, &fake);
+            let menu = PageMenu { press, ..link("") };
+            fake.updates.send(Update::ContextMenu(tab, menu)).unwrap();
+            runtime.poll = Some(crate::app::poll);
+            runtime.frame(0.016);
+            let Reader::Checking(request) = runtime.state.browser.tab(tab).unwrap().reader else {
+                panic!("missing Reader check");
+            };
+            // Longer than the three polls normally allowed for a platform menu.
+            for _ in 0..4 {
+                runtime.frame(0.016);
+            }
+            let deadline = runtime.state.page_menu.reader_deadline.unwrap();
+            assert!(runtime.wake_deadline().is_some_and(|due| due <= deadline));
+            if answered {
+                let empty = elaris::ladybird::ReaderSnapshot(String::new());
+                fake.updates
+                    .send(Update::Reader(tab, request, Some(empty)))
+                    .unwrap();
+            }
+            runtime.frame(if answered { 0.016 } else { 0.040 });
+            assert!(runtime.state.page_menu.reader_deadline.is_none());
+            assert!(crate::ui::reader::action(&runtime.state).is_none());
+            if runtime.popup_menu().is_none() {
+                assert!(
+                    runtime
+                        .wake_deadline()
+                        .is_some_and(|due| due <= deadline + 0.005),
+                    "no wake to present the native menu"
+                );
+                runtime.frame(0.001);
+            }
+            let popup = runtime
+                .popup_menu()
+                .expect("popup presented without more input");
+            let row = crate::ui::components::menu::native_row;
+            assert!(row(popup, "Reload").is_some());
+            assert!(row(popup, "Show Reader View").is_none());
+        });
+    }
+}
