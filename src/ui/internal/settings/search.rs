@@ -59,7 +59,7 @@ fn score(tokens: &[Cow<'_, str>], fields: &Fields) -> Option<u32> {
     let description = LazyCell::new(|| lowercase(fields.description));
     let mut total = 0;
     for token in tokens {
-        let token = token.as_ref();
+        let token: &str = token.as_ref();
         let best = if title
             .split(|c: char| !c.is_alphanumeric())
             .any(|word| word.starts_with(token))
