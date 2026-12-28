@@ -142,11 +142,13 @@ impl AppState {
         true
     }
 
-    /// Whether the profile and container a closed page browsed with can still open here. It never
-    /// reopens with another login.
-    pub(super) fn login_available(&mut self, closed: &RecentlyClosedTab) -> bool {
-        self.represent_profile(closed.profile.raw())
-            .is_some_and(|profile| self.browser.site(profile, closed.container).is_some())
+    pub(super) fn can_reopen_in(&mut self, closed: &RecentlyClosedTab, space: SpaceId) -> bool {
+        self.browser
+            .restore_target(&closed.url, space, closed.profile)
+            .is_ok()
+            && self
+                .represent_profile(closed.profile.raw())
+                .is_some_and(|profile| self.browser.site(profile, closed.container).is_some())
     }
 
     /// The newest close that can reopen: where it is in the closed list, its layout, and the space
@@ -167,7 +169,7 @@ impl AppState {
             };
             for closed in group.iter().filter(|closed| !closed.reopened.get()) {
                 if let Some(space) = self.reopen_space(closed)
-                    && self.login_available(closed)
+                    && self.can_reopen_in(closed, space)
                 {
                     return Some((at, layout, space));
                 }
@@ -188,16 +190,15 @@ impl AppState {
         }
         let Some((at, index, space)) = self.next_close() else {
             let latest = &self.recently_closed[0];
-            let homeless =
-                latest.section == TabSection::Favourite && self.reopen_space(latest).is_none();
-            self.toasts.show(
-                tx,
-                if homeless {
-                    "Reopening this favourite needs a space with its profile"
-                } else {
-                    "The profile or container of the closed page is unavailable"
-                },
-            );
+            let message = match self.reopen_space(latest) {
+                None => "Reopening this favourite needs a space with its profile",
+                Some(space) => self
+                    .browser
+                    .restore_target(&latest.url, space, latest.profile)
+                    .err()
+                    .unwrap_or("The profile or container of the closed page is unavailable"),
+            };
+            self.toasts.show(tx, message);
             return false;
         };
         if !self.enter_reopen_space(space, tx) {

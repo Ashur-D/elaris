@@ -896,7 +896,7 @@ impl super::AppState {
         for tab in targets.into_iter().rev() {
             if let Some(tab_state) = self.browser.tab(tab) {
                 let entry = RecentlyClosedTab::from_tab(tab_state, &self.browser);
-                self.remember_closed(entry.clone());
+                let entry = self.remember_closed(entry);
                 remembered.push((tab, entry));
                 self.browser.close_tab(tab);
             }
@@ -1107,11 +1107,12 @@ impl super::AppState {
         &self.recently_closed
     }
 
-    pub(super) fn remember_closed(&mut self, mut tab: RecentlyClosedTab) {
+    pub(super) fn remember_closed(&mut self, mut tab: RecentlyClosedTab) -> RecentlyClosedTab {
         self.next_closed_order += 1;
         tab.order = self.next_closed_order;
-        self.recently_closed.insert(0, tab);
+        self.recently_closed.insert(0, tab.clone());
         self.recently_closed.truncate(RECENTLY_CLOSED_LIMIT);
+        tab
     }
 
     pub(crate) fn has_split_picker(&self) -> bool {

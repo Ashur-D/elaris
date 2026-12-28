@@ -863,6 +863,44 @@ fn undo_reopens_every_tab_it_can_and_names_the_rest() {
 }
 
 #[test]
+fn undo_does_not_recreate_a_folder_when_its_only_page_cannot_reopen() {
+    let (mut state, _) = window(&[]);
+    let settings = "elaris://settings";
+    let original = state.browser.open_tab(settings).unwrap();
+    let folder = state.browser.create_folder(&[original], "Work").unwrap();
+    confirm_close(&mut state, folder);
+    let replacement = state.browser.open_tab(settings).unwrap();
+    undo(&mut state);
+    assert!(state.browser.folders().is_empty());
+    assert_eq!(state.recently_closed()[0].url, settings);
+    state.browser.navigate(replacement, "example.test").unwrap();
+    assert!(state.reopen_last_close(&mut Tx::default()));
+    let restored = folder_named(&state, "Work").unwrap();
+    assert_eq!(urls(&state, restored), [settings]);
+}
+
+#[test]
+fn a_missed_tab_from_a_large_folder_stays_ahead_of_older_history() {
+    let pages = many(RECENTLY_CLOSED_LIMIT);
+    let (mut state, mut tabs) = window(&pages.iter().map(String::as_str).collect::<Vec<_>>());
+    let settings = "elaris://settings";
+    tabs.push(state.browser.open_tab(settings).unwrap());
+    let folder = state.browser.create_folder(&tabs[1..], "Work").unwrap();
+    for n in 0..RECENTLY_CLOSED_LIMIT {
+        remember(&mut state, &format!("https://older{n}.example/"));
+    }
+
+    confirm_close(&mut state, folder);
+    let replacement = state.browser.open_tab(settings).unwrap();
+    undo(&mut state);
+    assert_eq!(state.recently_closed().len(), RECENTLY_CLOSED_LIMIT);
+    assert_eq!(state.recently_closed()[0].url, settings);
+    state.browser.navigate(replacement, "example.test").unwrap();
+    assert!(state.reopen_last_close(&mut Tx::default()));
+    assert_eq!(active_url(&state), settings);
+}
+
+#[test]
 fn undoing_the_older_of_two_folder_closes_first_gives_back_all_older_history_in_order() {
     let pages = many(12);
     let urls_in: Vec<&str> = pages.iter().map(String::as_str).collect();
