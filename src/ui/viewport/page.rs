@@ -410,7 +410,15 @@ pub(super) fn page(
         }
     } else {
         internal = true;
-        page = page.child(crate::ui::internal::blank_page());
+        page = page.child(crate::ui::internal::blank_page(state, theme));
+    }
+    if internal && let Some(mix) = state.space_theme() {
+        page = page.child(
+            crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
+                .key(format!("pane-grain-{side}"))
+                .paint_order(-1)
+                .transition(Transition::none()),
+        );
     }
     page = page.children(super::arrange::grip(
         state,
@@ -498,13 +506,14 @@ pub(super) fn page(
             }
         })
         .on_hover_change(move |state: &mut AppState, inside, tx| {
-            if !inside {
-                super::arrange::track_grip(state, side, None);
-            }
+            let mut changed = !inside && super::arrange::track_grip(state, side, None);
             if let Some(id) = id.filter(|_| !inside && !internal) {
-                state
+                changed |= state
                     .browser
                     .hover_page(id, MouseKind::Leave, [0.0; 2], tx.mods());
+            }
+            if !changed {
+                tx.live_only();
             }
         })
         .on_wheel(move |state: &mut AppState, wheel, tx| {
@@ -527,8 +536,6 @@ pub(super) fn page(
         })
         .on_magnify(move |state: &mut AppState, magnify, tx| {
             if let Some(id) = id.filter(|_| !internal) {
-                // Ctrl + wheel is page zoom, as Ctrl + and Ctrl - are: kept for the site and
-                // across navigations. A trackpad pinch magnifies the page's own viewport.
                 if magnify.wheel {
                     // It focuses its pane, as a press does: the zoom shows only for the focused
                     // tab, and notches turned over another pane don't count toward this one.
@@ -536,7 +543,7 @@ pub(super) fn page(
                         state.activate(id);
                         tx.focus(pane_key(side), false);
                     }
-                    if let Some(step) = state.browser.wheel_zoom_step(magnify) {
+                    if let Some(step) = state.browser.ctrl_wheel(id, magnify, tx.mods()) {
                         state.change_page_zoom(id, step);
                     }
                 } else {

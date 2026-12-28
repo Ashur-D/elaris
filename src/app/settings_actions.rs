@@ -16,12 +16,34 @@ use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState, 
 #[cfg(elaris_ui = "linux")]
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
-    AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
-    LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode, Settings,
-    SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
+    AddressBarPosition, BookmarksBar, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
+    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode,
+    Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
 };
 use elaris_core::shared_settings::SettingsGroup;
-use elaris_session::internal::InternalPage;
+use elaris_session::internal::{InternalPage, InternalRoute};
+use elaris_session::spaces::{SpaceTheme, ThemeMode, ThemePoint};
+
+fn webpage_theme(rgb: [u8; 3]) -> SpaceTheme {
+    let color = elaris_ui_kit::Hsv::from_srgb8(rgb);
+    let point = ThemePoint {
+        hue: color.h.round() as u16 % 360,
+        saturation: (color.s * 100.0).round() as u8,
+    };
+    let luminance = color.to_color().luminance();
+    SpaceTheme {
+        colors: [point; 3],
+        count: 1,
+        mode: if luminance < 0.18 {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        intensity: 100,
+        noise: 0,
+        noise_only: false,
+    }
+}
 
 impl super::AppState {
     pub(crate) fn global_privacy_control(&self) -> bool {
@@ -153,9 +175,11 @@ impl super::AppState {
         self.ensure_horizontal_start_tab();
     }
 
-    /// The compact toolbar stays visible while its editor opens in the floating panel.
+    /// Page fullscreen hides the toolbar, so use the same floating editor as the compact toolbar.
     pub(crate) fn inline_omnibox(&self) -> bool {
-        self.toolbar_address_bar() && !self.compact_toolbar()
+        self.browser.fullscreen_tab().is_none()
+            && self.toolbar_address_bar()
+            && !self.compact_toolbar()
     }
 
     /// The horizontal layout always has its toolbar, and a hidden
@@ -178,7 +202,7 @@ impl super::AppState {
 
     /// Whether the address bar takes the horizontal layout's style.
     pub(crate) fn horizontal_bar(&self) -> bool {
-        self.horizontal_tabs() || self.collapsed_bar()
+        self.inline_omnibox() && (self.horizontal_tabs() || self.sidebar.collapsed)
     }
 
     /// Whether the hidden sidebar takes the toolbar with it, leaving the page the whole window.
@@ -338,17 +362,45 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn bookmarks_bar_visible(&self) -> bool {
+        self.horizontal_tabs()
+            && self.browser.fullscreen_tab().is_none()
+            && self.bookmarks_bar_on_page()
+    }
+
+    fn bookmarks_bar_on_page(&self) -> bool {
+        match self.settings.bookmarks_bar {
+            BookmarksBar::Hidden => false,
+            BookmarksBar::Always => true,
+            BookmarksBar::NewTab => self.browser.active_tab().is_some_and(|tab| {
+                tab.internal.as_ref().is_some_and(InternalRoute::is_new_tab)
+                    || (tab.url.starts_with("moz-extension://")
+                        && self.browser.extension_new_tab_of(tab.profile()).as_deref()
+                            == Some(tab.url.as_str()))
+            }),
+        }
+    }
+
+    pub(crate) fn toggled_bookmarks_bar(&self) -> BookmarksBar {
+        if self.bookmarks_bar_on_page() {
+            BookmarksBar::Hidden
+        } else {
+            BookmarksBar::Always
+        }
+    }
+
     pub(crate) fn toggle_bookmarks_bar(&mut self) {
         self.follow_space_profile();
-        if !self.horizontal_tabs() {
+        self.set_bookmarks_bar(self.toggled_bookmarks_bar());
+    }
+
+    pub(crate) fn set_bookmarks_bar(&mut self, mode: BookmarksBar) {
+        if !self.horizontal_tabs() || self.settings.bookmarks_bar == mode {
             return;
         }
-        self.bookmarks.bar_context = None;
-        if !self.bookmarks.sidebar_menu {
-            self.bookmarks.open_folders.clear();
-        }
-        self.settings.bookmarks_bar = !self.settings.bookmarks_bar;
-        self.save_setting(SettingsChange::BookmarksBar(self.settings.bookmarks_bar));
+        self.bookmarks.close_bar_menus();
+        self.settings.bookmarks_bar = mode;
+        self.save_setting(SettingsChange::BookmarksBar(mode));
     }
 
     pub(crate) fn sidebar_on_right(&self) -> bool {
@@ -358,6 +410,7 @@ impl super::AppState {
     pub(crate) fn set_sidebar_side(&mut self, side: SidebarSide) {
         if self.settings.sidebar_side != side {
             self.reset_tab_chrome();
+            self.sidebar.forget_exit();
             self.settings.sidebar_side = side;
             self.save_setting(SettingsChange::SidebarSide(side));
         }
@@ -551,6 +604,9 @@ impl super::AppState {
         if shape(&self.settings) != shape(next) {
             self.reset_chrome();
         }
+        if self.settings.sidebar_side != next.sidebar_side {
+            self.sidebar.forget_exit();
+        }
         if self.settings.pinned_close != next.pinned_close {
             self.forget_close_prompt();
         }
@@ -617,8 +673,35 @@ impl super::AppState {
         self.site_permissions_open = false;
     }
 
+    pub(crate) fn space_theme(&self) -> Option<SpaceTheme> {
+        if self.settings.webpage_themes {
+            let tab = self.browser.active_tab()?;
+            return tab
+                .theme_color
+                .or(tab.background_color)
+                .filter(|_| !tab.is_internal())
+                .map(webpage_theme);
+        }
+        self.browser
+            .spaces()
+            .get(self.browser.active_space())?
+            .theme
+    }
+
+    pub(crate) fn color_mix(&self) -> Option<SpaceTheme> {
+        self.space_theme().filter(|mix| !mix.noise_only)
+    }
+
+    pub(crate) fn set_space_theme(&mut self, theme: Option<SpaceTheme>) {
+        self.browser
+            .set_space_theme(self.browser.active_space(), theme);
+    }
+
     /// The accent the user gave the space on screen, if it is one Elaris knows.
     fn space_accent(&self) -> Option<AccentColor> {
+        if self.settings.webpage_themes {
+            return None;
+        }
         let spaces = self.browser.spaces();
         let color = spaces.get(self.browser.active_space())?.color.as_deref()?;
         AccentColor::from_config_key(color)
@@ -664,79 +747,6 @@ impl super::AppState {
         self.browser
             .open_tab(InternalPage::Settings.address())
             .expect("the built-in settings route is valid")
-    }
-
-    /// Reads whether Elaris is the default browser. On Linux that runs a shell script that can
-    /// stall, so the answer arrives later through [`Self::poll_default_browser`].
-    pub(crate) fn refresh_default_browser(&mut self) {
-        use crate::platform::default_browser::is_default;
-        if cfg!(target_os = "linux") {
-            self.query_default_browser(is_default);
-        } else {
-            self.default_browser = is_default();
-        }
-    }
-
-    pub(crate) fn make_default_browser(&mut self) {
-        use crate::platform::default_browser::{is_default, make_default};
-        if cfg!(target_os = "linux") {
-            self.change_default_browser(make_default, is_default);
-        } else {
-            self.default_browser_error = make_default().err();
-            self.refresh_default_browser();
-        }
-    }
-
-    /// Runs `query` off the UI thread. One already running is left to answer, so reopening
-    /// Settings over a hung helper takes up no more workers. A pending change ends with a query of
-    /// its own.
-    pub(super) fn query_default_browser(
-        &mut self,
-        query: impl FnOnce() -> Option<bool> + Send + 'static,
-    ) {
-        if self.default_browser_setting || self.default_browser_work.is_pending() {
-            return;
-        }
-        self.default_browser_work
-            .request(query, |query| (None, query()));
-    }
-
-    /// Runs `set` and then, if that worked, `query` in one job off the UI thread. It replaces a
-    /// query still out, and nothing replaces it until its answer is taken, so the change is never
-    /// dropped.
-    pub(super) fn change_default_browser(
-        &mut self,
-        set: impl FnOnce() -> Result<(), String> + Send + 'static,
-        query: impl FnOnce() -> Option<bool> + Send + 'static,
-    ) {
-        if self.default_browser_setting {
-            return;
-        }
-        self.default_browser_setting = true;
-        self.default_browser_work
-            .request((set, query), |(set, query)| {
-                let set = set();
-                // A helper that failed may be hung, so it isn't waited for again.
-                let is_default = if set.is_ok() { query() } else { None };
-                (Some(set), is_default)
-            });
-    }
-
-    pub(crate) fn poll_default_browser(&mut self) -> bool {
-        let Some((set, is_default)) = self.default_browser_work.take() else {
-            return false;
-        };
-        if let Some(result) = set {
-            self.default_browser_error = result.err();
-            self.default_browser_setting = false;
-        }
-        self.default_browser = is_default;
-        true
-    }
-
-    /// Whether setup can rely on Elaris being the default. An answer still out counts as unknown.
-    pub(crate) fn is_known_default_browser(&self) -> bool {
-        self.default_browser == Some(true) && !self.default_browser_work.is_pending()
     }
 
     pub(crate) fn set_search_engine(&mut self, search_engine: SearchEngine) {
@@ -884,23 +894,40 @@ impl super::AppState {
         self.save_setting(SettingsChange::TintOpacity(opacity));
     }
 
-    /// Opens the Customize popover beside the sidebar, docked or floating.
     pub(crate) fn open_customize(&mut self) {
         use crate::ui::customize::Customize;
-        self.customize = Some(Customize {
-            screen_anchor: None,
-        });
+        if self.settings.webpage_themes {
+            self.settings_tab();
+            self.settings_search.clear();
+            self.show_settings_category("settings-experimental");
+            return;
+        }
+        self.customize = Some(Customize::new(self));
         #[cfg(elaris_ui = "macos")]
         crate::platform::macos::customize::claim(self.window_id);
     }
 
-    /// Applies and saves an edit from the Customize popover.
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
+        let Some(open) = &mut self.customize else {
+            return;
+        };
+        if open.space != self.browser.active_space() {
+            self.customize = None;
+            return;
+        }
         match change {
-            #[cfg(target_os = "linux")]
-            Change::Glass(enabled) => self.set_glass_enabled(enabled),
-            Change::Blur(value) => self.set_tint_opacity(value),
+            Change::Close => self.customize = None,
+            Change::Cancel => {
+                let previous = open.previous;
+                self.customize = None;
+                self.set_space_theme(previous);
+            }
+            _ => {
+                open.mixer.apply(change);
+                let next = open.mixer.theme;
+                self.set_space_theme(next);
+            }
         }
     }
 
@@ -919,6 +946,13 @@ impl super::AppState {
         }
         self.settings.set_grain(grain);
         self.save_setting(SettingsChange::Grain(grain));
+    }
+
+    pub(crate) fn set_webpage_themes(&mut self, enabled: bool) {
+        if self.settings.webpage_themes != enabled {
+            self.settings.webpage_themes = enabled;
+            self.save_setting(SettingsChange::WebpageThemes(enabled));
+        }
     }
 
     pub(crate) fn set_reduce_motion(&mut self, enabled: bool) {
@@ -1190,7 +1224,7 @@ impl super::AppState {
         let spaces = self.browser.spaces().all();
         let coloured: Vec<_> = spaces
             .iter()
-            .filter(|space| space.color.is_some())
+            .filter(|space| space.color.is_some() || space.theme.is_some())
             .map(|space| space.id)
             .filter(|space| self.browser.space_profile(*space) == profile)
             .collect();

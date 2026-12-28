@@ -54,7 +54,6 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
     held.retain(|held| !held.profile.starts_with("incognito:"));
     let mut tile_folders = HashMap::new();
     let mut seen = HashSet::new();
-    let mut favourites = HashSet::new();
     let mut result = Vec::new();
     for (at, held) in held.iter().enumerate() {
         let tab = held.tab;
@@ -68,8 +67,6 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
         }
         // Favourites hold no folders.
         let kind = match (tile && tile_folder.is_none(), pinned) {
-            // Profiles can share their tiles.
-            (true, _) if favourites.contains(key) => continue,
             (true, _) => TabKind::Favourite,
             (_, true) => TabKind::Pinned,
             _ => TabKind::Regular,
@@ -83,9 +80,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
         };
         // Only now, as another copy of the tab may show a page that can be opened.
         seen.insert((held.profile, key));
-        if kind == TabKind::Favourite {
-            favourites.insert(key);
-        }
+        open.profile = held.profile.to_owned();
+        open.window = tab["windowId"].as_str().unwrap_or_default().to_owned();
         open.set_pinned_url(home);
         open.set_custom_title(tab["customTitle"].as_str());
         if let Some(tiles) = tile_folder {

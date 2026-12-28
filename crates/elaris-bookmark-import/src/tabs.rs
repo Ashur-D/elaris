@@ -3,7 +3,7 @@
 mod ardia;
 mod chromium;
 mod dia;
-mod firefox;
+pub(crate) mod firefox;
 mod icons;
 mod safari;
 
@@ -51,6 +51,9 @@ impl TabFolder {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenTab {
+    pub profile: String,
+    pub window: String,
+    pub selected: bool,
     pub url: String,
     pub title: String,
     pub kind: TabKind,
@@ -69,6 +72,9 @@ impl OpenTab {
     pub fn new(address: &str, title: &str, kind: TabKind, group: &str) -> Option<Self> {
         let folder = TabFolder::named(group);
         Some(Self {
+            profile: String::new(),
+            window: String::new(),
+            selected: false,
             url: web_address(address)?,
             title: tab_title(title),
             kind,
@@ -133,23 +139,31 @@ impl Source {
             }
             Layout::Firefox(..) => {
                 let profile = self.firefox_profile()?;
-                [
-                    "sessionstore.jsonlz4",
-                    "sessionstore-backups/recovery.jsonlz4",
-                    "sessionstore-backups/recovery.baklz4",
-                    "sessionstore-backups/previous.jsonlz4",
-                ]
-                .into_iter()
-                .map(|file| profile.join(file))
-                .filter(|path| path.is_file())
-                .max_by_key(|path| path.metadata().and_then(|m| m.modified()).ok())
+                firefox::session(&profile)
             }
         }
     }
 
     pub fn load_tabs(self) -> Result<Vec<OpenTab>, Error> {
         let path = self.tab_file().ok_or(Error::NotFound(self.label()))?;
-        let bytes = read_limited_for(&path, Some(self))?;
+        self.read_tabs(&path)
+    }
+
+    pub(crate) fn profile_session(self, profile: &std::path::Path) -> Option<PathBuf> {
+        match self.layout() {
+            Layout::Firefox(..)
+                if self == Self::Zen && profile.join("zen-sessions.jsonlz4").is_file() =>
+            {
+                Some(profile.join("zen-sessions.jsonlz4"))
+            }
+            Layout::Firefox(..) => firefox::session(profile),
+            Layout::Dia if profile.join("tabs.db").is_file() => None,
+            _ => chromium::session(profile),
+        }
+    }
+
+    pub(crate) fn read_tabs(self, path: &std::path::Path) -> Result<Vec<OpenTab>, Error> {
+        let bytes = read_limited_for(path, Some(self))?;
         match self.layout() {
             Layout::Arc => arc::tabs(&bytes),
             Layout::Ardia => {

@@ -1,5 +1,4 @@
-//! Select (`@opencode/ui` forms/select): an inline trigger and a listbox of menu items with a
-//! check on the selected option, optionally grouped.
+//! Select (`@opencode/ui` forms/select): an inline trigger and an optionally grouped listbox.
 //!
 //! Whether it's open is the app's (`open`, `on_close`); how it opens and closes is Rune's
 //! modal stack (`runtime/input/modal_focus.rs`): it takes focus, Escape and a press outside
@@ -352,8 +351,7 @@ impl Select {
                 .position_in_set(i + 1, count)
                 .h(row_m.height)
                 .pl(12.0)
-                .pr(6.0)
-                .gap(8.0)
+                .pr(12.0)
                 .center_y()
                 .radius(row_m.radius)
                 .mt(if after_item { 2.0 } else { 0.0 })
@@ -366,10 +364,7 @@ impl Select {
                         .shrink()
                         .truncate()
                         .a11y_hidden(),
-                )
-                .child(el().key("indicator").size(16.0, 16.0).center().a11y_hidden().child(
-                    icon(k.glyph.check_small, 14.0).color(c.icon_base).opacity(if selected { 1.0 } else { 0.0 }),
-                ));
+                );
             if let Some(d) = self.details.get(i).cloned().flatten() {
                 item = item.description(d);
             }

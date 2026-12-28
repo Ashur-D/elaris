@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::{Bookmark, BookmarkId, Bookmarks, Error, Kind};
 
@@ -14,8 +14,8 @@ pub struct FolderMerge<'a> {
 
 #[derive(Default)]
 struct Index {
-    links: HashSet<String>,
-    folders: HashMap<String, (usize, Option<Index>)>,
+    links: HashMap<String, usize>,
+    folders: HashMap<String, Vec<(usize, Option<Index>)>>,
 }
 
 impl Index {
@@ -23,12 +23,13 @@ impl Index {
         let mut index = Self::default();
         for (i, child) in children.iter().enumerate() {
             if let Some(url) = child.url() {
-                index.links.insert(url.trim().to_owned());
+                *index.links.entry(url.trim().to_owned()).or_default() += 1;
             } else {
                 index
                     .folders
                     .entry(child.title.clone())
-                    .or_insert((i, None));
+                    .or_default()
+                    .push((i, None));
             }
         }
         index
@@ -55,23 +56,26 @@ impl Bookmarks {
 impl FolderMerge<'_> {
     /// Returns the first child folder of this name, creating it if necessary.
     pub fn folder(&mut self, title: &str, added: u64) -> FolderMerge<'_> {
+        self.folder_at(title, added, 0)
+    }
+
+    pub fn folder_at(&mut self, title: &str, added: u64, occurrence: usize) -> FolderMerge<'_> {
         let title = title.trim();
-        let (position, index) = self
-            .index
-            .folders
-            .entry(title.to_owned())
-            .or_insert_with(|| {
-                let position = self.children.len();
-                self.children.push(Bookmark::new(
-                    self.next_id,
-                    title,
-                    Kind::Folder {
-                        children: Vec::new(),
-                    },
-                    added,
-                ));
-                (position, None)
-            });
+        let slots = self.index.folders.entry(title.to_owned()).or_default();
+        if slots.len() <= occurrence {
+            let position = self.children.len();
+            self.children.push(Bookmark::new(
+                self.next_id,
+                title,
+                Kind::Folder {
+                    children: Vec::new(),
+                },
+                added,
+            ));
+            slots.push((position, None));
+        }
+        let slot = occurrence.min(slots.len() - 1);
+        let (position, index) = &mut slots[slot];
         let children = self.children[*position]
             .children_mut()
             .expect("indexed folder");
@@ -84,10 +88,16 @@ impl FolderMerge<'_> {
 
     /// Compare URLs as they will be read back from bookmarks.toml.
     pub fn add_link(&mut self, title: &str, url: &str, added: u64) -> bool {
+        self.add_link_at(title, url, added, 0)
+    }
+
+    pub fn add_link_at(&mut self, title: &str, url: &str, added: u64, occurrence: usize) -> bool {
         let url = url.trim();
-        if url.is_empty() || !self.index.links.insert(url.to_owned()) {
+        let count = self.index.links.entry(url.to_owned()).or_default();
+        if url.is_empty() || *count > occurrence {
             return false;
         }
+        *count += 1;
         self.children.push(Bookmark::new(
             self.next_id,
             title,

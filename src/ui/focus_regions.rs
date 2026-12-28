@@ -5,9 +5,10 @@
 //! cannot leave a web page for the browser's own controls except through the address bar.
 //!
 //! The cycle never reaches a region that is not shown, and it leaves modal surfaces
-//! to their own keys. It is a fixed key, as in other browsers, not a rebindable shortcut.
+//! to their own keys.
 
-use elaris_ui::{Key, KeyEvent, Tx};
+use crate::shortcuts::{self, Shortcut};
+use elaris_ui::{KeyEvent, Tx};
 
 use super::sidebar::tabs;
 use crate::app::AppState;
@@ -22,22 +23,25 @@ enum Region {
     Page,
 }
 
-/// The window's key-capture hook: runs F6 and Shift+F6, and leaves every other key alone.
 pub(crate) fn capture(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    state.setup.is_none() && cycle(state, event, tx)
-}
-
-/// Runs F6 or Shift+F6. Reports whether `event` was one and the cycle took it.
-fn cycle(state: &AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.key != Key::Function(6) || event.mods.cmd || event.mods.alt || event.mods.ctrl {
+    if state.setup.is_some() || state.shortcut_recorder.recording.is_some() {
         return false;
     }
+    state.claim_keybindings();
+    match shortcuts::shortcut(event) {
+        Some(Shortcut::FocusNextRegion) => cycle(state, false, tx),
+        Some(Shortcut::FocusPreviousRegion) => cycle(state, true, tx),
+        _ => false,
+    }
+}
+
+pub(crate) fn cycle(state: &AppState, backwards: bool, tx: &mut Tx) -> bool {
     if state.omnibox.open || tx.has_window_modal() {
         return false;
     }
     let regions = regions(state);
     let here = tx.focused().map(|key| classify(state, key));
-    let target = next(&regions, here, event.mods.shift);
+    let target = next(&regions, here, backwards);
     if let Some((region, key)) = target {
         if *region == Region::Tabs
             && let Some(tab) = state.browser.active_tab()

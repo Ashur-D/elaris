@@ -21,6 +21,8 @@ pub(crate) struct NativeSlot {
     pub(crate) node: NodeId,
     pub(crate) enabled: bool,
     pub(crate) presentation: Option<([f32; 4], f32)>,
+    pub(crate) frame: [f32; 4],
+    pub(crate) covered: bool,
     #[cfg(feature = "native-swiftui")]
     pub(crate) content: Option<[f32; 4]>,
     pub(crate) scale: f32,
@@ -30,7 +32,8 @@ pub(crate) struct NativeSlot {
 impl NativeSlot {
     fn new(rt: &RuntimeCore, index: usize, declaration: usize) -> Self {
         let control = &rt.native_views()[declaration];
-        let presentation = rt.native_geometry(index, control.control, Some(rt.viewport));
+        let geometry = rt.native_geometry(index, control.control, Some(rt.viewport));
+        let presentation = geometry.filter(|_| rt.allowed(index));
         let scale = rt.paint.inh_scratch.get(index).map_or(1.0, |h| h.scale);
         Self {
             declaration,
@@ -38,6 +41,8 @@ impl NativeSlot {
             node: rt.tree.nodes[index].id,
             enabled: control.enabled && !rt.node_disabled(index),
             presentation,
+            frame: rt.paint.drawn[index],
+            covered: geometry.is_some() && presentation.is_none(),
             #[cfg(feature = "native-swiftui")]
             content: presentation.and_then(|(visible, _)| {
                 let full @ [x, y, w, h] = rt.paint.drawn[index];
@@ -98,6 +103,7 @@ impl NativeLayout {
                         && !rt.tree.is_descendant(i, entry.index)
                     {
                         entry.presentation = None;
+                        entry.covered = true;
                     }
                 }
             }
@@ -171,8 +177,7 @@ impl RuntimeCore {
     ) -> Option<([f32; 4], f32)> {
         let rect @ [x, y, w, h] = *self.paint.drawn.get(index)?;
         let inherited = self.paint.inh_scratch.get(index)?;
-        if !self.allowed(index)
-            || inherited.opacity <= 0.001
+        if inherited.opacity <= 0.001
             || inherited.turn != 0
             || inherited.scale <= 0.0
             || inherited.anchor_hidden()
@@ -254,6 +259,9 @@ impl RuntimeCore {
         kind: ControlKind,
         viewport: Option<(f32, f32)>,
     ) -> Option<([f32; 4], f32)> {
+        if !self.allowed(index) {
+            return None;
+        }
         let geometry = self.native_geometry(index, kind, viewport)?;
         let covers = |i| {
             self.native_cover(i, false)
@@ -309,6 +317,7 @@ impl RuntimeCore {
     #[cfg(target_os = "macos")]
     pub(crate) fn clear_hosted_views(&mut self) {
         self.set_hosted_glass(Vec::new());
+        self.paint.native_snapshots.clear();
         if !self.paint.hosted_native_views.is_empty() {
             self.paint.hosted_native_views.clear();
             self.paint.keep.off_once = true;
@@ -317,9 +326,11 @@ impl RuntimeCore {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn sync_native_subtrees(&mut self, ready: &mut HashSet<NodeId>) {
-        if self.paint.hosted_native_views == *ready {
+        self.paint.native_snapshots.retain(|node, _| ready.contains(node));
+        if self.paint.hosted_native_views == *ready && !self.paint.native_snapshots_dirty {
             return;
         }
+        self.paint.native_snapshots_dirty = false;
         if let Some(i) = self.focused_index()
             && ready.contains(&self.tree.nodes[i].id)
             && !self.native_view_is_hosted(self.tree.nodes[i].id)

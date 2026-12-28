@@ -51,11 +51,10 @@ fn build(state: &AppState, tab: &Tab, theme: &Theme, scope: Option<&str>, layer:
         return;
     };
     let id = tab.id();
-    let request = &dialog.request;
-    let request_id = request.request_id;
-    let before_unload = request.kind == PageDialogKind::BeforeUnload;
-    let alert = request.kind == PageDialogKind::Alert;
-    let prompt = request.kind == PageDialogKind::Prompt;
+    let request_id = dialog.request_id;
+    let before_unload = dialog.kind == PageDialogKind::BeforeUnload;
+    let alert = dialog.kind == PageDialogKind::Alert;
+    let prompt = dialog.kind == PageDialogKind::Prompt;
     let title = if before_unload {
         "Leave this page?".to_owned()
     } else {
@@ -78,7 +77,7 @@ fn build(state: &AppState, tab: &Tab, theme: &Theme, scope: Option<&str>, layer:
             text(if before_unload {
                 "Changes you made may not be saved."
             } else {
-                &request.message
+                &dialog.message
             })
             .font(type_::BODY)
             .color(theme.text)
@@ -156,17 +155,13 @@ fn answer(state: &mut AppState, id: TabId, request_id: u64, accepted: bool) {
     let Some(tab) = state.browser.page_mut(id) else {
         return;
     };
-    if tab
+    let Some(mut dialog) = tab
         .page_dialog
-        .as_ref()
-        .is_none_or(|dialog| dialog.request.request_id != request_id)
-    {
-        return;
-    }
-    let Some(mut dialog) = tab.page_dialog.take() else {
+        .take_if(|dialog| dialog.request_id == request_id)
+    else {
         return;
     };
-    let stay = !accepted && dialog.request.kind == PageDialogKind::BeforeUnload;
+    let stay = !accepted && dialog.kind == PageDialogKind::BeforeUnload;
     let response = accepted.then(|| std::mem::take(&mut dialog.response.text));
     state.page_prompt_answered(id, stay);
     state.browser.send(

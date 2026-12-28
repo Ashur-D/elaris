@@ -246,7 +246,7 @@ fn deleting_a_profile_waits_for_its_open_window_and_leaves_the_others_untouched(
         "the profile's data is gone"
     );
     assert!(
-        !home_services.storage().history().recent(10).is_empty(),
+        !home_services.storage().history().frequent(10).is_empty(),
         "another profile keeps its data"
     );
 }
@@ -558,6 +558,30 @@ fn profiles_from_before_sharing_share_the_default_ones_controls_once() {
     // What the default profile's file says later is no longer where the shared values come from.
     std::fs::write(&paths.config_file, "[appearance]\ncompact_tabs = false\n").unwrap();
     assert!(seen_by(&host_in(dir.path()), work).compact_tabs);
+}
+
+#[test]
+fn a_profile_stuck_in_deletion_does_not_start_sharing() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    profiles.registry().create("Stuck").unwrap();
+    drop(profiles);
+    let owner = dir.path().join("profiles/2/.elaris-profile-owner");
+    assert!(owner.exists());
+    std::fs::write(owner, [0; 16]).unwrap();
+    let registry = dir.path().join("profiles/registry.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
+    saved["profiles"][1]["state"] = "deleting".into();
+    std::fs::write(&registry, saved.to_string()).unwrap();
+
+    let profiles = host_in(dir.path());
+    assert_eq!(profiles.list().unwrap().len(), 2, "still stuck");
+    assert!(!profiles.sharing.chosen());
+    assert!(!shared_file(dir.path()).exists());
+
+    profiles.create("Work").unwrap();
+    assert!(profiles.sharing.chosen());
 }
 
 #[test]

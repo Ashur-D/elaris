@@ -20,6 +20,7 @@ pub(crate) struct MenuItem {
     icon: Option<&'static Icon>,
     lead: Option<El>,
     checked: Option<bool>,
+    selected: bool,
     disabled: bool,
     /// The keys that do the same, shown at the trailing edge, such as "⌘D".
     shortcut: Option<String>,
@@ -40,6 +41,7 @@ impl MenuItem {
             icon: None,
             lead: None,
             checked: None,
+            selected: false,
             disabled: false,
             shortcut: None,
             key_equivalent: None,
@@ -83,6 +85,11 @@ impl MenuItem {
     /// Anything before the label, such as a search engine's mark.
     pub(crate) fn lead(mut self, lead: El) -> Self {
         self.lead = Some(lead);
+        self
+    }
+
+    pub(super) fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
         self
     }
 
@@ -171,7 +178,7 @@ impl MenuItem {
             .press(theme.press)
             .focus_highlight(theme.overlay_selected)
             .focusable(!disabled)
-            .focus_selected(self.checked == Some(true))
+            .focus_selected(self.selected || self.checked == Some(true))
             .disabled(disabled)
             .enter_delay(if reduced { 0.0 } else { delay })
             .transition(theme::overlay_row_transition(reduced, side))
@@ -293,12 +300,16 @@ fn native_symbol(icon: &'static Icon) -> Option<&'static str> {
 /// The current binding in the UI framework's native menu representation.
 fn key_equivalent(shortcut: elaris_commands::Shortcut) -> Option<elaris_ui::Shortcut> {
     let chord = shortcut.binding()?.chord;
+    if chord.function_number().is_some() {
+        return chord.to_string().parse().ok();
+    }
     let key = if chord.key == '=' {
         "equal".to_owned()
     } else {
-        chord.key.to_string()
+        chord.key_name()
     };
     let shift = if chord.shift { "shift+" } else { "" };
     let option = if chord.option { "alt+" } else { "" };
-    format!("mod+{option}{shift}{key}").parse().ok()
+    let primary = if chord.control { "ctrl" } else { "mod" };
+    format!("{primary}+{option}{shift}{key}").parse().ok()
 }

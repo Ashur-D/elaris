@@ -9,7 +9,7 @@ use super::folder::{folder_header, folder_key, folder_slot};
 use super::holder::{Holder, Tint};
 use super::lines::{Line, Lines};
 use super::placeholder::{
-    ROW_BOX_OPACITY, drop_boxes, drop_placeholder, outgoing_slot, peer_slot, source_placeholder,
+    drop_boxes, drop_placeholder, outgoing_slot, peer_slot, source_placeholder,
 };
 use super::row::{TabLook, tab_tile};
 use super::split::view as split_tab_group;
@@ -105,7 +105,7 @@ pub(super) fn populate(
         section,
         layout.landing(state, grid.as_deref().map(Vec::as_slice)),
         theme::ROW_RADIUS,
-        ROW_BOX_OPACITY,
+        theme::ROW_BOX_OPACITY,
         theme,
     )
     .map(El::continuous_corners)
@@ -131,7 +131,8 @@ pub(super) fn populate(
         return (rows, boxes);
     }
     let rows = rows.number_items();
-    if count < WINDOWED_ROWS {
+    // Folding a folder must not switch a long list to mounting every remaining row.
+    if count.max(layout.lines.expanded_count) < WINDOWED_ROWS {
         let rows = rows.children((0..count).map(|index| layout.row(state, index, theme)));
         return (rows, boxes);
     }

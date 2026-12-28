@@ -11,9 +11,10 @@ use crate::appearance::GlassStyle;
 use crate::keybindings::Chord;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
-    AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
-    NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode, Settings, SettingsChange,
-    SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
+    AddressBarPosition, BookmarksBar, BrowsingDataKind, CompactToolbarStyle, ContentBlockList,
+    DownloadDirectory, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode, Settings,
+    SettingsChange, SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea, ToolbarItem,
+    WindowDecorations,
 };
 
 use crate::shared_settings::{SettingsGroup, SharedSettings};
@@ -247,6 +248,19 @@ fn page_style_defaults_to_card_and_round_trips() {
 }
 
 #[test]
+fn webpage_themes_are_opt_in_and_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    assert!(!parse("").unwrap().settings.webpage_themes);
+    for enabled in [true, false] {
+        write_change(&path, &SettingsChange::WebpageThemes(enabled)).unwrap();
+        let loaded = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(loaded.issues.is_empty());
+        assert_eq!(loaded.settings.webpage_themes, enabled);
+    }
+}
+
+#[test]
 fn spare_renderer_is_opt_in_and_round_trips_as_a_boolean() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
@@ -378,6 +392,31 @@ fn pinned_tabs_grid_is_off_by_default_and_round_trips() {
 }
 
 #[test]
+fn bookmarks_bar_keeps_boolean_preferences_and_round_trips_new_tab_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    assert_eq!(
+        parse("").unwrap().settings.bookmarks_bar,
+        BookmarksBar::Hidden
+    );
+    for (value, mode) in [
+        ("true", BookmarksBar::Always),
+        ("\"new_tab\"", BookmarksBar::NewTab),
+        ("false", BookmarksBar::Hidden),
+    ] {
+        write_change(&path, &SettingsChange::BookmarksBar(mode)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&format!("bookmarks_bar = {value}")));
+        let loaded = parse(&text).unwrap();
+        assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+        assert_eq!(loaded.settings.bookmarks_bar, mode);
+    }
+    let invalid = parse("[appearance]\nbookmarks_bar = 'sometimes'").unwrap();
+    assert_eq!(invalid.settings.bookmarks_bar, BookmarksBar::Hidden);
+    assert_eq!(invalid.issues.len(), 1);
+}
+
+#[test]
 fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
     use crate::settings::TabLayout;
     let directory = std::env::temp_dir().join(format!(
@@ -393,7 +432,7 @@ fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
         SettingsChange::CompactTabs(true),
         SettingsChange::ShowTabStripWhenEmpty(true),
         SettingsChange::HorizontalFullPinnedTabs(false),
-        SettingsChange::BookmarksBar(true),
+        SettingsChange::BookmarksBar(BookmarksBar::Always),
         SettingsChange::HorizontalConnectedTabs(true),
         SettingsChange::CloseWindowWithLastTab(false),
         SettingsChange::HorizontalToolbar(toolbar.clone()),
@@ -405,7 +444,7 @@ fn horizontal_toolbar_and_tab_preferences_round_trip_independently() {
     assert_eq!(loaded.settings.tab_layout, TabLayout::Horizontal);
     assert!(loaded.settings.compact_tabs && loaded.settings.show_tab_strip_when_empty);
     assert!(!loaded.settings.horizontal_full_pinned_tabs);
-    assert!(loaded.settings.bookmarks_bar);
+    assert_eq!(loaded.settings.bookmarks_bar, BookmarksBar::Always);
     assert!(loaded.settings.horizontal_connected_tabs);
     assert!(!loaded.settings.close_window_with_last_tab);
     assert_eq!(loaded.settings.toolbar, Toolbar::default());

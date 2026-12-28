@@ -1,5 +1,72 @@
 use crate::{Cx, Env, NativeButton, Runtime, el};
 
+#[cfg(target_os = "macos")]
+#[test]
+fn liquid_glass_capture_keeps_covered_controls_below_the_overlay() {
+    let mut rt = Runtime::new((), |_, cx| {
+        cx.glass_style(crate::GlassStyle::Liquid);
+        let control = cx.native_view("switch", crate::NativeSwitch::new(true)).size(44.0, 20.0);
+        cx.native_glass("panel", 12, el().size(160.0, 80.0).center().child(control)
+            .child(el().absolute(0.0, 0.0).size(160.0, 80.0).fill(crate::Color::BLACK.alpha(0.3))))
+    }, (200.0, 100.0), Env::new(false, 2.0));
+    rt.frame(0.0);
+    let core = rt.core_mut();
+    let mut layout = super::NativeLayout::default();
+    layout.update(core);
+    let slot = &layout.slots[0];
+    assert!(slot.covered);
+    let ids = core.native_view_subtree("switch");
+    core.paint.native_snapshots.insert(slot.node, crate::Pixels::from_rgba(1, 1, vec![255; 4]));
+    core.repaint_hosted_native_views(ids);
+    let capture = core.prepare_subtree_capture("panel").unwrap();
+    let image = capture.instances.iter().position(|i| i.params[1] == crate::render::KIND_IMAGE).unwrap();
+    assert_eq!(capture.instances[image].rect[2..], [88.0, 40.0]);
+    assert!(capture.instances[image + 1..].iter().any(|i| i.params[1] == crate::render::KIND_RECT));
+    assert!(!core.queue_native_value("switch", crate::NativeValue::Boolean(false)));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn covered_control_composites_native_pixels_below_the_overlay_without_accepting_input() {
+    let mut rt = Runtime::new(false, |open, cx| {
+        let fallback = el().size(90.0, 32.0).fill(crate::Color::WHITE);
+        let button = cx.native_view("button", NativeButton::new("Run").fallback(fallback))
+            .on_press(|_: &mut bool| {});
+        el().w_full().h_full().instant_changes().child(button).children(open.then(|| {
+            el().absolute(0.0, 0.0).w_full().h_full().fill(crate::Color::BLACK.alpha(0.25))
+                .on_press(|open: &mut bool| *open = false)
+        }))
+    }, (120.0, 40.0), Env::default());
+    rt.frame(0.0);
+    let ids = rt.core().native_view_subtree("button");
+    rt.core_mut().repaint_hosted_native_views(ids.clone());
+    rt.update(|open, _| *open = true);
+    rt.frame(0.0);
+    let mut layout = super::NativeLayout::default();
+    let core = rt.core_mut();
+    layout.update(core);
+    let slot = &layout.slots[0];
+    assert!(slot.covered && slot.presentation.is_none());
+    core.paint.native_snapshots.insert(slot.node, crate::Pixels::from_rgba(1, 1, vec![255; 4]));
+    core.paint.native_snapshots_dirty = true;
+    core.repaint_hosted_native_views(ids.clone());
+    assert_eq!(core.instances.len(), 2);
+    assert_eq!(core.instances[0].params[1], crate::render::KIND_IMAGE);
+    assert_eq!(core.instances[1].params[1], crate::render::KIND_RECT);
+    assert!(!core.queue_native_press("button"));
+    rt.pointer_down(12.0, 12.0);
+    rt.pointer_up(12.0, 12.0);
+    rt.frame(0.0);
+    assert!(!rt.state);
+    let core = rt.core_mut();
+    layout.update(core);
+    assert!(layout.slots[0].presentation.is_some());
+    core.paint.native_snapshots.clear();
+    core.paint.native_snapshots_dirty = true;
+    core.repaint_hosted_native_views(ids);
+    assert!(core.instances.is_empty());
+}
+
 #[test]
 fn disabled_native_views_block_nested_fallback_handlers() {
     let mut rt = Runtime::new(

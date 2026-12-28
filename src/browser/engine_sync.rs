@@ -33,6 +33,27 @@ impl Browser {
         self.poll_noticed()
     }
 
+    fn pending_updates(&self, active: ProfileId) -> Vec<(ProfileId, Update)> {
+        // Every profile's handle takes the notices that name its profile, such as downloads, so
+        // pages in spaces off screen still report them.
+        let others = self
+            .engines
+            .iter()
+            .filter_map(|(&profile, engine)| (profile != active).then_some((profile, engine)));
+        self.engine
+            .iter()
+            .map(|engine| (active, engine))
+            .chain(others)
+            .take(if self.private { 1 } else { usize::MAX })
+            .flat_map(|(profile, engine)| {
+                engine
+                    .profile_updates(|| |id| self.owns_view(id), self.private)
+                    .into_iter()
+                    .map(move |update| (profile, update))
+            })
+            .collect()
+    }
+
     /// Forwards what changed to the engine and takes in what it reported. The app calls it at the
     /// start of every frame, after [`Self::notice_restart`]; it never blocks. A restart since then
     /// waits for the next frame, and until then the engine handle drops commands for views, so none
@@ -51,36 +72,11 @@ impl Browser {
             polled.changed = true;
         }
         self.sync_engine();
-        // Every profile's handle takes the notices that name its profile, such as downloads, so
-        // pages in spaces off screen still report them.
         let active = self.active_profile();
-        let mut handles: Vec<(ProfileId, &Engine)> = self
-            .engine
-            .iter()
-            .map(|engine| (active, engine))
-            .chain(
-                self.engines
-                    .iter()
-                    .filter(|(profile, _)| **profile != active)
-                    .map(|(profile, engine)| (*profile, engine)),
-            )
-            .collect();
-        if self.private {
-            handles.truncate(1);
-        }
-        let updates: Vec<(ProfileId, Update)> = handles
-            .into_iter()
-            .flat_map(|(profile, engine)| {
-                engine
-                    .profile_updates(|| |id| self.owns_view(id), self.private)
-                    .into_iter()
-                    .map(move |update| (profile, update))
-            })
-            .collect();
         let mut sync_views = false;
         let mut popup_layout = None;
         let mut sleep_replies = Vec::new();
-        for (profile, update) in updates {
+        for (profile, update) in self.pending_updates(active) {
             if let Update::ViewReset(id, epoch) = &update {
                 if let Some(tab) = self.tab_mut(*id)
                     && tab.pending_view_reset == Some(*epoch)
@@ -108,7 +104,8 @@ impl Browser {
                         scrolled_horizontally,
                     },
                 ) => {
-                    polled.changed |= self.wheel_result(id, cancelled || scrolled_horizontally);
+                    polled.changed |=
+                        self.wheel_result(id, cancelled || scrolled_horizontally, &mut polled);
                 }
                 Update::Tab(id, crate::engine::TabUpdate::Slept { kept, blockers }) => {
                     // A Save request later in this batch also needs the view to stay alive.
@@ -122,6 +119,11 @@ impl Browser {
                     // The user may have returned to the tab while the engine was closing it.
                     sync_views = true;
                     polled.changed = true;
+                }
+                Update::Tab(_, crate::engine::TabUpdate::Accessibility(_))
+                    if !self.accessibility =>
+                {
+                    continue;
                 }
                 Update::Tab(id, update) => {
                     if matches!(
@@ -449,14 +451,15 @@ impl Browser {
                             elaris_core::context::ContainerId::DEFAULT
                         }
                     };
-                    if let Some(notice) =
-                        self.downloads_of(profile)
-                            .apply_in(id, update, self.private, container)
-                    {
+                    let mut downloads = self.downloads_of(profile);
+                    let revision = downloads.revision(self.private);
+                    if let Some(notice) = downloads.apply_in(id, update, self.private, container) {
                         polled.download_notices.insert(id, (profile, notice));
                     }
-                    polled.downloads_changed.push(profile);
-                    polled.changed = true;
+                    if downloads.revision(self.private) != revision {
+                        polled.downloads_changed.push(profile);
+                        polled.changed = true;
+                    }
                 }
                 Update::DownloadStartFailed(id, error, _) => {
                     self.downloads_of(profile).record_error(id, error, true);

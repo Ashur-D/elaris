@@ -1,0 +1,300 @@
+@media screen {
+  :root {
+    --toolbar-height: 56px;
+    --toolbar-horizontal-padding: 16px;
+    --toolbar-vertical-padding: 11px;
+    --toolbar-bg-color: light-dark(white, #24262b);
+    --toolbar-border-color: light-dark(#dee1e6, #3b3e45);
+    --toolbar-icon-bg-color: light-dark(#363d48, #dfe2e8);
+    --toolbar-icon-opacity: 1;
+    --main-color: light-dark(#1b2028, #f4f5f8);
+    --body-bg-color: light-dark(#eceef1, #16171a);
+    --field-bg-color: light-dark(#f0f2f5, #35383f);
+    --button-hover-color: var(--field-bg-color);
+    --toggled-btn-bg-color: var(--field-bg-color);
+    --dropdown-btn-bg-color: transparent;
+    --separator-color: var(--toolbar-border-color);
+    --pdf-muted: light-dark(#616a78, #b2b7c1);
+    --pdf-accent: light-dark(#2763d8, #91b9ff);
+    --pdf-selected: light-dark(#eaf1ff, #293e61);
+    --pdf-font: 500 13px/18px system-ui, sans-serif;
+  }
+
+  #mainContainer { min-width: 0; }
+  #toolbarContainer { --menuitem-height: 32px; }
+  #toolbarContainer #toolbarViewer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 12px;
+    color: var(--main-color);
+    font: var(--pdf-font);
+  }
+  #toolbarContainer #toolbarViewer #toolbarViewerLeft {
+    margin: 0;
+    min-width: 0;
+    justify-content: start;
+  }
+  #toolbarContainer #toolbarViewer .toolbarButtonSpacer,
+  #toolbarViewer .splitToolbarButtonSeparator,
+  #toolbarViewerRight > .hiddenMediumView + .verticalToolbarSeparator,
+  #toolbarViewer .toolbarButton:has(> svg)::before,
+  #toolbarViewer #finishMarkup::before {
+    display: none;
+  }
+  #toolbarViewerRight, #toolbarViewerRight > .hiddenMediumView {
+    justify-content: end;
+    gap: 5px;
+  }
+  #toolbarViewerMiddle > .toolbarHorizontalGroup:first-child { gap: 4px; }
+  #toolbarViewerMiddle > .toolbarHorizontalGroup + .toolbarHorizontalGroup,
+  #pdfName, #pdfUndo, #finishMarkup {
+    border-inline-start: 1px solid var(--toolbar-border-color);
+    padding-inline-start: 14px;
+    margin-inline-start: 14px;
+  }
+  #toolbarViewerMiddle > .toolbarHorizontalGroup + .toolbarHorizontalGroup {
+    height: 20px;
+    margin-inline-end: 14px;
+    padding-inline-end: 14px;
+    border-inline-end: 1px solid var(--toolbar-border-color);
+  }
+  #pdfName {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 600 14px/22px system-ui, sans-serif;
+    letter-spacing: -0.25px;
+  }
+  #pdfName::before {
+    content: "PDF";
+    display: inline-block;
+    width: 18px;
+    height: 22px;
+    margin-inline-end: 10px;
+    background: linear-gradient(45deg, #ee5148 84%, #ffb8ac 84%);
+    clip-path: polygon(0 0, 64% 0, 100% 30%, 100% 100%, 0 100%);
+    color: white;
+    border-radius: 3px;
+    font: 700 8px/28px system-ui, sans-serif;
+    text-align: center;
+    vertical-align: middle;
+  }
+  #toolbarViewer .toolbarButton:has(> svg),
+  #editorModeButtons > .toolbarButtonWithContainer,
+  #toolbarViewer #finishMarkup {
+    height: 34px;
+    border-radius: 7px;
+    color: var(--toolbar-icon-bg-color);
+    font: var(--pdf-font);
+  }
+  #toolbarViewer .toolbarButton > svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+  #toolbarViewer #secondaryToolbarToggleButton svg { stroke-width: 3.4; }
+  #toolbarViewer :is(button, select):enabled { cursor: pointer; }
+  #toolbarViewer :is(button, select, input):focus-visible {
+    outline: 2px solid var(--pdf-accent);
+    outline-offset: 1px;
+  }
+  #toolbarContainer #toolbarViewer #pageNumber {
+    box-sizing: border-box;
+    width: 42px;
+    height: 28px;
+    padding: 0 3px;
+    border: none;
+    border-radius: 6px;
+    color: var(--main-color);
+    text-align: center;
+    font: var(--pdf-font);
+  }
+  #numPages {
+    color: var(--pdf-muted);
+    font: var(--pdf-font);
+    padding: 0 4px;
+  }
+  #scaleSelectContainer {
+    min-width: 0;
+    width: 78px;
+    border-radius: 7px;
+  }
+  #scaleSelectContainer:has(option:checked[value^="page-"], #pageAutoOption:checked) {
+    width: 146px;
+  }
+  #scaleSelect {
+    font: var(--pdf-font);
+    text-align: center;
+    padding-inline: 4px 20px;
+  }
+  #editorModeSeparator { height: 20px; margin: 0 6px; }
+  #toolbarViewer #fitWidth[aria-pressed="true"],
+  #toolbarViewer #markup[aria-expanded="true"],
+  #editorModeButtons .toggled {
+    background-color: var(--pdf-selected);
+    color: var(--pdf-accent);
+    --toggled-btn-color: var(--pdf-accent);
+  }
+  #toolbarViewer #markup, #toolbarViewer #finishMarkup {
+    aspect-ratio: auto;
+    gap: 7px;
+    padding: 0 10px;
+  }
+  #toolbarViewer #finishMarkup { color: var(--pdf-accent); margin-inline-start: 4px; }
+  #findbar {
+    position: fixed;
+    inset: 62px 10px auto auto;
+    --toolbar-height: 34px;
+    border-radius: 9px;
+  }
+  #findbar::before, #findbar::after { display: none; }
+
+  #markup[aria-expanded="false"] + #editorModeButtons,
+  #toolbarViewerRight:has(#editorModeButtons.hidden) #markup,
+  #editorModeButtons:not(:has(#editorHighlightButton.toggled)) :is(#editorHighlightColorPicker, #highlightOptions),
+  #editorModeButtons:has(#highlightOptions[aria-expanded="false"]) #editorHighlightParamsToolbar,
+  #highlightColorPickerLabel {
+    display: none;
+  }
+  #editorModeButtons {
+    position: absolute;
+    inset-block-start: calc(100% + 9px);
+    inset-inline: 0;
+    margin: auto;
+    width: fit-content;
+    max-width: calc(100% - 12px);
+    height: auto;
+    justify-content: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--toolbar-border-color);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+    background-color: var(--toolbar-bg-color);
+    z-index: 2;
+  }
+  #editorModeButtons .editorParamsToolbar {
+    inset-inline-end: auto;
+    inset-inline-start: 0;
+    border-radius: 9px;
+  }
+  #editorModeButtons .editorParamsToolbar::before,
+  #editorModeButtons .editorParamsToolbar::after { display: none; }
+  #editorHighlightColorPicker .dropdown {
+    display: flex;
+    margin-inline-start: 6px;
+    gap: 5px;
+  }
+  #editorHighlightColorPicker button {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 30px;
+    border: none;
+    background: none;
+  }
+  #editorHighlightColorPicker .swatch { width: 19px; height: 19px; }
+  #editorHighlightColorPicker [aria-selected="true"] .swatch { outline: 2px solid var(--pdf-accent); }
+
+  #outerContainer.viewsManagerOpen #viewsManager { inset-inline-start: 0; }
+  #viewsManager {
+    --sidebar-width: 192px;
+    --sidebar-min-width: 168px;
+    --sidebar-block-padding: 0px;
+    --sidebar-bg-color: light-dark(#fafbfc, #202226);
+    --sidebar-box-shadow: none;
+    --sidebar-border-radius: 0px;
+    --sidebar-backdrop-filter: none;
+    --header-bg: var(--sidebar-bg-color);
+    --header-shadow: none;
+    --image-shadow: 0 0 0 1px rgb(0 0 0 / 9%), 0 2px 5px rgb(0 0 0 / 6%);
+    --image-current-shadow: 0 0 0 3px var(--sidebar-bg-color), 0 0 0 5px light-dark(#3979ef, #80acff);
+    --image-hover-shadow: 0 0 0 2px var(--pdf-muted);
+    --image-current-page-number-bg: transparent;
+    --image-current-page-number-fg: var(--pdf-accent);
+    --image-page-number-bg: transparent;
+    --image-page-number-fg: var(--pdf-muted);
+    height: calc(100vh - var(--toolbar-height));
+    border: none;
+    border-inline-end: 1px solid var(--toolbar-border-color);
+    padding: 0;
+  }
+  #viewsManager #viewsManagerHeader #viewsManagerTitle {
+    padding-inline: 20px 12px;
+  }
+  #viewsManager #viewsManagerHeader #viewsManagerTitle::after { display: none; }
+  #viewsManager #viewsManagerHeader #viewsManagerHeaderLabel {
+    order: -1;
+    text-align: start;
+    font: 600 13px/18px system-ui, sans-serif;
+  }
+  #viewsManager #viewsManagerContent #thumbnailsView {
+    padding: 8px 12px 38px;
+    gap: 48px;
+  }
+  #viewsManager #viewsManagerContent #thumbnailsView .thumbnail .thumbnailImageContainer,
+  #viewsManager #viewsManagerContent #thumbnailsView .thumbnail .thumbnailImageContainer img { border-radius: 2px; }
+  #viewsManager #viewsManagerContent #thumbnailsView .thumbnail:not(.isDragging) > .thumbnailImageContainer::after {
+    bottom: -29px;
+    font: 500 12px/16px system-ui, sans-serif;
+    border: none;
+  }
+  #viewsManager #viewsManagerContent #thumbnailsView .thumbnail:not(.isDragging) > .thumbnailImageContainer[aria-current="page"]::after {
+    outline: none;
+    font-weight: 600;
+  }
+  #viewerContainer:not(.pdfPresentationMode) #viewer:not(.scrollHorizontal, .scrollWrapped, .scrollPage) > .page {
+    border: none;
+    margin: 42px auto;
+    box-shadow: 0 1px 4px rgb(16 25 40 / 10%), 0 8px 26px rgb(16 25 40 / 6%);
+  }
+  #outerContainer:has(#markup[aria-expanded="true"]) #viewerContainer:not(.pdfPresentationMode) {
+    top: calc(var(--toolbar-height) + 64px);
+  }
+}
+
+@media screen and (min-width: 841px) {
+  #outerContainer.viewsManagerOpen #editorModeButtons { inset-inline-start: var(--viewsManager-width); }
+}
+@media screen and (max-width: 1080px) {
+  #toolbarContainer #toolbarViewer { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #toolbarViewer #markup { font-size: 0; gap: 0; padding: 0 7px; }
+}
+@media screen and (max-width: 840px) {
+  #pdfName, #toolbarViewer #fitWidth { display: none; }
+  #toolbarViewerMiddle > .toolbarHorizontalGroup + .toolbarHorizontalGroup {
+    padding-inline-end: 0;
+    border-inline-end: none;
+    margin-inline-end: 0;
+  }
+}
+@media screen and (max-width: 690px) {
+  #previous, #next { display: none; }
+  #editorModeButtons .editorParamsToolbar { position: fixed; inset: 124px 0 auto; margin: auto; }
+}
+@media screen and (max-width: 560px) {
+  :root { --toolbar-horizontal-padding: 5px; }
+  #toolbarContainer #toolbarViewer { gap: 1px; }
+  #toolbarViewerRight { gap: 1px; }
+  #editorModeSeparator { display: none; }
+  #editorModeButtons { gap: 2px; padding-inline: 4px; }
+  #editorHighlightColorPicker, #highlightOptions { order: 1; }
+  #toolbarViewer #pdfUndo, #toolbarViewer #finishMarkup { margin: 0; border: none; }
+  #toolbarViewer #finishMarkup { padding-inline: 5px; }
+  #editorModeButtons #editorHighlightParamsToolbar { inset-block-start: 164px; }
+  #outerContainer:has(#markup[aria-expanded="true"]) #viewerContainer:not(.pdfPresentationMode) {
+    top: calc(var(--toolbar-height) + 104px);
+  }
+  #toolbarViewerMiddle > .toolbarHorizontalGroup + .toolbarHorizontalGroup {
+    margin: 0;
+    border: none;
+    padding: 0;
+  }
+}

@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::{PageContext, entry::Entry, row::preference, settings_rows};
+use crate::app::AppState;
+use elaris_ui::El;
+
+struct Experiment {
+    entry: Entry,
+    enabled: fn(&AppState) -> bool,
+    set: fn(&mut AppState, bool),
+}
+
+const EXPERIMENTS: &[Experiment] = &[Experiment {
+    entry: Entry::new(
+        "webpage-themes",
+        "Webpage themes",
+        "Use the active tab’s theme colour or page background instead of your space theme. Turn this off to restore your theme.",
+    )
+    .keywords(&["experimental", "website", "theme-color", "tint", "custom"]),
+    enabled: |s| s.settings.webpage_themes,
+    set: AppState::set_webpage_themes,
+}];
+
+pub(super) const ENTRIES: &[&Entry] = &{
+    let mut entries = [&EXPERIMENTS[0].entry; EXPERIMENTS.len()];
+    let mut i = 0;
+    while i < entries.len() {
+        entries[i] = &EXPERIMENTS[i].entry;
+        i += 1;
+    }
+    entries
+};
+
+pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
+    let theme = cx.theme;
+    let rows = EXPERIMENTS
+        .iter()
+        .map(|feature| preference(cx, &feature.entry, feature.enabled, feature.set));
+    vec![settings_rows(theme, rows)]
+}

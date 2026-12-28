@@ -76,7 +76,7 @@ impl ProfileLease {
             return Err(invalid("Enter a container name of 1 to 64 characters."));
         }
         let registry = self.container_registry()?;
-        let id = registry.create_record(name, Some(color), None, true)?;
+        let id = registry.create_record(name, Some(color), None, true, None)?;
         ContainerId::from_raw(id.raw()).ok_or_else(|| invalid("invalid container"))
     }
 

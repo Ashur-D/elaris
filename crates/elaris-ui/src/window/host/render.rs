@@ -405,7 +405,7 @@ pub(super) fn prepare_window_render(
                 let shown = l.native.layers.as_mut().map_or_else(Vec::new, |layers| layers.sync(&rt.surfaces, f64::from(rt.window_scale()), size));
                 layers_again = l.native.layers.as_ref().is_some_and(|layers| layers.settling());
                 let see_through = l.config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
-                let (punched, covered) = crate::platform::wayland_layers::punched(shown, see_through, || renderer.surface_punch_ready());
+                let (punched, covered) = crate::platform::wayland_layers::punched(shown, see_through, || renderer.surface_punch());
                 renderer.set_punched_surfaces(punched);
                 layers_again |= covered;
             }

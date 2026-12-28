@@ -7,9 +7,24 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
-The window follows the system light or dark appearance. Adjust the accent colour, glass and transparency in Settings > Appearance.
+The window follows the system light or dark appearance by default. Adjust the accent colour, glass and transparency in Settings → Appearance.
 
-In a window with several spaces, **Accent colour** changes only the space on screen, even when others
+## Space themes
+
+Right-click empty space in the sidebar or horizontal tab bar and choose **Customize…**.
+You can also assign a shortcut to **Customize appearance** in Settings → Keyboard shortcuts.
+Drag a dot to reveal the colour wheel. Use **−** and **+** for one to three colours, pick a
+swatch or roll the die. The sun, half-circle and moon choose light, system or dark for
+the browser, not websites. Click outside to keep the mix or press Escape to undo this edit.
+Each space remembers its mix after a restart, even if several spaces share a profile.
+
+The wave controls the tint and blur together. At zero the background is solid. Moving right
+increases tint opacity and, on macOS, blends in more frosted material. On Linux it enables
+blur where available; the compositor sets the blur radius. The round dial controls noise only.
+The mix overrides the profile’s window effects. Right-click the colour field to remove it
+and return to the previous accent and profile effects.
+
+Choosing **Accent colour** replaces the mix. In a window with several spaces, it changes only the space on screen, even when others
 use the same profile. The window takes that colour whenever you return to the space, also after a
 restart. A space you never coloured uses its profile's accent, which is what the setting changes in
 a window with one space. **Reset…** also clears the colours of the profile's spaces in that window.
@@ -32,7 +47,7 @@ glass_style = "frosted" # or "liquid"
 
 On Linux, the interface follows the desktop font family and accent colour when available, unless set explicitly.
 
-New and reset profiles start with a **Solid** window. Right-click the sidebar and choose
+New and reset profiles start with a **Solid** window. In a space without a mix, right-click the sidebar and choose
 **Customize → Frosted** to show the desktop through a tint. This uses the same Glass switch as
 **Settings → Appearance → Window effects**. Existing profiles keep their saved choice.
 
@@ -306,9 +321,11 @@ start = ["back", "forward", "reload"]
 end = ["downloads", "extensions", "profile", "menu"]
 ```
 
-With horizontal tabs, right-click empty space on the tab strip or toolbar and choose
-**Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
-remembers your choice. Vertical tabs keep their existing bookmarks menu.
+With horizontal tabs, right-click empty space on the tab strip or toolbar and open
+**Show Bookmarks Bar**, or go to **Settings → Tabs & sidebar → Bookmarks bar**.
+Set `bookmarks_bar` to `false` (always hide, the default), `true` (always show)
+or `"new_tab"` (show only on the New Tab page). Press `mod+alt+shift+b` to
+toggle the bar. Vertical tabs keep their existing bookmarks menu.
 
 Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
 active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
@@ -464,11 +481,12 @@ toggle_sidebar = ["mod+shift+s", "mod+e"]  # several; menus show the first
 copy_address = ""                          # no keys at all
 ```
 
-A chord is `mod`, then optionally `shift` and `alt`, then one key, joined with `+`. `mod` is the
+A chord is `mod` or `ctrl`, then optionally `shift` and `alt`, then one key, joined with `+`. `mod` is the
 platform's shortcut modifier: Command on macOS and Control on Linux, so one file works on both.
 `alt` (or `option`) is Option on macOS. Write the key unshifted, `[` rather than `{`, and the `+`
-key as `plus`. Modifier names are case-insensitive. Chords that use `cmd` or `ctrl` are rejected,
-so their meaning on another platform is never a surprise.
+key as `plus`. Use `ctrl` for physical Control on either platform. Named keys include `tab`,
+`pageup` and `pagedown`. Function keys `f1` to `f19` can be used alone or with `shift`.
+Modifier names are case-insensitive.
 
 Overrides win: a chord you assign is removed from whichever action had it by default. These are
 reported in Settings and skipped:
@@ -478,11 +496,13 @@ reported in Settings and skipped:
 - a chord reserved for editing or the application: `mod` with `z`, `shift+z`, `x`, `c`, `v`, `a`
   or `q`, and on macOS `h` and `m`.
 
-Control+Page Up and Control+Page Down are fixed shortcuts. They switch immediately to the
-previous or next tab in the current space, wrapping at either end. Control+Tab previews
-recently used tabs instead.
+By default, Control+Page Up and Control+Page Down switch immediately to the previous or
+next tab in the current space. Control+Tab and Control+Shift+Tab preview recently used
+tabs until you release Control. Rebind each direction separately in Settings → Keyboard.
+With a `mod` binding, release Command on macOS or Control on Linux to select the tab.
+Function keys without a primary modifier switch immediately.
 
-Escape and Control-Tab remain contextual. Use `mod+k` to search commands by name, including
+Escape remains contextual. Use `mod+k` to search commands by name, including
 ones without a default shortcut. Numbered shortcuts follow the current order of tabs and spaces.
 With a tab open, press `mod+p`, enter a web address or search, and press Enter to preview it
 in Peek. Escape closes the preview without replacing the original tab.
@@ -559,6 +579,13 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `reset_zoom` | `mod+0` |
 | `previous_tab` | `mod+shift+[` |
 | `next_tab` | `mod+shift+]` |
+| `cycle_recent_tab` | `ctrl+tab` |
+| `cycle_recent_tab_back` | `ctrl+shift+tab` |
+| `page_previous_tab` | `ctrl+pageup` |
+| `page_next_tab` | `ctrl+pagedown` |
+| `focus_next_region` | `f6` |
+| `focus_previous_region` | `shift+f6` |
+| `paste_plain_text` | `mod+shift+v` |
 | `select_last_tab` | `mod+9` |
 | `toggle_sidebar` | `mod+s` |
 | `open_history` | `mod+y` on macOS, `mod+h` on Linux |

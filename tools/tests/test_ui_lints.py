@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from check_ui_lints import count, regressions
+from check_ui_lints import baseline_path, count, regressions
 
 
 def diagnostic(package: str, lint: str, line: int) -> str:
@@ -16,6 +16,15 @@ def diagnostic(package: str, lint: str, line: int) -> str:
 
 
 class UiLintTests(unittest.TestCase):
+    def test_platforms_use_independent_checked_in_baselines(self):
+        linux = baseline_path("linux")
+        macos = baseline_path("darwin")
+        self.assertEqual(linux.name, "ui_lint_baseline_linux.json")
+        self.assertEqual(macos.name, "ui_lint_baseline.json")
+        self.assertEqual(baseline_path("win32"), macos)
+        self.assertTrue(linux.is_file())
+        self.assertTrue(macos.is_file())
+
     def test_counts_each_hit_once_per_crate(self):
         messages = "\n".join([
             diagnostic("elaris-ui-core", "unwrap_used", 3),

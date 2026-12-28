@@ -109,6 +109,15 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if state.omnibox.open || state.page_menu.open() {
         return false;
     }
+    if let Some(action) = crate::shortcuts::shortcut(key) {
+        if action == crate::shortcuts::Shortcut::PastePlainText {
+            paste(id, true, tx);
+            return true;
+        }
+        if !matches!(key.key, Key::Command(_)) {
+            return false;
+        }
+    }
     if crate::shortcuts::extension_shortcut(&state.browser, key, tx) {
         return true;
     }
@@ -116,15 +125,6 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     let unfolded = (matches!(key.key, Key::Home | Key::PageUp)
         || (key.key == Key::Up && !datalist))
         && super::toolbar::jumped_to_top(state, id, tx);
-    // Shift Command V pastes plain text. The engine would paste the clipboard it last saw instead.
-    if key.mods.cmd
-        && key.mods.shift
-        && !key.mods.alt
-        && matches!(key.key, Key::Command(c) if c.eq_ignore_ascii_case(&'v'))
-    {
-        paste(id, true, tx);
-        return true;
-    }
     if key.mods.cmd
         && !key.mods.shift
         && !key.mods.alt

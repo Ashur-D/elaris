@@ -133,7 +133,7 @@ impl Browser {
         // Peek browses with the profile of the page it came from.
         let owner = self
             .page(source)
-            .and_then(|tab| Some((tab.site(), tab.handle(&self.engines)?)));
+            .and_then(|tab| Some((tab.site(), tab.handle(&self.engines)?.into_owned())));
         if (!is_preview && !self.visible_tabs().contains(&Some(source)))
             || !matches!(
                 url.split_once(':').map(|(scheme, _)| scheme),

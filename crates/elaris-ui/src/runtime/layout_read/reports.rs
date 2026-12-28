@@ -31,6 +31,7 @@ impl RuntimeCore {
         let observers = self.node_lists();
         if observers.on_drawn_layout.is_empty() && self.commit.drawn_fired_empty() { return false; }
         let mut queued = false;
+        let mut pending = false;
         let quiet = !self.layout_feedback_open();
         let scale = self.env.scale.to_bits();
         let (last, mut fired) = self.commit.take_drawn_fired();
@@ -56,15 +57,17 @@ impl RuntimeCore {
                 continue;
             }
             let external = rect_moved && old.is_some_and(|(_, l, _, _)| !moved(Some(l), Some(laid)));
-            if quiet && !external && !settle {
-                fired.insert(id, (drawn, laid, scale, revision));
-                continue;
+            let duplicate = fired.insert(id, (drawn, laid, scale, revision)).is_some();
+            if quiet && !external && !settle { continue; }
+            if !queued {
+                pending = self.frame.queue.iter().any(|a| matches!(a, Action::DrawnLayout(..)));
+                queued = true;
             }
             let path = n.path.clone();
-            self.frame.queue.retain(|a| !matches!(a, Action::DrawnLayout(p, ..) if *p == path));
+            if pending || duplicate {
+                self.frame.queue.retain(|a| !matches!(a, Action::DrawnLayout(p, ..) if *p == path));
+            }
             self.frame.queue.push(Action::DrawnLayout(path, drawn, external || settle));
-            fired.insert(id, (drawn, laid, scale, revision));
-            queued = true;
         }
         self.commit.set_drawn_fired(fired, last);
         queued
@@ -110,31 +113,40 @@ impl RuntimeCore {
         let ((ox, oy), k) = if screen { (self.host.window_origin(), self.host.zoom()) } else { ((0.0, 0.0), 1.0) };
         let scale = self.env.scale.to_bits();
         let mut queued = false;
+        let mut pending = false;
         for &i in observers {
             let n = &self.tree.nodes[i];
             if self.subtree_exiting(i) { continue; }
             let id = n.id;
             let [x, y, w, h] = self.laid_out(&self.tree.nodes, i);
             let r = [x * k + ox, y * k + oy, w * k, h * k];
-            let old = last.get(&id).copied();
-            let scale_changed = !screen && old.is_some_and(|(_, s)| s != scale);
-            if !quiet && (moved(old.map(|(r, _)| r), Some(r)) || scale_changed) {
-                let path = self.tree.nodes[i].path.clone();
-                queued = true;
-                if screen {
-                    // Several moves between frames (a window drag) deliver only the latest.
-                    self.frame.queue.retain(|a| !matches!(a, Action::ScreenLayout(p, _) if *p == path));
-                    self.frame.queue.push(Action::ScreenLayout(path, r));
-                } else {
-                    self.frame.queue.retain(|a| !matches!(a, Action::Layout(p, _) if *p == path));
-                    self.frame.queue.push(Action::Layout(path, r));
-                }
-            } else if let Some(old) = old.filter(|_| !quiet) {
+            if !quiet && let Some(&old) = last.get(&id)
+                && (screen || old.1 == scale) && !moved(Some(old.0), Some(r))
+            {
                 // Unchanged: keep the rect last reported, so drift below the threshold adds up.
                 fired.insert(id, old);
                 continue;
             }
-            fired.insert(id, (r, scale));
+            let duplicate = fired.insert(id, (r, scale)).is_some();
+            if quiet { continue; }
+            if !queued {
+                pending = self.frame.queue.iter().any(|a| matches!((screen, a),
+                    (true, Action::ScreenLayout(..)) | (false, Action::Layout(..))));
+                queued = true;
+            }
+            let path = n.path.clone();
+            if screen {
+                // Several moves between frames (a window drag) deliver only the latest.
+                if pending || duplicate {
+                    self.frame.queue.retain(|a| !matches!(a, Action::ScreenLayout(p, _) if *p == path));
+                }
+                self.frame.queue.push(Action::ScreenLayout(path, r));
+            } else {
+                if pending || duplicate {
+                    self.frame.queue.retain(|a| !matches!(a, Action::Layout(p, _) if *p == path));
+                }
+                self.frame.queue.push(Action::Layout(path, r));
+            }
         }
         self.commit.set_layout_fired(screen, fired, last);
         queued

@@ -5,13 +5,30 @@ set(ELARIS_BRIDGE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 include("${ELARIS_BRIDGE_DIR}/Peek.cmake")
 
+set(pdfjs_source "${ELARIS_VCPKG_PREFIX}/share/pdfjs")
+if(EXISTS "${pdfjs_source}/web/viewer.html")
+    set(PDFJS_DIR "${CMAKE_BINARY_DIR}/elaris-pdfjs")
+    file(MAKE_DIRECTORY "${PDFJS_DIR}/web")
+    foreach(dir IN ITEMS build web/images web/locale web/wasm)
+        file(CREATE_LINK "${pdfjs_source}/${dir}" "${PDFJS_DIR}/${dir}" SYMBOLIC)
+    endforeach()
+    configure_file("${pdfjs_source}/web/viewer.html" "${PDFJS_DIR}/web/viewer.html" COPYONLY)
+    foreach(file IN ITEMS viewer.css viewer.mjs)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${pdfjs_source}/web/${file}" "${ELARIS_BRIDGE_DIR}/pdf/${file}")
+        file(READ "${pdfjs_source}/web/${file}" upstream)
+        file(READ "${ELARIS_BRIDGE_DIR}/pdf/${file}" elaris)
+        file(CONFIGURE OUTPUT "${PDFJS_DIR}/web/${file}" CONTENT "@upstream@\n@elaris@" @ONLY)
+    endforeach()
+endif()
+
 set(ELARIS_RUST_DIR "${CMAKE_BINARY_DIR}/elaris-rust-dependencies")
 file(GLOB_RECURSE compositor_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.rs"
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.toml")
 elaris_stage_ladybird("${ELARIS_RUST_DIR}"
     "Cargo.lock;Cargo.toml;Meta/CMake/rust_crate.cmake;Meta/CMake/licenses.cmake;${compositor_sources}"
-    rust-dependencies compact-tile-surfaces live-content-frame-size)
+    rust-dependencies compact-tile-surfaces live-content-frame-size ctrl-wheel-compositor)
 file(GLOB rust_peers RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/Services/*" "${CMAKE_SOURCE_DIR}/Meta/*")
 list(REMOVE_ITEM rust_peers Services/Compositor Meta/CMake)
 foreach(peer IN ITEMS AK Libraries Tests Utilities ${rust_peers})
@@ -27,22 +44,11 @@ foreach(helper IN ITEMS run_quiet.cmake sync_rust_ffi_header.cmake start_sccache
 endforeach()
 list(PREPEND CMAKE_MODULE_PATH "${ELARIS_RUST_MODULES}")
 
-# Links LibFetch against Elaris's build of its Rust archive, which can save and restore a content blocker.
-function(elaris_replace_fetch_archive)
-    get_target_property(fetch_binary_dir LibFetch BINARY_DIR)
-    set(ffi_header "${fetch_binary_dir}/ElarisContentBlockerFFI.h")
-    file(RELATIVE_PATH manifest "${CMAKE_CURRENT_SOURCE_DIR}" "${ELARIS_BRIDGE_DIR}/content-blocker/Cargo.toml")
-    import_rust_crate(MANIFEST_PATH "${manifest}" CRATE_NAME elaris_fetch_rust FEATURES allocator
-        FFI_OUTPUT_DIR "${fetch_binary_dir}" FFI_HEADERS ElarisContentBlockerFFI.h)
-    get_target_property(archive elaris_fetch_rust IMPORTED_LOCATION)
-    set_target_properties(libfetch_rust PROPERTIES IMPORTED_LOCATION "${archive}")
-    add_dependencies(LibFetch elaris_fetch_rust-build)
-    set_property(SOURCE
-        "${CMAKE_BINARY_DIR}/elaris-session-filter-loader/compiled/Libraries/LibFetch/Loader/ContentBlocker.cpp"
-        TARGET_DIRECTORY LibFetch APPEND PROPERTY OBJECT_DEPENDS "${ffi_header}")
-endfunction()
-
 function(elaris_add_ladybird_bridge)
+    get_target_property(fetch_sources LibFetch SOURCES)
+    list(FILTER fetch_sources EXCLUDE REGEX "(^|/)ErrorPageTemplate\\.cpp$")
+    set_property(TARGET LibFetch PROPERTY SOURCES "${fetch_sources}")
+    target_sources(LibFetch PRIVATE "${ELARIS_BRIDGE_DIR}/src/ErrorPageTemplate.cpp")
     elaris_patch_ladybird(peek
         Libraries/LibWeb/DOM/Element.cpp
         Libraries/LibWeb/DOM/Node.cpp
@@ -73,7 +79,8 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/ViewImplementation.cpp
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
-        THEN view-session save-session session-policies-view shields-count)
+        THEN view-session save-session session-policies-view shields-count ctrl-wheel-view)
+    elaris_patch_ladybird(ctrl-wheel Libraries/LibWebCommon/Page/InputEvent.h)
     # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
     elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
@@ -111,20 +118,17 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/FetchController.cpp
         Libraries/LibWebView/ExtensionIdentity.cpp
         Libraries/LibWebView/ServiceWorkerNavigationPreload.cpp
-        Libraries/LibWebView/ServiceWorkerScriptFetch.cpp
-        Libraries/LibFetch/Loader/ContentBlocker.cpp
-        THEN filter-snapshots)
+        Libraries/LibWebView/ServiceWorkerScriptFetch.cpp)
     get_source_file_property(fetch_dependencies
         "${LADYBIRD_SOURCE_DIR}/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
         TARGET_DIRECTORY LibFetch OBJECT_DEPENDS)
     set_property(SOURCE "${CMAKE_BINARY_DIR}/elaris-session-filter-loader/compiled/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
         TARGET_DIRECTORY LibFetch PROPERTY OBJECT_DEPENDS "${fetch_dependencies}")
-    elaris_replace_fetch_archive()
     elaris_patch_ladybird(accessibility-text-selection
         Services/WebContent/ConnectionFromClient.cpp
         Services/WebContent/ConnectionFromClient.h
         Services/WebContent/WebContentServer.ipc
-        THEN filter-snapshots-renderer devtools-overlay)
+        THEN devtools-overlay)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)

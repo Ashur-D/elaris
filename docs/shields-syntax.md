@@ -10,8 +10,8 @@ the same host. The latest rule appears first. Select a rule and choose
 **Restore**. This removes that custom selector, not any matching rules
 from subscriptions or other hosts.
 
-Elaris checks one Adblock rule per line against `adblock` 0.13.5 and the
-features used by Ladybird `839165a3e`. A successful parse alone is not enough:
+Elaris checks one Adblock rule per line against `adblock` 0.14.0 and the
+features used by Ladybird `20fa4e74e`. A successful parse alone is not enough:
 for example, this version parses `$to` but discards those rules when building
 the matcher. This is not full uBlock Origin or AdGuard compatibility.
 
@@ -20,6 +20,7 @@ the matcher. This is not full uBlock Origin or AdGuard compatibility.
 | Network blocking and exceptions | `\|\|ads.example^`, `@@\|\|ads.example/allowed.js$script`, wildcards, separators and Rust regex patterns. Regex compilation is lazy; validation does not guarantee a regex compiles or matches. |
 | Request constraints | Types such as `image`, `script`, `xhr` and `subdocument`; `third-party`/`3p`, `1p`, `domain=`/`from=` with `\|`-separated source hosts and `~` exclusions; `method=GET\|POST` (GET, HEAD and POST only). Also `important`, `badfilter` and the parser's regex-only `match-case`. |
 | Query cleanup | `\|\|news.example^$removeparam=utm_source` removes a named parameter. No regex, blanket removal or exceptions. A query rewrite needs a request path where Ladybird permits replacements. |
+| Whole pages | `\|\|news.example^$document` blocks top-level visits. Try Again keeps filtering; Allow Anyway pauses Shields for the visited host in this session, without saving an exception. |
 | Content Security Policy | `\|\|news.example^$csp=script-src 'none'`, `@@\|\|news.example^$csp`. Only navigation responses for documents and subdocuments. Reporting directives are excluded. |
 | Local replacements | `redirect=`, `redirect-rule=` and `rewrite=` accept only the registered resources below. `redirect-rule` alone does not block. Ladybird uses local data responses only on blocked GET/HEAD requests where replacements are enabled, not worker script loads. |
 | Element hiding | `##.sponsor`, `news.example##div:has(> .sponsor)`, `news.example#@#.sponsor`, `@@\|\|news.example^$generichide`. Generic class/ID hiding, host-scoped selectors, selector lists, exceptions and native CSS pseudo-classes. Matching ultimately depends on Ladybird's CSS implementation. |

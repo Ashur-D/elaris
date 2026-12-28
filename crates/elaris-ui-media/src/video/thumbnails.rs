@@ -731,6 +731,9 @@ impl Queue {
 static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) static WORKER_POOL_TESTS: Mutex<()> = Mutex::new(());
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(super) fn shrink_oversized_empty_queue_sample(burst: usize) -> (usize, usize) {
     let mut q = Queue::new();
     let mut pruned = Vec::new();
@@ -837,6 +840,7 @@ mod unwind_tests {
 
     #[test]
     fn panicking_decoder_and_waker_settle_batch_and_preserve_workers() {
+        let _pool = lock(&WORKER_POOL_TESTS);
         for i in 0..(MAX_WORKERS + 1) {
             let strip = Thumbnails::request(format!("panic-{i}.mp4"))
                 .at(0.0)

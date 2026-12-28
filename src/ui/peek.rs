@@ -110,6 +110,7 @@ fn page_status(page: &Tab) -> Option<&str> {
 fn paint_page(content: El, frame: &Surface, status: Option<&str>, theme: &theme::Theme) -> El {
     if let Some(status) = status {
         content
+            .fill(theme.page)
             .center()
             .child(text(status).font(type_::BODY).color(theme.text_muted))
     } else {
@@ -121,7 +122,7 @@ fn panel(id: TabId, [x, y, width, height]: [f32; 4], theme: &theme::Theme, chrom
     el().key(format!("peek-panel-{}", id.raw()))
         .absolute(x, y)
         .size(width, height)
-        .fill(theme.page)
+        .fill(theme.web_page())
         .border(
             1.0,
             theme.overlay_border.alpha(theme.overlay_border.a * chrome),

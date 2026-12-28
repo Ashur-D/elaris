@@ -2,11 +2,9 @@
 
 //! Native host for the folder picker, shared by the browser windows.
 
+use super::Appearance;
 use crate::app::AppState;
-use crate::ui::{
-    folder_style::{self, Change},
-    theme,
-};
+use crate::ui::folder_style::{self, Change};
 use elaris_session::folder_style::FolderIcon;
 use elaris_ui::{
     App, Cx, El, NativePopover, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
@@ -15,7 +13,7 @@ use elaris_ui::{
 use std::cell::RefCell;
 
 struct Picker {
-    settings: elaris_core::settings::Settings,
+    appearance: Appearance,
     icon: Option<FolderIcon>,
     label: String,
     generation: u64,
@@ -60,7 +58,7 @@ fn view(picker: &Option<Picker>, cx: &mut Cx<Option<Picker>>) -> El {
         .label(p.label.clone())
         .child(folder_style::panel(
             p.icon,
-            &theme::for_settings(&p.settings, cx.system_dark()),
+            &p.appearance.palette(cx.system_dark()),
             edit,
         ))
 }
@@ -126,13 +124,13 @@ pub(crate) fn anchor([x, y, w, h]: [f32; 4], edge: PopoverEdge) -> El {
                 }
                 host.shown = true;
                 let generation = host.generation;
-                let settings = state.drawn_settings();
+                let appearance = Appearance::from_window(state);
                 let icon = found.icon;
                 let label = format!("Customize “{}”", found.name);
                 host.handle.update(move |picker, tx| {
-                    AppState::apply_interface_font(tx, &settings.font);
+                    AppState::apply_interface_font(tx, &appearance.settings.font);
                     *picker = Some(Picker {
-                        settings,
+                        appearance,
                         icon,
                         label,
                         generation,

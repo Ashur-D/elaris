@@ -27,6 +27,7 @@
 #include <elaris_ladybird.h>
 
 #include "file_drag.h"
+#include "network_preview.h"
 #include "private_downloads.h"
 #if defined(AK_OS_MACOS)
 #include "resize_macos.h"
@@ -244,9 +245,7 @@ struct PendingPermission {
 
 struct InspectorRequest {
     u64 sequence{};
-    bool text{};
-    bool truncated{};
-    std::string preview;
+    NetworkPreview body;
 };
 
 struct Inspector {
@@ -290,7 +289,7 @@ struct ElarisLadybirdView {
     bool sidebar_closing{};
     FormPicker picker{FormPicker::None};
     uint64_t picker_id{};
-    uint64_t select_request_id{};
+    uint64_t engine_picker_id{};
     Optional<Web::HTML::CrossProcessId> picker_document{};
     std::vector<uint32_t> picker_options{};
     bool picker_allows_multiple{};

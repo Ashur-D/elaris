@@ -48,7 +48,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         .continuous_corners()
         .fill(surface)
         .frosted(
-            theme::frosts(&state.settings),
+            theme::frosts(state),
             surface.alpha(theme::FIND_GLASS_ALPHA),
             theme::OMNIBOX_BACKDROP_BLUR,
         )
@@ -265,23 +265,22 @@ fn find_input_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             true
         }
-        Key::Command(key) if key.eq_ignore_ascii_case(&'g') => {
-            if let Some(tab) = state.find_tab {
-                if event.mods.shift {
-                    let _ = state.browser.find_previous(tab);
-                } else {
-                    let _ = state.browser.find_next(tab);
-                }
-            }
-            true
-        }
-        Key::Command(key) if key.eq_ignore_ascii_case(&'f') => {
+        _ if crate::shortcuts::shortcut(event) == Some(crate::shortcuts::Shortcut::Find) => {
             state.find_input.anchor = 0;
             state.find_input.focus = state.find_input.text.len();
             tx.focus(crate::ui::FIND_INPUT, false);
             true
         }
-        _ => false,
+        _ => match crate::shortcuts::shortcut(event) {
+            Some(
+                action @ (crate::shortcuts::Shortcut::FindNext
+                | crate::shortcuts::Shortcut::FindPrevious),
+            ) => {
+                crate::shortcuts::dispatch(state, action, tx);
+                true
+            }
+            _ => false,
+        },
     }
 }
 

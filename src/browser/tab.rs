@@ -3,6 +3,7 @@
 //! A tab: its stable identity, what the interface shows about its page, and what the engine was
 //! last told about it. The browser owns every tab and is the only one to change them.
 
+mod favicon_colors;
 mod surface;
 
 use crate::engine::{TabUpdate, Thumbnail};
@@ -17,6 +18,8 @@ pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::cell::Cell;
 use std::sync::OnceLock;
+
+pub(crate) use favicon_colors::FaviconColors;
 
 /// How far and how fast scrolling must go to fold the floating toolbar. Returning takes more
 /// than shrinking, and a change holds for a while, so a bounce at the end of a scroll or a
@@ -169,7 +172,7 @@ pub(crate) struct Tab {
     folder: Option<FolderId>,
     /// Where a favourite or pinned tab was pinned, which resetting it goes back to. Only
     /// favourites and pinned tabs have one.
-    pinned_page: Option<elaris_session::PinnedPage>,
+    pinned_page: Option<Box<elaris_session::PinnedPage>>,
     /// The browser asked to load the pinned page, so the next commit is where it lands.
     awaiting_pinned_landing: bool,
     /// The page's address, once Ladybird has committed it; the address asked for until then.
@@ -193,20 +196,18 @@ pub(crate) struct Tab {
     pub(crate) hovered_link_right: bool,
     pub(crate) tooltip: String,
     pub(crate) page_cursor: elaris_ui::Cursor,
-    pub(crate) page_dialog: Option<PageDialog>,
+    pub(crate) page_dialog: Option<Box<PageDialog>>,
     pub(crate) authentication: Option<Box<AuthenticationDialog>>,
     pub(crate) page_covered: bool,
-    pub(crate) permission_prompt: Option<elaris::engine_api::PermissionPrompt>,
+    pub(crate) permission_prompt: Option<std::sync::Arc<elaris::engine_api::PermissionPrompt>>,
     /// Read-back for the open private Site Control Centre, never written to storage.
     pub(crate) private_site_permissions: Option<[PermissionState; PermissionKind::ALL.len()]>,
     /// Read-back for the private site's temporary force-dark choice.
     pub(crate) private_site_force_dark: SiteForceDark,
-    pub(crate) external_url: Option<elaris::engine_api::ExternalUrl>,
+    pub(crate) external_url: Option<std::sync::Arc<elaris::engine_api::ExternalUrl>>,
     /// The step of a site's passkey ceremony that waits for the user.
     pub(crate) passkey: Option<Box<crate::passkey::PasskeyState>>,
-    /// Accessibility reports not yet applied; the browser applies them with the page zoom.
-    pub(crate) accessibility_events: Vec<elaris::engine_api::AccessibilityEvent>,
-    pub(crate) accessibility: crate::page_accessibility::PageAccessibility,
+    pub(super) accessibility: Option<Box<super::accessibility::TabAccessibility>>,
     /// Whether the page shows in fullscreen.
     pub(crate) web_fullscreen: bool,
     /// The fullscreen state the page is laying out for, while its old layout still shows.
@@ -219,6 +220,7 @@ pub(crate) struct Tab {
     pub(crate) muted: bool,
     /// The page's process crashed or ran out of memory; a reload recovers it.
     pub(crate) crash: Option<elaris::engine_api::Crash>,
+    pub(crate) shields_blocked: bool,
     /// When a crash last reloaded this page by itself, so a page that keeps crashing isn't
     /// reloaded in a loop.
     pub(crate) crash_reloaded: Option<std::time::Instant>,
@@ -235,10 +237,13 @@ pub(crate) struct Tab {
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
+    pub(crate) theme_color: Option<[u8; 3]>,
+    pub(crate) background_color: Option<[u8; 3]>,
     pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
     greyscale_favicon: OnceLock<Pixels>,
+    favicon_colors: OnceLock<Option<FaviconColors>>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) shields: Option<elaris::engine_api::ShieldsSnapshot>,
     pub(crate) error: Option<String>,
@@ -322,8 +327,10 @@ pub(crate) struct Applied {
 }
 
 pub(crate) struct PageDialog {
-    pub(crate) request: elaris::engine_api::PageDialog,
-    pub(crate) response: Box<elaris_ui::TextEdit>,
+    pub(crate) request_id: u64,
+    pub(crate) kind: elaris::engine_api::PageDialogKind,
+    pub(crate) message: String,
+    pub(crate) response: elaris_ui::TextEdit,
 }
 
 pub(crate) struct AuthenticationDialog {
@@ -492,8 +499,7 @@ impl Tab {
             private_site_force_dark: SiteForceDark::FollowGlobal,
             external_url: None,
             passkey: None,
-            accessibility_events: Vec::new(),
-            accessibility: Default::default(),
+            accessibility: None,
             web_fullscreen: false,
             fullscreen_change: None,
             playing_audio: false,
@@ -502,6 +508,7 @@ impl Tab {
             artwork: None,
             muted: false,
             crash: None,
+            shields_blocked: false,
             crash_reloaded: None,
             translation: Default::default(),
             asleep: false,
@@ -510,10 +517,13 @@ impl Tab {
             permissions_in_use: [false; PermissionKind::ALL.len()],
             awaiting_close: false,
             favicon: None,
+            theme_color: None,
+            background_color: None,
             extensions: None,
             extension_prompt: None,
             extension_review: None,
             greyscale_favicon: OnceLock::new(),
+            favicon_colors: OnceLock::new(),
             favicon_data: None,
             shields: None,
             error: None,
@@ -616,6 +626,15 @@ impl Tab {
         self.folder = folder;
     }
 
+    pub(super) fn view_opened(&mut self) {
+        self.engine.opened = true;
+        if self.asleep {
+            self.asleep = false;
+            self.engine.deferred_load = false;
+            self.greyscale_favicon.take();
+        }
+    }
+
     /// Cache a sleeping tab's greyscale favicon without changing its saved favicon.
     pub(crate) fn sleeping_favicon(&self) -> Option<&Pixels> {
         if !self.asleep {
@@ -627,6 +646,14 @@ impl Tab {
                 greyscale_icon(favicon.width, favicon.height, favicon.rgba().to_vec())
             }),
         )
+    }
+
+    /// The colours of the favicon, worked out once for each favicon.
+    pub(crate) fn favicon_colors(&self) -> Option<FaviconColors> {
+        let favicon = self.favicon_data.as_ref()?;
+        *self
+            .favicon_colors
+            .get_or_init(|| FaviconColors::of(favicon.width, favicon.height, favicon.rgba()))
     }
 
     /// Moves the tab into `section`. A tab entering Favourites or Pinned from the regular list is
@@ -657,11 +684,11 @@ impl Tab {
     }
 
     pub(crate) fn pinned_page(&self) -> Option<&elaris_session::PinnedPage> {
-        self.pinned_page.as_ref()
+        self.pinned_page.as_deref()
     }
 
     pub(crate) fn set_pinned_page(&mut self, page: Option<elaris_session::PinnedPage>) {
-        self.pinned_page = page;
+        self.pinned_page = page.map(Box::new);
     }
 
     pub(crate) fn clear_navigation_items(&mut self) -> u64 {
@@ -697,6 +724,7 @@ impl Tab {
         favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     ) {
         self.greyscale_favicon.take();
+        self.favicon_colors.take();
         self.favicon = favicon.as_deref().map(favicon_pixels);
         self.favicon_data = favicon;
     }
@@ -781,11 +809,16 @@ impl Tab {
         std::mem::replace(&mut self.hovered_link_right, right) != right
     }
 
-    pub(crate) fn clear_page_hover(&mut self) {
+    pub(crate) fn clear_page_hover(&mut self) -> bool {
+        let changed = self.hovered_link_right
+            || !self.hovered_link.is_empty()
+            || !self.tooltip.is_empty()
+            || self.page_cursor != elaris_ui::Cursor::Default;
         self.hovered_link_right = false;
         self.hovered_link.clear();
         self.tooltip.clear();
         self.page_cursor = elaris_ui::Cursor::Default;
+        changed
     }
 
     pub(crate) fn favicon_matches(&self, favicon: Option<&elaris::engine_api::Favicon>) -> bool {
@@ -914,7 +947,9 @@ impl Tab {
                 #[cfg(not(target_os = "macos"))]
                 let _ = context_id;
             }
-            TabUpdate::PermissionPrompt(prompt) => self.permission_prompt = prompt,
+            TabUpdate::PermissionPrompt(prompt) => {
+                self.permission_prompt = prompt.map(std::sync::Arc::new)
+            }
             TabUpdate::PrivateSitePermissions(origin, permissions) => {
                 if PermissionStore::origin(&self.committed_url).as_deref() != Some(origin.as_str())
                 {
@@ -929,7 +964,7 @@ impl Tab {
                 }
                 self.private_site_force_dark = choice;
             }
-            TabUpdate::ExternalUrl(request) => self.external_url = request,
+            TabUpdate::ExternalUrl(request) => self.external_url = request.map(std::sync::Arc::new),
             TabUpdate::Passkey(prompt) => {
                 crate::passkey::PasskeyState::apply(&mut self.passkey, prompt)
             }
@@ -937,7 +972,10 @@ impl Tab {
                 if self.asleep {
                     return false;
                 }
-                self.accessibility_events.push(event);
+                self.accessibility
+                    .get_or_insert_default()
+                    .pending
+                    .push(event);
             }
             TabUpdate::PermissionUse(kind, visible) => {
                 return std::mem::replace(&mut self.permissions_in_use[kind.index()], visible)
@@ -955,9 +993,14 @@ impl Tab {
             TabUpdate::PageCover(covered) => self.page_covered = covered,
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
-                    let mut response = Box::<elaris_ui::TextEdit>::default();
-                    response.replace_text(request.default_text.clone());
-                    PageDialog { request, response }
+                    let mut response = elaris_ui::TextEdit::default();
+                    response.replace_text(request.default_text);
+                    Box::new(PageDialog {
+                        request_id: request.request_id,
+                        kind: request.kind,
+                        message: request.message,
+                        response,
+                    })
                 });
             }
             TabUpdate::HoveredLink(url) => {
@@ -1003,6 +1046,9 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.theme_color = None;
+                self.background_color = None;
+                self.shields_blocked = false;
                 self.navigated_at = std::time::Instant::now();
                 self.shields = None;
                 self.authentication = None;
@@ -1059,6 +1105,12 @@ impl Tab {
                 }
             }
             TabUpdate::ExtensionPrompt(prompt) => self.extension_prompt = prompt,
+            TabUpdate::BackgroundColor(color) => {
+                return std::mem::replace(&mut self.background_color, color) != color;
+            }
+            TabUpdate::ThemeColor(color) => {
+                return std::mem::replace(&mut self.theme_color, color) != color;
+            }
             TabUpdate::Favicon(favicon) => {
                 let progress = self.load_progress;
                 self.load_progress.reach(LoadProgress::DECORATED);
@@ -1086,7 +1138,9 @@ impl Tab {
                 self.web_history = (back, forward);
                 self.sync_history();
             }
-            TabUpdate::LoadError(_) => {}
+            TabUpdate::LoadError(reason) => {
+                self.shields_blocked = reason == "Elaris Shields blocked this page.";
+            }
             TabUpdate::Error(error) => self.error = Some(error),
         }
         true
@@ -1327,8 +1381,10 @@ mod tests {
         assert_eq!(grey.rgba(), [54, 54, 54, 90]);
         assert!(std::ptr::eq(grey, tab.sleeping_favicon().unwrap()));
 
-        tab.asleep = false;
+        tab.view_opened();
+        assert!(!tab.asleep);
         assert!(tab.sleeping_favicon().is_none());
+        assert!(tab.greyscale_favicon.get().is_none());
         assert_eq!(tab.favicon.as_ref().unwrap().rgba(), [255, 0, 0, 90]);
 
         tab.asleep = true;
@@ -1339,6 +1395,21 @@ mod tests {
         assert_eq!(tab.sleeping_favicon().unwrap().rgba(), [182, 182, 182, 128]);
         tab.update(TabUpdate::Favicon(None));
         assert!(tab.sleeping_favicon().is_none());
+    }
+
+    #[test]
+    fn only_a_shields_failure_offers_a_session_exception() {
+        let mut tab = tab("https://example.com/");
+        tab.update(TabUpdate::LoadError("Offline".into()));
+        assert!(!tab.shields_blocked);
+        tab.update(TabUpdate::LoadError(
+            "Elaris Shields blocked this page.".into(),
+        ));
+        assert!(tab.shields_blocked);
+        tab.update(TabUpdate::NavigationCommitted(
+            "https://example.org/".into(),
+        ));
+        assert!(!tab.shields_blocked);
     }
 
     #[test]
@@ -1422,6 +1493,20 @@ mod tests {
         assert!(!tab.permissions_in_use[PermissionKind::Camera.index()]);
         tab.update(TabUpdate::Crashed(None));
         assert_eq!(tab.crash, None);
+    }
+
+    #[test]
+    fn leaving_a_page_reports_each_hover_change_once() {
+        let mut tab = tab("https://example.com/");
+        for update in [
+            TabUpdate::Tooltip("Details".into()),
+            TabUpdate::Cursor("Hand".into()),
+            TabUpdate::HoveredLink("https://example.com/link".into()),
+        ] {
+            tab.update(update);
+            assert!(tab.clear_page_hover());
+            assert!(!tab.clear_page_hover());
+        }
     }
 
     #[test]

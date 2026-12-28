@@ -147,23 +147,23 @@ mod tests {
         let temp = TempDir::new();
         let (storage, paths) = visited(&temp);
         let history = storage.history();
-        let before = history.revision();
+        let before = history.search_revision();
         for tick in 1..=50 {
             history.update_title(TIMER, &tick.to_string()).unwrap();
         }
         storage.flush_on_close().unwrap();
-        let refreshes = history.revision() - before;
+        let refreshes = history.search_revision() - before;
         assert!((1..10).contains(&refreshes), "{refreshes} refreshes");
         assert_eq!(saved_title(&paths, TIMER).as_deref(), Some("50"));
 
-        let before = history.revision();
+        let before = history.search_revision();
         history.update_title(TIMER, "50").unwrap();
         history.update_title(TIMER, "").unwrap();
         history
             .update_title("https://never-visited.example/", "New")
             .unwrap();
         storage.flush_on_close().unwrap();
-        assert_eq!(history.revision(), before, "nothing changed");
+        assert_eq!(history.search_revision(), before, "nothing changed");
     }
 
     #[test]

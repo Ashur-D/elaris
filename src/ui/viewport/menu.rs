@@ -338,6 +338,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     };
     let id = *id;
     let request = info.request;
+    let page_actions = info.url.is_empty() && info.media.is_none();
     let mut menu = context_menu(KEY, el(), Some(*point), crate::ui::window::size(state)[1])
         .native(move |s| s.page_menu.answers(id, request))
         .on_close(|s: &mut AppState| s.dismiss_page_menu());
@@ -383,47 +384,33 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         }
     }
     if !info.url.is_empty() {
-        if !info.image {
-            menu = menu.item(
-                item(id, "Open Link", move |s, _| {
-                    s.browser.send(
-                        id,
-                        ViewCommand::OpenContext {
-                            request,
-                            new_tab: false,
-                        },
-                    )
-                })
-                .icon(&icons::OPEN),
-            );
-        }
-        menu = menu.item(
-            item(
+        let label = if info.image {
+            "Open Image in New Tab"
+        } else {
+            "Open Link in New Tab"
+        };
+        let new_tab = item(id, label, move |s, _| {
+            s.browser.send(
                 id,
-                if info.image {
-                    "Open Image in New Tab"
-                } else {
-                    "Open Link in New Tab"
-                },
-                move |s, _| {
-                    s.browser.send(
-                        id,
-                        ViewCommand::OpenContext {
-                            request,
-                            new_tab: true,
-                        },
-                    )
+                ViewCommand::OpenContext {
+                    request,
+                    new_tab: true,
                 },
             )
-            .icon(&icons::OPEN_TAB),
-        );
+        });
+        menu = menu.item(if info.image {
+            new_tab.icon(&icons::OPEN_TAB)
+        } else {
+            new_tab
+        });
         let url = info.url.clone();
         if !info.image && opens_elsewhere(&url) {
             let source = CopySource::Link { tab: id, request };
+            menu = link_destinations(menu, state, id, request, &url);
+            menu = menu.separator();
             menu = crate::ui::profiles::container_menu(state, menu, source, &url);
             menu = crate::ui::profiles::profile_menu(state, menu, source, &url);
-            menu = menu.separator();
-            menu = link_destinations(menu, state, id, request, &url);
+            menu = secondary_link_actions(menu, id, request, &url);
         }
         // Private windows keep nothing on disk they weren't asked to, and only web addresses
         // download.
@@ -483,14 +470,11 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         if cleaned {
             menu = menu.item(item(id, "Copy Original Link", move |_, tx| tx.copy(&url)));
         }
-    } else if info.media.is_none() {
+    } else if page_actions {
         menu = with_header(menu, tab, theme, state.browser.can_go_back(tab))
             .separator()
             .item(item(id, "Reload Without Cache", move |s, _| {
                 s.browser.reload_bypassing_cache(id)
-            }))
-            .item(item(id, "View Page Source", move |s, _| {
-                s.browser.view_source(id)
             }))
             .separator()
             .item(item(id, "Take Screenshot", move |s, _| {
@@ -504,7 +488,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         menu = translation_items(menu, tab);
     }
     if !info.selection.is_empty() {
-        if info.url.is_empty() && info.media.is_none() {
+        if page_actions {
             menu = menu.separator();
         }
         let text = info.selection.clone();
@@ -558,13 +542,20 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         }
     }
     menu = extensions::add(menu, id, &info.extensions, native_menus());
-    if info.can_inspect_element && !state.is_mini() {
-        menu = menu
-            .separator()
-            .item(item(id, "Inspect Element", move |s, tx| {
-                tx.instant();
-                s.browser.toggle_devtools(id, true);
-            }));
+    let inspect = info.can_inspect_element && !state.is_mini();
+    if page_actions || inspect {
+        menu = menu.separator();
+    }
+    if page_actions {
+        menu = menu.item(item(id, "View Page Source", move |s, _| {
+            s.browser.view_source(id)
+        }));
+    }
+    if inspect {
+        menu = menu.item(item(id, "Inspect Element", move |s, tx| {
+            tx.instant();
+            s.browser.toggle_devtools(id, true);
+        }));
     }
     menu.build(state, theme, layer);
 }
@@ -601,22 +592,33 @@ fn translation_items(mut menu: Menu, tab: &Tab) -> Menu {
     menu.separator()
 }
 
-/// Where else the link a menu was opened on can open: another window, a private window, split
-/// view beside the page, or Peek.
 fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url: &str) -> Menu {
     let private = state.browser.private;
     let window_url = url.to_owned();
     let mut menu = menu.item(item(id, "Open Link in New Window", move |state, tx| {
         state.open_link_window(id, &window_url, private, tx);
     }));
+    let split_url = url.to_owned();
+    menu = menu.item(item(id, "Open Link in Split View", move |s, tx| {
+        s.split_context_link(id, split_url.clone(), request);
+        tx.focus(crate::ui::viewport::focus_key(&s.browser), false);
+    }));
     if !private {
         let private_url = url.to_owned();
-        menu = menu.item(item(id, "Open Link in Private Window", move |state, tx| {
-            state.open_link_window(id, &private_url, true, tx);
-        }));
+        menu = menu.item(item(
+            id,
+            "Open Link in Incognito Window",
+            move |state, tx| {
+                state.open_link_window(id, &private_url, true, tx);
+            },
+        ));
     }
+    menu
+}
+
+fn secondary_link_actions(menu: Menu, id: TabId, request: u64, url: &str) -> Menu {
     let mini_url = url.to_owned();
-    menu = menu.item(
+    menu.item(
         item(id, "Open Link in Mini Window", move |s, _| {
             s.browser.send(id, ViewCommand::PrepareContext(request));
             s.open_mini_link(id, mini_url.clone(), request);
@@ -626,15 +628,6 @@ fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url:
         } else {
             "Ctrl+Alt+Click"
         }),
-    );
-    let split_url = url.to_owned();
-    menu.item(
-        item(id, "Open Link in Split View", move |s, tx| {
-            s.split_context_link(id, split_url.clone(), request);
-            // The link's pane is now the active one.
-            tx.focus(crate::ui::viewport::focus_key(&s.browser), false);
-        })
-        .icon(&icons::SPLIT_VIEW),
     )
     .item(item(id, "Peek Link", move |s, _| {
         let point = s.page_menu.point_in_page;

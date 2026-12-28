@@ -15,16 +15,30 @@ const DESKTOP_ID: &str = "org.elarisbrowser.Elaris.desktop";
 /// for it is one of the few that all background work shares.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-pub(crate) fn is_default() -> Option<bool> {
+fn current() -> Option<String> {
     let output = xdg_settings(&["get", "default-web-browser"]).ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim() == DESKTOP_ID)
+    let id = String::from_utf8(output.stdout).ok()?;
+    output.status.success().then(|| id.trim().to_owned())
 }
 
-pub(crate) fn make_default() -> Result<(), String> {
-    let output = xdg_settings(&["set", "default-web-browser", DESKTOP_ID]).map_err(|error| {
+pub(crate) fn is_default() -> Option<bool> {
+    Some(current()? == DESKTOP_ID)
+}
+
+fn valid_id(id: &str) -> bool {
+    id.ends_with(".desktop") && !id.starts_with('-') && !id.contains('/')
+}
+
+pub(crate) fn other_browser() -> Option<String> {
+    current().filter(|id| id != DESKTOP_ID && valid_id(id))
+}
+
+pub(crate) fn set_default(browser: Option<&str>) -> Result<(), String> {
+    let id = browser.unwrap_or(DESKTOP_ID);
+    if !valid_id(id) {
+        return Err("The browser’s desktop entry is invalid.".into());
+    }
+    let output = xdg_settings(&["set", "default-web-browser", id]).map_err(|error| {
         if error.kind() == io::ErrorKind::TimedOut {
             "xdg-settings did not respond".to_owned()
         } else {
@@ -33,6 +47,8 @@ pub(crate) fn make_default() -> Result<(), String> {
     })?;
     if output.status.success() {
         Ok(())
+    } else if browser.is_some() {
+        Err("Could not restore your previous default browser.".into())
     } else {
         Err(failure(
             String::from_utf8_lossy(&output.stderr).trim(),

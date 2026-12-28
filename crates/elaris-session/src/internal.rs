@@ -61,7 +61,7 @@ internal_pages! {
     NewTab => ("newtab", "New Tab", false, false, []),
     Settings => ("settings", "Settings", true, false, [
         "general", "appearance", "search", "bookmarks", "layout", "sites", "privacy",
-        "performance", "keyboard", "advanced", "about"
+        "performance", "keyboard", "advanced", "experimental", "about"
     ]),
     History => ("history", "History", true, false, []),
     Bookmarks => ("bookmarks", "Bookmarks", true, false, []),

@@ -3,7 +3,7 @@
 @@ -526,12 +526,20 @@
      m_last_render_opportunity_time = max(m_last_render_opportunity_time, min(frame_time, now));
  }
- 
+
 +// EventHandler converts between the two by value.
 +static_assert(to_underlying(EventResult::Accepted) == to_underlying(DOM::RustFFI::EventResult::Accepted));
 +static_assert(to_underlying(EventResult::Handled) == to_underlying(DOM::RustFFI::EventResult::Handled));
@@ -35,15 +35,15 @@
 +                    result = EventResult::HandledScrolledHorizontally;
 +                horizontal_scrolls_seen = horizontal_scrolls;
 +            }
- 
+
              finish_handling_coalesced_input_events(event);
- 
+
 --- a/Libraries/LibWeb/HTML/LocalNavigable.cpp
 +++ b/Libraries/LibWeb/HTML/LocalNavigable.cpp
-@@ -3309,6 +3309,13 @@
+@@ -3323,6 +3323,13 @@
      };
  }
- 
+
 +static u64 s_horizontal_async_scroll_count = 0;
 +
 +u64 LocalNavigable::horizontal_async_scroll_count()
@@ -54,7 +54,7 @@
  // Takes the scroll updates of the compositor, and hands `adopt` those that change something the scrolls of the
  // navigable know of, or none.
  template<typename Callback>
-@@ -3336,6 +3343,14 @@
+@@ -3350,6 +3357,14 @@
          IPC::Encoder encoder { *started_user_scrolls };
          MUST(encoder.encode(updates.started_user_scrolls));
      }
@@ -91,5 +91,5 @@
 +    // NB: This stays last. LibWeb's Rust code has an EventResult of its own, and the two are converted by value.
 +    HandledScrolledHorizontally,
  };
- 
+
  }

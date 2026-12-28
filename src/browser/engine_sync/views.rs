@@ -42,14 +42,9 @@ impl Browser {
         let Some(engine) = &self.engine else {
             return;
         };
-        let pass = engine.batch();
         // Each page's commands go through the handle of the profile it lives in, and the whole
         // pass wakes the engine once.
-        let batches: std::collections::HashMap<_, _> = self
-            .engines
-            .iter()
-            .map(|(profile, engine)| (*profile, pass.through(engine)))
-            .collect();
+        let pass = engine.batch();
         // Before any first load, so the first page lays out in the right scheme.
         if let Some(command) = self.color_scheme_command() {
             pass.send(command);
@@ -144,15 +139,10 @@ impl Browser {
             if tab.is_internal() || tab.engine.closing_for_sleep.is_some() {
                 return;
             }
-            let named = tab.container().and_then(|_| tab.handle(&self.engines));
-            let batch = named.as_ref().map(|engine| pass.through(engine));
-            let Some(engine) = (if tab.container().is_some() {
-                batch.as_ref()
-            } else {
-                batches.get(&tab.profile())
-            }) else {
+            let Some(handle) = tab.handle(&self.engines) else {
                 return;
             };
+            let engine = pass.through(&handle);
             let id = tab.id();
             let active = input_page == Some(id);
             let side = match &split {
@@ -172,7 +162,7 @@ impl Browser {
                 return;
             }
             if tab.asleep || !tab.engine.opened {
-                setup.open(engine, tab, None);
+                setup.open(&engine, tab, None);
                 self.extension_tabs_changed = true;
             }
             if let Some(command) = tab.selection_colors_command(selection_colors) {

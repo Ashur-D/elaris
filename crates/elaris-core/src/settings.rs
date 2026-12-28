@@ -118,6 +118,26 @@ impl TabLayout {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BookmarksBar {
+    #[default]
+    Hidden,
+    Always,
+    NewTab,
+}
+
+impl BookmarksBar {
+    pub const ALL: [Self; 3] = [Self::Hidden, Self::Always, Self::NewTab];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hidden => "Always Hide",
+            Self::Always => "Always Show",
+            Self::NewTab => "Only Show on New Tab Page",
+        }
+    }
+}
+
 /// A named arrangement of the browser chrome, available from the browser's context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutPreset {
@@ -875,7 +895,7 @@ pub struct Settings {
     pub horizontal_full_pinned_tabs: bool,
     /// The sidebar shows pinned tabs as a grid of icons instead of one row each.
     pub pinned_tabs_grid: bool,
-    pub bookmarks_bar: bool,
+    pub bookmarks_bar: BookmarksBar,
     pub horizontal_connected_tabs: bool,
     /// Closing the only tab of a horizontal window closes the window. Off, a New Tab replaces it.
     pub close_window_with_last_tab: bool,
@@ -942,6 +962,7 @@ pub struct Settings {
     /// Sites whose tabs Memory Saver never puts to sleep, as [`elaris_memory_saver::site_of`] names them.
     pub keep_awake_sites: Vec<String>,
     pub keep_spare_renderer: bool,
+    pub webpage_themes: bool,
     pub content_blocking: ContentBlocking,
     /// Keyboard shortcut overrides from `[keybindings]`; actions not listed keep their defaults.
     pub keybindings: crate::keybindings::KeyBindings,
@@ -975,7 +996,7 @@ impl Default for Settings {
             horizontal_address_bar_full_width: true,
             horizontal_full_pinned_tabs: true,
             pinned_tabs_grid: false,
-            bookmarks_bar: false,
+            bookmarks_bar: BookmarksBar::default(),
             horizontal_connected_tabs: false,
             close_window_with_last_tab: true,
             sidebar_side: SidebarSide::default(),
@@ -1022,6 +1043,7 @@ impl Default for Settings {
             memory_saver: elaris_memory_saver::MemorySaver::default(),
             keep_awake_sites: Vec::new(),
             keep_spare_renderer: false,
+            webpage_themes: false,
             content_blocking: ContentBlocking::default(),
             keybindings: Default::default(),
         }
@@ -1307,7 +1329,7 @@ pub enum SettingsChange {
     HorizontalAddressBarFullWidth(bool),
     HorizontalFullPinnedTabs(bool),
     PinnedTabsGrid(bool),
-    BookmarksBar(bool),
+    BookmarksBar(BookmarksBar),
     HorizontalConnectedTabs(bool),
     CloseWindowWithLastTab(bool),
     SidebarSide(SidebarSide),
@@ -1356,6 +1378,7 @@ pub enum SettingsChange {
     MemorySaver(elaris_memory_saver::MemorySaver),
     KeepAwakeSites(Vec<String>),
     KeepSpareRenderer(bool),
+    WebpageThemes(bool),
     SplitViewLimit(usize),
     SplitAllTitles(bool),
     ContentBlocking(bool),

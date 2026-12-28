@@ -102,7 +102,7 @@ pub(in crate::ui) fn address_bar(
             .browser
             .active_tab()
             .filter(|tab| !tab.is_internal())
-            .map(|tab| tab.surface.toolbar_background(theme.page));
+            .map(|tab| tab.surface.toolbar_background(theme.web_page()));
         let page_theme = page_background.map(|background| theme::toolbar_theme(state, background));
         let theme = page_theme.as_ref().unwrap_or(theme);
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
@@ -154,7 +154,7 @@ pub(in crate::ui) fn address_bar(
     if !editing {
         #[cfg(target_os = "macos")]
         if blurred {
-            if !theme::glass(&state.settings) {
+            if !theme::window_glass(state) {
                 return theme.native_glass_panel(
                     cx,
                     true,
@@ -241,7 +241,7 @@ pub(in crate::ui) fn address_bar(
         .children(prefix)
         .child(editor(state, suggestions, theme))
         .children(container_chip(state, theme));
-    overlays.push(dismiss_layer());
+    overlays.push(dismiss_layer(state));
     if let Some(bounds) = bounds.filter(|_| hangs) {
         overlays.push(suggestions_panel(state, cx, theme, suggestions, bounds));
     }
@@ -407,9 +407,14 @@ fn field_radius(state: &AppState) -> f32 {
 }
 
 /// A press outside the field closes the omnibox.
-fn dismiss_layer() -> El {
+fn dismiss_layer(state: &AppState) -> El {
+    let top = if state.bookmarks_bar_visible() {
+        crate::ui::horizontal_tabs::chrome_height(state)
+    } else {
+        theme::HEADER_HEIGHT
+    };
     el().key("address-results-dismiss")
-        .absolute(0.0, theme::HEADER_HEIGHT)
+        .absolute(0.0, top)
         .w_full()
         .h_full()
         .a11y_hidden()
