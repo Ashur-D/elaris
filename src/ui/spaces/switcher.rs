@@ -85,7 +85,7 @@ pub(in crate::ui) fn switcher(
                         .font(type_::TITLE)
                         .color(theme.text)
                         .single_line()
-                        .max_w(width - PADDING)
+                        .w(width - PADDING)
                         .truncate(),
                 ),
         )
@@ -97,7 +97,20 @@ pub(in crate::ui) fn switcher(
         .open(open)
         .on_close(|state: &mut AppState| state.open_dropdown = None);
     let menu = if open {
-        management_menu(state, theme, menu)
+        let label = spaces
+            .all()
+            .iter()
+            .map(|space| elaris_ui::text::advance(&space.name, type_::BODY))
+            .fold(0.0, f32::max)
+            .ceil()
+            .min(theme::HORIZONTAL_TAB_MAX);
+        let inset = theme::MENU_INSET + theme::MENU_ROW_PADDING;
+        let width = label + 2.0 * (inset + theme::MENU_ICON + theme::MENU_ICON_GAP);
+        management_menu(
+            state,
+            theme,
+            menu.fixed_width(width.max(theme::MENU_MIN_WIDTH)),
+        )
     } else {
         menu
     };
