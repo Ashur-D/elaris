@@ -58,7 +58,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     return { child, call, turns, ready, active: 0, retired: false };
   }
 
-  async function ask({ rules, notes, effort, history, question }, { call, turns, ready }) {
+  async function ask({ rules, notes, effort, history, question, images = [] }, { call, turns, ready }) {
     await ready;
     const started = await call("thread/start", {
       model: "gpt-6-luna",
@@ -87,7 +87,9 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
       const answer = new Promise((resolve, reject) => turns.set(threadId, { resolve, reject }));
       const [text] = await Promise.all([
         answer,
-        call("turn/start", { threadId, effort, input: [{ type: "text", text: question }] }),
+        call("turn/start", { threadId, effort, input: [
+          ...images.map(url => ({ type: "image", url })), { type: "text", text: question },
+        ] }),
       ]);
       return text;
     } finally {

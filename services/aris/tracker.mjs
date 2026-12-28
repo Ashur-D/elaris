@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { terms, words } from "./words.mjs";
 
-const first = "https://api.github.com/repos/obliqueco/elaris/issues?state=all&per_page=100&sort=updated&direction=desc";
+const repo = "https://api.github.com/repos/obliqueco/elaris";
+const first = `${repo}/issues?state=all&per_page=100&sort=updated&direction=desc`;
 
 function status(item) {
   if (item.pull_request?.merged_at) return `merged ${item.pull_request.merged_at.slice(0, 10)}`;
@@ -24,26 +25,38 @@ export function tracker(request = fetch, file) {
     since = saved.since;
   } catch {}
 
+  async function get(url) {
+    // Without a token, GitHub only returns what the public can already see.
+    const response = await request(url, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "Elaris-Aris" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.status === 403 || response.status === 429) {
+      const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+      const retry = Date.now() + Number(response.headers.get("retry-after")) * 1000;
+      heldUntil = Math.max(reset, retry, Date.now() + 60_000);
+      throw new Error(`GitHub's limit is used up until ${new Date(heldUntil).toISOString()}`);
+    }
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    return response;
+  }
+
+  // Newest first. GitHub dates a release by the commit it was built from.
+  async function releases() {
+    if (Date.now() < heldUntil) return [];
+    const list = await (await get(`${repo}/releases?per_page=20`)).json();
+    return list.filter(release => !release.draft).map(({ tag_name, created_at }) => ({ name: tag_name.replace(/^v/, ""), built: created_at }));
+  }
+
   async function sync() {
     if (Date.now() < heldUntil) return;
     const started = new Date(Date.now() - 60_000).toISOString();
     let url = since ? `${first}&since=${since}` : first;
     while (url) {
-      // Without a token, GitHub only returns what the public can already see.
-      const response = await request(url, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": "Elaris-Aris" },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (response.status === 403 || response.status === 429) {
-        const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
-        const retry = Date.now() + Number(response.headers.get("retry-after")) * 1000;
-        heldUntil = Math.max(reset, retry, Date.now() + 60_000);
-        throw new Error(`GitHub's limit is used up until ${new Date(heldUntil).toISOString()}`);
-      }
-      if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-      for (const { number, title, body, state, state_reason, draft, pull_request } of await response.json()) {
+      const response = await get(url);
+      for (const { number, title, body, state, state_reason, draft, closed_at, pull_request } of await response.json()) {
         items.set(number, {
-          number, title: title.slice(0, 200), body: (body ?? "").slice(0, 3000), state, state_reason, draft,
+          number, title: title.slice(0, 200), body: (body ?? "").slice(0, 3000), state, state_reason, draft, closed_at,
           pull_request: pull_request && { merged_at: pull_request.merged_at },
         });
       }
@@ -76,5 +89,5 @@ export function tracker(request = fetch, file) {
     ].join("\n");
   }
 
-  return { sync, search };
+  return { sync, search, releases, get: number => items.get(number) };
 }

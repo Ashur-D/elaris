@@ -45,12 +45,19 @@ checks for changes every ten minutes. It reads titles and descriptions, not comm
 `.github-cache.json`, so a restart only asks for what changed, and it waits when GitHub's hourly limit runs out.
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
-attachments aren't forwarded. Aris keeps two exchanges per member and the last
+files aren't forwarded. Pictures are: up to three PNG, JPEG, WebP or GIF images go to OpenAI with a message Aris
+considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent. Aris keeps two exchanges per member and the last
 twelve messages per channel in memory for ten minutes. It sends those recent messages along with each question so Luna
 can follow the conversation. Replies between members are left out unless they name Aris
 or someone pings Aris in a reply to one. It doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
 Update both after a release, then restart Aris.
+
+## Review answers
+
+Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel** and **Send Messages**.
+Aris posts the question and its answer there when someone reacts 👎 to a reply, and when it can't answer
+an Elaris question. Use these to improve `guide.md`. Everyone in that channel can read quotes from every channel Aris uses.
 
 ## Run
 
@@ -109,6 +116,10 @@ within two minutes sends only those fields and consent to the
 `elaris-feedback` GitHub App. Aris needs no GitHub token or private key.
 Names, attachments and other chat are not added. Luna cannot publish anything itself.
 Report [security problems privately](https://github.com/obliqueco/elaris/security/advisories/new).
+
+Aris saves the issue number and the member's Discord ID in `.reports.json`. When the issue closes, and again when a
+release built after that comes out, it pings them in the channel, or in a DM if they used `/issue`. It then
+forgets them. It checks every ten minutes.
 
 Aris allows one submission per member every ten minutes. The Worker also
 limits the host IP to eight per UTC hour and shares 60 per UTC day with

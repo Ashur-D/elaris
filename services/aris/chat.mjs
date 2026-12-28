@@ -1,4 +1,5 @@
 import { MessageFlags, MessageType } from "discord.js";
+import { load, pictures } from "./images.mjs";
 
 const minute = 60_000;
 
@@ -8,11 +9,11 @@ function shorten(text, limit) {
   return `${start.replace(/\s+\S*$/, "").trimEnd()}…`;
 }
 
-function link(text) {
+export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
 
-export function chat({ guildId, channels }, ask, offer, now = Date.now) {
+export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure = async () => {}, request } = {}) {
   const sessions = new Map();
   const pending = new Map();
   const rooms = new Map();
@@ -23,10 +24,11 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   let count = 0;
 
   // Unpinged messages only make sense next to what others just said.
-  function remember(channelId, author, text) {
+  function remember(channelId, author, text, files = []) {
     const time = now();
     const lines = (rooms.get(channelId) ?? []).filter(line => time - line.time < 10 * minute);
-    rooms.set(channelId, text ? [...lines, { time, author, text: shorten(text, 300) }].slice(-12) : lines);
+    const line = { time, author, text: shorten(text, 300), files };
+    rooms.set(channelId, text || files.length ? [...lines, line].slice(-12) : lines);
     return lines;
   }
 
@@ -42,11 +44,12 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
     const named = /\baris\b/i.test(message.content);
     if (message.type === MessageType.Reply && !direct && !named) return;
     const text = message.content.replace(ping, "").replace(/<(@[!&]?|#)\d+>/g, "[$1]").trim();
-    if (!text && !direct) return;
+    const files = pictures(message);
+    if (!text && !files.length && !direct) return;
     const user = message.author.id;
     const name = `Member ${user.slice(-4)}`;
-    const lines = remember(message.channelId, name, text);
-    if (!direct && /<@|@everyone|@here/.test(message.content)) return;
+    const lines = remember(message.channelId, name, text, files);
+    if (!direct && (!text || /<@|@everyone|@here/.test(message.content))) return;
     const key = `${message.channelId}:${user}`;
     const time = now();
     if (!direct) {
@@ -72,18 +75,22 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
     pending.set(user, turn);
     // Discord hides the typing indicator after ten seconds.
     const type = () => message.channel?.sendTyping().catch(() => {});
-    const typing = turn.direct ? setInterval(type, 8000) : undefined;
+    const typing = turn.direct ? setInterval(type, 8000).unref() : undefined;
     if (turn.direct) type();
     try {
-      let recent = lines.map(line => `${line.author}: ${line.text}`).join("\n");
+      let shown = files;
+      let recent = lines.map(line => `${line.author}: ${line.text}${line.files?.length ? " [picture]" : ""}`).join("\n");
       if (message.type === MessageType.Reply && !reply) {
         const original = await message.fetchReference().catch(() => null);
         if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1000)}`;
+        if (original && !shown.length) shown = pictures(original);
       }
-      // A bare ping is about whatever they said just before it.
-      const before = lines.findLast(line => line.author === name && time - line.time < 3 * minute)?.text;
-      const question = shorten(text || before ||
-        (recent ? "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), 1500);
+      // A bare ping, or a question about a picture, is about whatever they sent just before it.
+      const mine = lines.filter(line => line.author === name && time - line.time < 3 * minute);
+      if (turn.direct && !shown.length) shown = mine.findLast(line => line.files.length)?.files ?? [];
+      const question = shorten(text || mine.findLast(line => line.text)?.text ||
+        (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
+          "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), 1500);
       let history = sessions.get(key)?.turns ?? [];
       if (reply && message.reference?.messageId && message.reference.messageId !== sessions.get(key)?.lastId) {
         const referenced = await message.fetchReference().catch(() => null);
@@ -93,7 +100,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
       }
       let answer;
       try {
-        answer = await ask({ direct, named, recent, history, question });
+        const images = shown.length ? await load(shown, request) : [];
+        answer = await ask({ direct, named, recent, history, question, images });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
@@ -106,6 +114,12 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
         reacted.set(message.channelId, time);
         await message.react(answer.react);
         return;
+      }
+      if (answer.unsure) {
+        unsure(message, shown.length ? `${question} [picture]` : question, answer.text)
+          .catch(error => console.warn(`Couldn't log a question. ${error.message}`));
+        answer = answer.text;
+        if (!answer) return;
       }
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
       const sent = answer.report ? await offer(message, answer.report) :

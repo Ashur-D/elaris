@@ -1,9 +1,11 @@
-import { Client, Events, GatewayIntentBits, Options } from "discord.js";
-import { chat } from "./chat.mjs";
+import { Client, Events, GatewayIntentBits, MessageFlags, Options, Partials } from "discord.js";
+import { chat, link } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
+import { reports } from "./reports.mjs";
+import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
 
 function required(name) {
@@ -18,23 +20,44 @@ const dailyChannel = process.env.DISCORD_DAILY_CHANNEL_ID?.trim();
 if (dailyChannel && !channels.has(dailyChannel)) {
   throw new Error("DISCORD_DAILY_CHANNEL_ID must be one of DISCORD_CHANNEL_IDS.");
 }
-if (![guildId, ...channels].every(id => /^\d{17,20}$/.test(id))) {
+const logChannel = process.env.DISCORD_LOG_CHANNEL_ID?.trim();
+if (![guildId, ...channels, ...logChannel ? [logChannel] : []].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
 const game = daily({ guildId, channels }, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
-const sync = () => github.sync().catch(error => console.warn(`GitHub sync failed. ${error.message}`));
-sync();
-setInterval(sync, 10 * 60_000).unref();
-const onCommand = issues({ guildId, channels });
-const onMessage = chat({ guildId, channels }, luna(run, github.search), onCommand.offer);
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions,
+    GatewayIntentBits.MessageContent],
+  partials: [Partials.Message, Partials.Reaction, Partials.User],
   allowedMentions: { parse: [], repliedUser: false },
   makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 0 }),
 });
+
+const filed = reports(github, async ({ user, channel }, text) => {
+  const target = channel ? await client.channels.fetch(channel) : await client.users.fetch(user);
+  await target.send({
+    content: channel ? `<@${user}> ${link(text)}` : link(text),
+    allowedMentions: { users: [user] }, flags: MessageFlags.SuppressEmbeds,
+  });
+}, new URL(".reports.json", import.meta.url));
+const sync = async () => {
+  try {
+    await github.sync();
+    if (client.isReady()) await filed.check();
+  } catch (error) {
+    console.warn(`GitHub sync failed. ${error.message}`);
+  }
+};
+sync();
+setInterval(sync, 10 * 60_000).unref();
+const answers = review({ guildId, channels }, async data => {
+  if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
+});
+const onCommand = issues({ guildId, channels }, fetch, filed.add);
+const onMessage = chat({ guildId, channels }, luna(run, github.search), onCommand.offer, Date.now, { unsure: answers.unsure });
 
 client.on(Events.Error, () => console.error("Discord connection error."));
 client.once(Events.ClientReady, async ready => {
@@ -58,6 +81,9 @@ client.once(Events.ClientReady, async ready => {
 });
 client.on(Events.MessageCreate, message => {
   onMessage(message).catch(() => console.warn("Discord reply failed."));
+});
+client.on(Events.MessageReactionAdd, (reaction, user) => {
+  answers.onReaction(reaction, user).catch(error => console.warn(`Couldn't log a reaction. ${error.message}`));
 });
 client.on(Events.InteractionCreate, interaction => {
   onCommand(interaction).catch(() => console.warn("Discord interaction failed."));

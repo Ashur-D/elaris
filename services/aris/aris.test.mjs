@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
@@ -8,6 +8,8 @@ import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
+import { reports } from "./reports.mjs";
+import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
 import { handle } from "../feedback/worker.mjs";
 import { issueContent } from "../feedback/github.mjs";
@@ -138,6 +140,128 @@ test("a bare ping answers the message before it, or the one it replies to", asyn
   assert.match(asked[2].question, /without text/);
   waiting[2]("Right-click it.");
   await third;
+});
+
+test("Aris sees pictures in a message, just before a ping or in the message replied to", async () => {
+  const asked = [];
+  const urls = [];
+  const request = async url => {
+    urls.push(url);
+    return new Response("pixels", { headers: { "content-type": "image/webp" } });
+  };
+  const send = chat(scope, async input => { asked.push(input); }, undefined, () => 0, { request });
+  const file = (name, contentType = "image/png") => [name, {
+    contentType, width: 3200, height: 1600, proxyURL: `https://media.discordapp.net/attachments/1/2/${name}?ex=1&hm=2`,
+  }];
+  const picture = "data:image/webp;base64,cGl4ZWxz";
+  await send(message({ content: "what is this button?", attachments: new Map([file("a.png"), file("b.zip", "application/zip")]) }));
+  assert.deepEqual(asked[0].images, [picture]);
+  assert.equal(urls.length, 1);
+  assert.equal(urls[0].searchParams.get("width"), "1600");
+  assert.equal(urls[0].searchParams.get("hm"), "2");
+  await send(message({ content: "", attachments: new Map([file("c.png")]), author: { id: "other" } }));
+  assert.equal(asked.length, 1);
+  const ping = { content: "<@123>", mentions: { users: new Set([bot.id]) } };
+  await send(message({ ...ping, author: { id: "other" } }));
+  assert.deepEqual(asked[1].images, [picture]);
+  assert.match(asked[1].question, /picture without text/);
+  await send(message({
+    ...ping, author: { id: "third" }, type: MessageType.Reply,
+    fetchReference: async () => ({ content: "", attachments: new Map([file("d.png")]) }),
+  }));
+  assert.deepEqual(asked[2].images, [picture]);
+  await send(message({ ...ping, author: { id: "fourth" }, attachments: new Map([["x", {
+    contentType: "image/png", width: 1, height: 1, proxyURL: "https://example.org/x.png",
+  }]]) }));
+  assert.deepEqual(asked[3].images, []);
+  assert.equal(urls.length, 3);
+});
+
+test("members hear when their issue closes and when a release includes it, even after a restart", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "aris-test-"));
+  const file = join(folder, "reports.json");
+  const told = [];
+  const items = new Map([[5, { state: "open" }], [6, { state: "open" }]]);
+  let builds = [{ name: "0.3.0", built: "2026-12-27T00:00:00Z" }];
+  let lookups = 0;
+  const github = { get: number => items.get(number), releases: async () => { lookups++; return builds; } };
+  let failure;
+  const start = () => reports(github, async ({ user, channel }, text) => {
+    if (failure) throw failure;
+    told.push(`${user} ${channel} ${text}`);
+  }, file);
+  try {
+    let filed = start();
+    filed.add({ number: 5, user: "a", channel: "support" });
+    filed.add({ number: 6, user: "b" });
+    await filed.check();
+    assert.deepEqual([told.length, lookups], [0, 0]);
+    items.set(5, { state: "closed", state_reason: "completed", closed_at: "2026-12-28T00:00:00Z" });
+    items.set(6, { state: "closed", state_reason: "not_planned", closed_at: "2026-12-28T00:00:00Z" });
+    failure = new Error("offline");
+    await filed.check();
+    failure = undefined;
+    filed = start();
+    await filed.check();
+    await filed.check();
+    assert.equal(told.length, 2);
+    assert.match(told[0], /^a support .*#5.* is done/);
+    assert.match(told[1], /^b undefined #6.*not planned/);
+    builds = [{ name: "0.5.0", built: "2027-02-01T00:00:00Z" }, { name: "0.4.0", built: "2027-01-01T00:00:00Z" }, ...builds];
+    filed = start();
+    await filed.check();
+    await filed.check();
+    assert.equal(told.length, 3);
+    assert.match(told[2], /#5.* out now in Elaris 0\.4\.0/);
+    filed.add({ number: 5, user: "c" });
+    failure = Object.assign(new Error("Cannot send messages to this user"), { code: 50007 });
+    await filed.check();
+    await filed.check();
+    assert.equal(readFileSync(file, "utf8"), "[]");
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("publishing an issue remembers who to tell, and /issue never names a channel", async () => {
+  const filed = [];
+  const url = "https://github.com/obliqueco/elaris/issues/123";
+  const submit = issues(scope, async () => Response.json({ url }, { status: 201 }), report => filed.push(report));
+  await submit(interaction("cancel"));
+  const run = interaction("publish");
+  await submit(run);
+  assert.deepEqual(filed, [{ number: 123, user: "person", channel: undefined }]);
+  assert.match(run.replies[0].content, /tell you in a DM/);
+});
+
+test("a thumbs down or an unanswered question reaches the private channel once", async () => {
+  const posts = [];
+  const { onReaction, unsure } = review(scope, async data => { posts.push(data); });
+  const answer = {
+    id: "answer", guildId: "server", channelId: "support", url: "https://discord.com/channels/1/2/3",
+    author: bot, client: { user: bot }, content: "Try Settings.", reference: { messageId: "q" },
+    fetch: async () => answer, fetchReference: async () => ({ content: "how do I\nhide tabs" }),
+  };
+  const down = { emoji: { name: "👎🏽" }, message: answer };
+  await onReaction({ ...down, emoji: { name: "👍" } }, user);
+  await onReaction({ ...down, message: { ...answer, channelId: "private" } }, user);
+  const member = { ...answer, id: "member", author: user };
+  await onReaction({ ...down, message: { ...member, fetch: async () => member } }, user);
+  assert.equal(posts.length, 0);
+  await onReaction(down, user);
+  await onReaction(down, { id: "other" });
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].content, /Bad answer[^]*> how do I\n> hide tabs[^]*> Try Settings\./);
+  assert.deepEqual(posts[0].allowedMentions, { parse: [] });
+
+  const replies = [];
+  const reply = async ({ content }) => { replies.push(content); return { id: "r" }; };
+  const say = answer => chat(scope, luna(async () => answer), undefined, Date.now, { unsure })(message({ reply, url: "link" }));
+  await say("UNSURE I'm not sure, which OS?");
+  await say("UNSURE");
+  assert.deepEqual(replies, ["I'm not sure, which OS?"]);
+  assert.equal(posts.length, 3);
+  assert.match(posts[2].content, /Couldn’t answer[^]*> How do I import bookmarks\?$/);
 });
 
 test("Aris can react instead of replying, but only now and then when nobody asked", async () => {

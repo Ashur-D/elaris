@@ -40,16 +40,17 @@ async function publish(report, request) {
   return "I couldn’t confirm submission. Check <https://github.com/obliqueco/elaris/issues> before retrying.";
 }
 
-export function issues({ guildId, channels }, request = fetch) {
+export function issues({ guildId, channels }, request = fetch, onFiled = () => {}) {
   const submitted = new Set();
   const limited = "Please wait 10 minutes between reports.";
 
-  function preview(report) {
+  function preview(report, where) {
     const { title, body } = issueContent(report);
     const text = `${title}\n\n${body}`.replaceAll("`", "`\u200b");
     if (text.length > 1700) return null;
     return {
-      content: `Post this publicly to **obliqueco/elaris**? Remove private data. [Report security issues privately](${security}).\n` +
+      content: `Post this publicly to **obliqueco/elaris**? Remove private data. [Report security issues privately](${security}). ` +
+        `I’ll tell you ${where} when it’s fixed.\n` +
         `\`\`\`\n${text}\n\`\`\``,
       components: [new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("publish").setLabel("Post publicly").setStyle(ButtonStyle.Danger),
@@ -58,7 +59,7 @@ export function issues({ guildId, channels }, request = fetch) {
     };
   }
 
-  async function confirm(prompt, user, report, edit) {
+  async function confirm(prompt, user, report, edit, channel) {
     const click = await prompt.awaitMessageComponent({
       filter: button => button.user.id === user,
       time: 120000,
@@ -69,7 +70,10 @@ export function issues({ guildId, channels }, request = fetch) {
     submitted.add(user);
     setTimeout(() => submitted.delete(user), 600000).unref();
     await click.update({ content: "Posting to GitHub…", components: [] });
-    await edit({ content: await publish(report, request) });
+    const result = await publish(report, request);
+    const number = Number(result.match(/^Filed: .*\/(\d+)>$/)?.[1]);
+    if (number) onFiled({ number, user, channel });
+    await edit({ content: result });
   }
 
   const onCommand = async interaction => {
@@ -82,7 +86,7 @@ export function issues({ guildId, channels }, request = fetch) {
     const fields = Object.fromEntries(command.options.map(({ name }) => [name, interaction.options.getString(name, true)]));
     const report = validate({ ...fields, public: true });
     if (!report) return tell("Check your version (e.g. 0.1.0-beta.1), title and description (at least 10 characters).");
-    const draft = preview(report);
+    const draft = preview(report, "in a DM");
     if (!draft) return tell("Too many lines to preview. Please shorten the description.");
     const shown = await interaction.reply({
       ...draft,
@@ -95,10 +99,10 @@ export function issues({ guildId, channels }, request = fetch) {
   onCommand.offer = async (message, report) => {
     const user = message.author.id;
     if (submitted.has(user)) return message.reply(limited);
-    const draft = preview(report);
+    const draft = preview(report, "here");
     if (!draft) return message.reply("That’s too long to preview. Please give me a shorter description.");
     const sent = await message.reply({ ...draft, flags: MessageFlags.SuppressEmbeds });
-    confirm(sent, user, report, data => sent.edit(data)).catch(() => console.warn("Issue confirmation failed."));
+    confirm(sent, user, report, data => sent.edit(data), message.channelId).catch(() => console.warn("Issue confirmation failed."));
     return sent;
   };
   return onCommand;
