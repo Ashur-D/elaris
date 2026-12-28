@@ -9,7 +9,7 @@ use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 use crate::app::AppState;
 #[cfg(elaris_ui = "linux")]
 use crate::ui::components::menu::Dropdown;
-use crate::ui::components::widgets::{actions, row_title};
+use crate::ui::components::widgets::{actions, dialog_actions, dialog_message, row_title};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
@@ -128,9 +128,6 @@ fn window_frame(cx: &mut PageContext) -> El {
 /// Tells the user the new frame needs a restart. Open windows keep the frame they opened with.
 #[cfg(elaris_ui = "linux")]
 fn restart_notice(cx: &mut PageContext) {
-    use elaris_ui::tok::space;
-    use elaris_ui_kit::Dialog;
-
     let kit = cx.theme.dialog_kit();
     let dismiss = |state: &mut AppState| state.restart_notice = false;
     let ok = Button::new("OK")
@@ -144,26 +141,11 @@ fn restart_notice(cx: &mut PageContext) {
         .fit()
         .width(theme::PAGE_DIALOG_WIDTH)
         .on_close(dismiss)
-        .child(
-            col()
-                .w_full()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_SECTION_GAP)
-                .child(
-                    text("Elaris will use the new window frame the next time it opens.")
-                        .font(type_::BODY)
-                        .color(cx.theme.text_muted)
-                        .wrap(),
-                )
-                .child(
-                    elaris_ui::row()
-                        .w_full()
-                        .gap(space::S2)
-                        .justify_end()
-                        .child(ok),
-                ),
-        )
+        .child(dialog_message(
+            cx.theme,
+            "Elaris will use the new window frame the next time it opens.",
+        ))
+        .child(dialog_actions(&kit, [ok]))
         .build(&kit, cx.overlays);
 }
 
@@ -253,28 +235,12 @@ fn reset_dialog(cx: &mut PageContext) {
         .fit()
         .width(theme::PAGE_DIALOG_WIDTH)
         .on_close(cancel)
-        .child(
-            col()
-                .w_full()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_SECTION_GAP)
-                .child(
-                    text(format!(
-                        "Every setting returns to its default, including keyboard shortcuts.{shared} Site permissions, search engines and custom filters are kept."
-                    ))
-                    .font(type_::BODY)
-                    .color(cx.theme.text_muted)
-                    .wrap(),
-                )
-                .child(
-                    elaris_ui::row()
-                        .w_full()
-                        .gap(elaris_ui::tok::space::S2)
-                        .justify_end()
-                        .child(keep)
-                        .child(confirm),
-                ),
-        )
+        .child(dialog_message(
+            cx.theme,
+            format!(
+                "Every setting returns to its default, including keyboard shortcuts.{shared} Site permissions, search engines and custom filters are kept."
+            ),
+        ))
+        .child(dialog_actions(&kit, [keep, confirm]))
         .build(&kit, cx.overlays);
 }

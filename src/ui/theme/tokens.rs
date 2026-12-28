@@ -380,8 +380,10 @@ pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
 pub(crate) const PAGE_SECTION_GAP: f32 = space::S6 + space::S1;
-pub(crate) const DIALOG_RADIUS: f32 = 36.0;
+pub(crate) const DIALOG_ACTION_INSET: f32 = space::S3 + space::S1;
+pub(crate) const DIALOG_RADIUS: f32 = DIALOG_ACTION_INSET + ACTION_HEIGHT / 2.0;
 pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
+pub(crate) const DIALOG_MESSAGE: elaris_ui::TextStyle = elaris_ui::tok::type_::BODY.lh(20.0);
 pub(crate) const DIALOG_TITLE: elaris_ui::TextStyle =
     elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
 
