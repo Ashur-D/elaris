@@ -302,7 +302,7 @@ fn a_tab_ladybird_keeps_loaded_stays_awake_and_counts_as_just_seen() {
     browser.poll();
     let later = Instant::now() + Duration::from_secs(600);
     browser.sleep_tab(second, false, false);
-    assert!(browser.sleep_candidates(later).is_empty());
+    assert!(browser.sleep_candidates(later).next().is_none());
     sent(&fake);
 
     answer(&mut browser, &fake, second, false);
@@ -311,8 +311,7 @@ fn a_tab_ladybird_keeps_loaded_stays_awake_and_counts_as_just_seen() {
     assert!(
         browser
             .sleep_candidates(Instant::now())
-            .iter()
-            .all(|c| c.idle < Duration::from_secs(1))
+            .all(|(_, c)| c.idle < Duration::from_secs(1))
     );
 }
 
@@ -380,7 +379,13 @@ fn only_idle_background_tabs_doing_nothing_may_sleep() {
     browser.tab_mut(playing).unwrap().playing_audio = true;
 
     let later = Instant::now() + Duration::from_secs(60);
-    let candidates = browser.sleep_candidates(later);
+    let candidates: Vec<_> = browser
+        .sleep_candidates(later)
+        .map(|(tab, candidate)| {
+            assert_eq!(tab.id(), candidate.id);
+            candidate
+        })
+        .collect();
     let ids: Vec<_> = candidates.iter().map(|candidate| candidate.id).collect();
     assert_eq!(ids, [quiet, playing]);
     assert!(!ids.contains(&active));
@@ -388,7 +393,7 @@ fn only_idle_background_tabs_doing_nothing_may_sleep() {
     assert!(candidates[0].idle >= Duration::from_secs(60));
 
     browser.sleep_tab(quiet, false, false);
-    assert_eq!(browser.sleep_candidates(later).len(), 1);
+    assert_eq!(browser.sleep_candidates(later).count(), 1);
 }
 
 #[test]
@@ -398,7 +403,7 @@ fn private_windows_never_sleep_tabs() {
     browser.open_tab("example.com").unwrap();
     browser.open_tab("example.org").unwrap();
     browser.poll();
-    assert!(browser.sleep_candidates(Instant::now()).is_empty());
+    assert!(browser.sleep_candidates(Instant::now()).next().is_none());
 }
 
 #[test]
@@ -411,10 +416,8 @@ fn a_tab_with_an_open_popup_stays_awake_until_the_popup_closes() {
     let busy = |browser: &Browser| {
         browser
             .sleep_candidates(Instant::now())
-            .iter()
-            .find(|candidate| candidate.id == opener)
+            .find_map(|(_, candidate)| (candidate.id == opener).then_some(candidate.busy))
             .unwrap()
-            .busy
     };
     browser.activate_tab(browser.tabs()[1].id());
     assert!(busy(&browser));
