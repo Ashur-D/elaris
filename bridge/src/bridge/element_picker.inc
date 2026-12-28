@@ -159,6 +159,11 @@ struct ClassCounts {
     }
 };
 
+// A page in quirks mode ignores the case of IDs and classes in rules, and the tree does not tell its mode.
+static bool same_in_quirks_mode(StringView a, StringView b) {
+    return a.equals_ignoring_ascii_case(b);
+}
+
 // An incomplete scan cannot establish that a name is unique. Reject the whole pick at the limit.
 static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<PickedStep> const& path) {
     struct Description {
@@ -166,6 +171,8 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
         Optional<String const&> id;
         Vector<StringView> classes;
         ClassCounts peers;
+        // Classes that some element with this tag has in another case.
+        u32 ambiguous{};
         unsigned same_id{};
     };
     Vector<Description> steps;
@@ -201,9 +208,14 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
             auto attributes = node.get_object("attributes"sv);
             auto id = attributes.has_value() ? attributes->get_string("id"sv) : Optional<String const&>{};
             for (auto& step : steps) {
-                if (tag == step.tag)
+                if (tag == step.tag) {
                     step.peers.add(step.classes, classes);
-                if (id.has_value() && step.id.has_value() && *id == *step.id)
+                    for (size_t bit = 0; bit < step.classes.size(); ++bit)
+                        for (auto name : classes)
+                            if (name != step.classes[bit] && same_in_quirks_mode(name, step.classes[bit]))
+                                step.ambiguous |= 1u << bit;
+                }
+                if (id.has_value() && step.id.has_value() && same_in_quirks_mode(*id, *step.id))
                     ++step.same_id;
             }
         }
@@ -223,8 +235,9 @@ static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<P
         if (step.id.has_value() && step.id->bytes().size() <= 80 && step.same_id == 1)
             json.set("id"sv, *step.id);
         JsonArray classes;
-        for (auto name : step.classes)
-            classes.must_append(name);
+        // An empty name keeps the bits of the others and never makes a rule.
+        for (size_t bit = 0; bit < step.classes.size(); ++bit)
+            classes.must_append(step.ambiguous & (1u << bit) ? ""sv : step.classes[bit]);
         json.set("classes"sv, AK::move(classes));
         json.set("peers"sv, step.peers.json());
         json.set("siblings"sv, siblings.json());
