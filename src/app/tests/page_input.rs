@@ -229,33 +229,78 @@ fn page_input_leaves_no_stale_view() {
     );
 }
 
-/// Peek's page shares the key handler, but not the others.
+fn peek_window() -> (Runtime<AppState>, FakeEngine) {
+    let (mut window, fake) = page_window();
+    let source = window.state.browser.active_tab().unwrap().id();
+    fake.updates
+        .send(Update::Peek(source, "https://preview.example/".into(), 1))
+        .unwrap();
+    for clock in 1..6 {
+        window.update_if(|state, tx| crate::app::poll(state, f64::from(clock), tx));
+        window.frame(1.0);
+    }
+    assert!(window.state.browser.peek.is_some());
+    focus_page(&mut window);
+    settle(&mut window);
+    fake.commands.try_iter().for_each(drop);
+    (window, fake)
+}
+
 #[test]
 fn typing_in_peek_leaves_the_view_as_built() {
     for check in [false, true] {
-        let (mut window, fake) = page_window();
-        let source = window.state.browser.active_tab().unwrap().id();
-        fake.updates
-            .send(Update::Peek(source, "https://preview.example/".into(), 1))
-            .unwrap();
-        for clock in 1..6 {
-            window.update_if(|state, tx| crate::app::poll(state, f64::from(clock), tx));
-            window.frame(1.0);
-        }
-        assert!(window.state.browser.peek.is_some());
-        focus_page(&mut window);
-        settle(&mut window);
+        let (mut window, fake) = peek_window();
         window.check_live_only(check);
         let elapsed = if check { 0.3 } else { 0.016 };
-        let built = builds_of_each(&mut window, &fake, &[Input::KeyDown], elapsed);
+        let built = builds_of_each(&mut window, &fake, &INPUTS, elapsed);
         let expected = usize::from(check && cfg!(debug_assertions));
-        assert_eq!(built, [vec![expected; 6]]);
+        assert_eq!(built, vec![vec![expected; 6]; INPUTS.len()], "{INPUTS:?}");
         assert!(
             window.live_only_warnings().is_empty(),
             "{:#?}",
             window.live_only_warnings()
         );
     }
+}
+
+#[test]
+fn peek_hover_and_wheel_reach_the_preview_without_rebuilding_chrome() {
+    use MouseKind::{Leave, Move, Wheel};
+
+    let (mut window, fake) = peek_window();
+    let preview = window.state.browser.peek.as_ref().unwrap().page.id();
+    window.check_live_only(false);
+    window.pointer_move(AT.0 + 8.0, AT.1);
+    let moved = builds(&mut window, 0.016);
+    window.wheel_event(elaris_ui::WheelEvent::new(0.0, 12.0).at(AT.0, AT.1));
+    let scrolled = builds(&mut window, 0.016);
+    window.pointer_leave();
+    let left = builds(&mut window, 0.016);
+    window.pointer_move(AT.0, AT.1);
+    let entered = builds(&mut window, 0.016);
+    let mouse: Vec<_> = fake
+        .commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::View(id, ViewCommand::Mouse(event)) => Some((id, event.kind)),
+            _ => None,
+        })
+        .collect();
+    let expected = [Move, Wheel, Leave, Move].map(|kind| (preview, kind));
+    assert_eq!(mouse, expected);
+    assert_eq!([moved, scrolled, left, entered], [0; 4]);
+
+    window.update(|state, _| {
+        let page = state.browser.page_mut(preview).unwrap();
+        page.loading = false;
+        page.hovered_link = "https://preview.example/next".into();
+    });
+    settle(&mut window);
+    assert!(window.presented("page-hovered-link").is_some());
+    window.pointer_leave();
+    assert!(builds(&mut window, 0.016) > 0);
+    settle(&mut window);
+    assert!(window.presented("page-hovered-link").is_none());
 }
 
 #[test]
