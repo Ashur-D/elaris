@@ -308,7 +308,7 @@ impl Browser {
                 }
                 Update::WindowLink(source, url, request) => {
                     self.send(source, ViewCommand::DiscardPrepared(request));
-                    if self.can_peek(source, &url) {
+                    if self.can_open_window(source, &url) {
                         polled.window_links.push((source, url));
                     }
                 }

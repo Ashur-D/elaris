@@ -95,6 +95,14 @@ pub(crate) fn link_click(click: PeekClick, mods: elaris_ui::Mods) -> LinkClick {
     }
 }
 
+/// Whether `url` is of a kind that a link may open away from its page.
+fn opens_outside_page(url: &str) -> bool {
+    matches!(
+        url.split_once(':').map(|(scheme, _)| scheme),
+        Some("http" | "https" | "file")
+    )
+}
+
 impl Browser {
     pub(crate) fn page(&self, id: TabId) -> Option<&Tab> {
         self.peek
@@ -149,11 +157,16 @@ impl Browser {
             .peek
             .as_ref()
             .is_some_and(|peek| peek.page.id() == source);
-        (is_preview || self.visible_tabs().contains(&Some(source)))
-            && matches!(
-                url.split_once(':').map(|(scheme, _)| scheme),
-                Some("http" | "https" | "file")
-            )
+        (is_preview || self.visible_tabs().contains(&Some(source))) && opens_outside_page(url)
+    }
+
+    /// Whether a link clicked in `source` may open in a new window. Unlike Peek, which covers a tab,
+    /// a window can also come from the extension sidebar.
+    pub(super) fn can_open_window(&self, source: TabId, url: &str) -> bool {
+        let in_sidebar = self
+            .shown_sidebar()
+            .is_some_and(|panel| panel.page.id() == source);
+        self.can_peek(source, url) || in_sidebar && opens_outside_page(url)
     }
 
     fn start_peek(&mut self, source: TabId, url: String, request: Option<u64>) -> bool {
