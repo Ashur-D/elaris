@@ -718,3 +718,58 @@ fn undo_stays_put_when_no_closed_page_can_reopen() {
     assert_eq!(state.browser.tabs().len(), 1);
     assert_eq!(state.recently_closed().len(), 2);
 }
+
+#[test]
+fn undo_shows_the_tab_that_was_active_when_another_cannot_reopen() {
+    let (_root, mut state, id) = window_with_container();
+    let home = state.browser.active_tab().unwrap().id();
+    open_client(&mut state, id, "https://client.test");
+    let active = state
+        .browser
+        .open_tab_as("active.test", ProfileId::DEFAULT)
+        .unwrap();
+    state.activate(active);
+    state.close_others(home);
+    let lease = Arc::clone(state.browser.profile_lease(ProfileId::DEFAULT).unwrap());
+    damage_container(&lease, id);
+    undo(&mut state);
+    assert_eq!(closed_urls(&state), ["https://client.test"]);
+    assert_eq!(active_url(&state), "https://active.test");
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn a_page_a_large_undo_cannot_reopen_stays_ahead_of_older_history() {
+    let (_root, mut state, id) = window_with_container();
+    let home = state.browser.active_tab().unwrap().id();
+    for _ in 0..RECENTLY_CLOSED_LIMIT {
+        let old = state
+            .browser
+            .open_tab_as("older.test", ProfileId::DEFAULT)
+            .unwrap();
+        state.close(old);
+    }
+    for _ in 0..RECENTLY_CLOSED_LIMIT + 1 {
+        state
+            .browser
+            .open_tab_as("plain.test", ProfileId::DEFAULT)
+            .unwrap();
+    }
+    // The last in the list closes first, so the closed list no longer holds it.
+    let site = state.browser.site(ProfileId::DEFAULT, id).unwrap();
+    let space = state.browser.active_space();
+    state
+        .browser
+        .restore_tab_into("last.test", "", true, TabSection::Regular, space, site)
+        .unwrap();
+    state.activate(home);
+    state.close_others(home);
+    let lease = Arc::clone(state.browser.profile_lease(ProfileId::DEFAULT).unwrap());
+    damage_container(&lease, id);
+    undo(&mut state);
+    let left = closed_urls(&state);
+    assert_eq!(left.len(), RECENTLY_CLOSED_LIMIT);
+    assert_eq!(left[0], "https://last.test");
+    assert!(left[1..].iter().all(|url| *url == "https://older.test"));
+    crate::app::unregister_window(state.window_id);
+}
