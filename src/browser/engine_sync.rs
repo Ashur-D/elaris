@@ -33,6 +33,27 @@ impl Browser {
         self.poll_noticed()
     }
 
+    fn pending_updates(&self, active: ProfileId) -> Vec<(ProfileId, Update)> {
+        // Every profile's handle takes the notices that name its profile, such as downloads, so
+        // pages in spaces off screen still report them.
+        let others = self
+            .engines
+            .iter()
+            .filter_map(|(&profile, engine)| (profile != active).then_some((profile, engine)));
+        self.engine
+            .iter()
+            .map(|engine| (active, engine))
+            .chain(others)
+            .take(if self.private { 1 } else { usize::MAX })
+            .flat_map(|(profile, engine)| {
+                engine
+                    .profile_updates(|| |id| self.owns_view(id), self.private)
+                    .into_iter()
+                    .map(move |update| (profile, update))
+            })
+            .collect()
+    }
+
     /// Forwards what changed to the engine and takes in what it reported. The app calls it at the
     /// start of every frame, after [`Self::notice_restart`]; it never blocks. A restart since then
     /// waits for the next frame, and until then the engine handle drops commands for views, so none
@@ -51,36 +72,11 @@ impl Browser {
             polled.changed = true;
         }
         self.sync_engine();
-        // Every profile's handle takes the notices that name its profile, such as downloads, so
-        // pages in spaces off screen still report them.
         let active = self.active_profile();
-        let mut handles: Vec<(ProfileId, &Engine)> = self
-            .engine
-            .iter()
-            .map(|engine| (active, engine))
-            .chain(
-                self.engines
-                    .iter()
-                    .filter(|(profile, _)| **profile != active)
-                    .map(|(profile, engine)| (*profile, engine)),
-            )
-            .collect();
-        if self.private {
-            handles.truncate(1);
-        }
-        let updates: Vec<(ProfileId, Update)> = handles
-            .into_iter()
-            .flat_map(|(profile, engine)| {
-                engine
-                    .profile_updates(|| |id| self.owns_view(id), self.private)
-                    .into_iter()
-                    .map(move |update| (profile, update))
-            })
-            .collect();
         let mut sync_views = false;
         let mut popup_layout = None;
         let mut sleep_replies = Vec::new();
-        for (profile, update) in updates {
+        for (profile, update) in self.pending_updates(active) {
             if let Update::ViewReset(id, epoch) = &update {
                 if let Some(tab) = self.tab_mut(*id)
                     && tab.pending_view_reset == Some(*epoch)
