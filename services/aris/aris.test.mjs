@@ -865,6 +865,60 @@ test("Aris stays out of other people's conversations, and stops when told to be 
   assert.equal(replies.length, count + 2);
 });
 
+test("reopening a quiet channel does not revive old unprompted replies", async () => {
+  let time = 0;
+  const replies = [];
+  const reactions = [];
+  const old = Promise.withResolvers();
+  const elsewhere = Promise.withResolvers();
+  const send = chat({ ...scope, open: new Set(["help"]) }, async ({ question }) => {
+    if (question === "Can someone check settings?") return old.promise;
+    if (question === "How do I import bookmarks?") return elsewhere.promise;
+    return "New answer.";
+  }, undefined, () => time);
+  const say = (who, content, channelId = "help") => {
+    time += 5000;
+    return send(message({
+      channelId, content, author: { id: who }, channel: { sendTyping: async () => {} },
+      react: async emoji => reactions.push(emoji),
+      reply: async data => { replies.push([who, data.content]); return { id: "r" + replies.length }; },
+    }));
+  };
+  const late = say("a", "Can someone check settings?");
+  const other = say("d", "How do I import bookmarks?", "support");
+  await new Promise(setImmediate);
+  await say("b", "aris quiet");
+  await say("c", "aris how do I pin a tab?");
+  old.resolve("Old answer.");
+  elsewhere.resolve("Import answer.");
+  await Promise.all([late, other]);
+  assert.deepEqual(reactions, ["🤐"]);
+  assert.deepEqual(replies, [["c", "New answer."], ["d", "Import answer."]]);
+  await say("a", "Is there a setting for tabs?");
+  assert.deepEqual(replies.at(-1), ["a", "New answer."]);
+});
+
+test("quiet retires an unprompted picture already being drawn", async () => {
+  const started = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  const replies = [];
+  const send = chat({ ...scope, open: new Set(["help"]) }, async ({ question }) =>
+    question === "Can someone draw a picture?" ? { draw: "a picture" } : "New answer.", undefined, Date.now, {
+    draw: async () => { started.resolve(); return finished.promise; },
+  });
+  const say = (who, content) => send(message({
+    channelId: "help", content, author: { id: who }, channel: { sendTyping: async () => {} },
+    react: async () => {}, reply: async data => { replies.push(data.files ? "picture" : data.content); return { id: "r" + replies.length }; },
+  }));
+  const drawing = say("a", "Can someone draw a picture?");
+  await started.promise;
+  await say("b", "aris quiet");
+  await say("c", "aris how do I pin a tab?");
+  finished.resolve(Buffer.from("png"));
+  await drawing;
+  assert.deepEqual(replies, ["New answer."]);
+});
+
 test("everyone else gets two pictures an hour, separate from small talk", async () => {
   let time = 0;
   let answer = "Ha.";

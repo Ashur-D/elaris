@@ -159,16 +159,17 @@ export function chat(scope, ask, offer, now = Date.now, {
     if (inForum && !poster && !direct && !called) return;
     const time = now();
     const overheard = !direct && !called && !inForum;
-    // Being told to be quiet stops unpinged replies in that channel, even one on its way, until someone talks to Aris again.
-    const hush = () => overheard && now() - (hushed.get(message.channelId) ?? -Infinity) < 30 * minute;
+    // Each hush retires all older unpinged turns in this channel, even after someone talks to Aris again.
+    const hushState = hushed.get(message.channelId);
+    const hush = () => overheard && (hushed.get(message.channelId) !== hushState || now() < (hushState?.until ?? -Infinity));
     if (hush()) return;
     if (!overheard && !inForum) {
-      hushed.delete(message.channelId);
       if (quiet.test(text)) {
-        hushed.set(message.channelId, time);
+        hushed.set(message.channelId, { until: time + 30 * minute });
         await message.react("🤐");
         return;
       }
+      if (hushState) hushState.until = -Infinity;
     }
     const { others, engaged } = overheard ? facing(lines, user, id, time, size.attention, open) : {};
     const asker = lines.findLast(line => line.toId === user);
@@ -283,7 +284,7 @@ export function chat(scope, ask, offer, now = Date.now, {
           seen.delete(message.id);
           return excuse(message);
         }
-        if (turn.direct && !turn.replaced) await message.reply(`${sorry} Please try again shortly.`);
+        if (turn.direct && !turn.replaced && !hush()) await message.reply(`${sorry} Please try again shortly.`);
         return;
       }
       health.answered();
@@ -310,6 +311,7 @@ export function chat(scope, ask, offer, now = Date.now, {
           problem = error.message === "Already drawing" ? "I’m already making two pictures. Ask me again in a minute." :
             "Something went wrong while I was making that. Please try again shortly.";
         }
+        if (hush()) return;
         const sent = await message.reply(made ? { files: [{ attachment: made, name: "aris.png" }] } : { content: problem });
         const content = made ? `(You sent a picture you made: ${answer.draw})` : "(You couldn't make the picture they asked for.)";
         remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: pictures(sent), shownAt: now(), id: sent.id });
