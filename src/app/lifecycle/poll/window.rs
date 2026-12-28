@@ -69,6 +69,7 @@ pub(super) fn poll_interactions(state: &mut AppState, tx: &mut Tx) -> bool {
     {
         changed |= crate::platform::macos::customize::poll(state);
         changed |= crate::platform::macos::folder_style::poll(state);
+        changed |= crate::platform::macos::space_icons::poll(state);
         changed |= crate::platform::macos::site_controls::poll(state, tx);
     }
     crate::app::detach::poll(state, tx);

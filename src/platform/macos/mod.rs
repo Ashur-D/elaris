@@ -18,6 +18,8 @@ pub(crate) mod site_controls;
 #[cfg(elaris_ui = "macos")]
 pub(crate) mod site_prompt;
 #[cfg(elaris_ui = "macos")]
+pub(crate) mod space_icons;
+#[cfg(elaris_ui = "macos")]
 pub(crate) mod startup_overlay;
 pub(crate) mod titlebar;
 pub(crate) mod trackpad;

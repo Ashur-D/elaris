@@ -48,7 +48,14 @@ fn modal_actions_follow_the_panel_corners_and_stay_clear_of_content() {
             "space-creator",
             "space-cancel",
             "space-save",
-            "space-search-engine-field",
+            "space-profile-description",
+        ),
+        (
+            "spaces-new-shared",
+            "space-creator",
+            "space-cancel",
+            "space-save",
+            "space-profile-description",
         ),
         (
             "spaces-edit",
@@ -262,6 +269,8 @@ fn settings_screenshots() {
                 "containers-settings",
                 "spaces",
                 "spaces-new",
+                "spaces-new-shared",
+                "spaces-new-icons",
                 "spaces-edit",
                 "spaces-delete",
                 "spaces-swipe",
@@ -620,9 +629,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "private" | "transfers" | "commands" | "omnibox-links" | "commands-inline" | "folders"
         | "folders-nested" | "folders-unloaded" | "folders-panel" | "folders-search"
         | "folders-split" | "tab-name-card" | "folders-style" | "spaces" | "spaces-new"
-        | "spaces-edit" | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
-            "elaris://newtab"
-        }
+        | "spaces-new-shared" | "spaces-new-icons" | "spaces-edit" | "spaces-delete"
+        | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => "elaris://newtab",
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. Seeded
@@ -1161,8 +1169,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.place_split(first, 0);
             state.browser.place_split(second, 1);
         }
-        "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe"
-        | "spaces-pull" | "spaces-pull-part" => {
+        "spaces" | "spaces-new" | "spaces-new-shared" | "spaces-new-icons" | "spaces-edit"
+        | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
             let home = state.browser.spaces().first();
             let dir = tempfile::tempdir().unwrap();
             let registry = elaris_core::profiles::ProfileRegistry::open(
@@ -1197,7 +1205,14 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.focus_space(work);
             let tx = &mut elaris_ui::Tx::default();
             match key {
-                "spaces-new" => state.open_space_editor(None, tx),
+                "spaces-new" | "spaces-new-shared" | "spaces-new-icons" => {
+                    state.open_space_editor(None, tx);
+                    state.spaces_ui.editor.as_mut().unwrap().separate_profile =
+                        key != "spaces-new-shared";
+                    if key == "spaces-new-icons" {
+                        state.open_keyed_dropdown(AppState::SPACE_ICON_PICKER);
+                    }
+                }
                 "spaces-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-delete" => {
                     state.open_space_editor(Some(work), tx);

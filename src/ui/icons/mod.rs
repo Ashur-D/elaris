@@ -45,6 +45,7 @@ icon_module!(extension, EXTENSION, PIN, PIN_FILLED);
 icon_module!(grip, GRIP);
 icon_module!(grid, GRID);
 icon_module!(history, HISTORY);
+icon_module!(images, IMAGES);
 icon_module!(info, INFO);
 icon_module!(inspect, INSPECT);
 icon_module!(keyboard, KEYBOARD);
