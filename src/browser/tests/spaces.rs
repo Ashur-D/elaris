@@ -77,6 +77,21 @@ fn activating_a_tab_of_another_space_brings_its_space_forward() {
 }
 
 #[test]
+fn jumping_directly_to_another_spaces_tab_remembers_the_page_left_behind() {
+    let (mut browser, work) = two_spaces();
+    let home = browser.open_tab("home.example").unwrap();
+    browser.focus_space(work);
+    browser.open_tab("first.example").unwrap();
+    let last = browser.open_tab("last.example").unwrap();
+    browser.activate_tab(last);
+
+    browser.activate_tab(home);
+    assert_eq!(browser.active_space(), browser.spaces().first());
+    browser.focus_space(work);
+    assert_eq!(browser.active_tab().map(Tab::id), Some(last));
+}
+
+#[test]
 fn tab_cycling_stays_in_the_space() {
     let (mut browser, work) = two_spaces();
     browser.open_tab("https://home.example/").unwrap();
