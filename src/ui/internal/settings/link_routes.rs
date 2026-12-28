@@ -127,6 +127,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
     }
     section_content(
         "Links from other apps",
+        "",
         theme,
         add,
         settings_rows(theme, rows),

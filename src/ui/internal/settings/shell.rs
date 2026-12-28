@@ -18,7 +18,6 @@ use super::search;
 use super::{CATEGORIES, SCROLL, style};
 
 pub(super) const SEARCH_FIELD: &str = "settings-search-field";
-const NAV_SCROLL: &str = "settings-nav-scroll";
 
 pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     let query = cx.state.settings_search.text.trim();
@@ -40,22 +39,11 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
-            .px(space::S3)
-            .pt(space::S3)
+            .px(space::S2)
+            .py(space::S1)
             .gap(space::S3)
             .child(search_field(cx))
-            .child(
-                col()
-                    .key(NAV_SCROLL)
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .pb(space::S6)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(nav),
-            );
+            .child(nav);
         row()
             .key("settings")
             .w_full()
@@ -70,7 +58,12 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
-                    .fill(cx.theme.internal_page.alpha(1.0))
+                    .fill(
+                        cx.theme
+                            .internal_page
+                            .mix(cx.theme.settings_panel, 0.4)
+                            .alpha(1.0),
+                    )
                     .border(1.0, cx.theme.separator)
                     .radius(style::SECTION_RADIUS)
                     .continuous_corners()
@@ -142,17 +135,12 @@ fn page(cx: &PageContext, current: &Category, sections: Vec<El>) -> El {
         .key(current.nav.key)
         .w_full()
         .gap(style::SECTION_GAP)
-        .child(heading(cx, current.nav.title).description(current.summary))
-        .children(sections.into_iter().map(|section| {
-            if let Some((target, _)) = &cx.state.settings_highlight
-                && target.starts_with(super::SECTION_PREFIX)
-                && section.key_ref() == Some(target.as_str())
-            {
-                section.border(theme::FOCUS_WIDTH, cx.theme.focus)
-            } else {
-                section
-            }
-        }))
+        .child(
+            heading(cx, current.nav.title)
+                .description(current.summary)
+                .pb(if cx.compact { 0.0 } else { space::S2 }),
+        )
+        .children(sections)
 }
 
 pub(super) fn heading(cx: &PageContext, title: &str) -> El {
@@ -218,6 +206,6 @@ fn search_field(cx: &PageContext) -> El {
         !cx.state.settings_search.text.is_empty(),
         clear_search,
     )
-    .fill(theme.settings_panel.alpha(0.72))
+    .fill(theme.text.alpha(if theme.dark { 0.08 } else { 0.055 }))
     .border(1.0, theme.separator)
 }

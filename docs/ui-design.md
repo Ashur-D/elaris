@@ -260,11 +260,16 @@ Native pages share the components in `src/ui/components/widgets.rs`.
 
 Each category in `src/ui/internal/settings/` registers its navigation item, summary, entries
 and section builder in `CATEGORIES`. Search and the screenshot suite both read this registry.
-The page heading uses the category summary as its accessible description. On wide screens,
-“On this page” links come from the visible `settings-section-` groups below that heading.
-Selecting a link scrolls to the group without changing the route or clearing filters.
-Keyboard activation also moves focus to its first control. Search temporarily hides these
-links and the category selection. Clearing the query restores the current category.
+Use the category summary for both the heading’s accessible description and links to that
+page from related settings. `row::page_link` opens another category in the same tab, so
+Back returns to the original page. Give a section a short hint about what its controls
+affect, or pass an empty hint if a caption or the controls already explain it.
+
+On wide screens the selected primary category lists its visible `settings-section-` groups
+directly beneath it. A section link scrolls only as far as needed to reveal the group.
+Only search results highlight their destination. Keyboard activation also moves focus
+to its first control. Advanced, Experimental and About stay at the bottom of the sidebar.
+Search hides the outline and category selection until the query is cleared.
 
 Use `row::preference` for boolean settings. It derives the accessible name from the entry
 and reads the current value again on activation. Use `row::toggle` for switches that need

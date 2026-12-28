@@ -22,7 +22,7 @@ use super::{captioned_section, section};
 const ENGINE: Entry = Entry::new(
     "search-engine",
     "Default search engine",
-    "Used for searches from the address bar.",
+    "Elaris sends your search here when you type words instead of a web address.",
 )
 .keywords(&["google", "duckduckgo", "bing", "brave", "provider"]);
 const KEYWORDS: Entry = Entry::new(
@@ -63,7 +63,12 @@ fn address_bar(cx: &mut PageContext) -> El {
         .current(cx.state.settings.search_engine)
         .on_choose(AppState::set_search_engine)
         .build(cx.state, cx.theme, cx.overlays);
-    section("Address bar", cx.theme, [setting(cx, &ENGINE, select)])
+    section(
+        "Address bar",
+        "Where your searches go",
+        cx.theme,
+        [setting(cx, &ENGINE, select)],
+    )
 }
 
 fn keywords(cx: &PageContext) -> El {
@@ -200,7 +205,12 @@ fn custom_engines(cx: &mut PageContext) -> El {
         .map(|index| custom_engine(cx, index))
         .collect();
     rows.push(add_engine(cx));
-    section("Your search engines", cx.theme, rows)
+    section(
+        "Your search engines",
+        "Add a site you search often",
+        cx.theme,
+        rows,
+    )
 }
 
 /// One of the user's engines: its name and address, and a button that removes it.
