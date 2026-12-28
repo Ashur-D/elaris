@@ -276,6 +276,9 @@ struct ElarisLadybirdView {
     bool hovering_element{};
     uint64_t element_preview{};
     i64 element_overlay_node{};
+    i64 element_hovered_node{};
+    HashMap<i64, i64> element_containers{};
+    Optional<MonotonicTime> element_containers_read{};
     Optional<Web::HTML::CrossProcessId> element_document{};
     Vector<Web::UniqueNodeID> picked_nodes{};
     PendingPageDialog dialog{};

@@ -1,11 +1,137 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// An incomplete scan cannot establish ID uniqueness. Reject the whole pick at the limit.
-static Optional<HashTable<String>> unique_element_ids(JsonObject const& tree) {
+struct PickedStep {
+    JsonObject const* node;
+    JsonObject const* parent;
+    unsigned nth;
+};
+
+static bool is_element(JsonValue const& child) {
+    return child.is_object() && child.as_object().get_string("type"sv) == "element"sv &&
+           !child.as_object().has("pseudo-element"sv);
+}
+
+// Page rules cannot reach into a frame or shadow tree, so their nodes stand for the element that contains them.
+template <typename Callback> static void for_each_embedded_tree(JsonObject const& element, Callback callback) {
+    auto children = element.get_array("children"sv);
+    if (!children.has_value())
+        return;
+    for (auto const& child : children->values()) {
+        if (!child.is_object())
+            continue;
+        auto type = child.as_object().get_string("type"sv);
+        if (type == "document"sv || type == "shadow-root"sv)
+            callback(child.as_object());
+    }
+}
+
+template <typename Callback> static void for_each_descendant(JsonObject const& tree, Callback callback) {
+    Vector<JsonObject const*> pending;
+    pending.append(&tree);
+    while (!pending.is_empty()) {
+        auto children = pending.take_last()->get_array("children"sv);
+        if (!children.has_value())
+            continue;
+        for (auto const& child : children->values()) {
+            if (!child.is_object())
+                continue;
+            if (!callback(child))
+                return;
+            pending.append(&child.as_object());
+        }
+    }
+}
+
+static bool is_picked(JsonObject const& element, Web::UniqueNodeID target) {
+    if (element.get_i64("id"sv) == target.value())
+        return true;
+    bool found = false;
+    for_each_embedded_tree(element, [&](JsonObject const& tree) {
+        for_each_descendant(tree, [&](JsonValue const& child) {
+            found |= child.as_object().get_i64("id"sv) == target.value();
+            return !found;
+        });
+    });
+    return found;
+}
+
+static bool find_picked_path(JsonObject const& parent, Web::UniqueNodeID target, Vector<PickedStep>& path,
+                             unsigned depth) {
+    auto children = parent.get_array("children"sv);
+    if (!children.has_value() || depth >= 64)
+        return false;
+    HashMap<String, unsigned> positions;
+    for (auto const& child : children->values()) {
+        if (!is_element(child))
+            continue;
+        auto const& node = child.as_object();
+        auto nth = ++positions.ensure(node.get_string("name"sv).value_or({}));
+        if (is_picked(node, target) || find_picked_path(node, target, path, depth + 1)) {
+            path.append({&node, &parent, nth});
+            return true;
+        }
+    }
+    return false;
+}
+
+static Vector<StringView> element_classes(JsonObject const& element) {
+    auto attributes = element.get_object("attributes"sv);
+    auto classes = attributes.has_value() ? attributes->get_string("class"sv) : Optional<String const&>{};
+    if (!classes.has_value())
+        return {};
+    return classes->bytes_as_string_view().split_view_if(is_ascii_space);
+}
+
+// How many elements carry each combination of the step's classes, as a bit mask over them.
+struct ClassCounts {
+    HashMap<u32, u32> masks;
+
+    void add(Vector<StringView> const& wanted, Vector<StringView> const& classes) {
+        u32 mask = 0;
+        for (size_t bit = 0; bit < wanted.size(); ++bit)
+            mask |= classes.contains_slow(wanted[bit]) ? 1u << bit : 0;
+        ++masks.ensure(mask);
+    }
+    JsonArray json() const {
+        JsonArray counts;
+        for (auto const& [mask, count] : masks) {
+            JsonArray entry;
+            entry.must_append(mask);
+            entry.must_append(count);
+            counts.must_append(AK::move(entry));
+        }
+        return counts;
+    }
+};
+
+// An incomplete scan cannot establish that a name is unique. Reject the whole pick at the limit.
+static Optional<JsonArray> describe_picked_path(JsonObject const& tree, Vector<PickedStep> const& path) {
+    struct Description {
+        String tag;
+        Optional<String const&> id;
+        Vector<StringView> classes;
+        ClassCounts peers;
+        unsigned same_id{};
+    };
+    Vector<Description> steps;
+    for (auto const& picked : path) {
+        auto tag = picked.node->get_string("name"sv);
+        if (!tag.has_value() || tag->bytes().size() > 64)
+            return {};
+        Description step{*tag, {}, {}, {}};
+        if (auto attributes = picked.node->get_object("attributes"sv); attributes.has_value())
+            step.id = attributes->get_string("id"sv);
+        for (auto name : element_classes(*picked.node)) {
+            bool simple = name.length() <= 80 &&
+                          all_of(name, [](char c) { return is_ascii_alphanumeric(c) || c == '-' || c == '_'; });
+            if (simple && !step.classes.contains_slow(name) && step.classes.size() < 8)
+                step.classes.append(name);
+        }
+        steps.append(AK::move(step));
+    }
+
     size_t visited = 0;
     size_t elements = 0;
-    HashTable<String> ids;
-    HashTable<String> duplicates;
     Vector<JsonObject const*> pending;
     pending.append(&tree);
     while (!pending.is_empty()) {
@@ -15,60 +141,47 @@ static Optional<HashTable<String>> unique_element_ids(JsonObject const& tree) {
         for (auto const& child : children->values()) {
             if (++visited > 500'000)
                 return {};
-            if (!child.is_object() || child.as_object().get_string("type"sv).value_or({}) != "element"sv)
+            if (!is_element(child))
                 continue;
             if (++elements > 100'000)
                 return {};
             auto const& node = child.as_object();
             pending.append(&node);
-            if (auto attributes = node.get_object("attributes"sv); attributes.has_value()) {
-                auto id = attributes->get_string("id"sv);
-                if (id.has_value() && id->bytes().size() <= 80 && ids.set(*id) != AK::HashSetResult::InsertedNewEntry)
-                    duplicates.set(*id);
+            auto tag = node.get_string("name"sv);
+            auto classes = element_classes(node);
+            auto attributes = node.get_object("attributes"sv);
+            auto id = attributes.has_value() ? attributes->get_string("id"sv) : Optional<String const&>{};
+            for (auto& step : steps) {
+                if (tag == step.tag)
+                    step.peers.add(step.classes, classes);
+                if (id.has_value() && step.id.has_value() && *id == *step.id)
+                    ++step.same_id;
             }
         }
     }
-    for (auto const& id : duplicates)
-        ids.remove(id);
-    return ids;
-}
 
-static bool picked_element_path(JsonObject const& parent, Web::UniqueNodeID target, JsonArray& path,
-                                Vector<Web::UniqueNodeID>& nodes, HashTable<String> const& unique_ids, unsigned depth) {
-    auto children = parent.get_array("children"sv);
-    if (!children.has_value() || depth >= 64)
-        return false;
-    unsigned index = 0;
-    for (auto const& child : children->values()) {
-        if (!child.is_object())
-            continue;
-        auto const& node = child.as_object();
-        if (node.has("pseudo-element"sv) || node.get_string("type"sv).value_or({}) != "element"sv)
-            continue;
-        ++index;
-        bool picked = node.get_i64("id"sv) == target.value();
-        if (!picked && !picked_element_path(node, target, path, nodes, unique_ids, depth + 1))
-            continue;
-        JsonObject step;
-        auto tag = node.get_string("name"sv);
-        if (!tag.has_value() || tag->bytes().size() > 64)
-            return false;
-        step.set("tag"sv, *tag);
-        step.set("index"sv, index);
-        if (auto attributes = node.get_object("attributes"sv); attributes.has_value()) {
-            if (auto id = attributes->get_string("id"sv); id.has_value() && unique_ids.contains(*id))
-                step.set("id"sv, *id);
-            if (auto classes = attributes->get_string("class"sv); classes.has_value() && classes->bytes().size() <= 160)
-                step.set("classes"sv, *classes);
+    JsonArray result;
+    for (size_t i = 0; i < path.size(); ++i) {
+        auto const& step = steps[i];
+        ClassCounts siblings;
+        for (auto const& child : path[i].parent->get_array("children"sv)->values()) {
+            if (is_element(child) && child.as_object().get_string("name"sv) == step.tag)
+                siblings.add(step.classes, element_classes(child.as_object()));
         }
-        auto node_id = node.get_i64("id"sv);
-        if (!node_id.has_value())
-            return false;
-        nodes.append(Web::UniqueNodeID(*node_id));
-        path.must_append(AK::move(step));
-        return true;
+        JsonObject json;
+        json.set("tag"sv, step.tag);
+        json.set("nth"sv, path[i].nth);
+        if (step.id.has_value() && step.id->bytes().size() <= 80 && step.same_id == 1)
+            json.set("id"sv, *step.id);
+        JsonArray classes;
+        for (auto name : step.classes)
+            classes.must_append(name);
+        json.set("classes"sv, AK::move(classes));
+        json.set("peers"sv, step.peers.json());
+        json.set("siblings"sv, siblings.json());
+        result.must_append(AK::move(json));
     }
-    return false;
+    return result;
 }
 
 static void request_element_overlay(ElarisWebView& view, Web::UniqueNodeID id) {
@@ -88,6 +201,49 @@ static void preview_node(ElarisLadybirdView& handle, Web::UniqueNodeID id) {
     request_element_overlay(*handle.view, id);
 }
 
+static void preview_hovered_node(ElarisLadybirdView& handle, i64 id) {
+    handle.element_hovered_node = id;
+    preview_node(handle, Web::UniqueNodeID(handle.element_containers.get(id).value_or(id)));
+}
+
+// Finds which nodes sit in frames and shadow trees, so hovering outlines the element a pick would select.
+static void read_element_containers(ElarisLadybirdView& handle) {
+    auto& view = *handle.view;
+    auto now = MonotonicTime::now();
+    if (view.on_received_dom_tree || (handle.element_containers_read.has_value() &&
+                                      now - *handle.element_containers_read < AK::Duration::from_seconds(1)))
+        return;
+    handle.element_containers_read = now;
+    view.on_received_dom_tree = [&handle](JsonObject tree) {
+        handle.view->on_received_dom_tree = nullptr;
+        if (!element_document_current(handle))
+            return;
+        HashMap<i64, i64> containers;
+        Vector<JsonObject const*> pending;
+        pending.append(&tree);
+        while (!pending.is_empty()) {
+            auto const& parent = *pending.take_last();
+            auto id = parent.get_i64("id"sv).value_or(0);
+            if (&parent != &tree)
+                for_each_embedded_tree(parent, [&](JsonObject const& embedded) {
+                    for_each_descendant(embedded, [&](JsonValue const& child) {
+                        if (auto node = child.as_object().get_i64("id"sv); node.has_value())
+                            containers.set(*node, id);
+                        return true;
+                    });
+                });
+            if (auto children = parent.get_array("children"sv); children.has_value())
+                for (auto const& child : children->values())
+                    if (is_element(child))
+                        pending.append(&child.as_object());
+        }
+        handle.element_containers = AK::move(containers);
+        if (handle.element_hovered_node && handle.element_containers.contains(handle.element_hovered_node))
+            preview_hovered_node(handle, handle.element_hovered_node);
+    };
+    view.inspect_dom_tree();
+}
+
 static void element_geometry(ElarisLadybirdView& handle, WebView::DOMNodeProperties result) {
     if (!element_document_current(handle) || !handle.element_overlay_node ||
         result.type != WebView::DOMNodeProperties::Type::Layout)
@@ -104,6 +260,8 @@ static void element_geometry(ElarisLadybirdView& handle, WebView::DOMNodePropert
     } else if (layout->get_bool("top"sv).value_or(false)) {
         for (auto key : {"x"sv, "y"sv, "width"sv, "height"sv})
             rect.set(key, layout->get_double_with_precision_loss(key).value_or(0));
+    } else if (handle.hovering_element && !handle.element_containers.contains(handle.element_hovered_node)) {
+        read_element_containers(handle);
     }
     auto json = rect.serialized().to_byte_string();
     emit(&handle, ELARIS_LADYBIRD_ELEMENT_OVERLAY, {json.characters(), json.length()}, 0, handle.element_preview);
@@ -120,9 +278,14 @@ static void end_element_preview(ElarisLadybirdView* handle) {
                 view.clear_highlighted_dom_node();
             view.clear_inspected_dom_node();
         }
+        if (handle->hovering_element)
+            view.on_received_dom_tree = nullptr;
     }
     handle->element_preview = 0;
     handle->element_overlay_node = 0;
+    handle->element_hovered_node = 0;
+    handle->element_containers.clear();
+    handle->element_containers_read.clear();
     handle->hovering_element = false;
     handle->element_document.clear();
     handle->picked_nodes.clear();
@@ -131,7 +294,7 @@ static void end_element_preview(ElarisLadybirdView* handle) {
 static bool cancel_element_pick(ElarisLadybirdView*);
 
 extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, uint64_t request_id, int32_t depth,
-                                                  int32_t x, int32_t y) {
+                                                   int32_t x, int32_t y) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("element preview requires the initialization thread");
     auto& view = *handle->view;
@@ -140,9 +303,9 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
         end_element_preview(handle);
         return succeed();
     }
-    if (!request_id || view.is_private() == WebView::IsPrivate::Yes || !view.has_traversable() ||
-        !view.traversable().display_page() || view.has_devtools_client() || handle->inspector ||
-        handle->element_pick_wait || (!handle->element_preview && view.on_received_dom_node_properties))
+    if (!request_id || !view.has_traversable() || !view.traversable().display_page() || view.has_devtools_client() ||
+        handle->inspector || handle->element_pick_wait ||
+        (!handle->element_preview && view.on_received_dom_node_properties))
         return succeed();
     if (depth >= 0) {
         if (!element_document_current(*handle) || static_cast<size_t>(depth) >= handle->picked_nodes.size())
@@ -156,8 +319,9 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
         using Pick = DevTools::DevToolsDelegate::NodePickerEvent;
         view.start_node_picker([handle](Pick event) {
             if (event.type == Pick::Type::Hovered && event.node_id.has_value() && element_document_current(*handle))
-                preview_node(*handle, *event.node_id);
+                preview_hovered_node(*handle, event.node_id->value());
         });
+        read_element_containers(*handle);
     }
     if (!handle->element_preview) {
         view.on_received_dom_node_properties = [handle](WebView::DOMNodeProperties result) {
@@ -180,6 +344,9 @@ static bool cancel_element_pick(ElarisLadybirdView* handle) {
     if (handle->view->has_traversable() && handle->view->traversable().display_page())
         handle->view->stop_node_picker();
     handle->view->on_received_dom_tree = nullptr;
+    // A review keeps its outline while the pick is checked again.
+    if (!handle->element_preview)
+        handle->view->on_received_dom_node_properties = nullptr;
     return true;
 }
 
@@ -190,9 +357,8 @@ static void finish_element_pick(ElarisLadybirdView* handle, uint64_t request_id,
 
 static bool begin_element_pick(ElarisLadybirdView* handle, uint64_t request_id) {
     auto& view = *handle->view;
-    if (view.is_private() == WebView::IsPrivate::Yes || !view.has_traversable() || !view.traversable().display_page() ||
-        view.has_devtools_client() || handle->inspector || handle->element_pick_wait || view.is_node_picker_active() ||
-        view.on_received_dom_tree)
+    if (!view.has_traversable() || !view.traversable().display_page() || view.has_devtools_client() ||
+        handle->inspector || handle->element_pick_wait || view.is_node_picker_active() || view.on_received_dom_tree)
         return false;
     auto scheme = view.traversable().active_document().creation_url().scheme();
     if (scheme != "https"sv && scheme != "http"sv)
@@ -206,22 +372,63 @@ static bool begin_element_pick(ElarisLadybirdView* handle, uint64_t request_id) 
     return true;
 }
 
+// Reports the pick with whichever of `roots`, the body and the document element, keep the page from scrolling.
+static void finish_with_scroll_locks(ElarisLadybirdView* handle, uint64_t request_id, JsonArray path,
+                                     Vector<Web::UniqueNodeID> roots) {
+    static constexpr Array names{"body"sv, "html"sv};
+    auto& view = *handle->view;
+    auto style = [](ElarisWebView& target, Web::UniqueNodeID id) {
+        target.inspect_dom_node(id, WebView::DOMNodeProperties::Type::ComputedStyle, {}, {});
+    };
+    view.on_received_dom_node_properties = [handle, request_id, style, path = AK::move(path), roots, index = 0uz,
+                                            locked = JsonObject{}](WebView::DOMNodeProperties result) mutable {
+        if (result.type != WebView::DOMNodeProperties::Type::ComputedStyle)
+            return;
+        if (result.properties.is_object()) {
+            auto const& properties = result.properties.as_object();
+            auto overflow = properties.get_string("overflow-y"sv);
+            bool fixed = properties.get_string("position"sv) == "fixed"sv;
+            if (fixed || overflow == "hidden"sv || overflow == "clip"sv)
+                locked.set(names[index], fixed);
+        }
+        if (++index < roots.size()) {
+            style(*handle->view, roots[index]);
+            return;
+        }
+        handle->view->clear_inspected_dom_node();
+        JsonObject pick;
+        pick.set("path"sv, AK::move(path));
+        pick.set("locked"sv, AK::move(locked));
+        auto json = pick.serialized().to_byte_string();
+        finish_element_pick(handle, request_id, {json.characters(), json.length()});
+    };
+    style(view, roots[0]);
+}
+
 static void read_element_path(ElarisLadybirdView* handle, uint64_t request_id, Web::UniqueNodeID target) {
     handle->view->on_received_dom_tree = [handle, request_id, target](JsonObject tree) {
-        JsonArray path;
+        Vector<PickedStep> picked;
+        if (!element_document_current(*handle) || !find_picked_path(tree, target, picked, 0) || picked.size() < 3) {
+            finish_element_pick(handle, request_id);
+            return;
+        }
+        auto path = describe_picked_path(tree, picked);
         Vector<Web::UniqueNodeID> nodes;
-        if (!element_document_current(*handle)) {
+        for (auto const& step : picked)
+            nodes.append(Web::UniqueNodeID(step.node->get_i64("id"sv).value_or(0)));
+        if (!path.has_value() || nodes.contains_slow(Web::UniqueNodeID(0))) {
             finish_element_pick(handle, request_id);
             return;
         }
-        auto ids = unique_element_ids(tree);
-        if (!ids.has_value() || !picked_element_path(tree, target, path, nodes, *ids, 0)) {
-            finish_element_pick(handle, request_id);
-            return;
-        }
-        if (handle->picked_nodes.is_empty())
+        if (handle->picked_nodes.is_empty()) {
+            auto roots = Vector<Web::UniqueNodeID>{nodes[nodes.size() - 2], nodes.last()};
             handle->picked_nodes = AK::move(nodes);
-        auto json = path.serialized().to_byte_string();
+            finish_with_scroll_locks(handle, request_id, path.release_value(), AK::move(roots));
+            return;
+        }
+        JsonObject recheck;
+        recheck.set("path"sv, path.release_value());
+        auto json = recheck.serialized().to_byte_string();
         finish_element_pick(handle, request_id, {json.characters(), json.length()});
     };
     handle->view->inspect_dom_tree();

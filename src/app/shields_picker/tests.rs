@@ -7,7 +7,20 @@ use elaris_ui::{Env, Runtime};
 
 const PAGE: &str = "https://news.example:8443/story";
 const PATH: &str =
-    r#"[{"index":1,"tag":"IMG","id":"ad"},{"index":2,"tag":"BODY"},{"index":1,"tag":"HTML"}]"#;
+    r#"{"path":[{"nth":1,"tag":"IMG","id":"ad"},{"nth":1,"tag":"BODY"},{"nth":1,"tag":"HTML"}]}"#;
+
+fn proposal(rules: &[&str]) -> Proposal {
+    Proposal {
+        choices: rules
+            .iter()
+            .map(|rule| Choice {
+                rule: (*rule).into(),
+                similar: None,
+            })
+            .collect(),
+        unlock: Vec::new(),
+    }
+}
 
 fn page() -> (AppState, FakeEngine, TabId) {
     let mut state = AppState::new(Some(PAGE));
@@ -149,10 +162,10 @@ fn check_review(keep: &str) {
         state.pick_shields_element(id, [20., 30.]);
         let request = state.shields_picker.as_ref().unwrap().request.unwrap();
         let mut polled = Polled::default();
-        let path = r#"[{"tag":"IMG","index":2},{"tag":"DIV","id":"promotion","index":1},{"tag":"BODY","index":2},{"tag":"HTML","index":1}]"#;
+        let path = r#"{"path":[{"tag":"IMG","nth":2,"siblings":[[0,3]]},{"tag":"DIV","id":"promotion","nth":1},{"tag":"BODY","nth":1},{"tag":"HTML","nth":1}]}"#;
         polled.picked_elements.push((id, request, path.into()));
         assert!(state.poll_shields_picker(&polled, tx));
-        assert!(state.custom_content_blocker_filters.text.ends_with("news.example###promotion > img:nth-child(2)"));
+        assert!(state.custom_content_blocker_filters.text.ends_with("news.example###promotion > img:nth-of-type(2)"));
         state.select_element(1);
         assert_eq!(state.browser.active_tab().unwrap().id(), id);
     });
@@ -171,7 +184,7 @@ fn check_review(keep: &str) {
                     if let Command::View(tab, ViewCommand::RecheckElement { request_id, depth }) = command {
                         assert_eq!((tab, depth), (id, 1));
                         let mut polled = Polled::default();
-                        let path = r#"[{"tag":"DIV","id":"promotion","index":1},{"tag":"BODY","index":2},{"tag":"HTML","index":1}]"#;
+                        let path = r#"{"path":[{"tag":"DIV","id":"promotion","nth":1},{"tag":"BODY","nth":1},{"tag":"HTML","nth":1}]}"#;
                         polled.picked_elements.push((id, request_id, path.into()));
                         state.poll_shields_picker(&polled, tx);
                     }
@@ -253,7 +266,7 @@ fn rejected_write_does_not_publish_the_rule_or_offer_undo() {
     ));
     let mut tx = elaris_ui::Tx::default();
     state.start_shields_picker(&mut tx);
-    state.review_elements(vec!["news.example###ad".into()], false);
+    state.review_elements(proposal(&["news.example###ad"]), false);
     let edited = "[content_blocking]\ncustom_filters = 'news.example###ad'\n";
     std::fs::write(&config, edited).unwrap();
     state.commit_custom_content_blocker_rules(
@@ -319,7 +332,7 @@ fn review_keys_change_depth_and_escape_discards_confirmation() {
     assert!(ui.state.picking_element(id));
     ui.update(|state, _| {
         state.review_elements(
-            vec!["news.example###ad".into(), "news.example###banner".into()],
+            proposal(&["news.example###ad", "news.example###banner"]),
             false,
         );
     });
@@ -359,7 +372,7 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
     let save = |ui: &mut Runtime<AppState>| {
         ui.update(|state, tx| {
             state.start_shields_picker(tx);
-            state.review_elements(vec!["news.example###ad".into()], false);
+            state.review_elements(proposal(&["news.example###ad"]), false);
             let filters = state.custom_content_blocker_filters.text.clone();
             state.commit_custom_content_blocker_rules(filters, tx);
         });
@@ -380,6 +393,7 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
     };
     save(&mut ui);
     ui.key(undo());
+    ui.frame(0.1);
     ui.update(|state, tx| {
         state.storage.as_ref().unwrap().flush_on_close().unwrap();
         state.poll_content_blocker_results(&Polled::default(), tx);
@@ -394,10 +408,60 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
     save(&mut ui);
     ui.key(Key::Text("a".into()).into());
     ui.key(undo());
+    ui.frame(0.1);
     assert!(ui.state.filter_undo.is_none());
     assert!(ui.state.filter_save.is_none());
     assert_eq!(
         ui.state.settings.content_blocking.custom_filters,
         "news.example###ad"
     );
+}
+
+#[test]
+fn a_cookie_wall_can_hide_its_like_and_unlock_scrolling_and_restore_removes_both() {
+    let (mut state, fake, id) = page();
+    state.settings.content_blocking.custom_filters = "! keep".into();
+    let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+    ui.frame(0.);
+    ui.update(|state, tx| {
+        state.start_shields_picker(tx);
+        state.pick_shields_element(id, [20., 30.]);
+        let request = state.shields_picker.as_ref().unwrap().request.unwrap();
+        let mut polled = Polled::default();
+        let path = r#"{"path":[
+            {"tag":"DIV","nth":2,"id":"wall","classes":["consent"],"peers":[[1,3]],"siblings":[[1,3]]},
+            {"tag":"BODY","nth":1},{"tag":"HTML","nth":1}],"locked":{"body":false}}"#;
+        polled.picked_elements.push((id, request, path.into()));
+        assert!(state.poll_shields_picker(&polled, tx));
+    });
+    let click = |ui: &mut Runtime<AppState>, key: &str| {
+        ui.frame(0.1);
+        ui.frame(0.1);
+        let (x, y) = ui.find(key).unwrap();
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        ui.frame(0.1);
+    };
+    let draft = |ui: &Runtime<AppState>| ui.state.custom_content_blocker_filters.text.clone();
+    assert_eq!(draft(&ui), "! keep\nnews.example###wall");
+    click(&mut ui, "shields-picker-similar");
+    assert_eq!(draft(&ui), "! keep\nnews.example##div.consent");
+    click(&mut ui, "shields-picker-unlock");
+    let unlock = "news.example##body:style(overflow: visible !important)";
+    let hidden = format!("! keep\nnews.example##div.consent\n{unlock}");
+    assert_eq!(draft(&ui), hidden);
+    drop(fake);
+
+    ui.update(|state, tx| {
+        state.cancel_shields_picker();
+        // The same rule written elsewhere is not part of the pick.
+        state.settings.content_blocking.custom_filters = format!("{unlock}\n{hidden}\n! end");
+        state.apply_shields(crate::shields::Action::Restore, tx);
+        assert_eq!(state.element_review().unwrap().choices.len(), 1);
+        assert_eq!(
+            state.custom_content_blocker_filters.text,
+            format!("{unlock}\n! keep\n! end")
+        );
+    });
 }

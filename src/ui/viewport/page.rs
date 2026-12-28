@@ -195,7 +195,7 @@ pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) 
 
 fn element_picker(state: &AppState, theme: &Theme) -> El {
     use elaris_ui::{col, row, text, tok::type_};
-    use elaris_ui_kit::{Button, ButtonVariant};
+    use elaris_ui_kit::{Button, ButtonVariant, Checkbox};
     let above = state.picker_above();
     let panel = col()
         .pin(
@@ -222,7 +222,7 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
     };
     let index = review.index;
     let count = review.choices.len();
-    let rule = &review.choices[index];
+    let rule = review.rule();
     let (host, selector) = rule.split_once("##").unwrap_or_default();
     let restoring = review.restoring;
     let title = if restoring {
@@ -253,8 +253,8 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
             .color(theme.text_muted)
             .single_line()
             .truncate_middle()
-            .label(rule.clone())
-            .help(rule.clone()),
+            .label(rule)
+            .help(rule),
         );
     if count > 1 {
         let step = |label: &'static str, to: usize| {
@@ -281,6 +281,36 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
                         .font(type_::LABEL)
                         .color(theme.text_muted)
                 })),
+        );
+    }
+    let toggle = |label: String, on: bool, toggle: fn(&mut AppState)| {
+        Checkbox::new(on)
+            .label(label)
+            .disabled(pending)
+            .on_toggle_tx(move |state: &mut AppState, tx| {
+                toggle(state);
+                tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
+            })
+            .build(&kit)
+    };
+    if let Some((_, matches)) = &review.choices[index].similar {
+        panel = panel.child(
+            toggle(
+                format!("Hide all {matches} similar elements"),
+                review.similar,
+                AppState::toggle_similar_elements,
+            )
+            .key("shields-picker-similar"),
+        );
+    }
+    if review.can_unlock() {
+        panel = panel.child(
+            toggle(
+                "Let the page scroll again".into(),
+                review.unlock,
+                AppState::toggle_scroll_unlock,
+            )
+            .key("shields-picker-unlock"),
         );
     }
     if let Some(error) = &state.content_blocking_error {

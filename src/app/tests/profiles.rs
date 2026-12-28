@@ -2305,8 +2305,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         })
         .unwrap();
     let mut polled = crate::browser::Polled::default();
-    let path =
-        r#"[{"index":1,"tag":"IMG","id":"ad"},{"index":1,"tag":"BODY"},{"index":1,"tag":"HTML"}]"#;
+    let path = r#"{"path":[{"nth":1,"tag":"IMG","id":"ad"},{"nth":1,"tag":"BODY"},{"nth":1,"tag":"HTML"}]}"#;
     polled.picked_elements.push((tab, request, path.into()));
     assert!(state.poll_shields_picker(&polled, &mut tx));
 

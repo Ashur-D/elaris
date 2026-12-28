@@ -14,6 +14,8 @@ use super::AppState;
 use crate::browser::Polled;
 use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
+pub(crate) use selector::Choice;
+use selector::Proposal;
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
@@ -38,10 +40,67 @@ pub(super) struct Picker {
 }
 
 pub(crate) struct Review {
-    pub choices: Vec<String>,
+    pub choices: Vec<Choice>,
     pub index: usize,
     pub restoring: bool,
+    /// Whether to hide every element like the selected one.
+    pub similar: bool,
+    /// Whether to let the page scroll again.
+    pub unlock: bool,
+    /// Rules that let the page scroll. Empty if it already does.
+    unlock_rules: Vec<String>,
     pub(super) original: String,
+}
+
+impl Review {
+    pub(crate) fn rule(&self) -> &str {
+        let choice = &self.choices[self.index];
+        match &choice.similar {
+            Some((rule, _)) if self.similar => rule,
+            _ => &choice.rule,
+        }
+    }
+
+    pub(crate) fn can_unlock(&self) -> bool {
+        !self.unlock_rules.is_empty()
+    }
+
+    /// The rules a confirmation adds.
+    pub(super) fn added(&self) -> Vec<String> {
+        if self.restoring {
+            return Vec::new();
+        }
+        let unlock = self.unlock_rules.iter().filter(|_| self.unlock);
+        std::iter::once(self.rule().to_owned())
+            .chain(unlock.cloned())
+            .collect()
+    }
+
+    fn draft(&self) -> String {
+        let mut draft = self.original.clone();
+        if self.restoring {
+            let rule = self.rule();
+            let host = rule.split_once("##").map_or("", |(host, _)| host);
+            let mut removed = false;
+            return draft
+                .split_inclusive('\n')
+                .filter(|line| {
+                    let line = line.trim();
+                    removed = line == rule || removed && selector::unlocks(host, line);
+                    !removed
+                })
+                .collect();
+        }
+        for rule in self.added() {
+            if !draft.lines().any(|line| line.trim() == rule) {
+                if !draft.is_empty() && !draft.ends_with('\n') {
+                    draft.push('\n');
+                }
+                draft.push_str(&rule);
+            }
+        }
+        draft
+    }
 }
 
 fn host(tab: &Tab) -> Option<String> {
@@ -324,7 +383,10 @@ impl AppState {
             host,
         )
         .rev()
-        .map(str::to_owned)
+        .map(|rule| Choice {
+            rule: rule.to_owned(),
+            similar: None,
+        })
         .collect();
         if !choices.is_empty() {
             self.start_shields_picker(tx);
@@ -333,11 +395,12 @@ impl AppState {
             {
                 self.preview_element(picker.tab, None);
             }
-            self.review_elements(choices, true);
+            let unlock = Vec::new();
+            self.review_elements(Proposal { choices, unlock }, true);
         }
     }
 
-    fn review_elements(&mut self, choices: Vec<String>, restoring: bool) {
+    fn review_elements(&mut self, proposal: Proposal, restoring: bool) {
         let original = self
             .site_preferences()
             .0
@@ -348,9 +411,12 @@ impl AppState {
             return;
         };
         picker.review = Some(Review {
-            choices,
+            choices: proposal.choices,
             index: 0,
             restoring,
+            similar: false,
+            unlock: false,
+            unlock_rules: proposal.unlock,
             original,
         });
         self.select_element(0);
@@ -366,17 +432,12 @@ impl AppState {
         let Some(review) = &mut picker.review else {
             return;
         };
-        let Some(rule) = review.choices.get(index) else {
+        if index >= review.choices.len() {
             return;
-        };
+        }
         review.index = index;
-        let mut draft = review.original.clone();
-        if review.restoring {
-            draft = draft
-                .split_inclusive('\n')
-                .filter(|line| line.trim() != rule)
-                .collect();
-        } else {
+        review.similar = false;
+        if !review.restoring {
             picker.bounds = None;
             picker.preview = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
             self.browser.send(
@@ -387,13 +448,36 @@ impl AppState {
                     depth: Some(index as u8),
                 },
             );
-            if !draft.lines().any(|line| line.trim() == rule) {
-                if !draft.is_empty() && !draft.ends_with('\n') {
-                    draft.push('\n');
-                }
-                draft.push_str(rule);
-            }
         }
+        self.draft_element_rules();
+    }
+
+    pub(crate) fn toggle_similar_elements(&mut self) {
+        self.change_review(|review| review.similar = !review.similar);
+    }
+
+    pub(crate) fn toggle_scroll_unlock(&mut self) {
+        self.change_review(|review| review.unlock = !review.unlock);
+    }
+
+    fn change_review(&mut self, change: impl FnOnce(&mut Review)) {
+        if self.element_pending() {
+            return;
+        }
+        let review = self
+            .shields_picker
+            .as_mut()
+            .and_then(|picker| picker.review.as_mut());
+        if let Some(review) = review {
+            change(review);
+            self.draft_element_rules();
+        }
+    }
+
+    fn draft_element_rules(&mut self) {
+        let Some(draft) = self.element_review().map(Review::draft) else {
+            return;
+        };
         self.custom_filter_validation.cancel();
         self.content_blocking_dialog = Some(super::ContentBlockingDialog::CustomRules);
         self.content_blocking_error = None;
@@ -485,10 +569,16 @@ impl AppState {
             self.toasts.show(tx, "Shields is off for this site");
             return true;
         }
-        let choices = selector::choices(&host, path);
+        let proposal = selector::propose(&host, path);
         if let Some(review) = &picker.review {
-            if choices.as_ref().and_then(|rules| rules.first()) == review.choices.get(review.index)
-            {
+            let same = proposal
+                .as_ref()
+                .and_then(|proposal| proposal.choices.first())
+                .is_some_and(|choice| match &choice.similar {
+                    Some((rule, _)) if review.similar => rule == review.rule(),
+                    _ => !review.similar && choice.rule == review.rule(),
+                });
+            if same {
                 let filters = self.custom_content_blocker_filters.text.clone();
                 self.commit_custom_content_blocker_rules(filters, tx);
             } else {
@@ -498,7 +588,7 @@ impl AppState {
             }
             return true;
         }
-        let Some(choices) = choices else {
+        let Some(proposal) = proposal else {
             let picker_tab = picker.tab;
             self.shields_picker.as_mut().unwrap().request = None;
             self.preview_element(picker_tab, None);
@@ -509,7 +599,7 @@ impl AppState {
             return true;
         };
         self.shields_picker.as_mut().unwrap().request = None;
-        self.review_elements(choices, false);
+        self.review_elements(proposal, false);
         true
     }
 }

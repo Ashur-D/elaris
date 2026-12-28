@@ -132,14 +132,14 @@ impl AppState {
                 Some("Custom filters cannot contain a NUL character.".to_owned());
             return;
         }
-        let selection = self
-            .element_review()
-            .map(|review| (review.choices[review.index].clone(), review.restoring));
+        let added = self.element_review().map(|review| review.added());
         self.custom_filter_validation
             .request(filters, move |filters| {
-                let result = if let Some((rule, restoring)) = selection {
+                let result = if let Some(added) = added {
                     elaris_core::shields::prepare_rules(&filters).and_then(|prepared| {
-                        if restoring || prepared.rules.lines().any(|line| line == rule) {
+                        let applies =
+                            |rule: &String| prepared.rules.lines().any(|line| line == rule);
+                        if added.iter().all(applies) {
                             Ok(())
                         } else {
                             Err("The selected element filter could not be applied.".into())
