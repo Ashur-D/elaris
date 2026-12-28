@@ -60,15 +60,16 @@ impl Extractor {
             if !matches!(block.kind, Kind::Paragraph | Kind::Quote | Kind::Item(_)) {
                 continue;
             }
-            let length = block.text.chars().count();
+            let length = prose_len(&block.text);
             let links: usize = block
                 .links
                 .iter()
-                .map(|link| block.text[link.range.clone()].chars().count())
+                .map(|link| prose_len(&block.text[link.range.clone()]))
                 .sum();
             linked += links;
-            if length - links >= 40 {
-                prose += length - links;
+            let unlinked = length.saturating_sub(links);
+            if unlinked >= 40 {
+                prose += unlinked;
             }
         }
         if prose >= 120
@@ -117,9 +118,6 @@ impl Extractor {
             }
             block.text.push(ch);
         }
-        if block.text.len() > 64 * 1024 || self.blocks.len() >= 2000 {
-            return None;
-        }
         if start < block.text.len() {
             block.kind = kind;
             if let Some(url) = link {
@@ -133,7 +131,11 @@ impl Extractor {
                 });
             }
         }
-        Some(())
+        self.within_limits()
+    }
+
+    fn within_limits(&self) -> Option<()> {
+        (self.current.text.len() <= 64 * 1024 && self.blocks.len() < 2000).then_some(())
     }
 
     fn walk(&mut self, nodes: &[Node], link: Option<&str>, kind: Kind) -> Option<()> {
@@ -143,7 +145,10 @@ impl Extractor {
                 "" => self.push(&node.text, kind, link)?,
                 "br" => {
                     self.space = false;
-                    self.current.text.push('\n');
+                    if !self.current.text.is_empty() {
+                        self.current.text.push('\n');
+                        self.within_limits()?;
+                    }
                 }
                 "img" => {
                     let alt = node.text.trim();
@@ -215,6 +220,15 @@ impl Extractor {
             .ok()?;
         web_address(url.as_str()).map(|url| url.to_string())
     }
+}
+
+/// The characters a reader would see, with each run of whitespace counting as one.
+fn prose_len(text: &str) -> usize {
+    let words = text.split_whitespace();
+    words
+        .map(|word| word.chars().count() + 1)
+        .sum::<usize>()
+        .saturating_sub(1)
 }
 
 #[cfg(test)]
@@ -309,5 +323,19 @@ mod tests {
             let snapshot = json!({"base":"https://example.org/", "nodes":[node]});
             assert!(extract(&snapshot.to_string()).is_none());
         }
+    }
+
+    #[test]
+    fn line_breaks_are_not_prose_and_count_toward_the_limits() {
+        let page = |before: &str, breaks: usize| {
+            let mut children = vec![json!({"text":before})];
+            children.extend((0..breaks).map(|_| json!({"tag":"br"})));
+            json!({"base":"https://example.org/", "nodes":[{"tag":"p","children":children}]})
+                .to_string()
+        };
+        assert!(extract(&page("", 120)).is_none());
+        assert!(extract(&page("Sign in", 120)).is_none());
+        assert!(extract(&page(PROSE, 120)).is_some());
+        assert!(extract(&page(PROSE, 64 * 1024)).is_none());
     }
 }
