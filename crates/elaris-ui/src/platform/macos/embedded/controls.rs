@@ -1,6 +1,7 @@
 use elaris_ui_glass::NoActions;
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{NSControl, NSView, NSWindowOrderingMode};
+use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB};
 use objc2_foundation::{NSRect, NSSize};
 use std::collections::HashMap;
 use winit::window::Window;
@@ -60,6 +61,38 @@ impl Drop for Host {
 }
 
 impl Host {
+    fn snapshot(&self) -> Option<crate::Pixels> {
+        let bounds = self.view.bounds();
+        let size = self.view.convertRectToBacking(bounds).size;
+        let (w, h) = (size.width.round() as usize, size.height.round() as usize);
+        let len = w.checked_mul(h)?.checked_mul(4)?;
+        if len == 0 || len > 64 * 1024 * 1024 {
+            return None;
+        }
+        let mut rgba = vec![0u8; len];
+        let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+        self.view.displayIfNeeded();
+        // SAFETY: The main-thread view owns its layer. The RGBA buffer outlives the context and holds h rows of w * 4 bytes.
+        unsafe {
+            let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB))?;
+            let context = CGBitmapContextCreate(rgba.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), info)?;
+            CGContext::scale_ctm(Some(&context), w as f64 / bounds.size.width, h as f64 / bounds.size.height);
+            let layer: Retained<AnyObject> = msg_send![&*self.view, layer];
+            let _: () = msg_send![&*layer, renderInContext: &*context];
+        }
+        let mut drawn = false;
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(pixel[3]);
+            drawn |= alpha != 0;
+            if alpha != 0 && alpha != 255 {
+                for c in &mut pixel[..3] {
+                    *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
+        drawn.then(|| crate::Pixels::from_rgba(w as u32, h as u32, rgba))
+    }
+
     fn new(decl: &Declaration, node: NodeId, id: u64, enabled: bool, events: Events, wake: Waker) -> Option<Self> {
         let view = appkit::make(decl)?;
         if !appkit::configure(&view, decl, enabled, None) {
@@ -266,10 +299,22 @@ impl Controls {
             if self.ready.contains(&slot.node) {
                 continue;
             }
+            if !slot.covered && rt.paint.native_snapshots.remove(&slot.node).is_some() {
+                rt.paint.native_snapshots_dirty = true;
+            }
             let decl = &rt.native_views()[slot.declaration];
             if let Some(host) = self.by_key.get_mut(&decl.key).filter(|h| h.matches(slot.node, decl)) {
                 host.seen = true;
                 if slot.presentation.is_none() {
+                    if slot.covered && host.applied == *decl {
+                        if host.visible && let Some(snapshot) = host.snapshot() {
+                            rt.paint.native_snapshots.insert(slot.node, snapshot);
+                            rt.paint.native_snapshots_dirty = true;
+                        }
+                        if rt.paint.native_snapshots.contains_key(&slot.node) {
+                            rt.extend_native_subtree(slot.index, &mut self.ready);
+                        }
+                    }
                     continue;
                 }
                 if !host.update(decl, slot.enabled) {

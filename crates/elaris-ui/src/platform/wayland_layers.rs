@@ -262,13 +262,17 @@ impl SurfaceLayers {
 }
 
 /// Which of the surfaces `shown` under the window this frame punches out, and whether it covers
-/// them instead because the punch is still compiling. Then the window needs another frame: what the
+/// them instead because the punch is still compiling (`ready`; None when it failed). Then the window needs another frame: what the
 /// app commits to a surface draws none, so the surface would stay covered.
-pub(crate) fn punched(shown: Vec<usize>, see_through: bool, ready: impl FnOnce() -> bool) -> (Vec<usize>, bool) {
+pub(crate) fn punched(shown: Vec<usize>, see_through: bool, ready: impl FnOnce() -> Option<bool>) -> (Vec<usize>, bool) {
     if shown.is_empty() || !see_through {
         return (Vec::new(), false);
     }
-    if ready() { (shown, false) } else { (Vec::new(), true) }
+    match ready() {
+        Some(true) => (shown, false),
+        Some(false) => (Vec::new(), true),
+        None => (Vec::new(), false),
+    }
 }
 
 impl Layer {
@@ -349,10 +353,12 @@ mod tests {
 
     #[test]
     fn a_window_covering_its_surfaces_draws_until_the_punch_is_ready() {
-        assert_eq!(punched(vec![7], true, || false), (vec![], true));
-        assert_eq!(punched(vec![7], true, || true), (vec![7], false));
+        assert_eq!(punched(vec![7], true, || Some(false)), (vec![], true));
+        assert_eq!(punched(vec![7], true, || Some(true)), (vec![7], false));
+        // It never will be: another frame would cover them just the same.
+        assert_eq!(punched(vec![7], true, || None), (vec![], false));
         // Nothing to punch out: the window may rest however long the punch takes.
-        assert_eq!(punched(vec![], true, || false), (vec![], false));
-        assert_eq!(punched(vec![7], false, || false), (vec![], false));
+        assert_eq!(punched(vec![], true, || Some(false)), (vec![], false));
+        assert_eq!(punched(vec![7], false, || Some(false)), (vec![], false));
     }
 }

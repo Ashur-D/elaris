@@ -41,7 +41,7 @@ impl AnchoredPanel {
             height: (height - top - theme::FIELD_PADDING).clamp(0.0, theme::OMNIBOX_MAX_HEIGHT),
             radius: state.chrome_radius() + theme::OMNIBOX_PADDING,
             glass: frontmost
-                && theme::panel_glass(&state.settings)
+                && theme::window_panel_glass(state)
                 && !cx.system_reduced_transparency(),
             reduced: cx.is_reduced_motion(),
         }
@@ -65,7 +65,6 @@ impl AnchoredPanel {
             .key(self.key)
             .w_full()
             .max_w(theme::OMNIBOX_WIDTH)
-            .radius(self.radius)
             .continuous_corners()
             .padding(theme::OMNIBOX_PADDING)
             .fill(if self.glass {
@@ -73,10 +72,11 @@ impl AnchoredPanel {
             } else {
                 theme.settings_panel.alpha(1.0)
             })
-            .liquid_glass(
+            .glass_surface(
                 self.glass,
                 theme.overlay_glass,
                 theme::OMNIBOX_BACKDROP_BLUR,
+                self.radius,
             )
             .border(theme::OMNIBOX_BORDER_WIDTH, theme.control_border)
             .shadow(
@@ -84,7 +84,6 @@ impl AnchoredPanel {
                 theme::OMNIBOX_SHADOW_BLUR,
                 theme.overlay_shadow,
             )
-            .clip_rounded(self.radius)
             .token_motion(if self.reduced {
                 elaris_ui::Spring::NONE
             } else {

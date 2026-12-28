@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "../src/network_preview.h"
 #include "dev_options.h"
 #include "private_session.h"
 
@@ -820,7 +821,45 @@ static bool fullscreen_from_cancelled_key(ElarisLadybird* bridge, EventsByView& 
     return passed;
 }
 
+static bool test_network_preview() {
+    // A pipe read can be ready before the headers IPC has been dispatched.
+    auto early = std::string(24 * 1024, 'a');
+    auto late = std::string(16 * 1024, 'b');
+    auto expected = early + late.substr(0, 8 * 1024);
+    NetworkPreview reordered;
+    reordered.append(early);
+    if (reordered.is_text())
+        return false;
+    reordered.set_text(true);
+    reordered.append(late);
+    if (!reordered.is_text() || !reordered.truncated() || reordered.preview() != expected)
+        return false;
+
+    NetworkPreview ordered;
+    ordered.set_text(true);
+    ordered.append(early);
+    ordered.append(late);
+    if (!ordered.truncated() || ordered.preview() != expected)
+        return false;
+
+    NetworkPreview binary;
+    binary.append(early + late);
+    binary.set_text(false);
+    binary.append(late);
+    if (binary.is_text() || binary.truncated() || !binary.preview().empty())
+        return false;
+
+    NetworkPreview exact;
+    exact.set_text(true);
+    exact.append(expected);
+    return !exact.truncated() && exact.preview() == expected;
+}
+
 int main(int argc, char** argv) {
+    if (!test_network_preview()) {
+        std::cerr << "network preview regression failed\n";
+        return 1;
+    }
     apply_dev_options_from_environment();
     bool form_pickers_only = argc == 5 && std::string_view(argv[4]) == "--form-pickers";
     bool fullscreen_only = argc == 5 && std::string_view(argv[4]) == "--fullscreen";

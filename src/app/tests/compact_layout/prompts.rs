@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::engine::{Command, Engine, ViewCommand};
+use crate::engine::{Command, Engine, TabUpdate, ViewCommand};
 use elaris::engine_api::PageDialogKind;
 
 #[test]
@@ -24,21 +24,29 @@ fn check_prompt(mini: bool) {
     }
     let tab = state.browser.tab_mut(first).unwrap();
     tab.committed_url = site;
-    tab.page_dialog = Some(crate::tab::PageDialog {
-        request: elaris::engine_api::PageDialog {
+    tab.update(TabUpdate::PageDialog(Some(
+        elaris::engine_api::PageDialog {
             request_id: 1,
             kind: elaris::engine_api::PageDialogKind::Prompt,
             message: "Long page message ".repeat(100),
-            default_text: String::new(),
+            default_text: "Suggested reply".into(),
         },
-        response: Default::default(),
-    });
+    )));
     let size = if mini {
         theme::MINI_WINDOW_MIN_SIZE
     } else {
         theme::WINDOW_MIN_SIZE
     };
     let ui = scene(state, size);
+    let prompt = ui
+        .state
+        .browser
+        .tab(first)
+        .unwrap()
+        .page_dialog
+        .as_ref()
+        .unwrap();
+    assert_eq!(prompt.response.text, "Suggested reply");
     let pane = ui
         .presented(&format!("web-pane-{}", first.raw()))
         .unwrap()
@@ -78,15 +86,14 @@ fn check_prompt(mini: bool) {
 }
 
 fn prompt(tab: &mut crate::tab::Tab, request_id: u64, kind: PageDialogKind) {
-    tab.page_dialog = Some(crate::tab::PageDialog {
-        request: elaris::engine_api::PageDialog {
+    tab.update(TabUpdate::PageDialog(Some(
+        elaris::engine_api::PageDialog {
             request_id,
             kind,
             message: format!("Question {request_id}"),
             default_text: String::new(),
         },
-        response: Default::default(),
-    });
+    )));
 }
 
 #[test]
@@ -194,7 +201,7 @@ fn releasing_a_press_does_not_accept_the_next_request_from_the_same_tab() {
             .unwrap()
             .page_dialog
             .as_ref()
-            .map(|d| d.request.request_id),
+            .map(|d| d.request_id),
         Some(2)
     );
     let [x, y, w, h] = button(&ui, "OK");

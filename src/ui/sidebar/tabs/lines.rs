@@ -9,10 +9,12 @@ use crate::app::AppState;
 use crate::browser::Browser;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::sidebar::drag::{PreviewItem, RowKind, TabDragState};
-use crate::ui::split_tabs::{SplitItem, Unit, units};
+use crate::ui::split_tabs::{SplitItem, Unit, units_and_joined_panes};
 
 pub(super) struct Lines {
     pub(super) rows: Vec<Line>,
+    /// Size for windowing, including collapsed contents and rows lifted out by a drag.
+    pub(super) expanded_count: usize,
     pub(super) deepest: usize,
     pub(super) version: u64,
     pub(super) held: Option<usize>,
@@ -67,9 +69,9 @@ impl Lines {
     }
 
     pub(super) fn new(state: &AppState, section: TabSection) -> Self {
-        let preview = state
-            .tab_drag
-            .preview_rows(section, &state.folder_outline(section));
+        let outline = state.folder_outline(section);
+        let preview = state.tab_drag.preview_rows(section, &outline);
+        let mut expanded_count = outline.len();
         let shown = state.browser.shown_tabs();
         let mut tabs: HashMap<_, _> = section
             .range(shown, Tab::section)
@@ -86,7 +88,9 @@ impl Lines {
                     RowKind::Header(_) => None,
                 })
                 .collect();
-            for unit in units(state, section, &items) {
+            let (units, joined) = units_and_joined_panes(state, section, &items);
+            expanded_count = expanded_count.saturating_sub(joined);
+            for unit in units {
                 if let Unit::Split(split) = unit {
                     for pane in &split.panes {
                         group_of.insert(*pane, groups.len());
@@ -161,6 +165,7 @@ impl Lines {
         }
         Self {
             rows,
+            expanded_count,
             deepest,
             held,
             version: keys.finish(),

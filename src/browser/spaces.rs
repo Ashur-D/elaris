@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use elaris_core::context::ProfileId;
-use elaris_session::spaces::{SpaceId, Spaces};
+use elaris_session::spaces::{SpaceId, SpaceTheme, Spaces};
 
 use super::folders::Node;
 use super::{Browser, Error};
@@ -293,6 +293,12 @@ impl Browser {
             })
     }
 
+    pub(crate) fn remember_space_tab(&mut self, space: SpaceId, tab: TabId) {
+        if self.spaces.contains(space) && self.tab(tab).is_some_and(|t| t.space() == space) {
+            self.space_memory.entry(space).or_default().last_tab = Some(tab);
+        }
+    }
+
     /// Makes sure `tab`'s space is on screen, as showing it needs.
     pub(super) fn reveal_space_of(&mut self, tab: TabId) {
         let Some(tab) = self.tab(tab).filter(|tab| !self.shows(tab)) else {
@@ -360,14 +366,42 @@ impl Browser {
         }
     }
 
+    pub(crate) fn import_space(
+        &mut self,
+        profile: ProfileId,
+        key: String,
+        name: &str,
+    ) -> Option<SpaceId> {
+        if let Some(space) = self.spaces.all().iter().find(|space| {
+            space.profile == profile.raw() && space.import_source.as_ref() == Some(&key)
+        }) {
+            return Some(space.id);
+        }
+        let id = self.create_space(name, None, None, profile)?;
+        self.spaces.set_import_source(id, key);
+        Some(id)
+    }
+
     pub(crate) fn set_space_search_engine(&mut self, id: SpaceId, engine: Option<String>) {
         if self.spaces.set_search_engine(id, engine) {
             self.mark_session_changed();
         }
     }
 
+    pub(crate) fn set_space_icon(&mut self, id: SpaceId, icon: Option<String>) {
+        if self.spaces.set_icon(id, icon) {
+            self.mark_session_changed();
+        }
+    }
+
     pub(crate) fn set_space_color(&mut self, id: SpaceId, color: Option<String>) {
         if self.spaces.set_color(id, color) {
+            self.mark_session_changed();
+        }
+    }
+
+    pub(crate) fn set_space_theme(&mut self, id: SpaceId, theme: Option<SpaceTheme>) {
+        if self.spaces.set_theme(id, theme) {
             self.mark_session_changed();
         }
     }

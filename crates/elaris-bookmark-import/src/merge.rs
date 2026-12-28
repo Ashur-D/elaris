@@ -19,6 +19,23 @@ pub struct Summary {
     pub skipped: usize,
 }
 
+pub fn restore_roots(
+    bookmarks: &mut Bookmarks,
+    import: &Import,
+    now: u64,
+) -> Result<Summary, Error> {
+    let mut summary = Summary::default();
+    for (id, nodes) in [
+        (BookmarkId::BAR, &import.bar),
+        (BookmarkId::OTHER, &import.other),
+    ] {
+        bookmarks.merge_into(id, |folder| {
+            add_all(folder, nodes, now, 0, &mut summary, true)
+        })?;
+    }
+    Ok(summary)
+}
+
 /// Adds `import` in a folder named "Imported from `source`" in Other Bookmarks. Importing again
 /// fills the same folder and skips links it already holds, so it can be repeated safely.
 pub fn merge(
@@ -40,12 +57,12 @@ pub fn merge_ref(
     bookmarks.merge_into(BookmarkId::OTHER, |other| {
         let mut summary = Summary::default();
         let mut folder = other.folder(&format!("Imported from {source}"), now);
-        add_all(&mut folder, &import.bar, now, 0, &mut summary);
+        add_all(&mut folder, &import.bar, now, 0, &mut summary, false);
         if !import.bar.is_empty() && !import.other.is_empty() {
             let mut others = folder.folder(OTHER_TITLE, now);
-            add_all(&mut others, &import.other, now, 0, &mut summary);
+            add_all(&mut others, &import.other, now, 0, &mut summary, false);
         } else {
-            add_all(&mut folder, &import.other, now, 0, &mut summary);
+            add_all(&mut folder, &import.other, now, 0, &mut summary, false);
         }
         summary
     })
@@ -57,21 +74,37 @@ fn add_all(
     now: u64,
     depth: usize,
     summary: &mut Summary,
+    distinct: bool,
 ) {
+    let mut occurrences = std::collections::HashMap::new();
     for node in nodes {
         let added = if node.added == 0 { now } else { node.added };
         match &node.url {
             Some(url) => {
-                if folder.add_link(&node.title, url, added) {
+                let occurrence = occurrences.entry((true, url.trim())).or_insert(0);
+                let inserted = folder.add_link_at(&node.title, url, added, *occurrence);
+                *occurrence += usize::from(distinct);
+                if inserted {
                     summary.added += 1;
                 } else if !url.trim().is_empty() {
                     summary.skipped += 1;
                 }
             }
-            None if depth >= MAX_DEPTH => add_all(folder, &node.children, now, depth + 1, summary),
+            None if depth >= MAX_DEPTH => {
+                add_all(folder, &node.children, now, depth + 1, summary, distinct)
+            }
             None => {
-                let mut target = folder.folder(&node.title, added);
-                add_all(&mut target, &node.children, now, depth + 1, summary);
+                let occurrence = occurrences.entry((false, node.title.trim())).or_insert(0);
+                let mut target = folder.folder_at(&node.title, added, *occurrence);
+                *occurrence += usize::from(distinct);
+                add_all(
+                    &mut target,
+                    &node.children,
+                    now,
+                    depth + 1,
+                    summary,
+                    distinct,
+                );
             }
         }
     }

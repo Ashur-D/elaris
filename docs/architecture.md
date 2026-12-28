@@ -55,7 +55,7 @@ For the engine, `engine` logs the web engine's start, each restart and a page pr
 | Live identities and selection | `elaris-session::tabs` | Identities and popup relationships survive transfers. Each window has one selection and recent-tab order. A blank viewport may retain that order. |
 | Tab order and folders | `Browser` | The live tab vector owns pages. Folder nodes and splits refer to stable IDs. Section bounds are computed from the ordered vector. Closing, moving and undo still coordinate engine and folder effects here. |
 | Split layout and find requests | `elaris-session::split` and `find` | Split operations calculate pane membership and geometry. Find generations reject late results. The browser supplies live pages and sends commands. |
-| Restore and save | `elaris-session` | Versioned bytes use tab positions. Restore retains holes so a rejected page cannot redirect a folder or split to another tab. The storage worker handles paths, file permissions and atomic replacement. |
+| Restore and save | `elaris-session` and `src/app/session.rs` | `session/validation.rs` checks the saved tab positions and their owners. The app maps accepted positions to live IDs, retaining holes so a rejected page cannot redirect a folder or split to another tab. The storage worker handles paths, file permissions and atomic replacement. |
 | Window lifetime | `WindowSessions` and `src/app/registry.rs` | Launch snapshots and the last closed ordinary window share one lock. Handoffs stage both sides before publication. The native registry owns handles, focus and private-window lifetime. |
 | Downloads | `elaris_core::downloads::DownloadList` | One list per process tracks ordinary and private revisions separately. Windows read their own rows and retain a revision. Only finished ordinary transfers enter history. |
 | Settings, permissions, bookmarks and history | `elaris-core` and the app's shared services | Core owns data formats, validation and stores. The app coordinates revisions, user choices, startup and acknowledgements. The storage worker performs disk writes. |
@@ -77,12 +77,34 @@ opening or restoring tab views. Peek and hidden fetches keep their specialised s
 surface, preview revision, native layer attachment and frame transport stay in the engine and
 presentation code.
 
-Run the domain tests independently with `cargo test --locked -p elaris-session -p elaris-core -p elaris-commands`.
-See the [test count audit and measurements](performance/session-architecture.md).
-
 Native pages choose a standard scrolling frame or provide a custom view. Settings owns its navigation and New Tab owns its blank or private content. Search fields share editor styling, clear controls and focus restoration. Pages retain their own submission, navigation and storage effects.
 
-See the [architecture review, captures and measurements](refinement/README.md).
+### When a window rebuilds
+
+`src/app/lifecycle/poll.rs` runs the frame in order. A phase that asks for a rebuild must not
+skip later phases: accumulate changes with `|=`, not a short-circuiting `||`. The browser's
+`Polled` result also carries effects such as visits and download notices. Process those even
+when the window is inactive. Idle transitions, revealing a tab, closing the floating sidebar
+and a visible Global Privacy Control switch can request a commit independently of the
+active-window check.
+
+The storage worker publishes two revisions per profile. Visits and title changes invalidate
+both the History list and site suggestions. Completing a search only invalidates suggestions.
+`HistoryPage` tracks its own request number to reject late replies. Let an in-flight read
+finish for ordinary updates. A removal invalidates even queued rows: discard them before
+the next paint and request a fresh page. Drain acknowledgements and download clears even
+with History closed.
+
+Forwarding input to a page does not normally change the window tree. Use `Tx::live_only`
+only when the handler has no visible chrome change. Losing a hovered link or moving a history
+swipe still needs a commit. A press ripple updates its mounted scale and opacity through
+`Live` values; inserting and removing the ripple change the tree.
+
+### Verification
+
+Run the domain tests independently with `cargo test --locked -p elaris-session -p elaris-core -p elaris-commands`.
+See the [test count audit and measurements](performance/session-architecture.md) and
+the [architecture review, captures and measurements](refinement/README.md).
 
 ## Modules
 
@@ -94,14 +116,15 @@ See the [architecture review, captures and measurements](refinement/README.md).
 | `crates/elaris-migrator/` | Versioned [profile migrations](profile-migrations.md) for editable config and SQLite. |
 | `crates/elaris-ui*/` | Elaris UI, the browser-focused UI framework derived from Rune: rendering, text, layout, input, animation, accessibility and platform integration. It knows nothing about tabs, history, sessions or permissions. See [Elaris UI](ElarisUI.md). |
 | `src/main.rs` | Builds the Elaris UI app and installs its lifecycle hooks. |
-| `src/app/mod.rs` and `src/app/` | `AppState`, construction and startup policy, window registry and per-window helpers; `lifecycle/poll.rs` coordinates per-frame updates. |
+| `src/app/mod.rs` and `src/app/` | `AppState`, construction and startup policy, window registry and per-window helpers. `lifecycle/poll.rs` orders each frame; `lifecycle/poll/window.rs` handles interactions, chrome, fullscreen and hosted pages. |
 | `src/browser/mod.rs` and `src/browser/` | Ordered web and native tabs, section ordering, selection, navigation, find, lifecycle, engine connection and display state; download commands, engine polling and synchronization, input routing, Peek and Split View. |
-| `src/browser/tab.rs` | Per-tab address, committed address, title, favicon, section, page state, native route, engine state and transient find query/results. |
-| `crates/elaris-commands/` | Shortcut identities, catalogue, keymap and chord resolution. |
+| `src/browser/split.rs` and `split/placement.rs` | The browser chooses a partner and a profile's pane limit, parks splits and activates tabs. Placement calculates the new panes and rows without touching the window. |
+| `src/browser/tab.rs` and `accessibility.rs` | Per-tab navigation, icons, page and engine state. A tab allocates its accessibility tree on the first report and releases it on sleep or disable. A live tab moving between windows keeps its view but takes the destination's accessibility policy. |
+| `crates/elaris-commands/` | `catalogue.rs` groups actions with their config names and titles; `chords.rs` translates typed keys and formats labels. `lib.rs` resolves overrides and owns the active keymap. |
 | `src/browser/shortcuts.rs` | Window-level routing and command execution. |
-| `src/runtime/omnibox/mod.rs` | Local suggestion ranking and typed actions. |
+| `src/runtime/omnibox/mod.rs` and `bookmarks.rs` | The omnibox combines site suggestions and typed actions. The bookmark matcher prepares searchable text once per bookmark revision and query terms once per search. |
 | `src/runtime/omnibox/editor.rs` | Editing state, scopes, inline completion and selection. |
-| `src/app/history.rs` | Native History search, pagination, mutation acknowledgements and navigation. |
+| `src/app/history.rs` and `src/runtime/storage/history_cache.rs` | The page owns pagination, search and mutation acknowledgements. The worker publishes frequent visits, cached queries and separate list and search revisions. |
 | `src/runtime/storage/mod.rs` and `src/runtime/storage/` | Asynchronous history and configuration API, the storage worker and its command protocol, session file access and atomic replacement, and storage regressions. |
 | `src/app/transfer.rs` and `transfer/transit.rs` | The window handoff state machine, then the pages, positions and split state needed for commit and rollback. |
 | `src/platform/desktop_drag.rs` | Window hit testing and placement. The app chooses eligible windows; only the platform layer knows native pointer coordinates. |

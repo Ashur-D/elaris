@@ -208,6 +208,113 @@ fn sidebar_player_previews_a_drag_and_seeks_once_on_release() {
 }
 
 #[test]
+fn multiple_sidebar_players_stack_until_hovered() {
+    use crate::engine::{Command, Engine, ViewCommand};
+    use elaris::engine_api::{Playback, PlaybackAction};
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("notes.example"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let active = state.browser.active_tab().unwrap().id();
+    let first = state.browser.open_tab("music.example").unwrap();
+    let second = state.browser.open_tab("radio.example").unwrap();
+    for id in [first, second] {
+        state.browser.tab_mut(id).unwrap().playback = Some(Playback {
+            playing: true,
+            elapsed: Some(5.0),
+            duration: Some(120.0),
+            ..Default::default()
+        });
+    }
+    state.activate(active);
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::default());
+    settle(&mut runtime);
+
+    let front = format!("player-card-{}", second.raw());
+    let back = format!("player-card-{}", first.raw());
+    let seek = format!("player-seek-{}", first.raw());
+    let collapsed = element_rect(&runtime, "sidebar-player").unwrap();
+    let card = element_rect(&runtime, &front).unwrap();
+    assert!(collapsed[3] > card[3] && collapsed[3] < 2.0 * card[3]);
+    assert!(runtime.find(&seek).is_none());
+
+    runtime.pointer_move(collapsed[0] + collapsed[2] / 2.0, collapsed[1] + 4.0);
+    settle(&mut runtime);
+
+    let rear = element_rect(&runtime, &back).unwrap();
+    assert!(rear[1] + rear[3] < card[1]);
+    assert_eq!(element_rect(&runtime, &front).unwrap(), card);
+    for (key, id, action) in [
+        (
+            format!("player-pause-{}", second.raw()),
+            second,
+            PlaybackAction::Pause,
+        ),
+        (seek.clone(), first, PlaybackAction::Seek(60.0)),
+    ] {
+        click(&mut runtime, &key);
+        assert!(
+            fake.commands
+                .try_iter()
+                .any(|cmd| cmd == Command::View(id, ViewCommand::Playback(action)))
+        );
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), active);
+    }
+    runtime.pointer_move(700.0, 300.0);
+    settle(&mut runtime);
+    assert_eq!(element_rect(&runtime, "sidebar-player").unwrap(), collapsed);
+    assert!(runtime.find(&seek).is_none());
+
+    runtime.update(|_, tx| tx.focus(format!("player-source-{}", second.raw()), true));
+    settle(&mut runtime);
+    assert_eq!(element_rect(&runtime, &back).unwrap(), rear);
+    runtime.update(|state, _| {
+        let tab = state.browser.tab_mut(second).unwrap();
+        tab.playback.as_mut().unwrap().playing = false;
+    });
+    settle(&mut runtime);
+    assert_eq!(element_rect(&runtime, &front).unwrap(), card);
+    runtime.update(|_, tx| tx.focus("sidebar-settings", true));
+    settle(&mut runtime);
+    assert_eq!(element_rect(&runtime, &back).unwrap(), card);
+    assert!(element_rect(&runtime, &front).is_none());
+}
+
+#[test]
+fn a_large_player_stack_scrolls_without_pushing_the_footer_away() {
+    use elaris::engine_api::Playback;
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("notes.example"));
+    let mut ids = Vec::new();
+    for _ in 0..10 {
+        let id = state.browser.open_tab("music.example").unwrap();
+        state.browser.tab_mut(id).unwrap().playback = Some(Playback::default());
+        ids.push(id);
+    }
+    let mut ui = Runtime::new(state, crate::ui::view, (720.0, 360.0), Env::default());
+    settle(&mut ui);
+    let footer = element_rect(&ui, "sidebar-bottom-controls").unwrap();
+    let front = format!("player-card-{}", ids.last().unwrap().raw());
+    let first = format!("player-card-{}", ids[0].raw());
+    let [x, y, w, h] = element_rect(&ui, &front).unwrap();
+    assert!(element_rect(&ui, "sidebar-player").unwrap()[3] < 2.0 * h);
+    ui.pointer_move(x + w / 2.0, y + h / 2.0);
+    settle(&mut ui);
+    assert_eq!(
+        element_rect(&ui, "sidebar-bottom-controls").unwrap(),
+        footer
+    );
+    let stack = element_rect(&ui, "sidebar-player").unwrap();
+    assert!(stack[3] > h && stack[3] <= 180.0);
+    assert_eq!(ui.presented(&front).unwrap().0[1], y);
+    ui.wheel(x + w / 2.0, y + h / 2.0, 5000.0);
+    settle(&mut ui);
+    assert_eq!(ui.presented(&first).unwrap().0[1], stack[1]);
+}
+
+#[test]
 fn a_tab_click_without_drag_still_selects_the_tab() {
     use elaris_ui::{Env, Runtime};
 

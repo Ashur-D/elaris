@@ -11,9 +11,6 @@ use crate::tab::{TabId, TabSection};
 use crate::ui::split_tabs::group_key;
 use crate::ui::theme::{self, Theme};
 
-/// How strongly a list's drop boxes show.
-pub(super) const ROW_BOX_OPACITY: f32 = 0.28;
-
 /// The slot a drop lands in: `width` wide for a tile, or the full row of a list when it is 0.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn drop_placeholder(
@@ -63,7 +60,7 @@ pub(super) fn drop_placeholder(
             .continuous_corners()
             .fill(theme.tab_drop_indicator)
             .opacity(if slot_shows_box(state) {
-                ROW_BOX_OPACITY
+                theme::ROW_BOX_OPACITY
             } else {
                 0.0
             })

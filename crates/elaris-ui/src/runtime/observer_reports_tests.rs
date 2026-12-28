@@ -64,6 +64,28 @@ fn reports_follow_an_element_in_through_changes_and_out() {
 }
 
 #[test]
+fn window_moves_replace_only_screen_reports_and_keep_tree_order() {
+    type Log = Vec<(&'static str, f32)>;
+    fn rows(_: &Log, _: &mut crate::Cx<Log>) -> crate::El {
+        let row = || el().w_full().h(20.0)
+            .on_layout(|s: &mut Log, r| s.push(("layout", r[1])))
+            .on_screen_layout(|s: &mut Log, r| s.push(("screen", r[1])))
+            .on_drawn_layout(|s: &mut Log, r| s.push(("drawn", r[1])));
+        col().w_full().h_full().child(row().key("a")).child(row().key("b"))
+    }
+    let mut rt = Runtime::new(Log::new(), rows, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(rt.set_window_origin((0.0, 50.0)));
+    assert!(rt.set_window_origin((0.0, 80.0)));
+    rt.frame(0.0);
+    assert_eq!(rt.state, [
+        ("layout", 0.0), ("layout", 20.0),
+        ("drawn", 0.0), ("drawn", 20.0),
+        ("screen", 80.0), ("screen", 100.0),
+    ]);
+}
+
+#[test]
 fn headless_timer_split_delivers_layout_reports_in_order() {
     use crate::{Cx, El, Tx};
     use std::time::Duration;

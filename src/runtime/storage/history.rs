@@ -4,12 +4,12 @@
 
 use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, MutexGuard, RwLockReadGuard};
 
 use elaris_core::downloads::{Download, DownloadId};
 use elaris_core::history::{Cursor, Entry, Page};
 
-use super::history_cache::{SearchResults, SharedHistory};
+use super::history_cache::{HistorySnapshot, SearchResults, SharedHistory};
 use super::queue::QueueMetrics;
 use super::worker::Command;
 
@@ -45,6 +45,12 @@ pub(crate) enum HistoryMutation {
     Clear,
     /// Removes entries last visited at or after this many microseconds since the Unix epoch.
     ClearSince(i64),
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct HistoryListRevision {
+    pub(super) entries: u64,
+    pub(crate) removals: u64,
 }
 
 pub(crate) struct HistoryHandle {
@@ -91,24 +97,15 @@ impl HistoryHandle {
         self.send(Command::Search(query.to_owned()))
     }
 
-    #[cfg(test)]
-    pub(crate) fn recent(&self, limit: usize) -> Vec<Entry> {
+    fn snapshot(&self) -> RwLockReadGuard<'_, HistorySnapshot> {
         self.shared
             .snapshot
             .read()
             .expect("history snapshot lock poisoned")
-            .recent
-            .iter()
-            .take(limit)
-            .cloned()
-            .collect()
     }
 
     pub(crate) fn frequent(&self, limit: usize) -> Vec<Entry> {
-        self.shared
-            .snapshot
-            .read()
-            .expect("history snapshot lock poisoned")
+        self.snapshot()
             .frequent
             .iter()
             .take(limit)
@@ -121,11 +118,7 @@ impl HistoryHandle {
     /// Matching folds case the way the real search does, with `to_lowercase`.
     pub(crate) fn search(&self, query: &str, limit: usize) -> Vec<Entry> {
         let query = query.trim();
-        let snapshot = self
-            .shared
-            .snapshot
-            .read()
-            .expect("history snapshot lock poisoned");
+        let snapshot = self.snapshot();
         if let Some(entries) = snapshot.searches.get(query) {
             let entries = entries.iter().take(limit).cloned().collect();
             let stale = snapshot.stale_searches.contains(query);
@@ -142,21 +135,17 @@ impl HistoryHandle {
 
     /// Whether the worker has answered `query` itself since the last history change.
     pub(crate) fn has_search(&self, query: &str) -> bool {
-        let snapshot = self
-            .shared
-            .snapshot
-            .read()
-            .expect("history snapshot lock poisoned");
+        let snapshot = self.snapshot();
         snapshot.searches.contains_key(query.trim())
             && !snapshot.stale_searches.contains(query.trim())
     }
 
-    pub(crate) fn revision(&self) -> u64 {
-        self.shared
-            .snapshot
-            .read()
-            .expect("history snapshot lock poisoned")
-            .revision
+    pub(crate) fn search_revision(&self) -> u64 {
+        self.snapshot().search_revision
+    }
+
+    pub(crate) fn list_revision(&self) -> HistoryListRevision {
+        self.snapshot().list_revision
     }
 
     #[cfg(test)]

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::bookmark_import::ImportOptions;
+use crate::ui::components::browser_logo::{self, BrowserLogo};
 use elaris_bookmark_import::Source;
 use elaris_core::paths::Paths;
 use elaris_ui::Tx;
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Step {
@@ -43,7 +44,8 @@ pub(crate) struct Setup {
     pub transfer: Option<Transfer>,
     /// Whether finishing setup asks to make Elaris the default browser.
     pub make_default: bool,
-    pub sources: Vec<Source>,
+    pub sources: Arc<[BrowserLogo]>,
+    ready_logos: usize,
     pub selected: Option<Source>,
     pub options: ImportOptions,
     pub previous: Option<Step>,
@@ -61,8 +63,6 @@ impl Setup {
         if pending.is_none() && !replay {
             return None;
         }
-        // Read the browser icons while the welcome plays, so the import step opens without a stall.
-        crate::ui::components::browser_logo::preload();
         Some(Self {
             #[cfg(elaris_ui = "macos")]
             launch: Some(Default::default()),
@@ -74,10 +74,9 @@ impl Setup {
             finishing: false,
             transfer: None,
             make_default: true,
-            sources: Source::ALL
-                .into_iter()
-                .filter(|s| s.app().is_some())
-                .collect(),
+            // Read the browser icons while the welcome plays, so the import step opens without a stall.
+            sources: browser_logo::preload_installed(),
+            ready_logos: 0,
             selected: None,
             options: ImportOptions::ALL,
             previous: None,
@@ -163,9 +162,13 @@ impl super::AppState {
             tx.instant();
         }
         let mut changed = setup.animate(clock, reduced, tx);
-        if setup.step == Step::Bookmarks && !crate::ui::components::browser_logo::loaded() {
-            tx.wake_after(std::time::Duration::from_millis(100));
-            changed = true;
+        if setup.step == Step::Bookmarks && setup.ready_logos < setup.sources.len() {
+            let ready = setup.sources.iter().filter(|logo| logo.ready()).count();
+            changed |= ready != setup.ready_logos;
+            setup.ready_logos = ready;
+            if ready < setup.sources.len() {
+                tx.wake_after(std::time::Duration::from_millis(100));
+            }
         }
         if setup.step == Step::Bookmarks
             && !setup.finishing
@@ -300,6 +303,24 @@ impl super::AppState {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn completed_logos_refresh_the_import_step_once() {
+        let mut state = crate::app::AppState::new(None);
+        let logos: Arc<[_]> = [Source::Arc, Source::Dia].map(BrowserLogo::new).into();
+        state.setup = Some(Setup {
+            sources: Arc::clone(&logos),
+            ..setup_at(Step::Bookmarks)
+        });
+        assert!(!state.poll_setup(0., &mut Tx::default()));
+        logos[0].load_blocking(None);
+        assert!(state.poll_setup(0.1, &mut Tx::default()));
+        assert!(!state.poll_setup(0.2, &mut Tx::default()));
+        logos[1].load_blocking(None);
+        assert!(state.poll_setup(0.3, &mut Tx::default()));
+        assert!(!state.poll_setup(0.4, &mut Tx::default()));
+    }
+
     #[test]
     fn step_animation_requests_display_frames_only_until_settled() {
         let mut state =
@@ -332,25 +353,14 @@ pub(crate) mod tests {
         let mut state = crate::app::AppState::new(None);
         state.settings.reduce_motion = false;
         state.setup = Some(Setup {
-            pending: None,
-            #[cfg(elaris_ui = "macos")]
-            launch: None,
-            step: Step::Bookmarks,
-            progress: 1.,
-            started: None,
-            intro: false,
-            finishing: false,
             transfer: Some(Transfer {
-                source: elaris_bookmark_import::Source::Chrome,
+                source: Source::Chrome,
                 started: None,
                 elapsed: 0.,
                 landed: None,
             }),
-            make_default: true,
-            sources: vec![],
-            selected: None,
-            options: ImportOptions::ALL,
-            previous: None,
+            sources: Arc::from([]),
+            ..setup_at(Step::Bookmarks)
         });
         let landed = |state: &crate::app::AppState| {
             state
@@ -387,20 +397,9 @@ pub(crate) mod tests {
             let mut state = crate::app::AppState::new(None);
             state.settings.reduce_motion = reduced;
             state.setup = Some(Setup {
-                pending: None,
-                #[cfg(elaris_ui = "macos")]
-                launch: None,
-                step: Step::Bookmarks,
-                progress: 1.,
-                started: None,
-                intro: false,
-                finishing: false,
-                transfer: None,
                 make_default: false,
-                sources: vec![],
-                selected: None,
-                options: ImportOptions::ALL,
-                previous: None,
+                sources: Arc::from([]),
+                ..setup_at(Step::Bookmarks)
             });
             let mut tx = Tx::default();
             state.setup_step(None, &mut tx);
@@ -488,7 +487,10 @@ pub(crate) mod tests {
             finishing: false,
             transfer: None,
             make_default: true,
-            sources: vec![Source::Arc, Source::Chrome, Source::Firefox, Source::Safari],
+            sources: [Source::Arc, Source::Chrome, Source::Firefox, Source::Safari]
+                .map(BrowserLogo::new)
+                .into(),
+            ready_logos: 0,
             selected: None,
             options: ImportOptions::ALL,
             previous: None,

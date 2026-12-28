@@ -37,7 +37,7 @@ pub(super) fn chrome_height(state: &AppState) -> f32 {
     if tab_bar_visible(state) && !state.compact_tabs() {
         height += navigation_height(state);
     }
-    if state.settings.bookmarks_bar {
+    if state.bookmarks_bar_visible() {
         height += theme::BOOKMARKS_BAR_HEIGHT;
     }
     height

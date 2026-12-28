@@ -486,11 +486,8 @@ fn a_screenshot_that_cannot_be_sent_is_not_waited_for() {
     assert!(browser.tab(tab).unwrap().engine.screenshot.is_none());
 }
 
-#[test]
-fn a_transfer_reports_completion_once_even_after_resuming() {
-    let browser = Browser::default();
-    let id = downloads::DownloadId::next().unwrap();
-    let update = |status| downloads::Update {
+fn transfer_update(status: DownloadStatus) -> downloads::Update {
+    downloads::Update {
         filename: "file.zip".into(),
         source_url: "https://example.com/file.zip".into(),
         destination: None,
@@ -503,23 +500,85 @@ fn a_transfer_reports_completion_once_even_after_resuming() {
         retrying: false,
         announced: status == DownloadStatus::Downloading,
         native_id: 1,
+    }
+}
+
+fn private_update(status: DownloadStatus) -> downloads::Update {
+    downloads::Update {
+        filename: "private.zip".into(),
+        private: true,
+        ..transfer_update(status)
+    }
+}
+
+#[test]
+fn repeated_download_progress_does_not_request_a_browser_rebuild() {
+    let (mut browser, fake) = connected();
+    let profile = crate::profiles::other_profile_id();
+    browser.add_profile(profile, None);
+    browser.share_profile_downloads(profile, Default::default());
+    let origin = ContextKey::Persistent(profile, elaris_core::context::ContainerId::DEFAULT);
+    let id = downloads::DownloadId::next().unwrap();
+    let progress = |bytes_downloaded, announced| {
+        let update = downloads::Update {
+            bytes_downloaded,
+            total_bytes: Some(100),
+            announced,
+            ..transfer_update(DownloadStatus::Downloading)
+        };
+        fake.updates
+            .send(Update::Download(id, update, origin))
+            .unwrap();
     };
+
+    progress(0, true);
+    progress(0, false);
+    let started = browser.poll();
+    assert!(started.changed);
+    assert_eq!(started.downloads_changed, [profile]);
     assert_eq!(
-        browser
-            .download_list()
-            .apply(id, update(DownloadStatus::Downloading), browser.private),
+        started.download_notices.get(&id),
+        Some(&(profile, Notice::Started("file.zip".into())))
+    );
+
+    progress(0, false);
+    let repeated = browser.poll();
+    assert!(!repeated.changed);
+    assert!(repeated.download_notices.is_empty());
+    assert!(repeated.downloads_changed.is_empty());
+
+    progress(1, false);
+    let advanced = browser.poll();
+    assert!(advanced.changed);
+    assert_eq!(advanced.downloads_changed, [profile]);
+}
+
+#[test]
+fn a_transfer_reports_completion_once_even_after_resuming() {
+    let browser = Browser::default();
+    let id = downloads::DownloadId::next().unwrap();
+    assert_eq!(
+        browser.download_list().apply(
+            id,
+            transfer_update(DownloadStatus::Downloading),
+            browser.private
+        ),
         Some(Notice::Started("file.zip".into()))
     );
     assert_eq!(
-        browser
-            .download_list()
-            .apply(id, update(DownloadStatus::Completed), browser.private),
+        browser.download_list().apply(
+            id,
+            transfer_update(DownloadStatus::Completed),
+            browser.private
+        ),
         Some(Notice::Completed)
     );
     assert_eq!(
-        browser
-            .download_list()
-            .apply(id, update(DownloadStatus::Completed), browser.private),
+        browser.download_list().apply(
+            id,
+            transfer_update(DownloadStatus::Completed),
+            browser.private
+        ),
         None
     );
     browser.remove_download(id).unwrap();
@@ -529,19 +588,21 @@ fn a_transfer_reports_completion_once_even_after_resuming() {
     // A paused download a previous run restored only reveals the button after resuming.
     let restored = downloads::DownloadId::next().unwrap();
     assert_eq!(
-        browser
-            .download_list()
-            .apply(restored, update(DownloadStatus::Paused), browser.private),
+        browser.download_list().apply(
+            restored,
+            transfer_update(DownloadStatus::Paused),
+            browser.private
+        ),
         None
     );
     assert!(!browser.has_session_downloads());
-    let resumed = update(DownloadStatus::Downloading);
+    let resumed = transfer_update(DownloadStatus::Downloading);
     assert_eq!(
         browser.download_list().apply(restored, resumed, false),
         None
     );
     assert!(browser.has_session_downloads());
-    let mut finished = update(DownloadStatus::Completed);
+    let mut finished = transfer_update(DownloadStatus::Completed);
     finished.filename = "file (1).zip".into();
     assert_eq!(
         browser.download_list().apply(restored, finished, false),
@@ -553,7 +614,7 @@ fn a_transfer_reports_completion_once_even_after_resuming() {
     );
 
     let instant = downloads::DownloadId::next().unwrap();
-    let mut added = update(DownloadStatus::Completed);
+    let mut added = transfer_update(DownloadStatus::Completed);
     added.announced = true;
     assert_eq!(
         browser.download_list().apply(instant, added, false),
@@ -582,17 +643,8 @@ fn download_announcements_follow_window_privacy_in_either_poll_order() {
                             "ordinary.zip"
                         }
                         .into(),
-                        source_url: "https://example.com/file.zip".into(),
-                        destination: None,
-                        status: DownloadStatus::Downloading,
-                        bytes_downloaded: 0,
-                        total_bytes: None,
-                        error: None,
                         private: is_private,
-                        can_resume: false,
-                        retrying: false,
-                        announced: true,
-                        native_id: 1,
+                        ..transfer_update(DownloadStatus::Downloading)
                     },
                     if is_private {
                         ContextKey::Private(ProfileId::DEFAULT)
@@ -634,20 +686,7 @@ fn a_closed_private_session_leaves_nothing_for_the_next_private_window() {
         fake.updates
             .send(Update::Download(
                 id,
-                downloads::Update {
-                    filename: "private.zip".into(),
-                    source_url: "https://example.com/file.zip".into(),
-                    destination: None,
-                    status,
-                    bytes_downloaded: 0,
-                    total_bytes: None,
-                    error: None,
-                    private: true,
-                    can_resume: false,
-                    retrying: false,
-                    announced: status == DownloadStatus::Downloading,
-                    native_id: 1,
-                },
+                private_update(status),
                 ContextKey::Private(ProfileId::DEFAULT),
             ))
             .unwrap();
@@ -680,20 +719,7 @@ fn a_private_download_that_finishes_before_its_window_polls_still_appears() {
         fake.updates
             .send(Update::Download(
                 id,
-                downloads::Update {
-                    filename: "private.zip".into(),
-                    source_url: "https://example.com/file.zip".into(),
-                    destination: None,
-                    status,
-                    bytes_downloaded: 0,
-                    total_bytes: None,
-                    error: None,
-                    private: true,
-                    can_resume: false,
-                    retrying: false,
-                    announced: status == DownloadStatus::Downloading,
-                    native_id: 1,
-                },
+                private_update(status),
                 ContextKey::Private(ProfileId::DEFAULT),
             ))
             .unwrap();
@@ -730,20 +756,7 @@ fn a_private_download_that_finished_after_its_window_closed_stays_gone() {
         fake.updates
             .send(Update::Download(
                 id,
-                downloads::Update {
-                    filename: "private.zip".into(),
-                    source_url: "https://example.com/file.zip".into(),
-                    destination: None,
-                    status,
-                    bytes_downloaded: 0,
-                    total_bytes: None,
-                    error: None,
-                    private: true,
-                    can_resume: false,
-                    retrying: false,
-                    announced: status == DownloadStatus::Downloading,
-                    native_id: 1,
-                },
+                private_update(status),
                 ContextKey::Private(ProfileId::DEFAULT),
             ))
             .unwrap();
@@ -775,18 +788,8 @@ fn private_progress_reported_after_its_session_closed_stays_gone() {
         Update::Download(
             id,
             downloads::Update {
-                filename: "private.zip".into(),
-                source_url: "https://example.com/file.zip".into(),
-                destination: None,
-                status,
-                bytes_downloaded: 0,
-                total_bytes: None,
-                error: None,
-                private: true,
-                can_resume: false,
-                retrying: false,
                 announced,
-                native_id: 1,
+                ..private_update(status)
             },
             ContextKey::Private(ProfileId::DEFAULT),
         )
@@ -850,16 +853,7 @@ fn notices_of_a_profile_off_screen_reach_that_profile() {
             downloads::Update {
                 filename: "work.zip".into(),
                 source_url: "https://work.example/work.zip".into(),
-                destination: None,
-                status: DownloadStatus::Downloading,
-                bytes_downloaded: 0,
-                total_bytes: None,
-                error: None,
-                private: false,
-                can_resume: false,
-                retrying: false,
-                announced: true,
-                native_id: 1,
+                ..transfer_update(DownloadStatus::Downloading)
             },
             key,
         ))

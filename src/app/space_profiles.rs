@@ -785,7 +785,7 @@ impl AppState {
         self.sharing_editor = None;
         self.history_page.bind(self.window_profile());
         self.bind_history_page();
-        self.history_revision = 0;
+        self.omnibox_history_revision = None;
         self.browsing_data_size_bytes = None;
         self.suggestion_cache.take();
         self.bookmark_hint_cache.take();

@@ -65,7 +65,9 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
                 .w_full(),
         );
     if !editor.confirm_delete {
-        body = body.child(name_row);
+        body = body
+            .child(name_row)
+            .child(symbol_picker(editor.icon.as_deref(), theme));
     }
     if let Some(id) = editor.target {
         body = body.child(edit_options(
@@ -122,9 +124,9 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     let height = if editor.confirm_delete {
         208.0
     } else if creating {
-        324.0
+        364.0
     } else {
-        372.0
+        412.0
     };
     let panel = widgets::block_pointer(col())
         .key(if creating {
@@ -168,6 +170,65 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             .child(kit.elevate(panel, &kit.elevation.overlay))
             .children(menus),
     )
+}
+
+fn symbol_picker(current: Option<&str>, theme: &Theme) -> El {
+    let selected = super::symbol(current);
+    let mut choices = row()
+        .key("space-icons")
+        .w_full()
+        .center()
+        .gap(space::S1 / 2.0)
+        .role("radiogroup")
+        .label("Space icon")
+        .focus_group()
+        .directional_focus();
+    let symbols = super::SYMBOLS
+        .iter()
+        .map(|&(token, label, glyph)| (Some(token), label, Some(glyph)));
+    for (index, (token, label, glyph)) in std::iter::once((None, "No icon", None))
+        .chain(symbols)
+        .enumerate()
+    {
+        let chosen = match (selected, glyph) {
+            (Some(a), Some(b)) => std::ptr::eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        let color = if chosen { theme.text } else { theme.icon };
+        let mark = glyph.map_or_else(
+            || super::dot(theme::ICON, color),
+            |glyph| elaris_ui::icon(glyph, theme::ICON).color(color),
+        );
+        choices = choices.child(
+            el().key(format!("space-icon-{}", token.unwrap_or("none")))
+                .role("radio")
+                .label(label)
+                .help(label)
+                .checked(chosen)
+                .focus_selected(chosen)
+                .position_in_set(index + 1, super::SYMBOLS.len() + 1)
+                .focusable(true)
+                .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+                .radius(theme::ICON_BUTTON / 2.0)
+                .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+                .fill(if chosen {
+                    theme.press
+                } else {
+                    elaris_ui::Color::TRANSPARENT
+                })
+                .hover(theme.hover)
+                .press(theme.press)
+                .center()
+                .child(mark.inert().a11y_hidden())
+                .on_press(move |state: &mut AppState| {
+                    if let Some(editor) = state.spaces_ui.editor.as_mut() {
+                        editor.icon = token.map(str::to_owned);
+                    }
+                }),
+        );
+    }
+    choices
 }
 
 /// The profile and search engine fields, the same whether the space is being made or edited.

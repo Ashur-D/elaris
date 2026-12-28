@@ -56,6 +56,9 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
         return;
     }
     state.wake_on_storage_results();
+    if !elaris_ui::is_headless() && !state.browser.private && !state.is_mini() {
+        state.start_default_browser();
+    }
     #[cfg(feature = "ladybird-bridge")]
     if let Some(profile) = &state._profile {
         state.shared.shields.configure(
@@ -80,8 +83,7 @@ fn set_worker_wakers(state: &mut AppState, waker: elaris_ui::Waker) {
     state.filter_file_import.set_waker(waker.clone());
     state.feedback.set_waker(waker.clone());
     state.extensions_page.catalog.set_waker(waker.clone());
-    state.custom_filter_validation.set_waker(waker.clone());
-    state.default_browser_work.set_waker(waker);
+    state.custom_filter_validation.set_waker(waker);
 }
 
 #[test]
@@ -417,6 +419,14 @@ pub(crate) fn omnibox_input_key(state: &mut AppState, event: &KeyEvent, tx: &mut
 }
 
 pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) {
+    if focused
+        && state.workers_started
+        && !elaris_ui::is_headless()
+        && !state.browser.private
+        && !state.is_mini()
+    {
+        state.refresh_default_browser();
+    }
     #[cfg(target_os = "linux")]
     if focused {
         state.blur.refresh();

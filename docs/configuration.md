@@ -7,9 +7,24 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
-The window follows the system light or dark appearance. Adjust the accent colour, glass and transparency in Settings > Appearance.
+The window follows the system light or dark appearance by default. Adjust the accent colour, glass and transparency in Settings → Appearance.
 
-In a window with several spaces, **Accent colour** changes only the space on screen, even when others
+## Space themes
+
+Right-click empty space in the sidebar or horizontal tab bar and choose **Customize…**.
+You can also assign a shortcut to **Customize appearance** in Settings → Keyboard shortcuts.
+Drag a dot to reveal the colour wheel. Use **−** and **+** for one to three colours, pick a
+swatch or roll the die. The sun, half-circle and moon choose light, system or dark for
+the browser, not websites. Click outside to keep the mix or press Escape to undo this edit.
+Each space remembers its mix after a restart, even if several spaces share a profile.
+
+The wave controls the tint and blur together. At zero the background is solid. Moving right
+increases tint opacity and, on macOS, blends in more frosted material. On Linux it enables
+blur where available; the compositor sets the blur radius. The round dial controls noise only.
+The mix overrides the profile’s window effects. Right-click the colour field to remove it
+and return to the previous accent and profile effects.
+
+Choosing **Accent colour** replaces the mix. In a window with several spaces, it changes only the space on screen, even when others
 use the same profile. The window takes that colour whenever you return to the space, also after a
 restart. A space you never coloured uses its profile's accent, which is what the setting changes in
 a window with one space. **Reset…** also clears the colours of the profile's spaces in that window.
@@ -32,7 +47,7 @@ glass_style = "frosted" # or "liquid"
 
 On Linux, the interface follows the desktop font family and accent colour when available, unless set explicitly.
 
-New and reset profiles start with a **Solid** window. Right-click the sidebar and choose
+New and reset profiles start with a **Solid** window. In a space without a mix, right-click the sidebar and choose
 **Customize → Frosted** to show the desktop through a tint. This uses the same Glass switch as
 **Settings → Appearance → Window effects**. Existing profiles keep their saved choice.
 
@@ -306,9 +321,11 @@ start = ["back", "forward", "reload"]
 end = ["downloads", "extensions", "profile", "menu"]
 ```
 
-With horizontal tabs, right-click empty space on the tab strip or toolbar and choose
-**Show Bookmarks Bar**, or press `mod+alt+shift+b`. The `bookmarks_bar` setting
-remembers your choice. Vertical tabs keep their existing bookmarks menu.
+With horizontal tabs, right-click empty space on the tab strip or toolbar and open
+**Show Bookmarks Bar**, or go to **Settings → Tabs & sidebar → Bookmarks bar**.
+Set `bookmarks_bar` to `false` (always hide, the default), `true` (always show)
+or `"new_tab"` (show only on the New Tab page). Press `mod+alt+shift+b` to
+toggle the bar. Vertical tabs keep their existing bookmarks menu.
 
 Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
 active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge

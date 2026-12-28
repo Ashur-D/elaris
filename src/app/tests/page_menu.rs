@@ -116,6 +116,19 @@ fn link(url: &str) -> PageMenu {
 }
 
 #[test]
+fn page_menu_ends_with_view_page_source_then_inspect_element() {
+    let (mut runtime, fake, tab) = window(false);
+    let mut menu = link("");
+    menu.can_inspect_element = true;
+    open_menu(&mut runtime, &fake, tab, menu);
+    let rows = labels(&runtime);
+    assert!(
+        rows.ends_with(&["View Page Source".into(), "Inspect Element".into()]),
+        "{rows:?}"
+    );
+}
+
+#[test]
 fn inspect_element_opens_devtools_at_the_page_menu_target() {
     let (mut runtime, fake, tab) = window(false);
     let mut menu = link("https://target.example/a");
@@ -152,12 +165,11 @@ fn a_link_opens_in_another_window_split_view_or_peek_and_saves() {
     assert_eq!(
         labels(&runtime),
         [
-            "Open Link",
             "Open Link in New Tab",
             "Open Link in New Window",
-            "Open Link in Private Window",
-            "Open Link in Mini Window",
             "Open Link in Split View",
+            "Open Link in Incognito Window",
+            "Open Link in Mini Window",
             "Peek Link",
             "Save Link As…",
             "Copy Link Address",
@@ -805,7 +817,7 @@ fn a_private_window_keeps_links_private_and_saves_nothing() {
     assert!(
         !labels
             .iter()
-            .any(|label| label == "Open Link in Private Window")
+            .any(|label| label == "Open Link in Incognito Window")
     );
     assert!(!labels.iter().any(|label| label == "Save Link As…"));
 }
@@ -849,9 +861,9 @@ fn links_that_only_work_in_their_page_stay_there() {
         let labels = labels(&runtime);
         for elsewhere in [
             "Open Link in New Window",
-            "Open Link in Private Window",
-            "Open Link in Mini Window",
             "Open Link in Split View",
+            "Open Link in Incognito Window",
+            "Open Link in Mini Window",
             "Peek Link",
         ] {
             assert!(

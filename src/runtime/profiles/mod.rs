@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError, Weak};
 use std::time::Duration;
 
 use elaris_core::context::ProfileId;
-use elaris_core::profiles::{ProfileInfo, ProfileLease, ProfileRegistry};
+use elaris_core::profiles::{ProfileInfo, ProfileLease, ProfileRegistry, ProfileState};
 
 use crate::storage::{Paths, Storage, UnsavedConfig};
 pub(crate) use permission_answer::PermissionAnswer;
@@ -174,7 +174,12 @@ impl Profiles {
     /// Has profiles share the browser's controls, starting from the default profile's, once there
     /// is more than one of them and nobody chose what they share.
     fn share_by_default(&self) {
-        if self.sharing.chosen() || !self.registry.list().is_ok_and(|all| all.len() > 1) {
+        // A profile whose deletion or creation didn't finish can't be used, so it doesn't count.
+        let usable = |all: Vec<ProfileInfo>| {
+            let active = |profile: &&ProfileInfo| profile.state == ProfileState::Active;
+            all.iter().filter(active).count()
+        };
+        if self.sharing.chosen() || !self.registry.list().is_ok_and(|all| usable(all) > 1) {
             return;
         }
         // Values standing in for a file that can't be read must not become everyone's.
@@ -312,6 +317,13 @@ impl Profiles {
         }
         directory_changed();
         created
+    }
+
+    pub(crate) fn imported_profile(&self, name: &str, source: &str) -> io::Result<ProfileId> {
+        let id = self.registry.imported_profile(name, source)?;
+        self.share_by_default();
+        directory_changed();
+        Ok(id)
     }
 
     /// Renames a profile. The default one may be renamed like any other.

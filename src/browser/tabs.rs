@@ -33,16 +33,25 @@ impl Browser {
         &self.tabs
     }
 
+    #[cfg(test)]
     pub(crate) fn background_player(&self) -> Option<(&Tab, &elaris::engine_api::Playback)> {
+        self.background_players().into_iter().next()
+    }
+
+    pub(crate) fn background_players(&self) -> Vec<(&Tab, &elaris::engine_api::Playback)> {
         let split = self.displayed_split();
-        self.tabs()
+        let mut players: Vec<_> = self
+            .tabs()
             .iter()
             .filter_map(|tab| tab.playback.as_ref().map(|session| (tab, session)))
             .filter(|(tab, _)| {
                 let id = Some(tab.id());
                 id != self.selection.active() && !split.is_some_and(|s| s.panes().contains(&id))
             })
-            .max_by_key(|(tab, playback)| (playback.playing, tab.last_seen))
+            .collect();
+        players.sort_by_key(|(tab, playback)| (playback.playing, tab.last_seen));
+        players.reverse();
+        players
     }
 
     /// The revision of the open tabs: what the omnibox suggestions read about them, so their

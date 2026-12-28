@@ -32,7 +32,7 @@ pub(super) fn containers(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
         .as_array()
         .ok_or_else(|| Error::invalid("not a Dia tab export"))?;
     let mut result = Vec::new();
-    for container in containers {
+    for (index, container) in containers.iter().enumerate() {
         let id = &container["id"];
         let section = &id["container"];
         let kind = if section.get("favorites").is_some() {
@@ -52,9 +52,15 @@ pub(super) fn containers(bytes: &[u8]) -> Result<Vec<OpenTab>, Error> {
             for item in tab["contents"].as_array().into_iter().flatten() {
                 let web = &item["variant"]["webContent"]["_0"];
                 if let Some(url) = web["url"].as_str()
-                    && let Some(page) =
+                    && let Some(mut page) =
                         OpenTab::new(url, web["title"].as_str().unwrap_or_default(), kind, group)
                 {
+                    page.profile = id["profileID"].as_str().unwrap_or("Default").to_owned();
+                    if kind == TabKind::Regular {
+                        page.window = section["window"]["_0"]
+                            .as_str()
+                            .map_or_else(|| index.to_string(), str::to_owned);
+                    }
                     result.push(page);
                 }
             }
@@ -91,16 +97,21 @@ pub(super) fn markdown(text: &str) -> Vec<OpenTab> {
             Event::End(TagEnd::Link) => {
                 let Some(url) = link.take() else { continue };
                 let mut kind = TabKind::Regular;
-                let mut group = "";
+                let mut folders = Vec::new();
                 for (_, name) in &headings {
-                    match name.trim().to_ascii_lowercase().as_str() {
-                        "favorites" | "favourites" => kind = TabKind::Favourite,
-                        "pinned" | "pinned tabs" => kind = TabKind::Pinned,
-                        "tabs" | "open tabs" | "unpinned tabs" => kind = TabKind::Regular,
-                        _ => group = name,
-                    }
+                    kind = match name.trim().to_ascii_lowercase().as_str() {
+                        "favorites" | "favourites" => TabKind::Favourite,
+                        "pinned" | "pinned tabs" => TabKind::Pinned,
+                        "tabs" | "open tabs" | "unpinned tabs" => TabKind::Regular,
+                        _ => {
+                            folders.push(super::TabFolder::named(name));
+                            continue;
+                        }
+                    };
+                    folders.clear();
                 }
-                if let Some(tab) = OpenTab::new(&url, &title, kind, group) {
+                if let Some(mut tab) = OpenTab::new(&url, &title, kind, "") {
+                    tab.folders = folders;
                     tabs.push(tab);
                 }
             }

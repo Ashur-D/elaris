@@ -41,11 +41,11 @@ pub(crate) fn section(cx: &mut PageContext) -> El {
         not(all(feature = "update-preview", debug_assertions))
     ))]
     if let Some(date) = crate::app::linux_updates::last_check() {
-        let hours = date.elapsed().unwrap_or_default().as_secs() / 3600;
-        let summary = if hours == 0 {
-            "Last checked within the past hour".to_owned()
-        } else {
-            format!("Last checked {hours} hours ago")
+        let elapsed = date.elapsed().unwrap_or_default().as_secs();
+        let summary = match elapsed / 3600 {
+            0 => "Last checked within the past hour".to_owned(),
+            1 => "Last checked an hour ago".to_owned(),
+            hours => format!("Last checked {hours} hours ago"),
         };
         rows.push(text(summary).font(type_::LABEL).color(cx.theme.text_muted));
     }

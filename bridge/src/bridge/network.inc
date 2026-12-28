@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-static constexpr size_t network_preview_bytes = 32 * 1024;
-
 static bool textual_content(Vector<HTTP::Header> const& headers) {
     for (auto const& header : headers) {
         if (!header.name.equals_ignoring_ascii_case("content-type"sv))
@@ -77,7 +75,7 @@ static void attach_network(ElarisLadybirdView* handle) {
         auto it = requests.find(id);
         if (it == requests.end())
             return;
-        it->second.text = textual_content(headers);
+        it->second.body.set_text(textual_content(headers));
         auto event = network_event("headers"sv, it->second.sequence);
         event.set("status"sv, status);
         if (reason.has_value())
@@ -91,12 +89,9 @@ static void attach_network(ElarisLadybirdView* handle) {
     view.on_network_response_body_received = [handle](u64 id, ByteBuffer data) {
         auto& requests = handle->inspector->requests;
         auto it = requests.find(id);
-        if (it == requests.end() || !it->second.text || data.is_empty())
+        if (it == requests.end() || data.is_empty())
             return;
-        auto& request = it->second;
-        auto count = std::min(data.size(), network_preview_bytes - request.preview.size());
-        request.preview.append(reinterpret_cast<char const*>(data.data()), count);
-        request.truncated |= count < data.size();
+        it->second.body.append({reinterpret_cast<char const*>(data.data()), data.size()});
     };
     view.on_network_request_finished = [handle](u64 id, u64 size, Requests::RequestTimingInfo const& timing,
                                                 Optional<Requests::NetworkError> const& error) {
@@ -115,10 +110,11 @@ static void attach_network(ElarisLadybirdView* handle) {
         event.set("elapsed"sv, timing.response_end_microseconds);
         if (error.has_value())
             event.set("error"sv, Requests::network_error_to_string(*error));
-        if (request.text) {
-            event.set("preview"sv, String::from_utf8_with_replacement_character(
-                                       StringView{request.preview.data(), request.preview.size()}));
-            event.set("truncated"sv, request.truncated);
+        if (request.body.is_text()) {
+            auto const& preview = request.body.preview();
+            event.set("preview"sv,
+                      String::from_utf8_with_replacement_character(StringView{preview.data(), preview.size()}));
+            event.set("truncated"sv, request.body.truncated());
         }
         requests.erase(it);
         inspector_event(handle, "network"sv, AK::move(event));

@@ -147,12 +147,18 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             if let Some(on_open) = self.on_open {
                 on_open(state, tx);
             }
-            let menu = PopupMenu::new().items(self.options.iter().enumerate().map(
-                |(index, (value, label))| {
-                    PopupItem::new(index.to_string(), label.clone())
-                        .checked(Some(value) == self.current.as_ref())
-                },
-            ));
+            let menu =
+                PopupMenu::new()
+                    .hide_state_column()
+                    .items(
+                        self.options
+                            .iter()
+                            .enumerate()
+                            .map(|(index, (value, label))| {
+                                PopupItem::new(index.to_string(), label.clone())
+                                    .checked(Some(value) == self.current.as_ref())
+                            }),
+                    );
             let values = self
                 .options
                 .iter()
@@ -204,7 +210,7 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             menu = menu.search(field);
         }
         for (value, label) in self.options {
-            let mut item = MenuItem::new(label).checked(Some(&value) == self.current.as_ref());
+            let mut item = MenuItem::new(label).selected(Some(&value) == self.current.as_ref());
             if let Some(choose) = self.choose {
                 item = item.on_select(move |state: &mut AppState| {
                     state.open_dropdown = None;

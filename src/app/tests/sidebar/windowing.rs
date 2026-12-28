@@ -458,6 +458,65 @@ fn scrolled_sections_keep_drag_rename_and_close_on_the_right_tab() {
 }
 
 #[test]
+fn dragging_a_split_keeps_the_section_below_the_windowing_threshold() {
+    let mut window = regular_tabs(96);
+    let tabs: Vec<_> = window.state.browser.tabs().iter().map(Tab::id).collect();
+    window.update(|state, _| state.place_split_tab(tabs[1], 1));
+    settle(&mut window);
+    let last = format!("tab-{}", tabs[95].raw());
+    assert!(window.presented(&last).is_some());
+    let source = format!("tab-{}", tabs[1].raw());
+    begin_drag(&mut window, &source, [520.0, 320.0]);
+    settle(&mut window);
+    assert!(window.presented(&last).is_some());
+}
+
+#[test]
+fn collapsing_a_large_folder_keeps_offscreen_tabs_unmounted() {
+    let mut window = regular_tabs(190);
+    let tabs: Vec<_> = window.state.browser.tabs().iter().map(Tab::id).collect();
+    let key = |i: usize| format!("tab-{}", tabs[i].raw());
+    let mut header = String::new();
+    window.update(|state, _| {
+        let folder = state.browser.create_folder(&tabs[3..103], "Work").unwrap();
+        header = format!("folder-{}", folder.raw());
+    });
+    settle(&mut window);
+    assert!(window.presented(&key(3)).is_some());
+    assert!(window.presented(&key(189)).is_none());
+
+    press_center(&mut window, &header);
+    settle(&mut window);
+    assert!(window.presented(&key(3)).is_none());
+    assert!(window.presented(&key(103)).is_some());
+    assert!(window.presented(&key(189)).is_none());
+
+    begin_drag(&mut window, &header, [520.0, 320.0]);
+    assert!(window.presented(&key(189)).is_none());
+    window.cancel_pointer();
+    settle(&mut window);
+
+    window.update(|_, tx| tx.scroll_to_instant("tabs-scroll", 0.0, 1.0e6));
+    settle(&mut window);
+    assert!(window.presented(&key(189)).is_some());
+    assert!(window.presented(&key(0)).is_none());
+    window.update(|_, tx| tx.scroll_to_instant("tabs-scroll", 0.0, 0.0));
+    settle(&mut window);
+
+    window.update(|_, tx| tx.focus(key(0), true));
+    settle(&mut window);
+    press(&mut window, Key::End);
+    assert_eq!(focused(&window), Some(key(189)));
+    press(&mut window, Key::Home);
+    assert_eq!(focused(&window), Some(key(0)));
+
+    press_center(&mut window, &header);
+    settle(&mut window);
+    assert!(window.presented(&key(3)).is_some());
+    assert!(window.presented(&key(103)).is_none());
+}
+
+#[test]
 fn long_sidebar_sections_mount_only_nearby_rows_and_keep_the_last_tab_interactive() {
     for folders in [false, true] {
         let mut state = AppState::new(Some("https://one.example/"));

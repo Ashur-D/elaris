@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_bookmark_import::{Error, Import, OpenTab, Source};
+use elaris_bookmark_import::{BrowserData, Categories, Error, Import, OpenTab, Source};
 
 use super::report::Report;
-use crate::storage::Storage;
 
 #[derive(Default)]
 pub(super) struct Loaded {
+    pub migration: Option<BrowserData>,
+    pub destinations: Option<super::migration::Destinations>,
     pub name: String,
     pub bookmarks: Import,
     pub tabs: Vec<OpenTab>,
@@ -15,41 +16,47 @@ pub(super) struct Loaded {
 }
 
 impl Loaded {
-    pub fn browser(
-        source: Source,
-        options: super::ImportOptions,
-        storage: Option<&Storage>,
-    ) -> Result<Self, Error> {
+    pub fn browser(source: Source, options: super::ImportOptions) -> Result<Self, Error> {
+        let mut migration = source.migrate(Categories {
+            bookmarks: options.bookmarks,
+            tabs: options.tabs,
+            history: options.history,
+        });
         let mut data = Self {
             name: source.label().to_owned(),
             ..Default::default()
         };
-        if options.tabs {
-            data.saved_tabs(source, source.load_tabs());
+        if options.tabs && migration.spaces.is_empty() {
+            data.saved_tabs(
+                source,
+                Err(migration
+                    .tab_error
+                    .take()
+                    .unwrap_or(Error::NotFound(source.label()))),
+            );
+        } else if let Some(error) = migration.tab_error.take() {
+            data.report.denied |= matches!(error, Error::Denied(_));
+            data.report
+                .warnings
+                .push("Some saved tabs couldn’t be read.".into());
         }
-        if options.history {
-            data.history(import_history(source, storage));
+        if let Some(error) = migration.history_error.take() {
+            data.history(Err(error));
         }
-        if !options.bookmarks {
-            return Ok(data);
-        }
-        match source.load() {
-            Ok(bookmarks) => data.bookmarks = bookmarks,
-            Err(error) => {
-                let denied = matches!(error, Error::Denied(_));
-                data.report.denied |= denied;
-                if !data.try_dia
-                    && data.tabs.is_empty()
-                    && data.report.history + data.report.skipped == 0
-                    && (denied || data.report.warnings.is_empty())
-                {
-                    return Err(error);
-                }
-                if !matches!(error, Error::Empty | Error::NotFound(_)) {
-                    data.report.warnings.push("Couldn’t read bookmarks.".into());
-                }
+        if let Some(error) = migration.bookmark_error.take() {
+            let denied = matches!(error, Error::Denied(_));
+            data.report.denied |= denied;
+            if !data.try_dia
+                && migration.profiles.is_empty()
+                && (denied || data.report.warnings.is_empty())
+            {
+                return Err(error);
+            }
+            if !matches!(error, Error::Empty | Error::NotFound(_)) {
+                data.report.warnings.push("Couldn’t read bookmarks.".into());
             }
         }
+        data.migration = Some(migration);
         Ok(data)
     }
 
@@ -89,7 +96,11 @@ impl Loaded {
     pub fn dia_response(&mut self, tabs: Option<Vec<OpenTab>>) {
         self.try_dia = false;
         if let Some(tabs) = tabs.filter(|tabs| !tabs.is_empty()) {
-            self.tabs = tabs;
+            if let Some(migration) = &mut self.migration {
+                migration.add_dia_tabs(tabs);
+            } else {
+                self.tabs = tabs;
+            }
         } else {
             self.report.dia_export = true;
             self.report
@@ -97,18 +108,6 @@ impl Loaded {
                 .push("For tabs, export Markdown from Dia or retry with Dia open.".into());
         }
     }
-}
-
-fn import_history(source: Source, storage: Option<&Storage>) -> Result<(usize, usize), Error> {
-    let storage = storage.ok_or_else(|| Error::Invalid("History storage unavailable".into()))?;
-    let visits = source.load_history()?;
-    let count = visits.len();
-    let rows = visits
-        .into_iter()
-        .map(|v| (v.url, v.title, v.last_visited, v.visit_count))
-        .collect();
-    let added = storage.history().import(rows).map_err(Error::Invalid)?;
-    Ok((added, count.saturating_sub(added)))
 }
 
 #[cfg(test)]

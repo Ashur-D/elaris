@@ -27,6 +27,8 @@ pub(in crate::ui) fn page_input(id: TabId, key: &'static str) -> El {
         .on_drag(move |state: &mut AppState, drag, tx| {
             if drag.phase == Phase::Down {
                 tx.focus(key, false);
+            } else if drag.phase == Phase::Move {
+                tx.live_only();
             }
             if state.browser.drag_page(
                 id,
@@ -46,24 +48,34 @@ pub(in crate::ui) fn page_input(id: TabId, key: &'static str) -> El {
             state
                 .browser
                 .hover_page(id, MouseKind::Move, [pointer.x, pointer.y], tx.mods());
+            tx.live_only();
         })
         .on_hover_change(move |state: &mut AppState, inside, tx| {
-            if !inside {
-                state
+            let changed = !inside
+                && state
                     .browser
                     .hover_page(id, MouseKind::Leave, [0.0; 2], tx.mods());
+            if !changed {
+                tx.live_only();
             }
         })
-        .on_wheel(move |state: &mut AppState, wheel, _| {
+        .on_wheel(move |state: &mut AppState, wheel, tx| {
+            if state.browser.swipe().is_none() {
+                tx.live_only();
+            }
             state.browser.wheel_page(id, wheel);
             true
         })
         .on_magnify(move |state: &mut AppState, magnify, tx| {
+            if !magnify.wheel || state.browser.swipe().is_none() {
+                tx.live_only();
+            }
             state.browser.pinch_page(id, magnify, tx.mods());
             true
         })
         .on_key(viewport::page_key)
         .on_key_up(|state: &mut AppState, key, tx| {
+            tx.live_only();
             state.browser.key(key, false, false, tx.physical_key())
         })
 }

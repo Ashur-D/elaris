@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::{Error, Import, Node, OpenTab, TabKind};
+use crate::{
+    BrowserData, BrowserSpace, Categories, Error, Import, Node, OpenTab, TabFolder, TabKind,
+};
 
 /// Seconds between 2001, which Arc counts from, and the Unix epoch.
 const EPOCH_OFFSET: f64 = 978_307_200.0;
@@ -205,4 +207,164 @@ fn strings(value: Option<&Value>) -> Vec<&str> {
         .flatten()
         .filter_map(Value::as_str)
         .collect()
+}
+
+fn profile(marker: &Value) -> &str {
+    marker
+        .pointer("/custom/_0/directoryBasename")
+        .or_else(|| marker.get("directoryBasename"))
+        .unwrap_or(marker)
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .unwrap_or("Default")
+}
+
+fn section<'a>(space: &'a Value, label: &str) -> Option<&'a str> {
+    ["containerIDs", "newContainerIDs"]
+        .into_iter()
+        .find_map(|field| {
+            space[field]
+                .as_array()?
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .find(|pair| pair[0] == label || pair[0].get(label).is_some())?[1]
+                .as_str()
+        })
+}
+
+fn collect(nodes: &[Node], kind: TabKind, path: &mut Vec<TabFolder>, tabs: &mut Vec<OpenTab>) {
+    for (i, node) in nodes.iter().enumerate() {
+        if let Some(url) = &node.url {
+            if let Some(mut tab) = OpenTab::new(url, &node.title, kind, "") {
+                tab.folders.clone_from(path);
+                tabs.push(tab);
+            }
+        } else {
+            let mut folder = TabFolder::named(&node.title);
+            folder.key = i.to_string();
+            path.push(folder);
+            collect(&node.children, kind, path, tabs);
+            path.pop();
+        }
+    }
+}
+
+pub(crate) fn migrate(bytes: &[u8], options: Categories) -> Result<BrowserData, Error> {
+    let document: Value = serde_json::from_slice(bytes).map_err(Error::invalid)?;
+    let containers = document
+        .pointer("/sidebar/containers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::invalid("it isn't an Arc sidebar file"))?;
+    let mut data = BrowserData::default();
+    for (index, container) in containers
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c["items"].is_array())
+    {
+        if index > 0 && containers[index - 1].get("incognito").is_some() {
+            continue;
+        }
+        let tree = Tree::new(container);
+        let mut favourites = Vec::new();
+        let mut owner = "Default";
+        for marker in container["topAppsContainerIDs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let Some(id) = marker.as_str() else {
+                owner = profile(marker);
+                continue;
+            };
+            let items = tree.children(id, 0);
+            if items.is_empty() {
+                continue;
+            }
+            let mut tabs = Vec::new();
+            if options.tabs {
+                collect(&items, TabKind::Favourite, &mut Vec::new(), &mut tabs);
+            }
+            if options.bookmarks {
+                data.profile(owner).bookmarks.bar.extend(items);
+            }
+            favourites.push((owner, tabs));
+        }
+        let first = data.spaces.len();
+        let mut spaces: Vec<_> = container["spaces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s.is_object())
+            .collect();
+        let positions: HashMap<_, _> = strings(container.get("spaceIDs"))
+            .into_iter()
+            .enumerate()
+            .map(|(index, id)| (id, index))
+            .collect();
+        if !positions.is_empty() {
+            spaces.sort_by_key(|space| {
+                space["id"]
+                    .as_str()
+                    .and_then(|id| positions.get(id))
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        for (position, space) in spaces.into_iter().enumerate() {
+            let owner = profile(&space["profile"]);
+            let title = space["title"]
+                .as_str()
+                .filter(|name| !name.trim().is_empty())
+                .map_or_else(|| format!("Space {}", position + 1), str::to_owned);
+            let pinned = section(space, "pinned")
+                .map(|id| tree.children(id, 0))
+                .unwrap_or_default();
+            if options.tabs {
+                let mut tabs = Vec::new();
+                collect(&pinned, TabKind::Pinned, &mut Vec::new(), &mut tabs);
+                if let Some(id) = section(space, "unpinned") {
+                    collect(
+                        &tree.children(id, 0),
+                        TabKind::Regular,
+                        &mut Vec::new(),
+                        &mut tabs,
+                    );
+                }
+                let id = space["id"]
+                    .as_str()
+                    .map_or_else(|| format!("{index}:{position}"), str::to_owned);
+                data.profile(owner);
+                data.spaces.push(BrowserSpace {
+                    key: id,
+                    name: title.clone(),
+                    profile: owner.to_owned(),
+                    tabs,
+                });
+            }
+            if options.bookmarks && !pinned.is_empty() {
+                data.profile(owner)
+                    .bookmarks
+                    .other
+                    .push(Node::folder(title, 0, pinned));
+            }
+        }
+        for (owner, tabs) in favourites {
+            if tabs.is_empty() {
+                continue;
+            }
+            if let Some(space) = data.spaces[first..].iter_mut().find(|s| s.profile == owner) {
+                space.tabs.splice(..0, tabs);
+            } else {
+                data.profile(owner);
+                data.spaces.push(BrowserSpace {
+                    profile: owner.to_owned(),
+                    key: format!("favorites:{index}"),
+                    tabs,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    Ok(data)
 }

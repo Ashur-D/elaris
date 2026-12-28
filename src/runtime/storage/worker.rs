@@ -312,7 +312,7 @@ pub(super) fn run_worker(
                         .snapshot
                         .write()
                         .expect("history snapshot lock poisoned");
-                    snapshot.revision = snapshot.revision.wrapping_add(1);
+                    snapshot.list_revision.entries = snapshot.list_revision.entries.wrapping_add(1);
                 } else {
                     elaris_core::log::warn!("storage", "could not save tab archive");
                 }
@@ -332,14 +332,28 @@ pub(super) fn run_worker(
                     continue;
                 }
                 if history.is_none() {
-                    history = History::open(&history_file).ok();
+                    history = History::open(&history_file)
+                        .inspect_err(|error| {
+                            elaris_core::log::error!("storage", "could not open history: {error}");
+                        })
+                        .ok();
                     if let Some(history) = &history {
                         refresh_history(history, &shared);
                     }
                 }
                 let result = history
                     .as_ref()
-                    .and_then(|history| history.list_page(&query, after.as_ref(), archive).ok())
+                    .and_then(|history| {
+                        history
+                            .list_page(&query, after.as_ref(), archive)
+                            .inspect_err(|error| {
+                                elaris_core::log::error!(
+                                    "storage",
+                                    "could not load a history page: {error}"
+                                );
+                            })
+                            .ok()
+                    })
                     .ok_or_else(|| "Could not load browsing history.".to_owned());
                 if shared
                     .page_revisions
@@ -353,7 +367,14 @@ pub(super) fn run_worker(
             }
             Command::HistoryMutation(window, mutation) => {
                 let result = history.as_ref().and_then(|history| {
-                    mutate_history(history, &shared, &mut history_titles, &mutation).ok()
+                    mutate_history(history, &shared, &mut history_titles, &mutation)
+                        .inspect_err(|error| {
+                            elaris_core::log::error!(
+                                "storage",
+                                "could not change history: {error}"
+                            );
+                        })
+                        .ok()
                 });
                 let message = match mutation {
                     HistoryMutation::Remove(_) => "Could not remove these addresses from history.",
@@ -548,7 +569,16 @@ pub(super) fn run_worker(
             Command::ClearOnQuit(clear_history, clear_downloads, finished) => {
                 let history_cleared = !clear_history
                     || history.as_ref().is_some_and(|history| {
-                        history.clear().map(|()| history_titles.clear()).is_ok()
+                        history
+                            .clear()
+                            .map(|()| history_titles.clear())
+                            .inspect_err(|error| {
+                                elaris_core::log::error!(
+                                    "storage",
+                                    "could not clear history: {error}"
+                                );
+                            })
+                            .is_ok()
                     });
                 let downloads_cleared = !clear_downloads
                     || clear_download_history(
@@ -632,6 +662,7 @@ fn mutate_history(
     for entries in snapshot.searches.values_mut() {
         entries.clear();
     }
+    snapshot.list_revision.removals = snapshot.list_revision.removals.wrapping_add(1);
     drop(snapshot);
     refresh_history(history, shared);
     Ok(())

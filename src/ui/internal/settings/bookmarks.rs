@@ -38,33 +38,33 @@ macro_rules! browser_entries {
 }
 
 browser_entries! {
-    Arc => "import-arc", "Favorites, pinned tabs and folders also become bookmarks.";
+    Arc => "import-arc", "Keeps Spaces by profile. Favorites and pins also become bookmarks.";
     Dia => "import-dia", "Close private windows first. Dia can share tabs from all open windows.";
     Ardia => "import-ardia", "Bookmarks and saved tabs. History stays in Ardia.";
-    Helium => "import-helium", "From the most recent Helium profile.";
-    Chrome => "import-chrome", "From the most recent Chrome profile.";
+    Helium => "import-helium", "All available Helium profiles, kept separate.";
+    Chrome => "import-chrome", "All available Chrome profiles, kept separate.";
     Safari => "import-safari", "Includes the Favorites bar. Safari may require Full Disk Access.";
-    Firefox => "import-firefox", "From the most recent Firefox profile.";
-    Brave => "import-brave", "From the most recent Brave profile.";
-    Edge => "import-edge", "From the most recent Edge profile.";
-    Vivaldi => "import-vivaldi", "From the most recent Vivaldi profile.";
-    Opera => "import-opera", "From the most recent Opera profile.";
-    Chromium => "import-chromium", "From the most recent Chromium profile.";
-    Zen => "import-zen", "From the most recent Zen profile.";
-    LibreWolf => "import-librewolf", "From the most recent LibreWolf profile.";
-    Waterfox => "import-waterfox", "From the most recent Waterfox profile.";
-    Floorp => "import-floorp", "From the most recent Floorp profile.";
+    Firefox => "import-firefox", "All available Firefox profiles, kept separate.";
+    Brave => "import-brave", "All available Brave profiles, kept separate.";
+    Edge => "import-edge", "All available Edge profiles, kept separate.";
+    Vivaldi => "import-vivaldi", "All available Vivaldi profiles, kept separate.";
+    Opera => "import-opera", "All available Opera profiles, kept separate.";
+    Chromium => "import-chromium", "All available Chromium profiles, kept separate.";
+    Zen => "import-zen", "Keeps workspaces and folders by profile.";
+    LibreWolf => "import-librewolf", "All available LibreWolf profiles, kept separate.";
+    Waterfox => "import-waterfox", "All available Waterfox profiles, kept separate.";
+    Floorp => "import-floorp", "All available Floorp profiles, kept separate.";
 }
 
 const TABS: Entry = Entry::new(
     "import-open-tabs",
     "Include open tabs",
-    "Adds tabs to this Space. Passwords and signed-in sessions aren’t imported.",
+    "Restores saved windows and workspaces as Spaces. Sign-ins stay in your old browser.",
 );
 const HISTORY: Entry = Entry::new(
     "import-browsing-history",
     "Include browsing history",
-    "Up to 50,000 recent pages. Applies to your next import only.",
+    "Up to 50,000 recent pages per profile. Applies to your next import only.",
 );
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",

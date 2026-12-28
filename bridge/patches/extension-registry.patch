@@ -7,15 +7,17 @@
 -    initialize_extensions(coordinate_browser_process ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
 +    // Elaris owns the locked default profile even in manual headless mode.
 +    initialize_extensions(coordinate_browser_process || m_browser_options.headless_mode == HeadlessMode::Manual ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
- 
+
      return {};
  }
-@@ -2013,3 +2014,3 @@
-         client->async_set_content_blockers(*m_content_blocker_list_buffer);
+@@ -2074,5 +2075,5 @@
+         send_content_blockers(*client);
 -    if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); !observed_urls.is_empty())
 +    if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); client->session().extensions_enabled() && !observed_urls.is_empty())
          client->async_set_urls_that_extensions_observe(Vector<String> { observed_urls });
-@@ -2062,7 +2063,7 @@
+
+     m_web_content_clients.set(client);
+@@ -2123,7 +2124,7 @@
      //     replaced keeps its views until they are gone, and its cookies are none of the current private session.
      session->cookie_jar->set_on_cookie_change([jar = session->cookie_jar.ptr()](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
          auto current = the().m_private_session.ptr();

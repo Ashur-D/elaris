@@ -202,6 +202,7 @@ impl AppState {
             gallery: Default::default(),
             bookmark_hint_cache: std::cell::RefCell::new(None),
             suggestion_cache: std::cell::RefCell::new(None),
+            omnibox_history_revision: None,
             page_guards: Default::default(),
             fullscreen: Default::default(),
             #[cfg(target_os = "linux")]
@@ -267,6 +268,7 @@ impl AppState {
             copying_image: None,
             form_picker: None,
             system_reduced_motion: Default::default(),
+            hover_none: Default::default(),
             sidebar,
             hover_highlight: None,
             animated_icon_hover: None,
@@ -349,8 +351,7 @@ impl AppState {
             configuration_save_issue: None,
             default_browser: None,
             default_browser_error: None,
-            default_browser_work: elaris_ui::Latest::default(),
-            default_browser_setting: false,
+            default_browser_banner: None,
             #[cfg(feature = "ladybird-bridge")]
             storage_error: _storage_error,
             last_saved_session: initial_session.clone(),
@@ -359,7 +360,6 @@ impl AppState {
             restored_windows,
             recoverable_windows,
             session_recovery_incomplete,
-            history_revision: 0,
             history_page: HistoryPage::new(owner),
             archive: Default::default(),
             downloads_page: Default::default(),

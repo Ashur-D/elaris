@@ -24,11 +24,42 @@ pub(crate) mod trackpad;
 pub(crate) mod window;
 pub(crate) mod window_capture;
 
+#[derive(Clone, Default, PartialEq)]
+struct Appearance {
+    settings: elaris_core::settings::Settings,
+    mix: Option<elaris_session::spaces::SpaceTheme>,
+}
+
+impl Appearance {
+    fn from_window(state: &crate::app::AppState) -> Self {
+        Self {
+            settings: state.drawn_settings(),
+            mix: state.color_mix(),
+        }
+    }
+
+    fn palette(&self, system_dark: bool) -> crate::ui::theme::Theme {
+        use crate::ui::theme;
+        match self.mix {
+            Some(mix) => theme::for_mix(&self.settings, mix, system_dark),
+            None => theme::for_settings(&self.settings, system_dark),
+        }
+    }
+}
+
 #[cfg(elaris_ui = "macos")]
 fn popover(state: &crate::app::AppState, anchor: [f32; 4]) -> elaris_ui::NativePopover {
     use elaris_ui::{ColorScheme, NativePopover};
 
-    let scheme = match state.browser.interface_dark() {
+    let dark = state.color_mix().map_or_else(
+        || state.browser.interface_dark(),
+        |mix| match mix.mode {
+            elaris_session::spaces::ThemeMode::Light => Some(false),
+            elaris_session::spaces::ThemeMode::Dark => Some(true),
+            elaris_session::spaces::ThemeMode::Auto => None,
+        },
+    );
+    let scheme = match dark {
         Some(true) => ColorScheme::Dark,
         Some(false) => ColorScheme::Light,
         None => ColorScheme::System,
