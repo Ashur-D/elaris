@@ -1,3 +1,5 @@
 .env*
 node_modules/
 .github-cache.json
+.daily.json
+.daily.json.tmp

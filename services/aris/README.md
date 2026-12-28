@@ -71,12 +71,30 @@ tools, files, MCP servers or inherited instructions. It refuses to answer if Cod
 doesn't confirm that isolation. Codex 0.179.0 is known to work. Set `ARIS_CODEX_HOME`
 to use a different login folder. A reply that takes over 12 seconds is retried once.
 
-The ready log follows registration of the server's `/issue` command. Test
+The ready log follows registration of the server's `/issue` and `/daily` commands. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet. Luna requests are
 limited to six per member per minute, 30 per minute overall and 500 per UTC
 day. Unpinged fragments under three words are skipped, and unpinged messages pause for 15 minutes when the
 Codex allowance runs out. Limits are in memory and reset on restart, not a cap on Codex usage.
+
+## Elaris Daily
+
+Run `/daily` in any listed channel. **Play** starts your timer and opens three
+private clues. Pick a feature and optionally type its default macOS or Linux
+shortcut (for example `⌘⇧T` or `Ctrl+Shift+T`). Closing and reopening the form
+keeps the original timer. You get one submission per UTC day across all channels.
+
+A correct guess earns 100 points, plus 60 minus one per full second (minimum
+zero speed points), plus 25 for the correct shortcut. **Leaderboard** shows
+today’s top ten solvers by points, then time, without revealing the answer.
+Everyone gets the same puzzle. A new one starts at midnight UTC.
+
+To post a **Play** invitation automatically, set `DISCORD_DAILY_CHANNEL_ID` to
+one of `DISCORD_CHANNEL_IDS`. Otherwise the game runs only on demand. Aris
+checks on startup and every minute. Keep `.daily.json` writable and persistent:
+it holds the puzzle rotation, posting status and the current round’s Discord
+user IDs, times and scores. Aris never stores shortcut text or sends guesses to Luna.
 
 ## Public issues
 

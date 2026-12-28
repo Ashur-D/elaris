@@ -1,6 +1,7 @@
 import { Client, Events, GatewayIntentBits, Options } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
+import { daily, dailyCommand } from "./daily.mjs";
 import { command, issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
 import { tracker } from "./tracker.mjs";
@@ -13,11 +14,16 @@ function required(name) {
 
 const guildId = required("DISCORD_GUILD_ID");
 const channels = new Set(required("DISCORD_CHANNEL_IDS").split(",").map(id => id.trim()));
+const dailyChannel = process.env.DISCORD_DAILY_CHANNEL_ID?.trim();
+if (dailyChannel && !channels.has(dailyChannel)) {
+  throw new Error("DISCORD_DAILY_CHANNEL_ID must be one of DISCORD_CHANNEL_IDS.");
+}
 if (![guildId, ...channels].every(id => /^\d{17,20}$/.test(id))) {
   throw new Error("Set a Discord server ID and comma-separated channel IDs.");
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
+const game = daily({ guildId, channels }, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
 const sync = () => github.sync().catch(error => console.warn(`GitHub sync failed. ${error.message}`));
 sync();
@@ -36,6 +42,13 @@ client.once(Events.ClientReady, async ready => {
     const guild = ready.guilds.cache.get(guildId);
     if (!guild) throw new Error();
     await guild.commands.create(command);
+    await guild.commands.create(dailyCommand);
+    if (dailyChannel) {
+      const post = () => game.announce(data => guild.channels.cache.get(dailyChannel).send(data))
+        .catch(() => console.warn("Couldn’t post the daily game. Check the channel and permissions."));
+      post();
+      setInterval(post, 60_000).unref();
+    }
     console.log("Aris is ready.");
   } catch {
     console.error("Check the server ID, bot invitation and application command permissions.");
@@ -48,6 +61,7 @@ client.on(Events.MessageCreate, message => {
 });
 client.on(Events.InteractionCreate, interaction => {
   onCommand(interaction).catch(() => console.warn("Discord interaction failed."));
+  game.interact(interaction).catch(() => console.warn("Daily game interaction failed."));
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
