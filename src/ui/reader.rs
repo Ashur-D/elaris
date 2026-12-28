@@ -103,6 +103,15 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
         .h_full()
         .min_h(0.0)
         .pt(inset)
+        // Before the article for the Tab order, though it floats over it.
+        .child(
+            row()
+                .key(format!("reader-{request}-controls-position"))
+                .pin(Some(0.0), Some(inset + theme::FIND_INSET), Some(0.0), None)
+                .justify_center()
+                .paint_order(1)
+                .child(toolbar(id, article, &theme)),
+        )
         .child(
             col()
                 .key(scroll)
@@ -113,13 +122,6 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
                     stick_bottom: false,
                 })
                 .child(row().w_full().justify_center().child(body)),
-        )
-        .child(
-            row()
-                .key(format!("reader-{request}-controls-position"))
-                .pin(Some(0.0), Some(inset + theme::FIND_INSET), Some(0.0), None)
-                .justify_center()
-                .child(toolbar(id, article, &theme)),
         )
 }
 

@@ -511,7 +511,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
         .unwrap();
     let snapshot = serde_json::json!({
         "base":"https://example.com/",
-        "nodes":[{"tag":"p","children":[{"text":"A long paragraph in a story. ".repeat(200)}]}]
+        "nodes":[{"tag":"p","children":[{"text":"A long paragraph in a story. ".repeat(200)}, {"tag":"a","href":"/next","children":[{"text":"Next"}]}]}]
     });
     fake.updates
         .send(Update::Reader(
@@ -528,6 +528,14 @@ fn reader_owns_page_keys_and_size_until_escape() {
     assert_eq!(shown(&mut ui), ("Exit Reader View".into(), true));
     ui.update(|state, _| state.site_permissions_open = false);
     settle(&mut ui);
+    focus_page(&mut ui);
+    for button in ["exit", "smaller", "larger", "theme"] {
+        press(&mut ui, Key::Tab);
+        settle(&mut ui);
+        let key = format!("reader-{token}-{button}");
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some(key.as_str())));
+    }
+    focus_page(&mut ui);
     let block = format!("reader-{token}-block-0");
     let top = ui.presented(&block).unwrap().0[1];
     press(&mut ui, Key::PageDown);
