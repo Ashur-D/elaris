@@ -4,6 +4,7 @@
 //! This lives on one AppState, alongside the individual reopen entries. No
 //! session data, live views or callbacks are shared between windows.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
@@ -12,24 +13,29 @@ use elaris_session::spaces::SpaceId;
 use elaris_ui::Tx;
 
 use super::folder_close::ClosedFolder;
+use super::state::ClosedOverflow;
 use super::{AppState, RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
 use crate::browser::split::SplitUndo;
 use crate::tab::{Tab, TabId, TabSection};
+use crate::toast::Toast;
 
 pub(super) enum ClosedLayout {
     Folder(Rc<ClosedFolder>),
-    Tabs {
-        entries: Vec<(TabId, RecentlyClosedTab)>,
-        splits: Vec<SplitUndo>,
-        active: Option<TabId>,
-    },
+    Tabs(Rc<ClosedTabs>),
+}
+
+/// Tabs closed in one go, shared by the Undo toast and the window's close history.
+pub(super) struct ClosedTabs {
+    entries: Vec<(TabId, RecentlyClosedTab)>,
+    splits: RefCell<Vec<SplitUndo>>,
+    active: Cell<Option<TabId>>,
 }
 
 impl ClosedLayout {
     fn entries(&self) -> impl Iterator<Item = &RecentlyClosedTab> {
         match self {
             Self::Folder(folder) => &folder.remembered,
-            Self::Tabs { entries, .. } => entries,
+            Self::Tabs(tabs) => &tabs.entries,
         }
         .iter()
         .map(|(_, entry)| entry)
@@ -57,9 +63,46 @@ impl AppState {
         self.closed_layouts.truncate(RECENTLY_CLOSED_LIMIT);
     }
 
-    pub(super) fn close_with_layout(&mut self, targets: Vec<TabId>, started: Instant) {
+    /// What the Undo toast says once `targets` close, or None when it would only get in the way.
+    /// Closing one ordinary tab is too common for a toast each time, and Reopen Closed Tab brings
+    /// it back.
+    pub(super) fn close_undo_message(&self, targets: &[TabId]) -> Option<String> {
+        match targets {
+            [] => None,
+            [tab] => match self.browser.tab(*tab)?.section() {
+                TabSection::Regular => None,
+                TabSection::Pinned => Some("Pinned tab closed".to_owned()),
+                TabSection::Favourite => Some("Favourite closed".to_owned()),
+            },
+            _ => Some(format!("{} tabs closed", targets.len())),
+        }
+    }
+
+    /// Queues the toast whose Undo reopens `closed`. Call it once the window shows what it will
+    /// after the close, so Undo can tell whether the user has moved on.
+    pub(super) fn offer_close_undo(
+        &mut self,
+        message: String,
+        closed: Rc<ClosedTabs>,
+        overflow: ClosedOverflow,
+    ) {
+        let shown = self.browser.active_tab().map(Tab::id);
+        let toast = Toast::new(message).action("Undo", move |state: &mut AppState, tx| {
+            state.undo_tabs_close(&closed, &overflow, Some(shown), tx);
+        });
+        self.closed_toasts.push(toast);
+    }
+
+    /// Closes `targets`, remembering them as one close. A lone tab outside a split needs no
+    /// layout of its own unless `offer` says an Undo toast will hold it.
+    pub(super) fn close_with_layout(
+        &mut self,
+        targets: Vec<TabId>,
+        started: Instant,
+        offer: bool,
+    ) -> Option<Rc<ClosedTabs>> {
         if targets.is_empty() {
-            return;
+            return None;
         }
         // Ordinary single-tab closes don't need a set or a layout of their own.
         let ids = (targets.len() > 1).then(|| targets.iter().copied().collect::<HashSet<_>>());
@@ -76,33 +119,33 @@ impl AppState {
             .filter_map(|split| split.compacted(None))
             .collect();
         let entries = self.close_approved(targets, started);
-        if entries.len() == 1 && before.is_empty() && self.closed_layouts.is_empty() {
-            return;
+        if entries.is_empty()
+            || (!offer && entries.len() == 1 && before.is_empty() && self.closed_layouts.is_empty())
+        {
+            return None;
         }
         let splits = before
             .into_iter()
             .map(|split| self.browser.closed_split_undo(split))
             .collect();
-        if !entries.is_empty() {
-            self.remember_layout(ClosedLayout::Tabs {
-                entries,
-                splits,
-                active,
-            });
-        }
+        let closed = Rc::new(ClosedTabs {
+            entries,
+            splits: RefCell::new(splits),
+            active: Cell::new(active),
+        });
+        self.remember_layout(ClosedLayout::Tabs(Rc::clone(&closed)));
+        Some(closed)
     }
 
     /// Newly created tabs may have been surviving panes of an earlier close.
     pub(super) fn rebind_closed_tabs(&mut self, copies: &HashMap<TabId, TabId>) {
         for layout in &mut self.closed_layouts {
-            if let ClosedLayout::Tabs { splits, active, .. } = layout {
-                for split in splits {
+            if let ClosedLayout::Tabs(tabs) = layout {
+                for split in tabs.splits.borrow_mut().iter_mut() {
                     split.rebind(copies);
                 }
-                if let Some(id) = active
-                    && let Some(&copy) = copies.get(id)
-                {
-                    *id = copy;
+                if let Some(&copy) = tabs.active.get().and_then(|id| copies.get(&id)) {
+                    tabs.active.set(Some(copy));
                 }
             }
         }
@@ -206,64 +249,104 @@ impl AppState {
         let Some(index) = index else {
             return self.reopen_recently_closed(at).is_some();
         };
+        let overflow = self.closed_overflow.upgrade().unwrap_or_default();
         match self.closed_layouts.remove(index) {
-            ClosedLayout::Folder(closed) => {
-                let overflow = self.closed_overflow.upgrade().unwrap_or_default();
-                self.undo_folder_close(&closed, &overflow, true, tx)
-            }
-            ClosedLayout::Tabs {
-                entries,
-                mut splits,
-                active,
-            } => {
-                let mut copies = HashMap::with_capacity(entries.len());
-                let mut first = None;
-                let mut missed = Vec::new();
-                for (id, entry) in entries {
-                    if entry.reopened.get() {
-                        continue;
-                    }
-                    if let Some(copy) = self.restore_closed_entry(&entry) {
-                        copies.insert(id, copy);
-                        first.get_or_insert(copy);
-                        entry.reopened.set(true);
-                    } else {
-                        missed.push(entry);
-                    }
-                }
-                self.recently_closed.retain(|entry| !entry.reopened.get());
-                if !missed.is_empty() {
-                    self.recently_closed = self.with_missed(missed);
-                    self.recently_closed.truncate(RECENTLY_CLOSED_LIMIT);
-                    self.toasts
-                        .show(tx, "Some closed pages could not be reopened");
-                }
-                let Some(first) = first else { return false };
-                self.rebind_closed_tabs(&copies);
-                for undo in &mut splits {
-                    undo.rebind(&copies);
-                    self.browser.undo_split_change(*undo);
-                }
-                // Keep focus on a surviving pane only when its original split
-                // was actually rebuilt. Unrelated tabs are not part of this undo.
-                let id = active
-                    .and_then(|id| {
-                        copies.get(&id).copied().or_else(|| {
-                            self.browser
-                                .splits()
-                                .any(|s| {
-                                    s.contains(id) && copies.values().any(|copy| s.contains(*copy))
-                                })
-                                .then_some(id)
-                        })
-                    })
-                    .unwrap_or(first);
-                self.omnibox.close();
-                self.activate(id);
-                tx.animated();
-                true
+            ClosedLayout::Folder(closed) => self.undo_folder_close(&closed, &overflow, true, tx),
+            ClosedLayout::Tabs(closed) => self.undo_tabs_close(&closed, &overflow, None, tx),
+        }
+    }
+
+    /// Reopens what is still closed of `closed`, in its original space. The toast passes the tab
+    /// it left on screen as `shown`, and takes the screen back only while that tab still has it;
+    /// the shortcut always shows what it reopened.
+    fn undo_tabs_close(
+        &mut self,
+        closed: &Rc<ClosedTabs>,
+        overflow: &ClosedOverflow,
+        shown: Option<Option<TabId>>,
+        tx: &mut Tx,
+    ) -> bool {
+        let left: Vec<_> = closed
+            .entries
+            .iter()
+            .filter(|(_, entry)| !entry.reopened.get())
+            .cloned()
+            .collect();
+        let Some((_, first)) = left.first() else {
+            self.toasts.show(tx, "Already reopened");
+            return false;
+        };
+        let current = self.browser.active_tab().map(Tab::id);
+        let space = left.iter().find_map(|(_, entry)| {
+            self.login_available(entry)
+                .then(|| self.reopen_space(entry))
+                .flatten()
+        });
+        if space.is_none() && self.browser.spaces().contains(first.space) {
+            // Stay in the space on screen when nothing can come back to the other one.
+            self.toasts.show(
+                tx,
+                "The profile or container of the closed page is unavailable",
+            );
+            return false;
+        }
+        let space = space.unwrap_or(first.space);
+        if !self.enter_reopen_space(space, tx) {
+            return false;
+        }
+        let picking = self.has_split_picker();
+        let on_screen = self.browser.active_tab().map(Tab::id);
+        let mut copies = HashMap::with_capacity(left.len());
+        let mut first = None;
+        let mut missed = Vec::new();
+        for (id, entry) in left {
+            if let Some(copy) = self.restore_closed_entry(&entry) {
+                copies.insert(id, copy);
+                first.get_or_insert(copy);
+                entry.reopened.set(true);
+            } else {
+                missed.push(entry);
             }
         }
+        if missed.is_empty() {
+            self.closed_layouts.retain(
+                |layout| !matches!(layout, ClosedLayout::Tabs(other) if Rc::ptr_eq(other, closed)),
+            );
+        } else {
+            self.toasts
+                .show(tx, "Some closed pages could not be reopened");
+        }
+        self.give_back_closed(overflow, missed.into_iter());
+        let Some(first) = first else { return false };
+        self.rebind_closed_tabs(&copies);
+        for undo in closed.splits.borrow_mut().iter_mut() {
+            undo.rebind(&copies);
+            self.browser.undo_split_change(*undo);
+        }
+        // Keep focus on a surviving pane only when its original split
+        // was actually rebuilt. Unrelated tabs are not part of this undo.
+        let was_active = closed.active.get().and_then(|id| {
+            copies.get(&id).copied().or_else(|| {
+                self.browser
+                    .splits()
+                    .any(|s| s.contains(id) && copies.values().any(|copy| s.contains(*copy)))
+                    .then_some(id)
+            })
+        });
+        let show = match shown {
+            None => Some(was_active.unwrap_or(first)),
+            // Activating would drop the copy into an open split picker.
+            Some(shown) if shown == current && !picking => {
+                was_active.or_else(|| on_screen.is_none().then_some(first))
+            }
+            Some(_) => None,
+        };
+        if let Some(show) = show {
+            self.omnibox.close();
+            self.activate(show);
+        }
+        tx.animated();
+        true
     }
 
     /// The closed list with the pages of a group that could not reopen, newest first. A large group
@@ -312,6 +395,7 @@ impl AppState {
         if closed.pinned_page.is_some() {
             reopened.set_pinned_page(closed.pinned_page.clone());
         }
+        reopened.set_favicon(closed.favicon.clone());
         reopened.set_custom_title(closed.custom_title.as_deref());
         let section = closed.section;
         if section == TabSection::Favourite {

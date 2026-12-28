@@ -866,7 +866,11 @@ impl super::AppState {
             }
         };
         self.save_archived_tabs(&close.targets, false);
-        self.close_with_layout(close.targets, close.started);
+        let offer = self.close_undo_message(&close.targets);
+        let overflow = offer
+            .as_ref()
+            .map(|_| self.keep_closed_overflow(close.targets.len()));
+        let closed = self.close_with_layout(close.targets, close.started, offer.is_some());
         if let Some(keep) = keep {
             // Splits of the tabs left open, such as pinned ones, are put away rather than ended.
             self.browser.park_split();
@@ -877,6 +881,9 @@ impl super::AppState {
             self.ensure_horizontal_start_tab();
         } else if self.browser.tabs().is_empty() {
             self.open_omnibox(omnibox::Mode::New);
+        }
+        if let (Some(message), Some(closed), Some(overflow)) = (offer, closed, overflow) {
+            self.offer_close_undo(message, closed, overflow);
         }
         false
     }
@@ -936,7 +943,7 @@ impl super::AppState {
         {
             self.retire_unused_profiles();
         }
-        self.show_folder_closed_toasts(tx);
+        self.show_closed_toasts(tx);
     }
 
     /// Gives the page in `tab` its full time again to act on the user's answer to its prompt.

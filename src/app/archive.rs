@@ -143,7 +143,7 @@ impl AppState {
         let close = !closing.is_empty() && self.closing_tabs.is_empty();
         if close {
             let count = closing.len();
-            self.close_with_layout(closing, now);
+            self.close_with_layout(closing, now, false);
             self.sync_find_tab();
             let message = if count == 1 {
                 "Archived 1 inactive tab".to_owned()

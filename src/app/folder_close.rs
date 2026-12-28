@@ -72,12 +72,12 @@ impl AppState {
         if !targets.is_empty() {
             self.begin_close(targets, CloseAction::Folder { folder });
         }
-        self.show_folder_closed_toasts(tx);
+        self.show_closed_toasts(tx);
         tx.animated();
     }
 
-    pub(super) fn show_folder_closed_toasts(&mut self, tx: &mut Tx) {
-        for toast in std::mem::take(&mut self.folder_closed_toasts) {
+    pub(super) fn show_closed_toasts(&mut self, tx: &mut Tx) {
+        for toast in std::mem::take(&mut self.closed_toasts) {
             self.toasts.show(tx, toast);
         }
     }
@@ -126,14 +126,7 @@ impl AppState {
             }
         }
         let shown = self.browser.active_tab().map(Tab::id);
-        let kept = RECENTLY_CLOSED_LIMIT
-            .saturating_sub(targets.len())
-            .min(self.recently_closed.len());
-        let overflow: ClosedOverflow = self.closed_overflow.upgrade().unwrap_or_default();
-        self.closed_overflow = Rc::downgrade(&overflow);
-        overflow
-            .borrow_mut()
-            .extend_from_slice(&self.recently_closed[kept..]);
+        let overflow = self.keep_closed_overflow(targets.len());
         let remembered = self.close_approved(targets, started);
         self.delete_empty_folder(folder);
         self.sync_find_tab();
@@ -162,7 +155,35 @@ impl AppState {
                 state.undo_folder_close(&closed, &overflow, false, tx);
             },
         );
-        self.folder_closed_toasts.push(toast);
+        self.closed_toasts.push(toast);
+    }
+
+    /// Keeps the entries that closing `closing` tabs is about to push out of the reopen list, for
+    /// as long as an Undo toast holds what this returns.
+    pub(super) fn keep_closed_overflow(&mut self, closing: usize) -> ClosedOverflow {
+        let kept = RECENTLY_CLOSED_LIMIT
+            .saturating_sub(closing)
+            .min(self.recently_closed.len());
+        let overflow: ClosedOverflow = self.closed_overflow.upgrade().unwrap_or_default();
+        self.closed_overflow = Rc::downgrade(&overflow);
+        overflow
+            .borrow_mut()
+            .extend_from_slice(&self.recently_closed[kept..]);
+        overflow
+    }
+
+    /// Rebuilds the reopen list after an Undo from what is still closed: its own entries, those
+    /// `missed` and those pushed out, newest first.
+    pub(super) fn give_back_closed(
+        &mut self,
+        overflow: &ClosedOverflow,
+        missed: impl Iterator<Item = RecentlyClosedTab>,
+    ) {
+        let mut overflow = overflow.borrow_mut();
+        let mut entries = self.with_missed(overflow.drain(..).chain(missed).collect());
+        entries.retain(|entry| !entry.reopened.get());
+        *overflow = entries.split_off(RECENTLY_CLOSED_LIMIT.min(entries.len()));
+        self.recently_closed = entries;
     }
 
     /// Builds a closed folder again as new tabs that load once shown, and marks their reopen
@@ -233,13 +254,8 @@ impl AppState {
             self.recently_closed.retain(|closed| !closed.is(entry));
             entry.reopened.set(true);
         }
-        let mut overflow = overflow.borrow_mut();
         let missed = remembered.iter().map(|(_, entry)| entry.clone());
-        let mut entries = self.with_missed(overflow.drain(..).chain(missed).collect());
-        entries.retain(|entry| !entry.reopened.get());
-        *overflow = entries.split_off(RECENTLY_CLOSED_LIMIT.min(entries.len()));
-        drop(overflow);
-        self.recently_closed = entries;
+        self.give_back_closed(overflow, missed);
         // Activating would drop the copy into an open split picker.
         if let Some(active) = snapshot.active().and_then(|active| copies.get(&active))
             && (via_shortcut || self.browser.active_tab().map(Tab::id) == *shown)

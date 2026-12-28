@@ -37,6 +37,7 @@ pub(super) const RECENTLY_CLOSED_LIMIT: usize = 10;
 pub(crate) struct RecentlyClosedTab {
     pub(super) url: String,
     pub(super) title: String,
+    pub(super) favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(super) section: TabSection,
     pub(super) pinned_page: Option<elaris_session::PinnedPage>,
     pub(super) custom_title: Option<String>,
@@ -92,6 +93,7 @@ impl RecentlyClosedTab {
             slot,
             url: tab.url.clone(),
             title: tab.title.clone(),
+            favicon: tab.favicon_data.clone(),
             section: tab.section(),
             pinned_page: tab.pinned_page().cloned(),
             custom_title: tab.custom_title().map(str::to_owned),
@@ -450,7 +452,7 @@ pub(crate) struct AppState {
     /// The prompt's Don't Ask Again box is ticked.
     pub(crate) folder_close_dont_ask: bool,
     /// The Undo toasts for folders that just closed, shown once a `Tx` is at hand.
-    pub(crate) folder_closed_toasts: Vec<crate::toast::Toast>,
+    pub(crate) closed_toasts: Vec<crate::toast::Toast>,
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
     pub(crate) renaming_folder: Option<FolderId>,
     pub(crate) folder_name_input: TextEdit,
