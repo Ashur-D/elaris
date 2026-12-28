@@ -734,13 +734,14 @@ fn a_changed_number_of_similar_elements_is_confirmed_again() {
 
 #[test]
 fn the_engine_forgets_private_filters_with_the_last_private_window() {
-    let (mut state, _, _) = page();
+    // Other tests have private windows open in the default profile.
+    let root = tempfile::tempdir().unwrap();
+    let paths = elaris_core::paths::Paths::for_profile_root(root.path());
+    let host = crate::profiles::host(paths).unwrap();
+    let mut state = AppState::build_inner(None, false, host.registry().create("Work").unwrap());
     state.browser.private = true;
     let (engine, fake) = Engine::fake();
-    state.browser.connect(engine.owned_by(crate::engine::Owner {
-        private: true,
-        ..crate::engine::Owner::DEFAULT
-    }));
+    state.browser.connect(engine.owned_by(state.engine_owner()));
     let mut tx = elaris_ui::Tx::default();
     state
         .shared
