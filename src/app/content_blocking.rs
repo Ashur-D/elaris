@@ -389,6 +389,11 @@ impl AppState {
             Edit::Hide(_, count) => format!("{count} elements hidden"),
             Edit::Restore(_) => "Element filter removed".to_owned(),
         };
+        if !self.browser.private && self.profile_storage(owner).is_none() {
+            self.filter_undo = None;
+            self.toasts.show(tx, message);
+            return;
+        }
         let toast = self.toasts.show_with_id(
             tx,
             crate::toast::Toast::new(message).action("Undo", move |state, tx| {

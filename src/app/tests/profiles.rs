@@ -2368,6 +2368,10 @@ fn a_profile_retired_while_saving_an_element_filter_still_gets_it() {
             Some("work.example###ad")
         );
         assert_eq!(state.settings.content_blocking.custom_filters, "");
+        let notice = &state.toasts.shown.last().unwrap().toast;
+        assert_eq!(notice.message, "Element hidden");
+        assert!(notice.action.is_none());
+        assert!(state.filter_undo.is_none());
     }
 }
 
