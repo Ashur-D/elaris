@@ -163,6 +163,7 @@ impl AppState {
                 && !tab.web_fullscreen
                 && tab.crash.is_none()
                 && tab.error.is_none()
+                && !tab.surface.graphics_error()
                 && tab.page_dialog.is_none()
                 && tab.pending_view_reset.is_none()
                 && tab.url == tab.committed_url
