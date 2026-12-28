@@ -184,14 +184,7 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(radius)
             .continuous_corners()
-            .linear_gradient(
-                std::f32::consts::PI,
-                [
-                    (0.0, theme.settings_panel.alpha(0.9)),
-                    (0.55, theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA)),
-                    (1.0, theme.accent.alpha(if theme.dark { 0.6 } else { 0.48 })),
-                ],
-            )
+            .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
             .border(1.0, theme.accent.alpha(0.24))
             // This covers the row's own ring, so it draws the ring again on top.
             .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
