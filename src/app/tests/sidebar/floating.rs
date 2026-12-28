@@ -92,6 +92,23 @@ fn the_floating_sidebar_forgives_a_short_way_past_its_edge() {
 }
 
 #[test]
+fn the_floating_sidebar_forgives_a_short_way_onto_the_toolbar_above_it() {
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut runtime = peeking_runtime(collapsed(side, true));
+        let top = element_rect(&runtime, "sidebar-peek").unwrap()[1];
+        runtime.pointer_move(from_edge(side, 100.0), top - 11.0);
+        run(&mut runtime, 1.0);
+        assert!(runtime.state.sidebar.peeking, "{side:?}");
+
+        runtime.pointer_move(from_edge(side, 100.0), top - 13.0);
+        run(&mut runtime, 0.2);
+        assert!(runtime.state.sidebar.peeking, "{side:?}");
+        run(&mut runtime, 0.1);
+        assert!(!runtime.state.sidebar.peeking, "{side:?}");
+    }
+}
+
+#[test]
 fn a_short_slip_onto_the_page_never_moves_the_floating_sidebar() {
     each_layout(|side, toolbar| {
         let mut runtime = peeking_runtime(collapsed(side, toolbar));

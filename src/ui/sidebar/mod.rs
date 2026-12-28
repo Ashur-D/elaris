@@ -528,7 +528,7 @@ fn peek_near(state: &AppState) -> bool {
     };
     let slop = theme::SIDEBAR_PEEK_SLOP - state.page_inset();
     state.sidebar.peek_pointer.is_some_and(|[x, y]| {
-        y >= top
+        y >= top - theme::SIDEBAR_PEEK_SLOP
             && if state.sidebar_on_right() {
                 x >= left - slop
             } else {
