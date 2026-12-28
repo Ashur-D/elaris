@@ -19,6 +19,7 @@ use elaris_session::spaces::{SpaceId, Spaces};
 /// What one poll found.
 #[derive(Default)]
 pub(crate) struct Polled {
+    pub(crate) wheel_zooms: Vec<(TabId, i16)>,
     /// Some tab's state changed, so the interface needs building again.
     pub(crate) changed: bool,
     pub(crate) progress_changed: bool,

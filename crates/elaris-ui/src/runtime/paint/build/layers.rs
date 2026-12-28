@@ -601,6 +601,23 @@ impl RuntimeCore {
         }
         let primitive_start = self.instances.len();
         let surface_start = self.surfaces.len();
+        #[cfg(target_os = "macos")]
+        if skip_paint && !pinh.skip_paint() && (visible || in_cache) && o > 0.001
+            && let Some(pixels) = self.paint.native_snapshots.get(&n.id)
+            && let Some(image) = self.images.place(pixels, [w, h])
+        {
+            let flags = if image.premultiplied { crate::render::shader_consts::IMAGE_FLAG_PREMULTIPLIED } else { 0 };
+            self.instances.push(Instance {
+                rect: [r[0], r[1], w, h],
+                radii: [0.0; 4],
+                fill: [0.0, 0.0, 0.0, o],
+                border: [0.0; 4],
+                params: [image.page as f32, KIND_IMAGE, flags as f32, 1.0],
+                uv: image.rect.map(|v| v as f32),
+                clip: *clip,
+                fade: crate::render::pack_fade(*fade, *fade_origin, *clip),
+            });
+        }
         // Include native surface geometry, which lives beside the primitive stream.
         if !skip_paint && n.vis.surface.is_some() {
             for &(_, at, _) in layers.iter() {

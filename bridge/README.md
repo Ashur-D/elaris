@@ -183,6 +183,15 @@ The focused `elaris_ladybird_form_pickers` test loads a webpage and answers its 
 
 Ladybird runs WebAuthn ceremonies itself: platform passkeys, security keys over USB, and phones over a QR code and Bluetooth. It asks the host to show each step, and `src/passkey/passkey_prompter.cpp` turns those requests into the `ELARIS_LADYBIRD_PASSKEY` event (JSON, described in `src/passkey/passkey_prompter.h`) and the host's answers into the engine's callbacks. The Rust UI draws the steps in `src/ui/passkey_prompt/`. The `elaris_ladybird_passkey_prompter` test checks the step logic without a page: `ctest --test-dir build/cpp-ladybird --output-on-failure -R elaris_ladybird_passkey_prompter`. On macOS the Hub helper needs the Bluetooth entitlement and the app's `Info.plist` its usage description for the phone flow.
 
+Ctrl+wheel goes to the page before site zoom. The [input](patches/ctrl-wheel.patch)
+and [compositor](patches/ctrl-wheel-compositor.patch) patches reserve physical Control
+for both precise and discrete wheels, including on macOS, so scrolling cannot run
+ahead of a canvas listener. The [view patch](patches/ctrl-wheel-view.patch) leaves
+uncancelled steps to Elaris's saved site zoom rather than zooming a second time.
+Retire these patches when upstream supports host-controlled wheel defaults.
+Run `cargo test --locked --features ladybird-bridge --bin elaris canvas_can_cancel_ctrl_wheel -- --ignored`
+with the environment below to check both targets on a scrollable page.
+
 ## Rust boundary
 
 The Rust wrapper and executable smoke example are behind the `ladybird-bridge` feature. After building the C++ bridge, link and run them on macOS with:

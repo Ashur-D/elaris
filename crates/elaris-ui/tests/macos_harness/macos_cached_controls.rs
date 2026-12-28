@@ -9,13 +9,15 @@ use crate::macos_support::{on_main, wait};
 
 #[derive(Clone, Copy)]
 enum Contents {
+    Covered,
+    CoveredUpdate,
     Native,
     Zoomed,
     Rune,
 }
 
 fn view(state: &Contents, cx: &mut Cx<Contents>) -> El {
-    let zoomed = matches!(state, Contents::Zoomed);
+    let zoomed = matches!(state, Contents::Zoomed | Contents::CoveredUpdate);
     cx.zoom(if zoomed { 1.5 } else { 1.0 });
     let fallback = text("Save");
     let button = if matches!(state, Contents::Rune) {
@@ -28,6 +30,9 @@ fn view(state: &Contents, cx: &mut Cx<Contents>) -> El {
         cx.native_view("save", button.enabled(!zoomed).tooltip("cached").fallback(fallback))
     };
     el().w_full().h_full().center().instant_changes().child(button.size(112.0, 32.0))
+        .children(matches!(state, Contents::Covered | Contents::CoveredUpdate).then(|| {
+            el().absolute(0.0, 0.0).w_full().h_full().fill(elaris_ui::Color::BLACK.alpha(0.3))
+        }))
 }
 
 fn cached_button() -> Option<Retained<NSControl>> {
@@ -46,7 +51,7 @@ fn cached_button() -> Option<Retained<NSControl>> {
 
 pub fn main() {
     let (ready, first_frame) = mpsc::channel();
-    let spec = AppSpec::new("Cached controls", (300.0, 150.0), || Contents::Native, view);
+    let spec = AppSpec::new("Cached controls", (300.0, 150.0), || Contents::Covered, view);
     let app = App::new(spec)
         .accessory()
         .args(Vec::new())
@@ -60,6 +65,22 @@ pub fn main() {
             let first = first_frame.recv_timeout(Duration::from_secs(15)).expect("cached frame");
             let id = first.expect("native control missing from the cached first frame");
             assert!(!handle.is_visible());
+            handle.update(|s, _| *s = Contents::CoveredUpdate);
+            wait("covered native update", || {
+                on_main(&handle, move || {
+                    let Some(button) = cached_button() else { return false };
+                    assert_eq!(Retained::as_ptr(&button) as usize, id);
+                    button.isHidden() && !button.isEnabled() && button.frame().size == NSSize::new(168.0, 48.0)
+                })
+            });
+            handle.update(|s, _| *s = Contents::Native);
+            wait("uncovered native control", || {
+                on_main(&handle, move || {
+                    let Some(button) = cached_button() else { return false };
+                    assert_eq!(Retained::as_ptr(&button) as usize, id);
+                    !button.isHidden() && button.isEnabled() && button.frame().size == NSSize::new(112.0, 32.0)
+                })
+            });
             handle.update(|s, _| *s = Contents::Zoomed);
             wait("hidden native update", || {
                 on_main(&handle, move || {

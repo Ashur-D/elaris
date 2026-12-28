@@ -222,6 +222,8 @@ mod tests {
         };
         let pick = |ui: &mut Runtime<AppState>, label: &str| {
             let [x, y, w, h] = option(ui, label).unwrap().rect;
+            let [left, _, width, _] = ui.presented("customize").unwrap().0;
+            assert!(x >= left && x + w <= left + width, "{label} outside picker");
             let (x, y) = (x + w / 2., y + h / 2.);
             ui.pointer_move(x, y);
             ui.pointer_down(x, y);
