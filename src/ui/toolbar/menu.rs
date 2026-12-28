@@ -290,17 +290,23 @@ fn quick_actions(style: MenuStyle<'_>, compact: bool, gap: f32) -> El {
 
 fn zoom(state: &AppState, style: MenuStyle<'_>) -> El {
     let theme = style.theme;
-    let tab = state.browser.active_tab().filter(|tab| !tab.is_internal());
+    let tab = state.browser.page_zoom_target();
     let value = tab.map_or(state.settings.page_zoom, |tab| state.browser.page_zoom(tab));
-    let step = |key: &str, label: &str, glyph: &'static Icon, command, enabled: bool| {
+    let button = |key: &str, label: &str, glyph: &'static Icon| {
         controls::icon_button(key, label, glyph, theme::ICON_BUTTON, theme)
             .radius(style.row_radius())
             .continuous_corners()
-            .command_hint(command)
-            .disabled(!enabled)
-            .focusable(enabled)
-            .opacity(if enabled { 1.0 } else { theme.disabled_opacity })
-            .on_press_tx(move |state, tx| shortcuts::dispatch(state, command, tx))
+    };
+    let step = |button: El, command, enabled: bool| {
+        let button = button.command_hint(command);
+        if enabled {
+            button.on_press_tx(move |state, tx| shortcuts::dispatch(state, command, tx))
+        } else {
+            button
+                .role("button")
+                .disabled(true)
+                .opacity(theme.disabled_opacity)
+        }
     };
     let stepper = row()
         .center_y()
@@ -308,20 +314,15 @@ fn zoom(state: &AppState, style: MenuStyle<'_>) -> El {
         .continuous_corners()
         .fill(theme.overlay_control)
         .child(step(
-            "browser-zoom-out",
-            "Zoom out",
-            &icons::MINIMIZE,
+            button("browser-zoom-out", "Zoom out", &icons::MINIMIZE),
             Shortcut::ZoomOut,
             tab.is_some() && value > MIN_ZOOM,
         ))
-        .child(
+        .child(step(
             control(row(), style)
                 .h(theme::ICON_BUTTON)
                 .key("browser-zoom-reset")
                 .label(format!("Zoom {value}%, reset zoom"))
-                .command_hint(Shortcut::ResetZoom)
-                .disabled(tab.is_none())
-                .focusable(tab.is_some())
                 .fill(elaris_ui::Color::TRANSPARENT)
                 .w(theme::ZOOM_VALUE_MIN_WIDTH)
                 .child(
@@ -330,13 +331,12 @@ fn zoom(state: &AppState, style: MenuStyle<'_>) -> El {
                         .color(style.text)
                         .single_line()
                         .a11y_hidden(),
-                )
-                .on_press_tx(|state, tx| shortcuts::dispatch(state, Shortcut::ResetZoom, tx)),
-        )
+                ),
+            Shortcut::ResetZoom,
+            tab.is_some(),
+        ))
         .child(step(
-            "browser-zoom-in",
-            "Zoom in",
-            &icons::PLUS,
+            button("browser-zoom-in", "Zoom in", &icons::PLUS),
             Shortcut::ZoomIn,
             tab.is_some() && value < MAX_ZOOM,
         ));

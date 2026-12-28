@@ -306,6 +306,11 @@ impl Browser {
         }
     }
 
+    pub(crate) fn page_zoom_target(&self) -> Option<&Tab> {
+        self.active_tab()
+            .filter(|tab| !tab.is_internal() && !tab.reading())
+    }
+
     pub(crate) fn page_zoom(&self, tab: &Tab) -> u16 {
         tab.zoom_override
             .unwrap_or(self.zoom_of(tab.profile()).default)

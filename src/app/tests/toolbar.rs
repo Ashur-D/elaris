@@ -79,6 +79,53 @@ fn browser_menu_opens_into_the_window_and_keeps_zoom_controls_live() {
 }
 
 #[test]
+fn browser_menu_disables_page_zoom_only_while_reading() {
+    use crate::browser::reader::{Article, Reader};
+    use crate::shortcuts::{Shortcut, dispatch};
+
+    let mut window = runtime(AppState::new(Some("https://example.com")));
+    let id = window.state.browser.active_tab().unwrap().id();
+    click(&mut window, "toolbar-menu");
+    click(&mut window, "browser-zoom-in");
+    let page_zoom = |ui: &Runtime<AppState>| {
+        ui.state
+            .browser
+            .page_zoom(ui.state.browser.tab(id).unwrap())
+    };
+    assert_eq!(page_zoom(&window), 110);
+    window.update(|state, tx| {
+        state.browser.tab_mut(id).unwrap().reader = Reader::Open(Box::new(Article {
+            request: 7,
+            blocks: vec![],
+            size: 19,
+            dark: None,
+        }));
+        dispatch(state, Shortcut::ZoomIn, tx);
+    });
+    settle(&mut window);
+    for key in ["browser-zoom-out", "browser-zoom-reset", "browser-zoom-in"] {
+        let control = window
+            .elements()
+            .into_iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+            .unwrap();
+        assert_eq!(control.role, "button");
+        assert!(!control.focusable, "{key} must be disabled in Reader");
+        click(&mut window, key);
+        let Reader::Open(article) = &window.state.browser.tab(id).unwrap().reader else {
+            panic!("Reader closed");
+        };
+        assert_eq!(article.size, 21, "{key} changed the article");
+        assert_eq!(page_zoom(&window), 110);
+    }
+    window.update(|state, _| assert!(state.browser.exit_reader(id)));
+    settle(&mut window);
+    assert_eq!(page_zoom(&window), 110);
+    click(&mut window, "browser-zoom-reset");
+    assert_eq!(page_zoom(&window), 100);
+}
+
+#[test]
 fn browser_menu_keeps_the_settings_cog_available_in_customize_toolbar() {
     let mut window = runtime(AppState::new(Some("one.example")));
     click(&mut window, "toolbar-menu");
