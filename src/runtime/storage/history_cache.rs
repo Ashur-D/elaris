@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use elaris_core::downloads::DownloadId;
 use elaris_core::history::{Entry, History};
+use elaris_core::search::lowercase_into;
 
 use super::history::HistoryEvent;
 
@@ -44,6 +45,7 @@ impl HistorySnapshot {
                 HISTORY_CACHE_LIMIT
             }
         };
+        let mut scratch = String::new();
         let (_, entries) = self
             .searches
             .iter()
@@ -56,12 +58,12 @@ impl HistorySnapshot {
                 {
                     return false;
                 }
-                needle.starts_with(&earlier.to_lowercase())
+                needle.starts_with(lowercase_into(earlier, &mut scratch))
             })
             .max_by_key(|(earlier, _)| earlier.len())?;
-        let matches = |text: &str| {
+        let mut matches = |text: &str| {
             let text = text.split_once('\0').map_or(text, |(before, _)| before);
-            text.to_lowercase().contains(&needle)
+            lowercase_into(text, &mut scratch).contains(&needle)
         };
         Some(
             entries
@@ -184,10 +186,35 @@ pub(super) fn notify(shared: &SharedHistory) {
 
 #[cfg(test)]
 mod tests {
-    use super::{HISTORY_CACHE_LIMIT, SearchResults, SharedHistory, update_search_cache};
+    use super::{
+        HISTORY_CACHE_LIMIT, HistorySnapshot, SearchResults, SharedHistory, update_search_cache,
+    };
     use crate::storage::{HistoryMutation, Paths, Storage, tests::TempDir};
-    use elaris_core::history::History;
+    use elaris_core::history::{Entry, History};
     use elaris_core::paths::Platform;
+
+    #[test]
+    fn narrowing_keeps_mixed_case_urls_and_titles_separate_and_in_order() {
+        let entries = [
+            ("https://a.example/BOOK", "First"),
+            ("https://b.example/boo", "K"),
+            ("https://c.example/", "BooK"),
+            ("https://d.example/", "bOoKmArK"),
+        ]
+        .map(|(url, title)| Entry {
+            url: url.into(),
+            title: title.into(),
+            last_visited: 1,
+            visit_count: 1,
+        });
+        let mut snapshot = HistorySnapshot::default();
+        snapshot.searches.insert("BOo".into(), entries.to_vec());
+        let [url, _, unicode, title] = entries;
+        assert_eq!(
+            snapshot.narrow_search("boOk", SearchResults::Complete),
+            Some(vec![url, unicode, title])
+        );
+    }
 
     #[test]
     fn complete_prefix_matches_sqlite_order_and_literal_substrings() {
