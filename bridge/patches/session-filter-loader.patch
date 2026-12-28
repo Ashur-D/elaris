@@ -1,45 +1,56 @@
 --- a/Libraries/LibFetch/Loader/ContentBlocker.h
 +++ b/Libraries/LibFetch/Loader/ContentBlocker.h
-@@ -70,7 +70,8 @@
+@@ -75,10 +75,11 @@
+     // The type of a request as the webRequest API of extensions names it.
      static StringView web_request_type_from_fetch_metadata(Optional<Fetch::Infrastructure::Request::Destination> const&, Optional<Fetch::Infrastructure::Request::InitiatorType> const&, Fetch::Infrastructure::Request::Mode);
 
 -private:
      ContentBlocker();
      ~ContentBlocker();
-+
-+private:
 
++private:
++
      // Agents on any thread ask, and the engine is not one that several threads can use at once. The atomics let a check
+     // for no rules at all skip the lock.
+     mutable Mutex m_mutex;
 --- a/Libraries/LibFetch/Fetch/Engine/NetworkLoader.h
 +++ b/Libraries/LibFetch/Fetch/Engine/NetworkLoader.h
-@@ -16,4 +16,5 @@
+@@ -15,6 +15,7 @@
+ #include <LibFetch/Export.h>
  #include <LibFetch/Fetch/Engine/NetworkLoadRequest.h>
  #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 +#include <LibFetch/Loader/ContentBlocker.h>
  #include <LibHTTP/HeaderList.h>
  #include <LibRequests/CacheState.h>
-@@ -45,4 +46,5 @@
+ #include <LibRequests/NetworkError.h>
+@@ -44,6 +45,7 @@
+     virtual ~NetworkLoader() = default;
 
      [[nodiscard]] virtual bool can_load() const = 0;
 +    virtual ContentBlocker const& content_blocker() const { return ContentBlocker::the(); }
      virtual bool content_blocking_enabled_for_url(Optional<URL::URL> const&) const { return false; }
      virtual bool allows_content_blocker_redirects() const { return true; }
+     virtual void did_block_resource(URL::URL const&, Optional<Infrastructure::Request::Destination> const&) { }
 --- a/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp
 +++ b/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp
-@@ -1375,5 +1375,5 @@
+@@ -1374,7 +1374,7 @@
+ static void apply_content_blocker_policies(Infrastructure::FetchParams const& fetch_params, Infrastructure::Response& response)
  {
      auto& request = *fetch_params.request();
 -    auto& blocker = ContentBlocker::the();
 +    auto const& blocker = fetch_params.engine_record()->network_loader().content_blocker();
      if (!request.is_navigation_request() || !fetch_params.caller_processes_manual_redirects() || response.is_network_error() || !blocker.has_rules())
          return;
-@@ -1397,5 +1397,5 @@
+     if (!fetch_params.engine_record()->network_loader().content_blocking_enabled_for_url(top_level_creation_url_for_request(request)))
+@@ -1396,7 +1396,7 @@
+ static ContentBlocker::Result check_content_blocker(Infrastructure::FetchParams const& fetch_params)
  {
      auto& request = *fetch_params.request();
 -    auto& blocker = ContentBlocker::the();
 +    auto const& blocker = fetch_params.engine_record()->network_loader().content_blocker();
      if (!blocker.has_rules() || !Infrastructure::is_http_or_https_scheme(request.current_url().scheme()))
          return {};
+     if (!fetch_params.engine_record()->network_loader().content_blocking_enabled_for_url(top_level_creation_url_for_request(request)))
 --- a/Libraries/LibWebView/FetchController.h
 +++ b/Libraries/LibWebView/FetchController.h
 @@ -101,6 +101,13 @@
@@ -47,30 +58,35 @@
      // The content blocker does not filter a request whose top-level creation URL's site is one of these hosts.
      void set_sites_without_content_blocking(HashTable<String> sites) { m_sites_without_content_blocking = move(sites); }
 +    void set_content_blocking_session(BrowsingSession const&);
-+    Function<void(URL::URL const&)> on_blocked_navigation;
-+    virtual void did_block_resource(URL::URL const& url, Optional<Web::Fetch::Infrastructure::Request::Destination> const&) override
++    Function<void(URL::URL const&, bool)> on_blocked_navigation;
++    virtual void did_block_resource(URL::URL const& url, Optional<Web::Fetch::Infrastructure::Request::Destination> const& destination) override
 +    {
 +        if (on_blocked_navigation)
-+            on_blocked_navigation(url);
++            on_blocked_navigation(url, destination == Web::Fetch::Infrastructure::Request::Destination::Document);
 +    }
 
      // The settings its fetches read: the UI process's, with the site compatibility data a test gave, if any.
      NonnullRefPtr<Web::LoaderConfigSnapshot const> loader_config() const;
-@@ -119,4 +126,5 @@
+@@ -118,6 +125,7 @@
+ private:
      NetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
 
 +    virtual Web::ContentBlocker const& content_blocker() const override;
      virtual bool content_blocking_enabled_for_url(Optional<URL::URL> const&) const override;
      virtual bool allows_content_blocker_redirects() const override { return m_content_blocking == ContentBlocking::Enabled; }
-@@ -138,4 +146,5 @@
+     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
+@@ -137,6 +145,7 @@
+     Optional<HTTP::Cookie::SameSiteStatus> m_silent_auth_cookie_status;
      bool m_uses_proxy_autoconfig { false };
      RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
 +    RefPtr<BrowsingSession::FilterSnapshot> m_filter_snapshot;
      HashTable<String> m_sites_without_content_blocking;
  };
+
 --- a/Libraries/LibWebView/FetchController.cpp
 +++ b/Libraries/LibWebView/FetchController.cpp
-@@ -177,4 +177,15 @@
+@@ -177,6 +177,17 @@
+     ExtensionWebRequests::requester_did_close(m_resource_requester_id);
  }
 
 +void NetworkLoader::set_content_blocking_session(BrowsingSession const& session)
@@ -86,16 +102,20 @@
 +
  bool NetworkLoader::content_blocking_enabled_for_url(Optional<URL::URL> const& top_level_creation_url) const
  {
-@@ -194,5 +205,5 @@
+     if (m_content_blocking == ContentBlocking::Disabled)
+@@ -194,7 +205,7 @@
+
      if (!url.scheme().is_one_of("http"sv, "https"sv) && content_blocking_enabled_for_url(request.top_level_creation_url())) {
          auto source_url = request.source_url().value_or(url);
 -        if (Web::ContentBlocker::the().is_filtered(url, source_url, request.destination(), request.initiator_type(), request.request_mode(), request.method())) {
 +        if (content_blocker().is_filtered(url, source_url, request.destination(), request.initiator_type(), request.request_mode(), request.method())) {
              on_complete(false, {}, "Request was blocked"sv, {});
              return nullptr;
+         }
 --- a/Libraries/LibWebView/ExtensionIdentity.cpp
 +++ b/Libraries/LibWebView/ExtensionIdentity.cpp
-@@ -143,6 +143,7 @@
+@@ -142,8 +142,9 @@
+     request->set_traversable_for_user_prompts(Request::TraversableForUserPrompts::NoTraversable);
 
      auto& session = Application::default_session();
 -    auto blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
@@ -104,9 +124,11 @@
 +    loader->set_content_blocking_session(session);
      if (Application::web_content_options().proxy_autoconfig_url.has_value())
          loader->set_uses_proxy_autoconfig();
+     loader->set_is_silent_web_auth_flow();
 --- a/Libraries/LibWebView/ServiceWorkerNavigationPreload.cpp
 +++ b/Libraries/LibWebView/ServiceWorkerNavigationPreload.cpp
-@@ -91,6 +91,7 @@
+@@ -90,8 +90,9 @@
+     //         "aborted":
      //         1. Set preloadFetchController to the result of fetching preloadRequest.
      // NB: The owner of the preload cancels it when the navigation's fetch is stopped.
 -    auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
@@ -115,9 +137,11 @@
 +    network_loader->set_content_blocking_session(session);
 
      auto preload = adopt_ref(*new ServiceWorkerNavigationPreload(move(on_response), move(on_finished)));
+     auto weak_preload = preload->make_weak_ptr();
 --- a/Libraries/LibWebView/ServiceWorkerScriptFetch.cpp
 +++ b/Libraries/LibWebView/ServiceWorkerScriptFetch.cpp
-@@ -152,6 +152,7 @@
+@@ -151,8 +151,9 @@
+     client_context.top_level_traversable_id = m_client.top_level_traversable_id;
      request->set_client_snapshot(make_ref_counted<Web::Fetch::Infrastructure::ClientContextSnapshot>(move(client_context)));
 
 -    auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::EnabledWithoutRedirects : NetworkLoader::ContentBlocking::Disabled;
@@ -126,3 +150,4 @@
 +    network_loader->set_content_blocking_session(session);
 
      auto weak_fetch = make_weak_ptr();
+     m_fetch = WebView::fetch(session, request, move(network_loader), FetchController::ResponseBody::Delivered, FetchController::ManualRedirects::NotProcessed,

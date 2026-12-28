@@ -75,7 +75,7 @@ impl<'a> Panel<'a> {
             .fill(if themed_background {
                 theme.internal_page
             } else {
-                theme.page
+                theme.web_page()
             })
             // A page replaces another at once, as in a tab switch. An animated update, such as
             // the sidebar rows closing, must not fade the old pane out and the new one in.
@@ -135,7 +135,9 @@ fn pane_content(
         #[cfg(target_os = "macos")]
         gpu.set_layer_background(
             surface
-                .map_or(theme.page, |surface| surface.background_or(theme.page))
+                .map_or(theme.web_page(), |surface| {
+                    surface.background_or(theme.web_page())
+                })
                 .premul_srgb(1.0),
         );
         // A native surface already clips to its own radius. An additional rounded
@@ -155,7 +157,7 @@ fn pane_content(
         Some(surface) => {
             let frame =
                 super::page::pixel_layer().pixels_fit(&surface.pixels, elaris_ui::SurfaceFit::Fill);
-            pane.fill(surface.background_or(theme.page))
+            pane.fill(surface.background_or(theme.web_page()))
                 .child(anchored_frame(frame))
                 .child(child)
         }

@@ -5,8 +5,10 @@
 use elaris_ui::tok::type_;
 use elaris_ui::{Color, El, Spring, Transition, el, icon, row, text};
 
+use super::favicon_border;
 use super::icon::tab_icon;
 use crate::app::AppState;
+use crate::browser::tab::FaviconColors;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::icons;
 use crate::ui::sidebar::drag::DragVisual;
@@ -65,6 +67,7 @@ pub(in crate::ui) fn drag_overlay(
                     settling: false,
                     selected: false,
                     badge_room: 0.0,
+                    border: None,
                 },
             )
             .opacity(card_opacity),
@@ -156,6 +159,10 @@ fn tab_drag_visual(
                     }
                 }),
                 badge_room,
+                border: members
+                    .iter()
+                    .find(|member| active_tab == Some(member.id()))
+                    .and_then(|member| card_border(state, member, true, visual, theme)),
             },
         );
     }
@@ -171,8 +178,34 @@ fn tab_drag_visual(
             settling: state.tab_drag.has_settle(),
             selected: state.tab_drag.is_selection_settle(),
             badge_room,
+            border: card_border(state, tab, active, visual, theme),
         },
     )
+}
+
+/// The border the card of the `active` favourite carries over from its tile. A card that changes
+/// shape as it lands has none, since the border would not take part in the change.
+fn card_border(
+    state: &AppState,
+    tab: &Tab,
+    active: bool,
+    visual: DragVisual,
+    theme: &Theme,
+) -> Option<FaviconColors> {
+    (active
+        && visual.section == TabSection::Favourite
+        && !visual.horizontal
+        && !state.tab_drag.settles_across())
+    .then(|| favicon_border::colors(tab, theme))
+    .flatten()
+}
+
+/// `card` with that border.
+fn bordered(card: El, border: Option<FaviconColors>, visual: DragVisual) -> El {
+    card.children(border.map(|colors| {
+        favicon_border::view("drag-favicon-border".to_owned(), colors, visual.to_size[0])
+            .transition(Transition::none())
+    }))
 }
 
 const BADGE_HEIGHT: f32 = 18.0;
@@ -241,6 +274,10 @@ pub(crate) fn floating_drag_preview(
             el().size(size, size).center().pixels(favicon)
         })
     };
+    let border = appearance
+        .colors
+        .filter(|_| visual.section == TabSection::Favourite && !visual.horizontal)
+        .map(|colors| favicon_border::on_tile(colors, theme));
     if appearance.faces.len() > 1 {
         return split_drag_visual(
             appearance
@@ -251,7 +288,10 @@ pub(crate) fn floating_drag_preview(
             visual,
             theme,
             reduced_motion,
-            SplitPresentation::default(),
+            SplitPresentation {
+                border,
+                ..Default::default()
+            },
         );
     }
     let face = appearance.faces.first();
@@ -262,7 +302,7 @@ pub(crate) fn floating_drag_preview(
         visual,
         theme,
         reduced_motion,
-        DragPresentation::External,
+        DragPresentation::External { border },
     )
 }
 
@@ -274,6 +314,7 @@ struct SplitPresentation {
     /// shadow.
     flat: Option<Color>,
     badge_room: f32,
+    border: Option<FaviconColors>,
 }
 
 /// The joined card a split is dragged as: each face is a tab's icon, title and whether it is the
@@ -289,6 +330,7 @@ fn split_drag_visual(
         observe,
         flat,
         badge_room,
+        border,
     } = presentation;
     let tile = visual.tile;
     let mut group = row()
@@ -347,7 +389,7 @@ fn split_drag_visual(
         });
     }
     let group = follow_pointer(
-        group,
+        bordered(group, border, visual),
         visual,
         theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION),
     );
@@ -369,9 +411,12 @@ enum DragPresentation {
         settling: bool,
         selected: bool,
         badge_room: f32,
+        border: Option<FaviconColors>,
     },
     Incoming,
-    External,
+    External {
+        border: Option<FaviconColors>,
+    },
 }
 
 fn should_observe_landing(settling: bool, presentation: &DragPresentation) -> bool {
@@ -395,6 +440,10 @@ fn single_drag_visual(
     let badge_room = match presentation {
         DragPresentation::Local { badge_room, .. } => badge_room,
         _ => 0.0,
+    };
+    let border = match presentation {
+        DragPresentation::Local { border, .. } | DragPresentation::External { border } => border,
+        DragPresentation::Incoming => None,
     };
     // Selected rows are filled, so a dragged selection's card lands filled and flat like them.
     let selected = matches!(presentation, DragPresentation::Local { selected: true, .. });
@@ -457,7 +506,8 @@ fn single_drag_visual(
             theme.tab_active_shadow,
         );
     }
-    let row = follow_pointer(row, visual, motion).absolute(visual.to[0], visual.to[1]);
+    let row = follow_pointer(bordered(row, border, visual), visual, motion)
+        .absolute(visual.to[0], visual.to[1]);
     el().key(format!("tab-drag-layer-{}", visual.tab.raw()))
         .absolute(0.0, 0.0)
         .w_full()
@@ -503,7 +553,8 @@ mod tests {
             &DragPresentation::Local {
                 settling: true,
                 selected: false,
-                badge_room: 0.0
+                badge_room: 0.0,
+                border: None,
             }
         ));
         assert!(should_observe_landing(
@@ -511,11 +562,15 @@ mod tests {
             &DragPresentation::Local {
                 settling: true,
                 selected: false,
-                badge_room: 0.0
+                badge_room: 0.0,
+                border: None,
             }
         ));
         assert!(!should_observe_landing(false, &DragPresentation::Incoming));
         assert!(should_observe_landing(true, &DragPresentation::Incoming));
-        assert!(!should_observe_landing(true, &DragPresentation::External));
+        assert!(!should_observe_landing(
+            true,
+            &DragPresentation::External { border: None }
+        ));
     }
 }

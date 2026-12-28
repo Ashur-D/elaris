@@ -2,6 +2,7 @@
 
 mod files;
 mod load;
+mod migration;
 mod report;
 
 #[cfg(test)]
@@ -9,12 +10,15 @@ mod commit_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]
+mod migration_tests;
+#[cfg(test)]
 use report::imported_message;
 
 use elaris_bookmark_import::{Error, OpenTab, Source, Summary, TabKind};
 use elaris_core::context::ProfileId;
 use elaris_session::spaces::SpaceId;
 use elaris_ui::{Latest, Tx};
+use report::Report;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
@@ -34,7 +38,7 @@ thread_local! {
 
 struct Saving {
     data: Loaded,
-    result: mpsc::Receiver<Result<Summary, String>>,
+    result: mpsc::Receiver<Result<Report, String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +112,7 @@ impl BookmarkImport {
     fn save(
         &mut self,
         data: Loaded,
-        save: impl FnOnce() -> Result<Summary, String> + Send + 'static,
+        save: impl FnOnce() -> Result<Report, String> + Send + 'static,
     ) {
         let (send, receive) = mpsc::channel();
         let wake = self.waker.clone();
@@ -149,7 +153,9 @@ impl BookmarkImport {
         let mut data = self.saving.take()?.data;
         match result {
             Ok(summary) => {
-                data.report.bookmarks = summary.added;
+                data.report.bookmarks += summary.bookmarks;
+                data.report.history += summary.history;
+                data.report.warnings.extend(summary.warnings);
                 data.report.skipped += summary.skipped;
             }
             Err(reason) => data
@@ -260,9 +266,10 @@ impl AppState {
 
     pub(super) fn import_browser_data(&mut self, source: Source, options: ImportOptions) {
         let destination = self.import_destination();
-        let read = self.storage_job(move |storage| Loaded::browser(source, options, storage));
         self.bookmark_import
-            .start(source.label(), false, destination, read);
+            .start(source.label(), false, destination, move || {
+                Loaded::browser(source, options.for_source(source))
+            });
     }
 
     /// A background job over the window's storage. It keeps the profile open until it is done:
@@ -295,7 +302,7 @@ impl AppState {
             // A save already accepted by the original profile cannot be undone. Keep
             // its paths, source name and any pending tabs out of the new profile.
             if let Ok(data) = result
-                && (data.report.bookmarks > 0 || data.report.history > 0)
+                && (data.report.bookmarks > 0 || data.report.history > 0 || data.report.tabs > 0)
             {
                 let partial = !data.tabs.is_empty()
                     || !data.bookmarks.bar.is_empty()
@@ -357,6 +364,10 @@ impl AppState {
     }
 
     fn apply_import(&mut self, mut data: Loaded, tx: &mut Tx) {
+        if data.migration.is_some() {
+            self.apply_migration(data, tx);
+            return;
+        }
         // The read has passed the profile check. Keep its list and storage together
         // until the save finishes, then check the profile again before restoring tabs.
         if !data.bookmarks.bar.is_empty() || !data.bookmarks.other.is_empty() {
@@ -372,7 +383,13 @@ impl AppState {
                     elaris_bookmark_import::merge_ref(bookmarks, &import, &name, now)
                 })
             });
-            self.bookmark_import.save(data, save);
+            self.bookmark_import.save(data, move || {
+                save().map(|summary| Report {
+                    bookmarks: summary.added,
+                    skipped: summary.skipped,
+                    ..Default::default()
+                })
+            });
             return;
         }
         let mut report = data.report;

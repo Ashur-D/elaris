@@ -4,6 +4,8 @@
 //! a token of [`Theme`], named for what it is for, with a light and a dark value here; sizes
 //! build on Rune's spacing and radius scales.
 
+mod mix;
+pub(crate) use mix::{for_mix, mix_color};
 mod tokens;
 pub(crate) use tokens::*;
 #[cfg(test)]
@@ -72,6 +74,7 @@ pub(crate) fn follow_compositor_blur(supported: bool) {
 #[derive(Clone)]
 pub(crate) struct Theme {
     pub(crate) dark: bool,
+    pub(crate) wash: Option<mix::Wash>,
     /// The window behind the sidebar and around the page.
     pub(crate) window: Color,
     /// The page's container, seen before a page draws.
@@ -136,6 +139,10 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    pub(crate) fn web_page(&self) -> Color {
+        self.wash.map_or(self.page, |wash| wash.web_page)
+    }
+
     pub(crate) fn syntax(&self) -> [Color; 3] {
         let lightness = if self.dark { 0.79 } else { 0.47 };
         [
@@ -155,6 +162,7 @@ impl Theme {
     pub(crate) fn digest(&self) -> u64 {
         let Self {
             dark,
+            wash,
             window,
             page,
             internal_page,
@@ -196,6 +204,7 @@ impl Theme {
         } = self;
         let mut hasher = DefaultHasher::new();
         (dark, disabled_opacity.to_bits()).hash(&mut hasher);
+        wash.hash(&mut hasher);
         window_control.hash(&mut hasher);
         [
             window,
@@ -366,7 +375,10 @@ pub(crate) fn palette(dark: bool, glass_enabled: bool, tint_opacity: u8) -> Them
 
 /// The palette of `state`'s window, with the accent of the space it shows.
 pub(crate) fn for_window(state: &crate::app::AppState, system_dark: bool) -> Theme {
-    with_accent(&state.settings, state.accent(), system_dark)
+    match state.color_mix() {
+        Some(mix) => for_mix(&state.settings, mix, system_dark),
+        None => with_accent(&state.settings, state.accent(), system_dark),
+    }
 }
 
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
@@ -406,7 +418,7 @@ fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme 
 /// Glass over a web page can have the opposite contrast to the browser window.
 pub(crate) fn toolbar_theme(state: &crate::app::AppState, background: Color) -> Theme {
     let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
-    for_window(state, dark)
+    with_accent(&state.settings, state.accent(), dark)
 }
 /// Whether native glass or a compositor blur protocol is available.
 pub(crate) fn glass_supported() -> bool {
@@ -415,6 +427,21 @@ pub(crate) fn glass_supported() -> bool {
 
 pub(crate) fn glass(look: &Settings) -> bool {
     look.glass_enabled && glass_supported() && !REDUCED_TRANSPARENCY.get()
+}
+
+pub(crate) fn window_glass(state: &crate::app::AppState) -> bool {
+    match state.color_mix() {
+        Some(mix) => mix::glass(mix),
+        None => glass(&state.settings),
+    }
+}
+
+pub(super) fn window_panel_glass(state: &crate::app::AppState) -> bool {
+    if state.color_mix().is_some() {
+        window_glass(state) && state.browser.fullscreen_tab().is_none()
+    } else {
+        panel_glass(&state.settings)
+    }
 }
 
 pub(crate) fn panel_glass(look: &Settings) -> bool {
@@ -475,8 +502,18 @@ pub(super) fn panel_alpha(look: &Settings, dark: bool) -> f32 {
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
 /// more opaque it gets. Compositor blur has one strength, so only macOS layers it.
-pub(crate) fn frosts(look: &Settings) -> bool {
-    cfg!(elaris_ui = "macos") && glass(look) && look.glass_style == GlassStyle::Liquid
+pub(crate) fn frosts(state: &crate::app::AppState) -> bool {
+    cfg!(elaris_ui = "macos")
+        && window_glass(state)
+        && (state.color_mix().is_some() || state.settings.glass_style == GlassStyle::Liquid)
+}
+
+fn page_color(dark: bool) -> Color {
+    if dark {
+        oklch(0.232, 0.005, HUE)
+    } else {
+        oklch(1.0, 0.0, 0.0)
+    }
 }
 
 fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
@@ -505,8 +542,9 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
     if dark {
         Theme {
             dark,
+            wash: None,
             window: neutral(0.185, 0.004).alpha(alpha),
-            page: neutral(0.232, 0.005),
+            page: page_color(dark),
             internal_page: neutral(0.218, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
             settings_surface: neutral(0.255, 0.006).alpha(chrome_alpha),
@@ -548,8 +586,9 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
     } else {
         Theme {
             dark,
+            wash: None,
             window: neutral(0.956, 0.007).alpha(alpha),
-            page: oklch(1.0, 0.0, 0.0),
+            page: page_color(dark),
             internal_page: neutral(0.978, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
             settings_surface: neutral(0.971, 0.005).alpha(chrome_alpha),
@@ -690,7 +729,6 @@ fn paint(foreground: Color, background: Color) -> Color {
 }
 
 /// Source-over on an opaque background in encoded sRGB.
-#[cfg(target_os = "linux")]
 fn srgb_over(top: Color, bottom: Color) -> Color {
     use elaris_ui::color::{over, srgb_decode};
     let [r, g, b, a] = over(top.premul_srgb(1.0), bottom.premul_srgb(1.0));

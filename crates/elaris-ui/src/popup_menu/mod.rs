@@ -157,6 +157,7 @@ pub struct PopupMenu {
     pub(crate) entries: Vec<PopupEntry>,
     pub(crate) selected: Option<String>,
     pub(crate) style: Option<PopupMenuStyle>,
+    hide_state_column: bool,
 }
 
 impl PopupMenu {
@@ -197,6 +198,9 @@ impl PopupMenu {
     /// menus (macOS, Windows) ignore it. A submenu's own style is unused and left out of
     /// `--tree`.
     pub fn style(mut self, style: PopupMenuStyle) -> Self { self.style = Some(style); self }
+
+    /// Hide AppKit's checkmark column without clearing the selected item's state.
+    pub fn hide_state_column(mut self) -> Self { self.hide_state_column = true; self }
 
     /// The style set with [`PopupMenu::style`], if any.
     pub fn menu_style(&self) -> Option<&PopupMenuStyle> { self.style.as_ref() }

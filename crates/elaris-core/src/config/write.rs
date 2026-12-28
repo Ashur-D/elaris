@@ -13,8 +13,8 @@ use crate::address::{CustomSearchEngine, SearchEngine};
 use crate::keybindings::KeyBindings;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
-    DownloadDirectory, MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, SettingsChange, StartupMode,
-    ToolbarArea, ToolbarItem,
+    BookmarksBar, DownloadDirectory, MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, SettingsChange,
+    StartupMode, ToolbarArea, ToolbarItem,
 };
 use crate::shared_settings::SharedSettings;
 
@@ -470,7 +470,14 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
             "horizontal_address_bar_full_width",
             value.to_string(),
         ),
-        SettingsChange::BookmarksBar(value) => ("appearance", "bookmarks_bar", value.to_string()),
+        SettingsChange::BookmarksBar(mode) => {
+            let value = match mode {
+                BookmarksBar::Hidden => Value::from(false),
+                BookmarksBar::Always => Value::from(true),
+                BookmarksBar::NewTab => Value::from("new_tab"),
+            };
+            return set(document, "appearance", "bookmarks_bar", value);
+        }
         SettingsChange::HorizontalFullPinnedTabs(value) => (
             "appearance",
             "horizontal_full_pinned_tabs",
@@ -624,7 +631,6 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         || key == "horizontal_address_bar_full_width"
         || key == "horizontal_full_pinned_tabs"
         || key == "pinned_tabs_grid"
-        || key == "bookmarks_bar"
         || key == "horizontal_connected_tabs"
         || key == "close_window_with_last_tab"
         || key == "show_dock_tag"

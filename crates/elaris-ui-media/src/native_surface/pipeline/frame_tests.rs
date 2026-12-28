@@ -528,3 +528,28 @@ fn image_filter_nearest_upscale_downscale_and_dynamic_toggle_on_metal() {
     let Some(gpu) = Gpu::try_new(elaris_ui_gpu::metal::instance()) else { return };
     image_filter_nearest_upscale_downscale_and_dynamic_toggle_on(gpu);
 }
+
+/// A window covering a surface draws until the punch is ready, so it must hear that it never will be.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_compile_thread_that_ends_without_its_pipeline_has_failed() {
+    let Some(gpu) = Gpu::headless_wgpu() else { return };
+    let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    renderer.punch_building = Some(receiver);
+    assert!(!renderer.punch_ready() && !renderer.punch_failed(), "still compiling");
+    drop(sender);
+    assert!(!renderer.punch_ready() && renderer.punch_failed());
+
+    let (sender, built) = std::sync::mpsc::sync_channel(1);
+    let building = super::Building {
+        format: OFFSCREEN_FORMAT,
+        layout: SurfaceRenderer::bind_layout(&gpu.device),
+        built: Some(built),
+        punch: std::sync::Mutex::new(None),
+        failed: std::sync::atomic::AtomicBool::new(false),
+    };
+    assert!(SurfaceRenderer::finish(&gpu.device, &building).is_none() && !building.failed(), "still compiling");
+    drop(sender);
+    assert!(SurfaceRenderer::finish(&gpu.device, &building).is_none() && building.failed());
+}

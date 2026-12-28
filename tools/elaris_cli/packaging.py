@@ -156,10 +156,11 @@ RELEASE_BUNDLE_STAMP = ROOT / "build" / "Elaris.app.stamp"
 
 
 def _bundle_inputs(executable: Path) -> tuple[str, str]:
-    """When the engine (its helpers and Elaris's bridge library) and Elaris's executable last changed."""
+    """When the engine, including its PDF viewer, and Elaris's executable last changed."""
     helpers = [helper for helper in (LADYBIRD_APP / "Contents" / "MacOS").iterdir() if helper.is_file()]
     # The bundle carries its own copy of the bridge, which must export what the executable was built against.
     helpers += list((ENGINE_BUILD / "lib").glob("libelaris_ladybird.*"))
+    helpers.extend((LADYBIRD_APP / "Contents/Resources/ladybird/pdfjs/web").glob("viewer.*"))
     engine = max(helper.stat().st_mtime_ns for helper in helpers)
     return str(engine), str(executable.stat().st_mtime_ns)
 
@@ -412,8 +413,9 @@ def _read_stamp(path: Path) -> str:
 
 
 def _linux_engine_key() -> str:
-    """The engine's inputs to the Linux prefix: its dependency fingerprint and when its helpers and bridge last changed."""
+    """The engine's dependency fingerprint and when its helpers, bridge and PDF viewer last changed."""
     helpers = [path for path in (ENGINE_BUILD / "libexec").iterdir() if path.is_file()]
+    helpers.extend((ENGINE_BUILD / "share/Lagom/ladybird/pdfjs/web").glob("viewer.*"))
     bridge = list((ENGINE_BUILD / "lib").glob("libelaris_ladybird.*"))
     newest = max((path.stat().st_mtime_ns for path in helpers + bridge), default=0)
     return f"{engine.dependencies_fingerprint()} {newest}"

@@ -306,8 +306,11 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             handle->view->set_zoom(handle->page_zoom);
         cancel_form_picker(*handle, true);
         emit(handle, ELARIS_LADYBIRD_NAVIGATION_COMMITTED, to_utf8(handle->view->url()));
+        auto blocked = std::exchange(handle->view->blocked_document, {});
         if (handle->view->traversable().active_document().creation_url() == URL::about_error())
-            emit(handle, ELARIS_LADYBIRD_LOAD_ERROR, "This page could not be loaded.");
+            emit(handle, ELARIS_LADYBIRD_LOAD_ERROR,
+                 blocked == handle->view->url() ? "Elaris Shields blocked this page."
+                                                : "This page could not be loaded.");
     };
     handle->view->on_web_content_crashed = [handle](auto) {
         handle->pending_restore_steps = 0;

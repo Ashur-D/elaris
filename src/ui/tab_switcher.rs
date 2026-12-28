@@ -236,7 +236,7 @@ pub(crate) fn view(
         )
     });
 
-    let native_glass = theme::panel_glass(&state.settings) && !cx.system_reduced_transparency();
+    let native_glass = theme::window_panel_glass(state) && !cx.system_reduced_transparency();
     let mut reveal = Transition::identity();
     if !reduced {
         reveal.insertion.scale = 0.92;

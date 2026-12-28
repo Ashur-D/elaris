@@ -351,13 +351,13 @@ fn mini_permission_prompt_keeps_all_choices_visible() {
     state.sidebar.collapsed = true;
     let tab = state.browser.active_tab().unwrap().id();
     state.browser.tab_mut(tab).unwrap().permission_prompt =
-        Some(elaris::engine_api::PermissionPrompt {
+        Some(std::sync::Arc::new(elaris::engine_api::PermissionPrompt {
             request_id: 1,
             origin: "https://one.example".into(),
             requesting_origin: format!("https://{}.example", "very-long-origin".repeat(8)),
             key: "camera".into(),
             os_denied: false,
-        });
+        }));
     let size = theme::MINI_WINDOW_MIN_SIZE;
     let ui = scene(state, size);
     let card = ui.presented("website-permission").unwrap().0;
@@ -375,16 +375,17 @@ fn external_link_actions_stay_in_the_window_for_long_urls() {
         state.sidebar.collapsed = mini;
         state.sidebar.width = theme::SIDEBAR_MAX_WIDTH;
         let tab = state.browser.active_tab().unwrap().id();
-        state.browser.tab_mut(tab).unwrap().external_url = Some(elaris::engine_api::ExternalUrl {
-            request_id: 1,
-            origin: "https://one.example".into(),
-            application: "Mail".into(),
-            url: format!(
-                "mailto:a@example.org?body={}",
-                "long%20message%20".repeat(120)
-            ),
-            unavailable: false,
-        });
+        state.browser.tab_mut(tab).unwrap().external_url =
+            Some(std::sync::Arc::new(elaris::engine_api::ExternalUrl {
+                request_id: 1,
+                origin: "https://one.example".into(),
+                application: "Mail".into(),
+                url: format!(
+                    "mailto:a@example.org?body={}",
+                    "long%20message%20".repeat(120)
+                ),
+                unavailable: false,
+            }));
         let size = if mini {
             theme::MINI_WINDOW_MIN_SIZE
         } else {

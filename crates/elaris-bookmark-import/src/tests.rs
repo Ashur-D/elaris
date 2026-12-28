@@ -60,6 +60,21 @@ fn netscape_marks_the_toolbar_folder_as_the_bar() {
 }
 
 #[test]
+fn netscape_keeps_the_name_of_a_toolbar_folder_inside_another() {
+    let html = r#"<DL><p>
+        <DT><H3>Old browser</H3><DL><p>
+            <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3><DL><p>
+                <DT><A HREF="https://a.test">Alpha</A>
+            </DL><p>
+        </DL><p></DL><p>"#;
+    let import = netscape::parse(html);
+    assert!(import.bar.is_empty());
+    let folder = &import.other[0].children[0];
+    assert_eq!(folder.title, "Bookmarks bar");
+    assert_eq!(folder.children[0].title, "Alpha");
+}
+
+#[test]
 fn netscape_keeps_the_entries_after_an_unclosed_link() {
     // Only the last link is closed. A different tag follows each of the others.
     let html = r#"<DL><p>

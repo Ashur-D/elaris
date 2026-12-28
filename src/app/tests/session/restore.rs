@@ -6,6 +6,10 @@ use crate::omnibox;
 #[test]
 #[ignore = "ui_only timing probe, run with --nocapture"]
 fn session_restore_timings() {
+    eprintln!(
+        "inline tab bytes: {}",
+        std::mem::size_of::<crate::tab::Tab>()
+    );
     for count in [100, 1_000, 5_000] {
         let mut session = Session::new(
             (0..count)
@@ -21,21 +25,18 @@ fn session_restore_timings() {
         );
         let mut spaces = elaris_session::spaces::Spaces::default();
         for split in [false, true] {
-            if split {
-                let second = spaces.create("Work", None, None, 1).unwrap();
-                session.set_spaces(
-                    &spaces,
-                    spaces.first(),
-                    |i| {
-                        Some(if i < count / 2 {
-                            spaces.first()
-                        } else {
-                            second
-                        })
-                    },
-                    |_| 1,
-                );
-            }
+            let first = spaces.first();
+            let last = if split {
+                spaces.create("Work", None, None, 1).unwrap()
+            } else {
+                first
+            };
+            session.set_spaces(
+                &spaces,
+                first,
+                |i| Some(if i < count / 2 { first } else { last }),
+                |_| 1,
+            );
             let mut samples = Vec::new();
             for _ in 0..11 {
                 let mut state = AppState::new(None);

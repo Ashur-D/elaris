@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/ViewImplementation.cpp
 +++ b/Libraries/LibWebView/ViewImplementation.cpp
-@@ -3531,6 +3531,7 @@
+@@ -3646,6 +3646,7 @@
 
  void ViewImplementation::did_block_resource(Badge<WebContentPage>, URL::URL const& url, StringView kind)
  {
@@ -8,7 +8,7 @@
      if (m_blocked_resources.size() >= MAX_BLOCKED_RESOURCES)
          return;
 
-@@ -3546,6 +3547,7 @@
+@@ -3661,6 +3662,7 @@
 
  void ViewImplementation::reset_blocked_resources()
  {

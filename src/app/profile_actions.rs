@@ -39,9 +39,18 @@ impl AppState {
         if revision == self.profile_directory_revision && !self.profile_directory.is_empty() {
             return containers_changed;
         }
+        let first_read = revision != self.profile_directory_revision;
         self.profile_directory_revision = revision;
-        let Some(listed) = profiles::opened().and_then(|host| host.list().ok()) else {
-            return containers_changed;
+        let listed = match profiles::opened().map(|host| host.list()) {
+            Some(Ok(listed)) => listed,
+            Some(Err(error)) => {
+                // An empty list is read again on every poll.
+                if first_read {
+                    elaris_core::log::warn!("storage", "could not list the profiles: {error}");
+                }
+                return containers_changed;
+            }
+            None => return containers_changed,
         };
         let changed = listed != self.profile_directory;
         if changed {

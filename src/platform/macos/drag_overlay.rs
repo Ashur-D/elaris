@@ -10,16 +10,16 @@ use elaris_ui::{
 use objc2_app_kit_02::{NSEvent, NSScreen, NSWindow};
 use objc2_foundation_02::{MainThreadMarker, NSPoint};
 
+use super::Appearance;
 use crate::app::{AppState, cross_window_drag::DragAppearance};
 use crate::ui::{DragVisual, theme};
-use elaris_core::settings::Settings;
 
 const PADDING: f32 = theme::TAB_DRAG_SHADOW_BLUR * 2.0;
 
 struct Preview {
     appearance: DragAppearance,
     visual: DragVisual,
-    settings: Settings,
+    window: Appearance,
 }
 
 struct Overlay {
@@ -61,8 +61,7 @@ fn view(preview: &Option<Preview>, cx: &mut Cx<Option<Preview>>) -> El {
     let Some(preview) = preview else {
         return elaris_ui::el();
     };
-    let settings = &preview.settings;
-    let palette = theme::for_settings(settings, cx.system_dark());
+    let palette = preview.window.palette(cx.system_dark());
     crate::ui::floating_drag_preview(&preview.appearance, preview.visual, &palette, true)
 }
 
@@ -146,10 +145,10 @@ fn update(state: &AppState, tx: &mut Tx) {
                 let preview = Preview {
                     appearance: DragAppearance::of(&state.browser, state.tab_drag.card_members()),
                     visual,
-                    settings: state.drawn_settings(),
+                    window: Appearance::from_window(state),
                 };
                 overlay.handle.update(move |state, tx| {
-                    AppState::apply_interface_font(tx, &preview.settings.font);
+                    AppState::apply_interface_font(tx, &preview.window.settings.font);
                     *state = Some(preview);
                 });
                 overlay.handle.show();

@@ -39,6 +39,7 @@ mod multi_caret;
 mod no_motion;
 mod on_any_press;
 mod on_button;
+mod on_pointer_exit;
 mod one_snap;
 mod picture_scale;
 mod pointer_drag;

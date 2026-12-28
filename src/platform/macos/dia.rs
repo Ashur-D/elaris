@@ -71,12 +71,14 @@ fn parse(bytes: &[u8]) -> Option<Vec<OpenTab>> {
                 } else {
                     TabKind::Regular
                 };
-                OpenTab::new(
+                let mut tab = OpenTab::new(
                     row["url"].as_str()?,
                     row["title"].as_str().unwrap_or_default(),
                     kind,
                     row["profile"].as_str().unwrap_or_default(),
-                )
+                )?;
+                tab.window = row["window"].as_str().unwrap_or_default().to_owned();
+                Some(tab)
             })
             .collect(),
     )

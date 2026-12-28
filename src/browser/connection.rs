@@ -11,6 +11,7 @@ use crate::tab::{Site, Tab, TabId};
 use elaris_core::context::{ContainerId, ProfileId};
 use elaris_core::profiles::ProfileLease;
 use elaris_session::spaces::SpaceId;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Window policy captured before borrowing the tab list. Every new or reopened page
@@ -43,11 +44,7 @@ impl ViewSetup {
         } else {
             engine.open(id, surface, self.private, self.display);
         }
-        if tab.asleep {
-            tab.asleep = false;
-            tab.engine.deferred_load = false;
-        }
-        tab.engine.opened = true;
+        tab.view_opened();
         let default = self
             .zoom
             .iter()
@@ -67,14 +64,14 @@ impl ViewSetup {
 }
 
 impl Tab {
-    pub(super) fn handle(
+    pub(super) fn handle<'a>(
         &self,
-        engines: &std::collections::HashMap<ProfileId, Engine>,
-    ) -> Option<Engine> {
+        engines: &'a std::collections::HashMap<ProfileId, Engine>,
+    ) -> Option<Cow<'a, Engine>> {
         let engine = engines.get(&self.profile())?;
         match self.site().container {
-            Some(lease) => engine.in_container(&lease),
-            None => Some(engine.clone()),
+            Some(lease) => engine.in_container(&lease).map(Cow::Owned),
+            None => Some(Cow::Borrowed(engine)),
         }
     }
 
@@ -338,7 +335,7 @@ impl Browser {
 
     /// The handle that reaches `id`'s view: its own profile's.
     pub(crate) fn tab_engine(&self, id: TabId) -> Option<Engine> {
-        self.page(id)?.handle(&self.engines)
+        self.page(id)?.handle(&self.engines).map(Cow::into_owned)
     }
 
     /// The handle that reaches `profile`'s session, once connected.

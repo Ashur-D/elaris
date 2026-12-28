@@ -4,8 +4,9 @@
 
 The framework crates allow clippy::unwrap_used, expect_used and todo because the imported Rune source still has
 many. This runs those lints as warnings, counts them per crate, and fails when a count rises above
-`tools/ui_lint_baseline.json`, so none grows. Fix some and run `python3 tools/check_ui_lints.py --update` to
-lower the baseline. See "Quality policy" in docs/ElarisUI.md.
+`tools/ui_lint_baseline.json` (macOS and other hosts) or `tools/ui_lint_baseline_linux.json` (Linux), so none grows.
+Fix some and run `python3 tools/check_ui_lints.py --update` on that host to lower its baseline.
+See "Quality policy" in docs/ElarisUI.md.
 """
 
 import argparse
@@ -16,10 +17,15 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASELINE = Path(__file__).resolve().parent / "ui_lint_baseline.json"
 LINTS = ("unwrap_used", "expect_used", "todo")
 # Kit features that gate code; checked with them on so the counts cover what they add.
 FEATURES = ("elaris-ui-kit/markdown", "elaris-ui-kit/mermaid")
+
+
+def baseline_path(platform: str) -> Path:
+    # Linux compiles X11 and D-Bus modules that macOS does not. Keep each ratchet independent.
+    name = "ui_lint_baseline_linux.json" if platform.startswith("linux") else "ui_lint_baseline.json"
+    return Path(__file__).resolve().parent / name
 
 
 def framework_packages() -> list:
@@ -84,11 +90,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--update", action="store_true", help="write the current counts as the new baseline")
     current = measure()
+    path = baseline_path(sys.platform)
     if parser.parse_args().update:
-        BASELINE.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
-        print(f"Wrote {BASELINE.relative_to(ROOT)}")
+        path.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
+        print(f"Wrote {path.relative_to(ROOT)}")
         return 0
-    baseline = json.loads(BASELINE.read_text())
+    baseline = json.loads(path.read_text())
     worse = regressions(baseline, current)
     if worse:
         print("New unwrap/expect/todo in Elaris UI (return errors, or justify with a local #[allow]):", file=sys.stderr)

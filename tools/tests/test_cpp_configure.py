@@ -36,10 +36,6 @@ class ConfigureStampTests(unittest.TestCase):
         self.assertFalse(cpp.configure_is_current(["cmake"]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ConfigureFingerprintTests(unittest.TestCase):
     """Each input that should make CMake run again changes the fingerprint, and nothing else does."""
 
@@ -120,3 +116,7 @@ class ConfigureCommandTests(unittest.TestCase):
     def test_libraries_build_into_lib_on_multilib_distros(self) -> None:
         # GNUInstallDirs picks lib64 on Fedora and openSUSE; the CLI looks for the bridge in lib.
         self.assertIn("-DCMAKE_INSTALL_LIBDIR=lib", cpp.configure_command())
+
+
+if __name__ == "__main__":
+    unittest.main()

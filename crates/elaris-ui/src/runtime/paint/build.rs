@@ -705,6 +705,23 @@ impl RuntimeCore {
                 visible
             };
             let painted = !skip_paint && effective_opacity > 0.001 && o > 0.001 && paint_visible;
+            #[cfg(target_os = "macos")]
+            if skip_paint && !pinh.skip_paint() && paint_visible && o > 0.001
+                && let Some(pixels) = self.paint.native_snapshots.get(&n.id)
+                && let Some(image) = self.images.place(pixels, [w, h])
+            {
+                let flags = if image.premultiplied { crate::render::shader_consts::IMAGE_FLAG_PREMULTIPLIED } else { 0 };
+                self.instances.push(Instance {
+                    rect: [r[0], r[1], w, h],
+                    radii: [0.0; 4],
+                    fill: [0.0, 0.0, 0.0, o],
+                    border: [0.0; 4],
+                    params: [image.page as f32, KIND_IMAGE, flags as f32, 1.0],
+                    uv: image.rect.map(|v| v as f32),
+                    clip,
+                    fade: crate::render::pack_fade(fade, clip, clip),
+                });
+            }
             debug_assert!(!pinh.anchor_hidden(), "anchored overlay {:?} reached paint without a resolved anchor", n.path);
             // Unpulled out of sight, a video still counts, so a scroll across a clip edge doesn't commit.
             if !painted && let Some((surface, _)) = &n.vis.surface { video_signature = crate::video::fold_unpulled(video_signature, surface); }

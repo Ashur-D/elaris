@@ -41,6 +41,8 @@ pub enum ProfileState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct Record {
     id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    import_source: Option<String>,
     name: String,
     state: ProfileState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -238,6 +240,7 @@ impl ProfileRegistry {
                 next_id: ProfileId::DEFAULT.raw() + 1,
                 profiles: vec![Record {
                     id: ProfileId::DEFAULT.raw(),
+                    import_source: None,
                     name: "Default".to_owned(),
                     state: ProfileState::Active,
                     owner: None,
@@ -274,7 +277,11 @@ impl ProfileRegistry {
         color: Option<&str>,
         icon: Option<&str>,
     ) -> io::Result<ProfileId> {
-        self.create_record(name, color, icon, false)
+        self.create_record(name, color, icon, false, None)
+    }
+
+    pub fn imported_profile(&self, name: &str, source: &str) -> io::Result<ProfileId> {
+        self.create_record(name, None, None, false, Some(source))
     }
 
     fn create_record(
@@ -283,6 +290,7 @@ impl ProfileRegistry {
         color: Option<&str>,
         icon: Option<&str>,
         container: bool,
+        import_source: Option<&str>,
     ) -> io::Result<ProfileId> {
         valid_name(name)?;
         for token in [color, icon].into_iter().flatten() {
@@ -290,6 +298,18 @@ impl ProfileRegistry {
         }
         let guard = self.lock()?;
         let mut document = self.load()?;
+        if let Some(source) = import_source
+            && let Some(record) = document
+                .profiles
+                .iter()
+                .find(|record| record.import_source.as_deref() == Some(source))
+        {
+            if record.state != ProfileState::Active {
+                return Err(invalid("Imported profile is unavailable."));
+            }
+            return ProfileId::from_raw(record.id)
+                .ok_or_else(|| invalid("Invalid imported profile."));
+        }
         if container
             && document
                 .profiles
@@ -309,6 +329,7 @@ impl ProfileRegistry {
         })?;
         document.profiles.push(Record {
             id: raw,
+            import_source: import_source.map(str::to_owned),
             name: name.trim().to_owned(),
             state: ProfileState::Creating,
             owner: Some(owner),

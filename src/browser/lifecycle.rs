@@ -598,7 +598,7 @@ impl Browser {
             && from.generation() != to.generation()
         {
             self.release_view(&tab);
-            tab.lose_view(tab.handle(&destination.engines).as_ref());
+            tab.lose_view(tab.handle(&destination.engines).as_deref());
         }
         if destination.display != self.display
             && !tab.is_internal()
@@ -612,8 +612,15 @@ impl Browser {
             destination.keep_favourite_in(&mut tab, destination.active_space);
         }
         tab.set_folder(None);
+        let sync_accessibility = (self.accessibility || destination.accessibility)
+            && tab.engine.opened
+            && !tab.is_internal();
+        tab.accessibility = None;
         destination.download_prompts_pending |= !tab.engine.download_prompts.is_empty();
         destination.insert_in_order(insertion, tab);
+        if sync_accessibility {
+            destination.send(id, ViewCommand::SetAccessibility(destination.accessibility));
+        }
         destination.mark_session_changed();
         destination.apply_transferred_zoom(id, previous_zoom);
         destination.sync_tab_membership();

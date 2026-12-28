@@ -4,6 +4,7 @@ mod installed;
 mod profiles;
 mod registry;
 
+pub(crate) use profiles::profile_dirs;
 pub(crate) use profiles::{ardia_dir, chromium_file, chromium_profile};
 use profiles::{existing, has_chromium_data, support_dir};
 pub(crate) use registry::Layout;

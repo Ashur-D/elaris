@@ -1,0 +1,17 @@
+.env*
+node_modules/
+.github-cache.json
+.daily.json
+.daily.json.tmp
+.arena.json
+.arena.json.tmp
+.vote.json
+.vote.json.tmp
+.reports.json
+memory.md
+answers.md
+.release.json
+.release.json.tmp
+.welcomed.json
+.welcomed.json.tmp
+.online

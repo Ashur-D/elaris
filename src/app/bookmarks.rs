@@ -324,6 +324,13 @@ pub(super) fn now() -> u64 {
 }
 
 impl BookmarksState {
+    pub(super) fn close_bar_menus(&mut self) {
+        self.bar_context = None;
+        if !self.sidebar_menu {
+            self.open_folders.clear();
+        }
+    }
+
     pub(super) fn shared_list(&self) -> SharedBookmarks {
         Arc::clone(&self.list)
     }
@@ -382,6 +389,11 @@ impl AppState {
 
     /// Whether another window changed the bookmarks since this one last drew them.
     pub(super) fn poll_bookmarks(&mut self) -> bool {
+        if (self.bookmarks.bar_context.is_some() || !self.bookmarks.open_folders.is_empty())
+            && !self.bookmarks_bar_visible()
+        {
+            self.bookmarks.close_bar_menus();
+        }
         let reload = self.bookmarks.list.reload_revision.load(Ordering::Relaxed);
         if std::mem::replace(&mut self.bookmarks.seen_reload, reload) != reload {
             // The replacement uses fresh IDs; discard views and editors tied to the old tree.
@@ -715,9 +727,7 @@ impl AppState {
     /// The addresses of links on show in the sidebar's menu or the bookmarks page that
     /// still lack a title or icon.
     fn bookmarks_on_show(&self) -> Vec<String> {
-        let bar_visible = self.horizontal_tabs()
-            && self.settings.bookmarks_bar
-            && self.browser.fullscreen_tab().is_none();
+        let bar_visible = self.bookmarks_bar_visible();
         let menu_open = self.bookmarks.sidebar_menu || !self.bookmarks.open_folders.is_empty();
         let on_page = self.browser.active_tab().is_some_and(|tab| {
             tab.internal
@@ -1009,7 +1019,12 @@ impl AppState {
             }),
         };
         match result {
-            Ok(()) => tx.focus(crate::ui::viewport::focus_key(&self.browser), false),
+            Ok(()) => {
+                if here.is_some() {
+                    self.omnibox.close();
+                }
+                tx.focus(crate::ui::viewport::focus_key(&self.browser), false);
+            }
             Err(error) => self.bookmarks.error = Some(error.to_string()),
         }
     }

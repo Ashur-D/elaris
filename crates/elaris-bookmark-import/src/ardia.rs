@@ -12,12 +12,25 @@ use crate::{Error, Import, Node};
 const MAX_DEPTH: usize = 32;
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Import, Error> {
+    let mut import = Import::default();
+    for (_, tree) in profiles(bytes)? {
+        import.bar.extend(tree.bar);
+        import.other.extend(tree.other);
+    }
+    Ok(import)
+}
+
+pub(crate) fn profiles(bytes: &[u8]) -> Result<Vec<(String, Import)>, Error> {
     let document: Value = serde_json::from_slice(bytes).map_err(Error::invalid)?;
     let trees = document["trees"]
         .as_object()
         .ok_or_else(|| Error::invalid("it isn't an Ardia bookmarks file"))?;
-    let mut import = Import::default();
-    for rows in trees.values().filter_map(Value::as_array) {
+    let mut profiles = Vec::new();
+    for (id, rows) in trees {
+        let Some(rows) = rows.as_array().filter(|_| !id.starts_with("incognito:")) else {
+            continue;
+        };
+        let mut import = Import::default();
         let mut tree = Tree {
             rows: rows
                 .iter()
@@ -34,8 +47,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Import, Error> {
                 import.other.extend(children);
             }
         }
+        profiles.push((id.clone(), import));
     }
-    Ok(import)
+    Ok(profiles)
 }
 
 struct Tree<'a> {

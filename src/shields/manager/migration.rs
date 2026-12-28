@@ -61,8 +61,15 @@ impl Manager {
         if let Some((text, _)) =
             read(settings, 16 * 1024 * 1024).map_err(|error| error.to_string())?
         {
-            let Ok(document) = serde_json::from_str::<Value>(&text) else {
-                return Ok(());
+            let document = match serde_json::from_str::<Value>(&text) {
+                Ok(document) => document,
+                Err(error) => {
+                    elaris_core::log::warn!(
+                        "storage",
+                        "could not read the old content blocker settings: {error}"
+                    );
+                    return Ok(());
+                }
             };
             let blockers = &document["contentBlockers"];
             for (key, subscription) in [("customSubscriptions", true), ("localLists", false)] {

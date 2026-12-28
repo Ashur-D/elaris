@@ -118,49 +118,37 @@ impl State {
     }
 
     fn refresh_from_sources(&mut self, sources: Vec<PerformanceSource>) -> bool {
-        let old_browsers = &self.browsers;
-        let previous_selected = self
-            .selected_browser()
-            .map(|browser| (browser.id, browser.snapshot.clone()));
-        let selected_closed = self
-            .selected_browser_window_id
-            .is_some_and(|id| !sources.iter().any(|source| source.browser_window_id == id));
-        let next = sources
-            .into_iter()
-            .enumerate()
-            .map(|(index, source)| {
-                let snapshot = source.snapshot.unwrap_or_else(|| {
-                    previous_selected
-                        .as_ref()
-                        .filter(|(id, _)| *id == source.browser_window_id)
-                        .map_or_else(PerformanceSnapshot::default, |(_, snapshot)| {
-                            snapshot.clone()
-                        })
-                });
-                (
-                    format!("Window {}", index + 1),
-                    PerformanceSource {
-                        snapshot: Some(snapshot),
-                        ..source
-                    },
-                )
-                    .into()
-            })
-            .collect::<Vec<BrowserSnapshot>>();
-        let mut changed = *old_browsers != next;
+        let mut retained = None;
+        let mut next = Vec::with_capacity(sources.len());
+        for (index, source) in sources.into_iter().enumerate() {
+            if source.snapshot.is_none()
+                && Some(source.browser_window_id) == self.selected_browser_window_id
+                && let Some(previous) = self
+                    .browsers
+                    .iter_mut()
+                    .find(|browser| browser.id == source.browser_window_id)
+            {
+                retained = Some((index, std::mem::take(&mut previous.snapshot)));
+            }
+            next.push(BrowserSnapshot::from((
+                format!("Window {}", index + 1),
+                source,
+            )));
+        }
+        let mut changed = self.browsers != next;
+        if let Some((index, snapshot)) = retained {
+            next[index].snapshot = snapshot;
+        }
         self.browsers = next;
 
-        if self
-            .selected_browser_window_id
-            .is_none_or(|id| !self.browsers.iter().any(|browser| browser.id == id))
-        {
+        if self.selected_browser().is_none() {
             let selected = self.browsers.first().map(|browser| browser.id);
-            self.selected_browser_window_id = selected;
-            self.selected_frame = None;
-            if selected_closed {
+            if self.selected_browser_window_id.is_some() {
                 self.status = Some("The selected browser window closed.".to_owned());
             }
-            changed = true;
+            changed |= self.selected_browser_window_id != selected;
+            self.selected_browser_window_id = selected;
+            self.selected_frame = None;
         }
         changed
     }
@@ -393,6 +381,38 @@ mod tests {
         assert_eq!(
             state.status.as_deref(),
             Some("The selected browser window closed.")
+        );
+        assert!(state.refresh_from_sources(vec![]));
+        assert!(!state.refresh_from_sources(vec![]));
+    }
+
+    #[test]
+    fn unchanged_snapshot_is_reused_by_window_id_until_replaced() {
+        let mut state = State::default();
+        let mut initial = source(22);
+        let snapshot = initial.snapshot.as_mut().unwrap();
+        snapshot.snapshot_revision = 7;
+        snapshot.windows.reserve(1);
+        let storage = snapshot.windows.as_ptr();
+        assert!(state.refresh_from_sources(vec![initial]));
+
+        let unchanged = || PerformanceSource {
+            snapshot: None,
+            ..source(22)
+        };
+        assert!(!state.refresh_from_sources(vec![unchanged()]));
+        assert!(state.refresh_from_sources(vec![source(11), unchanged()]));
+        let selected = state.selected_browser().unwrap();
+        assert_eq!(selected.label, "Window 2");
+        assert_eq!(selected.snapshot.snapshot_revision, 7);
+        assert_eq!(selected.snapshot.windows.as_ptr(), storage);
+
+        let mut updated = source(22);
+        updated.snapshot.as_mut().unwrap().snapshot_revision = 8;
+        assert!(state.refresh_from_sources(vec![source(11), updated]));
+        assert_eq!(
+            state.selected_browser().unwrap().snapshot.snapshot_revision,
+            8
         );
     }
 

@@ -11,9 +11,9 @@ version = "0.41"
 features = ["bundled", "functions"]
 
 [dependencies.adblock]
-version = "=0.13.5"
+version = "=0.14.0"
 default-features = false
-features = ["full-regex-handling"]
+features = ["embedded-domain-resolver", "full-regex-handling"]
 
 [dependencies.serde_json]
 version = "1"
