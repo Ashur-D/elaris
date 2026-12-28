@@ -194,8 +194,7 @@ pub(in crate::ui) fn area_with_glass(
     let spacing = customize_spacing(state, area, bar, items);
     let dragging = customizing.dragging.map(|(dragged, _)| dragged);
     let last = items.len();
-    let can_center = bar == Bar::Vertical
-        && dragging.is_some_and(|drag| drag.item != ToolbarItem::Spacer)
+    let one_spacer = bar == Bar::Vertical
         && items
             .iter()
             .filter(|&&item| item == ToolbarItem::Spacer)
@@ -214,8 +213,8 @@ pub(in crate::ui) fn area_with_glass(
             // The control under the pointer can move away in the preview.
             button.set_help("");
         }
-        let center = can_center && item == ToolbarItem::Spacer;
-        if center {
+        let center = one_spacer && item == ToolbarItem::Spacer;
+        if center && dragging.is_some_and(|drag| drag.item != ToolbarItem::Spacer) {
             button = button.center().child(
                 el().w(CENTER_MARK)
                     .h(theme::ICON)
@@ -226,8 +225,9 @@ pub(in crate::ui) fn area_with_glass(
         if index + 1 < last {
             button = button.child(gap_target(area, index + 1, bar));
         }
-        let button = takes_drops(button, bar, move |point| {
-            if center && (point.x - point.w / 2.0).abs() <= point.w / 6.0 {
+        let button = takes_drops(button, bar, move |point, dragged| {
+            let middle = (point.x - point.w / 2.0).abs() <= point.w / 6.0;
+            if center && middle && dragged.item != ToolbarItem::Spacer {
                 Target::Center(area)
             } else {
                 Target::Slot((area, index + usize::from(point.x > point.w / 2.0)))
@@ -242,7 +242,7 @@ pub(in crate::ui) fn area_with_glass(
     let row = arrange(area, bar, parts, spacing, theme::ICON_BUTTON)
         .key("toolbar-targets")
         .instant_changes();
-    let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
+    let targets = takes_drops(row, bar, move |_, _| Target::Slot((area, last)));
     let frame = if dragging.is_some() {
         Preview::show(
             customizing.preview.as_ref(),
@@ -272,7 +272,7 @@ fn gap_target(area: ToolbarArea, index: usize, bar: Bar) -> El {
         .key("gap")
         .pin(None, Some(0.0), Some(-theme::NAV_GAP), None)
         .size(theme::NAV_GAP, theme::ICON_BUTTON);
-    takes_drops(gap, bar, move |_| Target::Slot((area, index)))
+    takes_drops(gap, bar, move |_, _| Target::Slot((area, index)))
 }
 
 /// Lays out `area`'s row from its items and the elements built for them. In the sidebar,
@@ -1050,9 +1050,14 @@ fn drags(source: El, dragged: Dragged) -> El {
         })
 }
 
-/// Makes `target` take dragged buttons into `area`, at the index `at` gives for the pointer,
-/// where `bar`'s row has room for them.
-fn takes_drops(target: El, bar: Bar, at: impl Fn(&PointerEvent) -> Target + Copy + 'static) -> El {
+/// Makes `target` take dragged buttons at the place `at` gives for the pointer and the button,
+/// where `bar`'s row has room for them. A drag's first hover can come before the view is built
+/// for it, so `at` must not rely on what was being dragged at build time.
+fn takes_drops(
+    target: El,
+    bar: Bar,
+    at: impl Fn(&PointerEvent, Dragged) -> Target + Copy + 'static,
+) -> El {
     target
         .accepts_payload(ours)
         .on_payload_hover(move |state: &mut AppState, hover: &PayloadHover, tx| {
@@ -1064,7 +1069,7 @@ fn takes_drops(target: El, bar: Bar, at: impl Fn(&PointerEvent) -> Target + Copy
                 return;
             };
             let room = |point: &PointerEvent| {
-                let to = at(point);
+                let to = at(point, dragged);
                 Preview::new(fitting_layout(state, dragged, to, bar)?, dragged, to)
             };
             let drop = hover.point().as_ref().and_then(room);
@@ -1076,7 +1081,7 @@ fn takes_drops(target: El, bar: Bar, at: impl Fn(&PointerEvent) -> Target + Copy
         })
         .on_payload_drop_as(
             move |state: &mut AppState, &dragged: &Dragged, point, tx: &mut Tx| {
-                let to = at(&point);
+                let to = at(&point, dragged);
                 if fitting_layout(state, dragged, to, bar).is_some() {
                     state.edit_toolbar(|toolbar| to.place(toolbar, dragged));
                 }

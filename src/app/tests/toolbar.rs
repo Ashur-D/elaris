@@ -703,6 +703,35 @@ fn dropping_on_the_middle_of_a_spacer_centers_a_button() {
 }
 
 #[test]
+fn a_fast_drag_to_the_middle_of_a_spacer_previews_the_centre_it_lands_in() {
+    use ToolbarItem::*;
+    let mut window = runtime(AppState::new(Some("one.example")));
+    window.update(|state, tx| {
+        state.settings.toolbar.end = vec![Downloads, Bookmarks, Spacer, Settings];
+        state.open_toolbar_customize(tx);
+    });
+    settle(&mut window);
+    let tile = center(&window, "toolbar-tile-history");
+    let [x, y] = center(&window, "toolbar-spacer-end-2");
+    let row = center(&window, "toolbar-end")[0];
+    // One move starts the drag and reaches the spacer, with no frame between.
+    window.pointer_move(tile[0], tile[1]);
+    window.pointer_down(tile[0], tile[1]);
+    window.pointer_move(x, y);
+    settle(&mut window);
+    let slot = rect(&window, "toolbar-drop-box").expect("the spacer takes History");
+    let middle = slot[0] + slot[2] / 2.0;
+    assert!((middle - row).abs() < 0.5, "{middle} centers in {row}");
+    window.pointer_up(x, y);
+    settle(&mut window);
+    assert_eq!(
+        window.state.toolbar().end,
+        [Downloads, Bookmarks, Spacer, History, Spacer, Settings]
+    );
+    assert_eq!(rect(&window, "toolbar-history"), Some(slot));
+}
+
+#[test]
 fn a_customized_spacer_fills_the_gap_it_makes() {
     let mut runtime = runtime(AppState::new(Some("one.example")));
     runtime.update(|state, tx| {
