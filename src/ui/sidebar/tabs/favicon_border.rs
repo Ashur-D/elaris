@@ -16,8 +16,12 @@ const DARK_THEME_MIN: f32 = 0.6;
 
 /// The border colours of `tab`, or none when its favicon is missing or grey.
 pub(super) fn colors(tab: &Tab, theme: &Theme) -> Option<FaviconColors> {
-    tab.favicon_colors()
-        .map(|colors| colors.map(|color| legible(color, theme.dark)))
+    tab.favicon_colors().map(|colors| on_tile(colors, theme))
+}
+
+/// A favicon's `colors` as they show against a tile in `theme`.
+pub(super) fn on_tile(colors: FaviconColors, theme: &Theme) -> FaviconColors {
+    colors.map(|color| legible(color, theme.dark))
 }
 
 fn legible(color: Color, dark: bool) -> Color {

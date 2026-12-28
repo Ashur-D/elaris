@@ -546,6 +546,48 @@ fn a_dragged_favourite_carries_its_border() {
 }
 
 #[test]
+fn a_favourite_dragged_over_another_window_keeps_its_border() {
+    use crate::app::cross_window_drag::DragAppearance;
+
+    let (mut runtime, [badge, purple, ..]) = coloured_favourites();
+    runtime.update(|state, _| state.activate(badge));
+    settle(&mut runtime);
+    let [x, y, w, h] = element_rect(&runtime, &format!("favourite-{}", badge.raw())).unwrap();
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_move(x + 10.0, y + 4.0);
+    runtime.frame(1.0 / 60.0);
+    let visual = runtime.state.tab_drag.visual().unwrap();
+    for (tabs, section, horizontal, has_border) in [
+        (&[badge][..], TabSection::Favourite, false, true),
+        (&[badge, purple][..], TabSection::Favourite, false, true),
+        (&[purple][..], TabSection::Favourite, false, false),
+        (&[badge][..], TabSection::Regular, false, false),
+        (&[badge][..], TabSection::Favourite, true, false),
+    ] {
+        let mut visual = visual;
+        (visual.section, visual.horizontal) = (section, horizontal);
+        let mut other = elaris_ui::Runtime::new(
+            (DragAppearance::of(&runtime.state.browser, tabs), visual),
+            |(appearance, visual), _| {
+                let theme = crate::ui::theme::for_settings(&Default::default(), true);
+                crate::ui::floating_drag_preview(appearance, *visual, &theme, true)
+            },
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        other.frame(0.0);
+        let border = other
+            .elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("drag-favicon-border"));
+        assert_eq!(border, has_border, "{tabs:?} {section:?} {horizontal}");
+    }
+}
+
+#[test]
 fn a_card_landing_in_another_section_has_no_border_until_its_tile_shows() {
     let (mut runtime, [badge, .., regular]) = coloured_favourites();
     runtime.update(|state, _| state.activate(regular));

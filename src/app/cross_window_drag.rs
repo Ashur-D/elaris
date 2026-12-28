@@ -7,7 +7,8 @@ use crate::platform::desktop_drag::DesktopPointer;
 use elaris_ui::{Drag, Tx};
 
 use super::{AppState, WINDOW_REGISTRY};
-use crate::tab::TabId;
+use crate::browser::tab::FaviconColors;
+use crate::tab::{Tab, TabId};
 use crate::ui::{DragVisual, TabDropTarget};
 
 #[cfg(target_os = "macos")]
@@ -21,6 +22,8 @@ thread_local! {
 /// What another window draws for a dragged card: one face per tab, in the card's order.
 pub(crate) struct DragAppearance {
     pub(crate) faces: Vec<TabFace>,
+    /// The favicon colours of the card's active tab, which border a favourite's card.
+    pub(crate) colors: Option<FaviconColors>,
     /// The pane slots the card stands for: the move goes ahead only while they are unchanged.
     slots: Vec<Option<TabId>>,
 }
@@ -41,6 +44,10 @@ impl DragAppearance {
                     favicon: tab.favicon.clone(),
                 })
                 .collect(),
+            colors: browser
+                .active_tab()
+                .filter(|tab| tabs.contains(&tab.id()))
+                .and_then(Tab::favicon_colors),
             slots: super::transfer::card_slots(browser, tabs),
         }
     }
@@ -357,7 +364,7 @@ mod tests {
 
     #[test]
     fn destination_reads_its_own_sidebar_drop_geometry() {
-        use crate::tab::{Tab, TabSection};
+        use crate::tab::TabSection;
 
         let source = AppState::new(Some("source.example"));
         let destination = AppState::new(Some("destination.example"));
@@ -410,7 +417,7 @@ mod tests {
 
     #[test]
     fn a_still_incoming_tab_at_the_lists_edge_scrolls_the_destination() {
-        use crate::tab::{Tab, TabSection};
+        use crate::tab::TabSection;
 
         let source = AppState::new(Some("source.example"));
         let mut destination = AppState::new(Some("destination.example"));

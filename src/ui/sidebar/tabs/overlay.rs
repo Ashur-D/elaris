@@ -274,6 +274,10 @@ pub(crate) fn floating_drag_preview(
             el().size(size, size).center().pixels(favicon)
         })
     };
+    let border = appearance
+        .colors
+        .filter(|_| visual.section == TabSection::Favourite && !visual.horizontal)
+        .map(|colors| favicon_border::on_tile(colors, theme));
     if appearance.faces.len() > 1 {
         return split_drag_visual(
             appearance
@@ -284,7 +288,10 @@ pub(crate) fn floating_drag_preview(
             visual,
             theme,
             reduced_motion,
-            SplitPresentation::default(),
+            SplitPresentation {
+                border,
+                ..Default::default()
+            },
         );
     }
     let face = appearance.faces.first();
@@ -295,7 +302,7 @@ pub(crate) fn floating_drag_preview(
         visual,
         theme,
         reduced_motion,
-        DragPresentation::External,
+        DragPresentation::External { border },
     )
 }
 
@@ -407,7 +414,9 @@ enum DragPresentation {
         border: Option<FaviconColors>,
     },
     Incoming,
-    External,
+    External {
+        border: Option<FaviconColors>,
+    },
 }
 
 fn should_observe_landing(settling: bool, presentation: &DragPresentation) -> bool {
@@ -433,8 +442,8 @@ fn single_drag_visual(
         _ => 0.0,
     };
     let border = match presentation {
-        DragPresentation::Local { border, .. } => border,
-        _ => None,
+        DragPresentation::Local { border, .. } | DragPresentation::External { border } => border,
+        DragPresentation::Incoming => None,
     };
     // Selected rows are filled, so a dragged selection's card lands filled and flat like them.
     let selected = matches!(presentation, DragPresentation::Local { selected: true, .. });
@@ -559,6 +568,9 @@ mod tests {
         ));
         assert!(!should_observe_landing(false, &DragPresentation::Incoming));
         assert!(should_observe_landing(true, &DragPresentation::Incoming));
-        assert!(!should_observe_landing(true, &DragPresentation::External));
+        assert!(!should_observe_landing(
+            true,
+            &DragPresentation::External { border: None }
+        ));
     }
 }

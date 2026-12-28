@@ -32,7 +32,7 @@ pub(in crate::ui) use drag_handler::{folder_drag_handler, tab_drag_handler};
 pub(in crate::ui) use folder::{folder_glyph, folder_key, name_field};
 pub(in crate::ui) use icon::{Speaker, dim_if_asleep, tab_icon, with_audio};
 pub(in crate::ui) use overlay::drag_overlay;
-#[cfg(target_os = "macos")]
+#[cfg(any(test, target_os = "macos"))]
 pub(crate) use overlay::floating_drag_preview;
 pub(in crate::ui) use placeholder::{clear_at_once, drop_boxes, outgoing_slot, slot_shows_box};
 pub(in crate::ui) use row::{
