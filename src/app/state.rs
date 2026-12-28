@@ -282,6 +282,7 @@ pub(crate) struct AppState {
     pub(crate) pane_grip: Option<usize>,
     /// Whether the focused pane's handle shows after focus moved to it.
     pub(crate) pane_handle: crate::ui::viewport::PaneHandle,
+    pub(crate) swipe_motion: Box<crate::ui::viewport::SwipeMotion>,
     /// The tab whose split pane menu is open.
     pub(crate) pane_menu: Option<TabId>,
     pub(crate) pane_drag: Option<crate::ui::viewport::PaneDrag>,
