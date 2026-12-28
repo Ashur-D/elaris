@@ -80,6 +80,18 @@ impl AwakeReason {
         }
         reasons
     }
+
+    /// The first two of `reasons`, and how many more there are, for where space is short.
+    pub fn summary(reasons: &[Self]) -> String {
+        let (first, rest) = reasons.split_at(reasons.len().min(2));
+        let first: Vec<_> = first.iter().map(|reason| reason.label()).collect();
+        let first = first.join(", ");
+        if rest.is_empty() {
+            first
+        } else {
+            format!("{first} and {} more", rest.len())
+        }
+    }
 }
 
 /// The site a keep-awake entry names, from whatever the user typed: `https://www.Example.com/a`
@@ -166,6 +178,24 @@ mod tests {
             [AwakeReason::PlayingAudio, AwakeReason::UpdatingInBackground]
         );
         assert_eq!(reasons[0].label(), "Playing audio");
+    }
+
+    #[test]
+    fn a_summary_names_two_reasons_and_counts_the_rest() {
+        use AwakeReason::{Favourite, Notifications, PlayingAudio, UnsavedEdits};
+        for (reasons, summary) in [
+            (&[PlayingAudio][..], "Playing audio"),
+            (
+                &[PlayingAudio, UnsavedEdits],
+                "Playing audio, Has unsaved changes",
+            ),
+            (
+                &[PlayingAudio, UnsavedEdits, Notifications, Favourite],
+                "Playing audio, Has unsaved changes and 2 more",
+            ),
+        ] {
+            assert_eq!(AwakeReason::summary(reasons), summary);
+        }
     }
 
     #[test]

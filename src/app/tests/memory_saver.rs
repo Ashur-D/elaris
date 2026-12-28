@@ -64,8 +64,8 @@ fn a_tab_says_why_it_stays_awake_from_elaris_and_ladybird() {
         state.awake_reasons(tab),
         [
             AwakeReason::PlayingAudio,
-            AwakeReason::Favourite,
-            AwakeReason::UnsavedEdits
+            AwakeReason::UnsavedEdits,
+            AwakeReason::Favourite
         ]
     );
     state.browser.tab_mut(background).unwrap().asleep = true;

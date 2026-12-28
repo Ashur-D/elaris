@@ -102,6 +102,12 @@ fn settings_screenshots() {
                 "sidebar-player-live",
                 "sidebar-player-stack",
                 "sidebar-player-stack-hover",
+                "tab-awake-audio",
+                "tab-awake-edits",
+                "tab-awake-prompt",
+                "tab-awake-title",
+                "tab-awake-camera",
+                "tab-awake-many",
                 "confirm",
                 "clear-data",
                 "quit",
@@ -338,6 +344,17 @@ fn settings_screenshots() {
                     let ([x, y, w, h], _) = runtime.presented(target).unwrap();
                     runtime.pointer_move(x + w / 2.0, y + h / 2.0);
                     for _ in 0..30 {
+                        runtime.frame(0.016);
+                    }
+                }
+                if key.starts_with("tab-awake-") {
+                    // The app's poll times the preview.
+                    runtime.poll = Some(crate::app::poll);
+                    let id = runtime.state.browser.tabs().last().unwrap().id();
+                    let ([x, y, w, h], _) =
+                        runtime.presented(&format!("tab-{}", id.raw())).unwrap();
+                    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+                    for _ in 0..60 {
                         runtime.frame(0.016);
                     }
                 }
@@ -719,6 +736,26 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 tab.artwork = Some(elaris_ui::Pixels::from_rgba(32, 32, pixels));
             }
             state.browser.activate_tab(active);
+        }
+        // Set up from the bits Ladybird sends, so the labels are the ones a real tab gets.
+        _ if key.starts_with("tab-awake-") => {
+            let (url, title, blockers) = match key {
+                "tab-awake-audio" => ("https://radio.example.org/", "Radio", 0),
+                "tab-awake-edits" => ("https://forms.example.org/", "Application form", 1 << 13),
+                "tab-awake-prompt" => ("https://maps.example.org/", "Maps", 1 << 14),
+                "tab-awake-title" => ("https://mail.example.org/", "(3) Inbox", 1 << 15),
+                "tab-awake-camera" => ("https://meet.example.org/", "Team call", 1 << 18),
+                _ => (
+                    "https://chat.example.org/",
+                    "Team chat",
+                    (1 << 11) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 17),
+                ),
+            };
+            let id = state.browser.open_tab(url).unwrap();
+            let tab = state.browser.tab_mut(id).unwrap();
+            tab.title = title.into();
+            tab.playing_audio = matches!(key, "tab-awake-audio" | "tab-awake-many");
+            tab.kept_awake = elaris_memory_saver::AwakeReason::from_ladybird(blockers);
         }
         "sidebar-collapsed" => state.sidebar.collapsed = true,
         "sidebar-address-idle" => {
