@@ -16,6 +16,8 @@ const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
   `error|broke|\\bhelp\\b|problem|stuck|\\bfix|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
   `\\bvote\\b|arena|daily|\\brules?\\b|\\blimit|strict|\\busage\\b|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
+// Pictures have their own cap, so asking for one works even when small talk has run out.
+const picture = /\b(?:draw|sketch|paint|illustrat\w*|generat\w*|pictures?|images?|photos?|drawings?|art|logos?|stickers?|wallpapers?)\b/i;
 
 function shorten(text, limit) {
   if (text.length <= limit) return text;
@@ -156,7 +158,7 @@ export function chat(scope, ask, offer, now = Date.now, {
     // Overhearing everything would use up the account, so unpinged messages only count if they could be about Elaris.
     const answered = lines.some(line => line.toId === user && time - line.time < size.attention);
     if (!direct && !called && !poster && !topics.test(text) && !(open && text.includes("?")) && !answered && !answering) return;
-    if (!onTopic && limit.chattedOut(user)) return refuse(message, direct || called);
+    if (!onTopic && !picture.test(asked) && limit.chattedOut(user)) return refuse(message, direct || called);
     if (!onTopic && usage() >= 80) {
       if ((direct || called) && time - (saving.get(user) ?? -Infinity) > 6 * 60 * minute) {
         saving.set(user, time);
@@ -215,8 +217,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       const about = told ?? (!reply && last?.user === id ? last : undefined);
       let shownAt = time;
       if (!shown.length && about?.files.length && time - about.shownAt < 3 * minute) ({ files: shown, shownAt } = about);
-      // Contributors can reply to any picture Aris made to have it changed.
-      if (open && reply && !shown.length) shown = pictures(await message.fetchReference().catch(() => null) ?? {});
+      // Members can reply to any picture Aris made to have it changed.
+      if (reply && !shown.length && (!told || told.files.length)) shown = pictures(await message.fetchReference().catch(() => null) ?? {});
       const kept = shown === about?.files && about !== told ? [] : shown;
       const question = shorten(text || mine.findLast(line => line.text)?.text ||
         (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
@@ -238,7 +240,7 @@ export function chat(scope, ask, offer, now = Date.now, {
           direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open,
           account: open || (user === message.guild?.ownerId) ? account() : "",
           // Pictures use the account several times faster than words, so they stop first.
-          draws: open && !!draw && usage() < 80,
+          draws: !inForum && !!draw && usage() < 80,
           earlier: !files.length && !post,
         });
       } catch (error) {
@@ -260,26 +262,33 @@ export function chat(scope, ask, offer, now = Date.now, {
         limit.block(user);
         return refuse(message, direct || called);
       }
-      const chatting = !open && (answer.chat || !onTopic);
-      if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
-      if (chatting) limit.chatted(user);
-      if (answer.voice || answer.chat) answer = answer.text;
       if (answer.draw) {
-        let picture;
+        const wait = open ? 0 : limit.drawnOut(user);
+        if (wait) {
+          await message.reply(`You’ve had your two pictures for this hour. You can ask for another in ${wait} minute${wait === 1 ? "" : "s"}.`);
+          return;
+        }
+        const giveBack = open ? undefined : limit.drew(user);
+        let made;
         let problem = "I couldn’t make that one. OpenAI may have turned it down, so try describing it differently.";
         try {
-          picture = await draw(answer.draw, images);
+          made = await draw(answer.draw, images);
         } catch (error) {
           console.warn(`Couldn't make a picture. ${error.message}`);
+          giveBack?.();
           problem = error.message === "Already drawing" ? "I’m already making two pictures. Ask me again in a minute." :
             "Something went wrong while I was making that. Please try again shortly.";
         }
-        const sent = await message.reply(picture ? { files: [{ attachment: picture, name: "aris.png" }] } : { content: problem });
-        const content = picture ? `(You sent a picture you made: ${answer.draw})` : "(You couldn't make the picture they asked for.)";
+        const sent = await message.reply(made ? { files: [{ attachment: made, name: "aris.png" }] } : { content: problem });
+        const content = made ? `(You sent a picture you made: ${answer.draw})` : "(You couldn't make the picture they asked for.)";
         remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: pictures(sent), shownAt: now(), id: sent.id });
         converse(key, history, question, content, sent, true, size);
         return;
       }
+      const chatting = !open && (answer.chat || !onTopic);
+      if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
+      if (chatting) limit.chatted(user);
+      if (answer.voice || answer.chat) answer = answer.text;
       if (answer.react && answer.to && turn.direct) {
         const who = answer.to.toLowerCase();
         const target = lines.findLast(line => line.id && line.author.toLowerCase().startsWith(who)) ??
@@ -355,7 +364,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       else if (mine.includes(message)) {
         const { repliedUser: other, members } = message.mentions;
         remember(message.channelId, {
-          time: message.createdTimestamp, user: message.author.id, author: "Aris", text: message.content, files: [], id: message.id,
+          time: message.createdTimestamp, user: message.author.id, author: "Aris", text: message.content, files: pictures(message), id: message.id,
           to: other && named(members?.get(other.id), other, message.guild?.ownerId), toId: other?.id,
         });
       }

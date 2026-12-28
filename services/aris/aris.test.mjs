@@ -28,7 +28,7 @@ import { issueContent } from "../feedback/github.mjs";
 
 const scope = { guildId: "server", channels: new Set(["support", "help"]) };
 const user = { id: "person" };
-const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false, remind: () => false };
+const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, drew: () => () => {}, drawnOut: () => 0, refuse: () => false, remind: () => false };
 const bot = { id: "123", bot: true };
 
 function message(overrides = {}) {
@@ -766,7 +766,7 @@ test("in contributor channels Aris has no limits, answers at length and gets mat
   assert.equal(searched.length, count);
 });
 
-test("contributors can have pictures made and changed, and nobody else can", async () => {
+test("contributors can have any number of pictures made and changed, until the account runs low", async () => {
   const asked = [];
   const drawn = [];
   const replies = [];
@@ -804,12 +804,57 @@ test("contributors can have pictures made and changed, and nobody else can", asy
   assert.match(replies.at(-1).content, /Something went wrong/);
 
   const count = drawn.length;
-  await say("aris draw a browser tab", { channelId: "support" });
-  assert.match(asked.at(-1).rules, /can't make pictures here/);
   used = 85;
   await say("aris draw a tree");
   assert.match(asked.at(-1).rules, /can't make pictures here/);
   assert.equal(drawn.length, count);
+});
+
+test("everyone else gets two pictures an hour, separate from small talk", async () => {
+  let time = 0;
+  let answer = "Ha.";
+  let result = async () => Buffer.from("png");
+  const replies = [];
+  const reactions = [];
+  const send = chat(scope, luna(async () => answer), undefined, () => time, { limit: limits(() => time, () => 0.5), draw: () => result() });
+  const say = (content, who = "fan") => {
+    time += 25000;
+    return send(message({
+      content, author: { id: who }, react: async emoji => reactions.push(emoji), channel: { sendTyping: async () => {}, send: async () => {} },
+      reply: async data => { replies.push(data.files ? "picture" : data.content ?? data); return { id: "r" + replies.length }; },
+    }));
+  };
+  for (let i = 0; i < 4; i++) await say("aris tell me a joke");
+  assert.deepEqual(reactions, ["🚫"]);
+  replies.length = 0;
+  answer = "DRAW a cat";
+  result = async () => { throw new Error("Already drawing"); };
+  await say("aris draw a cat");
+  assert.match(replies.pop(), /already making two/);
+  let finish;
+  result = () => new Promise(resolve => { finish = resolve; });
+  const first = say("aris draw a cat");
+  await new Promise(setImmediate);
+  result = async () => Buffer.from("png");
+  await say("aris draw a dog");
+  await say("aris draw a fish");
+  assert.deepEqual(replies, ["picture", "You’ve had your two pictures for this hour. You can ask for another in 60 minutes."]);
+  finish(Buffer.from("png"));
+  await first;
+  await say("aris draw a cat", "someone");
+  assert.equal(replies.at(-1), "picture");
+  time += 60 * 60000;
+  await say("aris draw a bird");
+  assert.equal(replies.at(-1), "picture");
+
+  answer = "BLOCK";
+  const count = replies.length;
+  await say("aris draw something filthy", "flirt");
+  assert.equal(replies.length, count);
+  assert.equal(reactions.length, 2);
+  answer = "DRAW a cat";
+  await say("aris draw a cat", "flirt");
+  assert.equal(replies.at(-1), "picture");
 });
 
 test("contributors and the server owner can ask how much of the Codex limits is used, and nobody else", async () => {

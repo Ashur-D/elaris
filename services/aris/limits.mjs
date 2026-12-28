@@ -5,6 +5,7 @@ const hour = 60 * minute;
 export function limits(now = Date.now, random = Math.random) {
   let answers = [];
   let chats = [];
+  let drawings = [];
   const blocked = new Map();
   const refused = new Map();
   const reminded = new Map();
@@ -25,6 +26,17 @@ export function limits(now = Date.now, random = Math.random) {
       chats = [...chats.filter(({ time }) => now() - time < hour), { user, time: now() }];
     },
     block: user => blocked.set(user, now()),
+    // Counts a picture as it's started, so asking again while Aris draws doesn't get around the cap. Returns a way to give it back.
+    drew(user) {
+      const drawing = { user, time: now() };
+      drawings = [...drawings.filter(({ time }) => now() - time < hour), drawing];
+      return () => { drawings = drawings.filter(entry => entry !== drawing); };
+    },
+    // How many minutes until someone can have another picture, or 0 if they can now.
+    drawnOut(user) {
+      const mine = drawings.filter(entry => entry.user === user && now() - entry.time < hour);
+      return mine.length < 2 ? 0 : Math.ceil((mine.at(-2).time + hour - now()) / minute);
+    },
     // Whether to show 🚫 this time: always once an hour, then only now and then.
     refuse(user) {
       if (within(refused, user, hour)) return random() < 0.25;

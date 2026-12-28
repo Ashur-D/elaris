@@ -137,16 +137,19 @@ For each question there, it sends OpenAI:
 - The public diffs of pull requests someone asks about: by number, by author ("the PRs from Ash"), their own ("my PRs") or all the open ones.
   That's up to 12 pull requests and 500,000 characters. If it's more, the biggest lose tests and docs first, and Aris is told what it can't see.
 
-It can also make pictures there, or change one that's attached or replied to. Each takes about half a minute, and OpenAI says pictures use
-the account's limit three to five times faster than words, so they stop once either limit is 80% used. Aris makes two at a time at most.
+Aris still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
+
+People in these channels, and the server owner anywhere, can ask Aris how much of the Codex limits is used.
+
+## Pictures
+
+In any listed channel, but not in forum posts, people can ask Aris to make a picture, or to change one that's attached or replied to. Each takes about
+half a minute, and Aris makes two at a time at most. Everyone gets two an hour, except in contributor channels, which have no cap. Pictures don't use up
+small talk. OpenAI says they use the account's limit three to five times faster than words, so they stop once either limit is 80% used.
 
 Codex can only offer its picture tool with isolation off, so `draw.mjs` starts a separate Codex for each picture with its other tools switched
 off, inside a macOS sandbox. It can't run commands, read your files or change Aris's Codex settings. It can only use Aris's sign-in and an empty
 folder that's deleted afterwards. This needs macOS; on Linux, Aris says it can't make pictures.
-
-Aris still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
-
-People in these channels, and the server owner anywhere, can ask Aris how much of the Codex limits is used.
 
 ## When Codex stops working
 
@@ -162,6 +165,7 @@ two minutes without using the limit, picks up a new sign-in by itself, and then 
 | --- | --- | --- |
 | Messages sent to Luna | 3 a minute, 15 an hour | 8 a minute, 60 an hour, 400 a day |
 | Small talk answered | 3 an hour | 10 an hour |
+| Pictures | 2 an hour | 2 at a time |
 
 Once someone is out of small talk, Aris stops answering it and sometimes reacts with 🚫. Trying to get it to say sexual, romantic or
 silly things uses up their small talk for an hour straight away. If at least two people are turned down five times between them within
