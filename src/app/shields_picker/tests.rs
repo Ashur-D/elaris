@@ -660,3 +660,36 @@ fn hiding_similar_elements_outlines_them_all_and_reports_how_many() {
         "3 elements hidden"
     );
 }
+
+#[test]
+fn scrolling_measures_the_hovered_element_again_without_restarting_the_picker() {
+    let (state, fake, _) = page();
+    let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+    ui.frame(0.);
+    ui.update(AppState::start_shields_picker);
+    ui.frame(1.);
+    let (x, y) = ui.find(crate::ui::VIEWPORT).unwrap();
+    ui.pointer_move(x, y);
+    ui.frame(2.);
+    let shown = ui.state.shields_picker.as_ref().unwrap().preview;
+    assert_ne!(shown, 0);
+    fake.commands.try_iter().for_each(drop);
+    ui.wheel_xy(x, y, 0., -40.);
+    ui.frame(3.);
+    let previews: Vec<_> = fake
+        .commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::View(
+                _,
+                ViewCommand::PreviewElement {
+                    request_id, point, ..
+                },
+            ) => Some((request_id, point.is_some())),
+            _ => None,
+        })
+        .collect();
+    let now = ui.state.shields_picker.as_ref().unwrap().preview;
+    assert_ne!(now, shown);
+    assert!(!previews.is_empty() && previews.iter().all(|preview| *preview == (now, true)));
+}

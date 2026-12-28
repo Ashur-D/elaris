@@ -494,9 +494,8 @@ pub(super) fn page(
                 .on_wheel(move |state: &mut AppState, wheel, _| {
                     if state.element_review().is_none() && !state.element_pending() {
                         let point = [wheel.x, wheel.y];
-                        state.preview_element(id, None);
                         state.browser.wheel_page(id, wheel);
-                        state.preview_element(id, Some(point));
+                        state.refresh_element_preview(id, point);
                     }
                     true
                 })
