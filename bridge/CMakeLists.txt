@@ -28,7 +28,7 @@ file(GLOB_RECURSE compositor_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.toml")
 elaris_stage_ladybird("${ELARIS_RUST_DIR}"
     "Cargo.lock;Cargo.toml;Meta/CMake/rust_crate.cmake;Meta/CMake/licenses.cmake;${compositor_sources}"
-    rust-dependencies compact-tile-surfaces)
+    rust-dependencies compact-tile-surfaces ctrl-wheel-compositor)
 file(GLOB rust_peers RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/Services/*" "${CMAKE_SOURCE_DIR}/Meta/*")
 list(REMOVE_ITEM rust_peers Services/Compositor Meta/CMake)
 foreach(peer IN ITEMS AK Libraries Tests Utilities ${rust_peers})
@@ -79,7 +79,8 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/ViewImplementation.cpp
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
-        THEN view-session save-session session-policies-view shields-count)
+        THEN view-session save-session session-policies-view shields-count ctrl-wheel-view)
+    elaris_patch_ladybird(ctrl-wheel Libraries/LibWebCommon/Page/InputEvent.h)
     # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
     elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
@@ -127,7 +128,9 @@ function(elaris_add_ladybird_bridge)
         Services/WebContent/ConnectionFromClient.cpp
         Services/WebContent/ConnectionFromClient.h
         Services/WebContent/WebContentServer.ipc
-        THEN devtools-overlay reader-projection)
+        Services/WebContent/PageClient.cpp
+        Services/WebContent/PageClient.h
+        THEN devtools-overlay devtools-invalidation reader-projection)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)
@@ -190,11 +193,11 @@ function(elaris_add_ladybird_bridge)
             pkg_check_modules(ELARIS_GIO REQUIRED IMPORTED_TARGET gio-2.0)
             target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/external_url_handler_linux.cpp")
             target_link_libraries(${target} PRIVATE PkgConfig::ELARIS_GIO)
-            # The GPU the window system presents on, for the Compositor to paint on.
-            if(USE_VULKAN_DMABUF_IMAGES)
-                target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/presentation_gpu_linux.cpp")
-                target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+            if(NOT USE_VULKAN_DMABUF_IMAGES)
+                message(FATAL_ERROR "Elaris requires Ladybird's Vulkan DMA-BUF support on Linux. Install glslangValidator and Vulkan development files, then rerun ./elaris setup --build.")
             endif()
+            target_sources(${target} PRIVATE "${ELARIS_BRIDGE_DIR}/src/presentation_gpu_linux.cpp")
+            target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
         endif()
         target_compile_features(${target} PRIVATE cxx_std_20)
         target_include_directories(${target} PUBLIC "${ELARIS_BRIDGE_DIR}/include")

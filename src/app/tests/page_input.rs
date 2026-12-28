@@ -329,6 +329,43 @@ fn a_key_that_unfolds_the_floating_toolbar_rebuilds_it() {
 }
 
 #[test]
+fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
+    let (mut window, fake) = page_window();
+    let id = window.state.browser.active_tab().unwrap().id();
+    let zoom = |window: &Runtime<AppState>| {
+        window
+            .state
+            .browser
+            .page_zoom(window.state.browser.tab(id).unwrap())
+    };
+    for (ticks, cancelled, expected) in [(Some(1.0), true, 100), (None, false, 110)] {
+        let mut event = MagnifyEvent::new(0.2).at(AT.0, AT.1).wheel(true);
+        event.ticks = ticks;
+        window.magnify_event(event);
+        window.frame(0.016);
+        assert_eq!(zoom(&window), 100);
+        assert!(fake.commands.try_iter().any(|command| matches!(command,
+            Command::View(tab, ViewCommand::Mouse(mouse)) if tab == id
+                && mouse.kind == MouseKind::Wheel
+                && mouse.modifiers & elaris::engine_api::modifier::CTRL != 0
+                && mouse.precise == ticks.is_none() && mouse.wheel.1 < 0.0
+                && mouse.x > 0 && mouse.y > 0
+        )));
+        fake.updates
+            .send(Update::Tab(
+                id,
+                crate::engine::TabUpdate::WheelResult {
+                    cancelled,
+                    scrolled_horizontally: false,
+                },
+            ))
+            .unwrap();
+        window.update_if(|state, tx| crate::app::poll(state, 1.0, tx));
+        assert_eq!(zoom(&window), expected);
+    }
+}
+
+#[test]
 fn input_that_can_change_the_chrome_still_rebuilds_it() {
     let (mut window, fake) = page_window();
     window.check_live_only(false);

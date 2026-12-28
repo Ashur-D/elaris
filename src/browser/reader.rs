@@ -102,6 +102,7 @@ impl Browser {
                 !tab.is_internal()
                     && !tab.asleep
                     && !tab.loading
+                    && !tab.surface.graphics_error()
                     && !tab.wants_fullscreen()
                     && !tab.web_fullscreen
                     && tab.devtools.is_none()

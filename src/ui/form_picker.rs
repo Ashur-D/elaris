@@ -310,25 +310,25 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
             reply(state, tab, request_id, Some(value));
         }
     };
-    let mut actions = widgets::dialog_footer(&kit);
-    if matches!(active.picker, FormPicker::Date { .. }) && !active.input.text.is_empty() {
-        actions = actions.child(
+    let clear = (matches!(active.picker, FormPicker::Date { .. }) && !active.input.text.is_empty())
+        .then(|| {
             Button::new("Clear")
                 .on_press(move |state: &mut AppState| {
                     reply(state, tab, request_id, Some(Vec::new()));
                 })
-                .build(&kit),
-        );
-    }
-    let actions = actions
-        .child(Button::new("Cancel").on_press(cancel).build(&kit))
-        .child(
+                .build(&kit)
+        });
+    let actions = widgets::dialog_actions(
+        &kit,
+        clear.into_iter().chain([
+            Button::new("Cancel").on_press(cancel).build(&kit),
             Button::new("Apply")
                 .variant(ButtonVariant::Submit)
                 .disabled(!valid(active))
                 .on_press(confirm)
                 .build(&kit),
-        );
+        ]),
+    );
     Dialog::new("page-form-picker", title)
         .instance(format_args!("{}-{request_id}", tab.raw()))
         .open(true)
@@ -386,17 +386,16 @@ fn multiple_files(
     let cancel = move |state: &mut AppState| {
         reply(state, tab, request_id, None);
     };
-    let actions = widgets::dialog_footer(kit)
-        .child(
+    let actions = widgets::dialog_actions(
+        kit,
+        [
             Button::new("Add file…")
                 .on_press_tx(move |_: &mut AppState, tx| {
                     choose_file(tx, tab, request_id, accept.clone(), true);
                 })
                 .build(kit)
                 .autofocus(),
-        )
-        .child(Button::new("Cancel").on_press(cancel).build(kit))
-        .child(
+            Button::new("Cancel").on_press(cancel).build(kit),
             Button::new("Upload")
                 .variant(ButtonVariant::Submit)
                 .disabled(active.files.is_empty())
@@ -413,7 +412,8 @@ fn multiple_files(
                     }
                 })
                 .build(kit),
-        );
+        ],
+    );
     Dialog::new("page-upload-files", "Choose files to upload")
         .instance(format_args!("{}-{request_id}", tab.raw()))
         .open(true)

@@ -104,7 +104,8 @@ impl Browser {
                         scrolled_horizontally,
                     },
                 ) => {
-                    polled.changed |= self.wheel_result(id, cancelled || scrolled_horizontally);
+                    polled.changed |=
+                        self.wheel_result(id, cancelled || scrolled_horizontally, &mut polled);
                 }
                 Update::Tab(id, crate::engine::TabUpdate::Slept { kept, blockers }) => {
                     // A Save request later in this batch also needs the view to stay alive.
@@ -649,9 +650,17 @@ impl Polled {
             self.changed |= first;
         }
         #[cfg(target_os = "linux")]
-        if let Some(gpu) = &surface.gpu {
-            let bitmap = gpu.shows_bitmap();
-            self.changed |= std::mem::replace(&mut tab.engine.bitmap, bitmap) != bitmap;
+        {
+            if let Some(gpu) = &surface.gpu {
+                let bitmap = gpu.shows_bitmap();
+                self.changed |= std::mem::replace(&mut tab.engine.bitmap, bitmap) != bitmap;
+            }
+            let failed = surface.graphics_error();
+            self.changed |= std::mem::replace(&mut tab.engine.graphics_error, failed) != failed;
+            if failed && tab.loading {
+                tab.update(crate::engine::TabUpdate::Loading(false));
+                self.changed = true;
+            }
         }
         first
     }

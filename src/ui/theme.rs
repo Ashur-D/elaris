@@ -4,6 +4,8 @@
 //! a token of [`Theme`], named for what it is for, with a light and a dark value here; sizes
 //! build on Rune's spacing and radius scales.
 
+mod menu;
+pub(crate) use menu::MenuStyle;
 mod mix;
 pub(crate) use mix::{for_mix, mix_color};
 mod tokens;
@@ -346,6 +348,9 @@ impl Theme {
 
     pub(crate) fn dialog_kit(&self) -> Kit {
         let mut kit = self.kit(self.overlay_panel);
+        kit.metrics.dialog_header_gap = Some(elaris_ui::tok::space::S3);
+        kit.metrics.dialog_border = Some(self.overlay_border);
+        kit.elevation.overlay.retain(|shadow| shadow.blur > 0.0);
         if let Some(buttons) = &mut kit.metrics.button {
             buttons.regular.radius = ACTION_HEIGHT / 2.0;
         }

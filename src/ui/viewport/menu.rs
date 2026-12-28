@@ -303,6 +303,7 @@ fn nav_button(
     press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     let owner = format!("{KEY}-nav-{label}");
+    let style = theme.menu_style(true);
     let content = if enabled { 1.0 } else { theme.disabled_opacity };
     let glyph_content = icon(glyph, theme::MENU_ICON).color(theme.icon);
     let button = row()
@@ -313,7 +314,11 @@ fn nav_button(
         .h(theme::MENU_NAV_HEIGHT)
         .gap(theme::MENU_ICON_GAP)
         .center()
-        .radius(theme::MENU_NAV_RADIUS)
+        .radius(if style.context {
+            style.row_radius()
+        } else {
+            theme::MENU_NAV_RADIUS
+        })
         .continuous_corners()
         .fill(theme.overlay_control)
         .disabled(!enabled)

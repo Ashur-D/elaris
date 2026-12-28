@@ -110,6 +110,8 @@ ARCH_PACKAGES = (
     "cmake",
     "curl",
     "git",
+    "glslang",
+    "libdrm",
     "libgl",
     "libpulse",
     "libxkbcommon",
@@ -140,6 +142,8 @@ OPENSUSE_PACKAGES = (
     "gcc16",
     "gcc16-c++",
     "git",
+    "glslang",
+    "libdrm-devel",
     "liberation-fonts",
     "libglvnd-devel",
     "libpulse-devel",
@@ -548,6 +552,7 @@ def verify_system_dependencies() -> None:
     require("git", "cmake", "ninja", "pkg-config", "clang-format", "clang-tidy")
     _verify_cmake_version()
     if system == "Linux":
+        require("glslangValidator")
         _verify_qt_version()
 
 

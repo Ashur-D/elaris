@@ -43,19 +43,18 @@ impl Runtime {
                         refresh.interval_ns,
                     );
                 }
-                // Rune accepted a buffer it then could not import: the page stays blank until it
-                // shows bitmaps, which the Compositor paints next. A subsurface already showing the
-                // page covers for it.
-                if feedback.rune_failed
-                    && !view.bitmap_requested
-                    && !(view.hosted && gpu.subsurface_shown())
-                {
-                    if let Err(error) = view.view.set_gpu_frames(false) {
-                        updates.push(Update::Tab(tab, TabUpdate::Error(error)));
-                        continue;
-                    }
-                    view.bitmap_requested = true;
-                    view.gpu_waiting = false;
+                if gpu.presentation_failed() {
+                    continue;
+                }
+                if feedback.rune_failed {
+                    let serial = view
+                        .view
+                        .frame()
+                        .ok()
+                        .flatten()
+                        .map_or(0, |frame| frame.serial);
+                    view.fail_presentation(serial, "Vulkan could not import the page frame");
+                    continue;
                 }
                 // A frame waits for a surface to come free, or for its subsurface buffer to be made.
                 if let Some(ready) = feedback.buffer_ready {
@@ -128,7 +127,11 @@ impl Runtime {
                     if cleared {
                         self.previews.remove(tab);
                         if let Some(view) = self.views.get_mut(&tab)
-                            && let Err(error) = view.view.reload_bypassing_cache()
+                            && let Err(error) = super::view_commands::apply_to_view(
+                                view,
+                                super::ViewCommand::ReloadBypassingCache,
+                                &mut self.bitmap_spare,
+                            )
                         {
                             updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                         }

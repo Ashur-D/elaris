@@ -87,6 +87,7 @@ mod passport;
 mod pinned_tabs;
 mod pointer_lock;
 mod profiles;
+mod quit_shortcut;
 mod resting_pointer;
 mod screen_costs;
 mod scroll_copies;

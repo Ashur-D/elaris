@@ -21,6 +21,7 @@ pub(crate) struct NativeSlot {
     pub(crate) node: NodeId,
     pub(crate) enabled: bool,
     pub(crate) presentation: Option<([f32; 4], f32)>,
+    pub(crate) frame: [f32; 4],
     pub(crate) covered: bool,
     #[cfg(feature = "native-swiftui")]
     pub(crate) content: Option<[f32; 4]>,
@@ -40,6 +41,7 @@ impl NativeSlot {
             node: rt.tree.nodes[index].id,
             enabled: control.enabled && !rt.node_disabled(index),
             presentation,
+            frame: rt.paint.drawn[index],
             covered: geometry.is_some() && presentation.is_none(),
             #[cfg(feature = "native-swiftui")]
             content: presentation.and_then(|(visible, _)| {

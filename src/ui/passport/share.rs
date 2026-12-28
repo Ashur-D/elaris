@@ -4,12 +4,11 @@
 
 use elaris_core::passport::card::Card;
 use elaris_ui::col;
-use elaris_ui::row;
-use elaris_ui::tok::space;
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use super::{MATCHED_CARD, card};
 use crate::app::AppState;
+use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
@@ -34,26 +33,23 @@ pub(super) fn dialog(cx: &mut PageContext, card: &Card, fresh: &[&'static str]) 
         big.matched(MATCHED_CARD)
     };
     let exporting = cx.state.passport.exporting();
-    let actions = row()
-        .w_full()
-        .gap(space::S2)
-        .justify_end()
-        .child(
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
             Button::new("Copy Image")
                 .variant(ButtonVariant::Neutral)
                 .disabled(exporting)
                 .on_press(AppState::copy_passport_image)
                 .build(&kit)
                 .key("passport-copy"),
-        )
-        .child(
             Button::new("Save Image…")
                 .variant(ButtonVariant::Submit)
                 .disabled(exporting)
                 .on_press_tx(AppState::save_passport_image)
                 .build(&kit)
                 .key("passport-save"),
-        );
+        ],
+    );
     Dialog::new("passport-share-dialog", "Share Passport")
         .open(true)
         .fit()
@@ -67,11 +63,12 @@ pub(super) fn dialog(cx: &mut PageContext, card: &Card, fresh: &[&'static str]) 
             col()
                 .w_full()
                 .items_center()
+                .shrink()
+                .min_h(0.0)
+                .scroll(elaris_ui::ScrollSpec::default())
                 .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .gap(theme::PAGE_SECTION_GAP)
-                .child(big)
-                .child(actions),
+                .child(big),
         )
+        .child(actions)
         .build(&kit, cx.overlays);
 }

@@ -197,6 +197,19 @@ pub(crate) fn follow_keybindings(window: u64, focused: bool, overrides: &KeyBind
     crate::platform::macos::menu::apply_key_equivalents();
 }
 
+pub(crate) fn capture(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.shortcut_recorder.recording.is_none()
+        && event.mods.cmd
+        && chord_of(event) == Some(Chord::new('q', false, false))
+    {
+        if !tx.key_repeat() {
+            state.quit_shortcut(tx);
+        }
+        return true;
+    }
+    ui::focus_regions::capture(state, event, tx)
+}
+
 /// Rune's hook for keys nothing focused took: runs the shortcut the key is, if any.
 pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     state.claim_keybindings();

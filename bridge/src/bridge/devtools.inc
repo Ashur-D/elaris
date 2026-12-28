@@ -43,6 +43,7 @@ static void inspector_tree(ElarisLadybirdView* handle, JsonObject const& tree) {
             }
         }
     }
+    handle->inspector->tree_size = nodes.size();
     JsonObject event;
     event.set("nodes"sv, AK::move(nodes));
     inspector_event(handle, "tree"sv, AK::move(event));
@@ -107,8 +108,33 @@ static bool inspector_ready(ElarisLadybirdView* handle) {
 }
 
 static void refresh_inspector(ElarisLadybirdView* handle) {
-    if (handle->inspector && inspector_ready(handle))
-        handle->view->inspect_dom_tree();
+    if (!handle->inspector || !handle->inspector->elements_visible || !inspector_ready(handle))
+        return;
+    auto& inspector = *handle->inspector;
+    inspector.refresh->stop();
+    inspector.tree_dirty = false;
+    inspector.tree_pending = true;
+    handle->view->page().async_watch_next_dom_change();
+    handle->view->inspect_dom_tree();
+}
+
+static void show_elements(ElarisLadybirdView* handle, bool visible) {
+    auto& inspector = *handle->inspector;
+    if (inspector.elements_visible == visible)
+        return;
+    inspector.elements_visible = visible;
+    if (visible)
+        return refresh_inspector(handle);
+    inspector.refresh->stop();
+    if (inspector_ready(handle))
+        handle->view->set_listen_for_dom_mutations(false);
+}
+
+static void schedule_tree_refresh(Inspector& inspector) {
+    if (inspector.tree_dirty && !inspector.tree_pending) {
+        auto delay = std::clamp<size_t>(inspector.tree_size / 4, 400, 2000);
+        inspector.refresh->start(AK::Duration::from_milliseconds(delay));
+    }
 }
 
 static void inspect_document(ElarisLadybirdView* handle) {
@@ -117,13 +143,13 @@ static void inspect_document(ElarisLadybirdView* handle) {
     inspector.document = ++next_document;
     inspector.overlay_node = 0;
     inspector.properties.clear();
+    inspector.tree_size = 0;
     inspector.refresh->stop();
     inspector_event(handle, "reset"sv);
     if (!inspector_ready(handle))
         return;
     auto& view = *handle->view;
     view.stop_node_picker();
-    view.set_listen_for_dom_mutations(true);
     refresh_inspector(handle);
 }
 
@@ -171,11 +197,20 @@ static void attach_inspector(ElarisLadybirdView* handle) {
     handle->inspector->refresh =
         Core::Timer::create_single_shot(AK::Duration::from_milliseconds(400), [handle] { refresh_inspector(handle); });
     view.on_dom_mutation_received = [handle](WebView::Mutation) {
-        auto& timer = *handle->inspector->refresh;
-        if (!timer.is_active())
-            timer.start();
+        auto& inspector = *handle->inspector;
+        if (!inspector.elements_visible || inspector.tree_dirty)
+            return;
+        inspector.tree_dirty = true;
+        schedule_tree_refresh(inspector);
     };
-    view.on_received_dom_tree = [handle](JsonObject tree) { inspector_tree(handle, tree); };
+    view.on_received_dom_tree = [handle](JsonObject tree) {
+        auto& inspector = *handle->inspector;
+        inspector.tree_pending = false;
+        if (!inspector.elements_visible)
+            return;
+        inspector_tree(handle, tree);
+        schedule_tree_refresh(inspector);
+    };
     view.on_received_dom_node_properties = [handle](WebView::DOMNodeProperties result) {
         if (result.type == InspectorProperty::Layout && result.properties.is_object()) {
             auto const& layout = result.properties.as_object();
@@ -314,6 +349,8 @@ extern "C" int32_t elaris_ladybird_devtools(ElarisLadybirdView* handle, uint64_t
     auto& view = *handle->view;
     if (kind == "open"sv) {
         attach_inspector(handle);
+        if (handle->inspector)
+            show_elements(handle, true);
         if (handle->inspector && args.get_bool("context"sv).value_or(false))
             view.inspect_context_menu_element();
         return succeed();
@@ -325,6 +362,11 @@ extern "C" int32_t elaris_ladybird_devtools(ElarisLadybirdView* handle, uint64_t
     if (kind == "record"sv) {
         if (handle->inspector)
             handle->inspector->recording = args.get_bool("enabled"sv).value_or(true);
+        return succeed();
+    }
+    if (kind == "elements"sv) {
+        if (handle->inspector)
+            show_elements(handle, args.get_bool("visible"sv).value_or(false));
         return succeed();
     }
     if (!handle->inspector || document != handle->inspector->document || !inspector_ready(handle))

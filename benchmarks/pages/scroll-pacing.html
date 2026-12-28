@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scroll pacing</title>
+<style>
+  body { margin: 0; background: #f6f6f2; color: #182a26; font: 16px/1.5 system-ui, sans-serif; }
+  main { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); background: #17372f;
+         color: white; padding: 24px; border-radius: 16px; width: min(440px, 80vw); }
+  h1 { font-size: 22px; margin: 0 0 10px; }
+  output { display: block; white-space: pre-line; font-variant-numeric: tabular-nums; }
+  button { font: inherit; font-weight: 600; background: #c4f49c; border: 0; border-radius: 8px;
+           color: #17372f; padding: 8px 16px; cursor: pointer; margin-top: 16px; }
+  .row { padding: 24px; border-bottom: 1px solid #adbeb7; }
+  .row:nth-child(odd) { background: #dce9e3; }
+</style>
+<main>
+  <h1>Scroll pacing</h1>
+  <output>Use the same window size and zoom in each browser. Keep this tab visible and don’t scroll for 15 seconds.</output>
+  <button>Run test</button>
+</main>
+<script>
+  const button = document.querySelector("button");
+  const output = document.querySelector("output");
+  for (let i = 0; i < 600; i++) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.textContent = `Row ${i + 1} — the quick brown fox jumps over the lazy dog`;
+    document.body.appendChild(row);
+  }
+  let frame;
+  function finish(text) {
+    cancelAnimationFrame(frame);
+    frame = undefined;
+    output.textContent = text;
+    button.textContent = "Run again";
+    button.hidden = false;
+  }
+  function interrupt() {
+    if (frame !== undefined) finish("Interrupted. Keep the tab visible and the window size fixed.");
+  }
+  document.addEventListener("visibilitychange", interrupt);
+  window.addEventListener("resize", interrupt);
+  button.onclick = () => {
+    button.hidden = true;
+    output.textContent = "Warming up for 3 seconds…";
+    window.scrollTo(0, 0);
+    let warmup, start, previous;
+    const intervals = [];
+    function tick() {
+      const now = performance.now();
+      if (warmup === undefined) warmup = now;
+      window.scrollTo(0, Math.round((now - warmup) * 0.6));
+      if (now - warmup >= 3000) {
+        if (start === undefined) {
+          start = now;
+          output.textContent = "Measuring for 12 seconds…";
+        } else {
+          intervals.push(now - previous);
+        }
+        previous = now;
+        if (now - start >= 12000) {
+          if (scrollY < 8000) return finish("The page didn’t scroll as expected. Run again.");
+          intervals.sort((a, b) => a - b);
+          const percentile = p => intervals[Math.ceil(intervals.length * p) - 1].toFixed(2);
+          const fps = (intervals.length * 1000 / (now - start)).toFixed(1);
+          const gaps = intervals.filter(ms => ms > 25).length;
+          return finish(`${innerWidth} × ${innerHeight} CSS pixels · ${devicePixelRatio}× scale\n` +
+            `${fps} animation callbacks/s · ${intervals.length} intervals\n` +
+            `p95 ${percentile(.95)} ms · p99 ${percentile(.99)} ms\n` +
+            `${gaps} gaps over 25 ms\n\nThis measures page callbacks, not frames displayed by the monitor.`);
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+  };
+</script>
+</html>

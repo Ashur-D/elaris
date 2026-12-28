@@ -145,28 +145,21 @@ fn dialog(cx: &mut PageContext) {
             "Sign-ins, bookmarks, history, privacy settings and accent colours stay separate."
                 .to_owned(),
         ));
-    let buttons = line()
-        .w_full()
-        .gap(space::S2)
-        .padding(theme::DIALOG_INSET)
-        .child(
+    let buttons = widgets::dialog_actions(
+        &kit,
+        [
             controls::settings_button("Cancel")
                 .on_press(AppState::close_sharing_editor)
                 .build(&kit)
-                .key("shared-settings-cancel")
-                .w(0.0)
-                .grow(1.0),
-        )
-        .child(
+                .key("shared-settings-cancel"),
             Button::new("Save")
                 .variant(ButtonVariant::Submit)
                 .disabled(groups.is_empty())
                 .on_press(AppState::save_sharing)
                 .build(&kit)
-                .key("shared-settings-save")
-                .w(0.0)
-                .grow(1.0),
-        );
+                .key("shared-settings-save"),
+        ],
+    );
     let all = text("Select all")
         .font(type_::BODY)
         .color(cx.theme.accent)

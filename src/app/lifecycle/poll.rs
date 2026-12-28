@@ -53,6 +53,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
     let mut polled = poll_browser(state, tx);
+    if !state.reduced_motion() {
+        state.swipe_motion.tick(state.browser.swipe(), clock, tx);
+    }
     changed |= state.poll_content_blocker_results(&polled, tx);
     changed |= super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
@@ -142,11 +145,23 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
         .filter(|tab| tab.loading)
         .map(Tab::id);
     let mut polled = state.browser.poll_noticed();
-    if let Some(id) = loading
-        && (state.site_permissions_open || state.page_menu.has_page_actions())
-        && state.browser.tab(id).is_some_and(|tab| !tab.loading)
-    {
-        state.browser.check_reader(id);
+    if let Some(id) = state.browser.active_tab().map(|tab| tab.id()) {
+        if loading == Some(id)
+            && state.browser.tab(id).is_some_and(|tab| !tab.loading)
+            && (state.site_permissions_open || state.page_menu.has_page_actions())
+        {
+            state.browser.check_reader(id);
+        }
+        if polled.committed.iter().any(|(tab, ..)| *tab == id) {
+            state.browser.reset_wheel_zoom();
+        } else {
+            for (tab, step) in polled.wheel_zooms.drain(..) {
+                if tab == id {
+                    state.change_page_zoom(id, step);
+                    polled.changed = true;
+                }
+            }
+        }
     }
     // A prepared foreground link can activate its opener's space inside poll.
     state.follow_space_profile();
