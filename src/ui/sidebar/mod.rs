@@ -325,7 +325,6 @@ pub(crate) fn peek(
         return along_edge(el().key("sidebar-peek-zone"))
             .w(width)
             .observes_resize_edges()
-            .hover_delays(theme::SIDEBAR_PEEK_DWELL, std::time::Duration::ZERO)
             .on_hover_change(|state: &mut AppState, inside, tx| {
                 if !inside {
                     tx.live_only();

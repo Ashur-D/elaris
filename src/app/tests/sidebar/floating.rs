@@ -39,41 +39,8 @@ fn each_layout(test: impl Fn(SidebarSide, bool)) {
 }
 
 #[test]
-fn only_a_rest_on_the_window_edge_floats_the_sidebar_in() {
+fn reaching_the_window_edge_floats_the_sidebar_in_at_once() {
     each_layout(|side, toolbar| {
-        let mut runtime = elaris_ui::Runtime::new(
-            collapsed(side, toolbar),
-            crate::ui::view,
-            (960.0, 640.0),
-            elaris_ui::Env::new(false, 1.0),
-        );
-        runtime.frame(0.0);
-        for _ in 0..3 {
-            runtime.pointer_move(from_edge(side, 2.0), 320.0);
-            run(&mut runtime, 0.04);
-            runtime.pointer_move(from_edge(side, 30.0), 320.0);
-            run(&mut runtime, 0.1);
-            assert!(!runtime.state.sidebar.peeking, "{side:?}: a brush");
-
-            runtime.pointer_move(from_edge(side, 2.0), 320.0);
-            run(&mut runtime, 0.05);
-            runtime.pointer_move(from_edge(side, 30.0), 320.0);
-            runtime.frame(0.02);
-            run(&mut runtime, 0.1);
-            assert!(!runtime.state.sidebar.peeking, "{side:?}: a late frame");
-
-            runtime.pointer_move(from_edge(side, 2.0), 320.0);
-            run(&mut runtime, 0.01);
-            runtime.pointer_leave();
-            run(&mut runtime, 0.1);
-            assert!(!runtime.state.sidebar.peeking, "{side:?}: a throw past it");
-        }
-        // Wider than the token where the window's own resize band covers its edge.
-        let zone = element_rect(&runtime, "sidebar-peek-zone").unwrap()[2];
-        runtime.pointer_move(from_edge(side, zone + 0.5), 320.0);
-        run(&mut runtime, 1.0);
-        assert!(!runtime.state.sidebar.peeking, "{side:?}: just outside");
-
         for distance in [2.0, 11.5] {
             let mut runtime = elaris_ui::Runtime::new(
                 collapsed(side, toolbar),
@@ -82,12 +49,15 @@ fn only_a_rest_on_the_window_edge_floats_the_sidebar_in() {
                 elaris_ui::Env::new(false, 1.0),
             );
             runtime.frame(0.0);
+            // Wider than the token where the window's own resize band covers its edge.
+            let zone = element_rect(&runtime, "sidebar-peek-zone").unwrap()[2];
+            runtime.pointer_move(from_edge(side, zone + 0.5), 320.0);
+            run(&mut runtime, 1.0);
+            assert!(!runtime.state.sidebar.peeking, "{side:?}: just outside");
+
             runtime.pointer_move(from_edge(side, distance), 320.0);
-            run(&mut runtime, 0.05);
-            let rest = format!("{side:?}: {distance} in");
-            assert!(!runtime.state.sidebar.peeking, "{rest}, too soon");
-            run(&mut runtime, 0.03);
-            assert!(runtime.state.sidebar.peeking, "{rest}, a rest");
+            runtime.frame(0.0);
+            assert!(runtime.state.sidebar.peeking, "{side:?}: {distance} in");
         }
     });
 }

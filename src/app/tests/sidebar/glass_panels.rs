@@ -88,7 +88,7 @@ fn sidebar_address_uses_native_glass_unless_transparency_is_reduced() {
         runtime.set_system_reduced_transparency(reduced_transparency);
         runtime.frame(0.0);
         if collapsed_sidebar && reveal_peek {
-            rest_on_edge(&mut runtime, 2.0, 320.0);
+            runtime.pointer_move(2.0, 320.0);
         }
         runtime.frame(1.0);
         runtime.frame(1.0);

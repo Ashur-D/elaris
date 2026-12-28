@@ -8,8 +8,9 @@ use elaris_ui::{Anim, Color, Curve, Easing, Side, Spring, SpringPair, Transition
 /// The sidebar left of the page: its width at launch, and the range dragging its edge keeps it
 /// in.
 pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
-/// The sidebar opens, closes, and glides at its edge on one smooth, bounce-free spring.
-pub(crate) const SIDEBAR_PEEK_MOTION: SpringPair = SpringPair::new(SIDEBAR_TOGGLE, SIDEBAR_TOGGLE);
+/// The floating sidebar comes in a little quicker than it leaves, both without bounce.
+pub(crate) const SIDEBAR_PEEK_MOTION: SpringPair =
+    SpringPair::new(Spring::new(0.20, 0.0), SIDEBAR_TOGGLE);
 /// Never narrower than the header, whose buttons must all fit.
 pub(crate) const SIDEBAR_MIN_WIDTH: f32 = HEADER_MIN_WIDTH;
 pub(crate) const SIDEBAR_MAX_WIDTH: f32 = 400.0;
@@ -193,9 +194,6 @@ pub(crate) const HEADER_HEIGHT: f32 = 38.0;
 /// How far in from the window's edge the target that floats a collapsed sidebar over the page
 /// reaches.
 pub(crate) const SIDEBAR_HOT_ZONE: f32 = 12.0;
-/// How long the pointer stays on that target before the sidebar floats in, so brushing the
-/// window's edge doesn't bring it.
-pub(crate) const SIDEBAR_PEEK_DWELL: std::time::Duration = std::time::Duration::from_millis(60);
 /// How far past the floating sidebar the pointer still counts as on it.
 pub(crate) const SIDEBAR_PEEK_SLOP: f32 = 12.0;
 /// Seconds a floating sidebar stays after the pointer leaves it for the page, so a slip off its
