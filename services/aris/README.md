@@ -85,6 +85,11 @@ npm start
 After a restart or a long disconnect, Aris reads each channel's last 50 messages and answers each member's last ping
 or message to it that it missed, up to an hour old.
 
+On macOS, a LaunchAgent can start Aris at login and restart it after a crash. Run `node index.mjs` from this folder with
+`KeepAlive` → `SuccessfulExit` set to `false`, and put `node` and `codex` on its `PATH`. If yours is labelled
+`com.elaris.aris`, restart it with `launchctl kickstart -k gui/$(id -u)/com.elaris.aris` and stop it with
+`launchctl bootout gui/$(id -u)/com.elaris.aris`. Don't also run `npm start`.
+
 Run **one copy** on a machine that stays awake, with outbound HTTPS and WebSocket
 access. No public port or Discord webhook is needed.
 
