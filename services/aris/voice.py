@@ -3,11 +3,11 @@ import json
 import math
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import numpy as np
-from piper_tts import PiperVoice, SynthesisConfig
-from piper_tts.download_voices import download_voice
+from neutts import NeuTTSMini
 
 
 lines = {
@@ -25,24 +25,22 @@ lines = {
 
 
 def encode(voice, text, limit=12):
-    config = SynthesisConfig(sentence_silence=0.12, volume=0.9)
-    chunks = voice.synthesize(text, syn_config=config)
-    samples = np.concatenate([chunk.audio_int16_array for chunk in chunks])
-    rate = voice.config.sample_rate
+    samples = voice.infer(text, speaker="amelia")
+    rate = voice.sample_rate
     duration = len(samples) / rate
     if not 0 < duration <= limit:
         raise ValueError(f"Unexpected announcement length: {duration:.2f}s")
-    windows = np.array_split(samples.astype(np.float32), min(256, math.ceil(duration * 10)))
+    windows = np.array_split(samples, min(256, math.ceil(duration * 10)))
     rms = np.array([np.sqrt(np.mean(window**2)) for window in windows])
-    if not rms.max():
+    if not np.isfinite(rms).all() or not rms.max():
         raise ValueError("Silent announcement")
     waveform = (255 * rms / rms.max()).astype(np.uint8)
     audio = subprocess.run(
         [
-            "ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
+            "ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
             "-c:a", "libopus", "-application", "voip", "-ar", "48000", "-b:a", "32k", "-f", "ogg", "pipe:1",
         ],
-        input=samples.astype("<i2").tobytes(), stdout=subprocess.PIPE, check=True, timeout=15,
+        input=samples.astype("<f4", copy=False).tobytes(), stdout=subprocess.PIPE, check=True, timeout=15,
     ).stdout
     return {
         "duration": duration,
@@ -53,19 +51,26 @@ def encode(voice, text, limit=12):
 
 def main():
     folder = Path.home() / ".local/share/aris"
-    model = "en_US-kathleen-low"
-    if sys.argv[1:] == ["--reply"]:
+    model = folder / "neutts-mini-1"
+    reply = sys.argv[1:] == ["--reply"]
+    if reply:
         text = sys.stdin.read(351).strip()
         if not text or len(text) > 350:
             raise ValueError("Expected a short answer")
-        voice = PiperVoice.load(folder / f"{model}.onnx")
+    else:
+        from huggingface_hub import snapshot_download
+
+        snapshot_download(
+            "neuphonic/neutts-mini-1", local_dir=model,
+            allow_patterns=[NeuTTSMini.BACKBONE_FILE, NeuTTSMini.DECODER_FILE, "LICENSE"],
+        )
+    with redirect_stdout(sys.stderr):
+        voice = NeuTTSMini(backbone_repo=str(model), neural_engine="off", telemetry=False, seed=0)
+    if reply:
         print(json.dumps(encode(voice, text, limit=30)))
         return
-    folder.mkdir(parents=True, exist_ok=True)
-    model = download_voice(model, folder)
-    voice = PiperVoice.load(folder / f"{model}.onnx")
     clips = {name: encode(voice, text) for name, text in lines.items()}
-    output = folder / "arena-voice.json"
+    output = model / "arena-voice.json"
     temp = output.with_suffix(".tmp")
     temp.write_text(json.dumps(clips))
     temp.replace(output)

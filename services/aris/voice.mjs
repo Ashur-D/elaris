@@ -8,8 +8,9 @@ import { promisify } from "node:util";
 import { MessageFlags } from "discord.js";
 
 const folder = join(homedir(), ".local/share/aris");
-const notes = join(folder, "arena-voice.json");
-const python = join(folder, "venv/bin/python");
+const model = join(folder, "neutts-mini-1");
+const notes = join(model, "arena-voice.json");
+const python = join(folder, "neutts/bin/python");
 const script = fileURLToPath(new URL("voice.py", import.meta.url));
 const run = promisify(execFile);
 
@@ -33,7 +34,7 @@ export async function announce(channel, winner, file = notes) {
 
 export async function synthesize(text) {
   const job = run(python, ["-I", script, "--reply"], {
-    env: { HOME: homedir(), PATH: `${process.env.PATH}:/opt/homebrew/bin` },
+    env: { HOME: homedir(), PATH: `${process.env.PATH}:/opt/homebrew/bin`, HF_HUB_OFFLINE: "1" },
     timeout: 12_000,
   });
   job.child.stdin.on("error", () => {}).end(text);
@@ -41,7 +42,8 @@ export async function synthesize(text) {
 }
 
 export function voiceReplies(now = Date.now, render = synthesize) {
-  if (render === synthesize && (!existsSync(python) || !existsSync(join(folder, "en_US-kathleen-low.onnx")))) return;
+  if (render === synthesize && ![python, join(model, "neutts-backbone-q8_0.gguf"),
+    join(model, "neutts-decoder-q8_0.gguf")].every(file => existsSync(file))) return;
   const last = new Map();
   let active = 0;
 

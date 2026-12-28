@@ -165,19 +165,21 @@ current match, Discord IDs, bets, balances and win/loss records.
 
 To give Aris a voice, grant **Send Voice Messages** in the game channels and
 run this once as the account running the bot, from `services/aris`. Install
-[uv](https://docs.astral.sh/uv/) and FFmpeg with `libopus` first.
+[uv](https://docs.astral.sh/uv/) and FFmpeg with `libopus` first. Review the
+[NeuTTS Mini 1 licence and access terms](https://huggingface.co/neuphonic/neutts-mini-1)
+and obtain access using the same Hugging Face account you sign in with below.
 
 ```sh
-uv venv --python 3.12 ~/.local/share/aris/venv
-uv pip install --python ~/.local/share/aris/venv/bin/python piper-tts==1.9.2
-~/.local/share/aris/venv/bin/python voice.py
+uv venv --python 3.12 ~/.local/share/aris/neutts
+uv pip install --python ~/.local/share/aris/neutts/bin/python neutts==2.0.1
+~/.local/share/aris/neutts/bin/hf auth login
+~/.local/share/aris/neutts/bin/python voice.py
 ```
 
-The first run downloads [Piper](https://github.com/OHF-Voice/piper1-gpl) and the
-[Kathleen voice](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/kathleen/low/MODEL_CARD).
-It renders the ten scripted victory lines locally. Only the winning clip goes
+Setup downloads the NeuTTS Mini 1 CPU weights and renders ten scripted victory
+lines locally with the built-in Amelia voice. Only the winning clip goes
 to Discord, as a separate voice note after the public result. Re-run `voice.py`
-after editing the lines. Remove `~/.local/share/aris/arena-voice.json` to
+after editing the lines. Remove `~/.local/share/aris/neutts-mini-1/arena-voice.json` to
 disable victory clips. Audio failures don’t affect payouts or replay a match.
 
 Restart Aris after setup. Try “Aris, send a voice note explaining Peek”.
@@ -186,8 +188,9 @@ celebration, at most once per channel every 30 minutes. “Text only” skips
 audio. Voice replies have no duplicate text. If generation or delivery fails,
 Aris sends the text instead. Only the answer is synthesized locally, without
 an audio API or saved chat recordings. Missed messages are text only. The bot
-needs `ffmpeg` on its PATH or in `/opt/homebrew/bin`. Move the `venv` directory
-out of the way and restart to disable chat speech.
+needs `ffmpeg` on its PATH or in `/opt/homebrew/bin`. Chat synthesis uses the
+local model files with telemetry off and does not require a Hugging Face login
+at runtime. Move `~/.local/share/aris/neutts` aside and restart to disable chat speech.
 
 ## Feature Vote
 
