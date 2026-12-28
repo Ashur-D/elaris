@@ -2339,6 +2339,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         assert_eq!(state.settings.content_blocking.custom_filters, "! home");
     };
     confirm(&mut state, &mut tx);
+    assert!(state.dismiss_element_picker(&mut tx));
     assert!(state.site_shields().unwrap().hidden);
     state.apply_shields(crate::shields::Action::Restore, &mut tx);
     assert_eq!(state.custom_content_blocker_filters.text, "! work\n");

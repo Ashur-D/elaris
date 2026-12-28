@@ -211,13 +211,9 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
         .gap(theme::TAB_GAP);
     let Some(review) = state.element_review() else {
         return panel.key("shields-picker-hint").inert().child(
-            text(if state.element_pending() {
-                "Selecting… · Esc to cancel"
-            } else {
-                "Click an element to hide · Esc to cancel"
-            })
-            .font(type_::LABEL)
-            .color(theme.text),
+            text(state.picker_hint())
+                .font(type_::LABEL)
+                .color(theme.text),
         );
     };
     let index = review.index;

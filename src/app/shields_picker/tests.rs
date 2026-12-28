@@ -206,6 +206,7 @@ fn check_review(keep: &str) {
         format!("{keep}news.example###promotion")
     );
     ui.update(|state, tx| {
+        assert!(state.dismiss_element_picker(tx));
         state.apply_shields(crate::shields::Action::Restore, tx);
         assert_eq!(state.element_review().unwrap().choices.len(), 2);
         state.select_element(1);
@@ -251,7 +252,7 @@ fn stale_highlights_and_changed_targets_cannot_confirm_a_pick() {
         .picked_elements
         .push((id, recheck, PATH.replace("ad", "other")));
     assert!(state.poll_shields_picker(&replies, &mut tx));
-    assert!(!state.picking_element(id));
+    assert!(state.picking_element(id) && state.element_review().is_none());
     assert!(state.settings.content_blocking.custom_filters.is_empty());
 }
 
@@ -273,7 +274,7 @@ fn rejected_write_does_not_publish_the_rule_or_offer_undo() {
         state.custom_content_blocker_filters.text.clone(),
         &mut tx,
     );
-    assert!(!state.picking_element(id));
+    assert!(state.picking_element(id) && state.element_review().is_none());
     assert!(state.settings.content_blocking.custom_filters.is_empty());
     state.storage.as_ref().unwrap().flush_on_close().unwrap();
     state.poll_content_blocker_results(&Polled::default(), &mut tx);
@@ -406,6 +407,8 @@ fn keyboard_undo_is_limited_to_the_visible_notice_and_yields_to_typing() {
     );
 
     save(&mut ui);
+    ui.update(|state, tx| assert!(state.dismiss_element_picker(tx)));
+    ui.frame(0.1);
     ui.key(Key::Text("a".into()).into());
     ui.key(undo());
     ui.frame(0.1);
@@ -464,4 +467,64 @@ fn a_cookie_wall_can_hide_its_like_and_unlock_scrolling_and_restore_removes_both
             format!("{unlock}\n! keep\n! end")
         );
     });
+}
+
+#[test]
+fn the_picker_keeps_hiding_elements_until_escape_and_undoes_the_last() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = crate::storage::Paths::for_profile_root(root.path());
+    let (mut state, _fake, id) = page();
+    state.storage = Some(std::sync::Arc::new(
+        crate::storage::Storage::open(paths).unwrap(),
+    ));
+    let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+    ui.frame(0.);
+    ui.update(AppState::start_shields_picker);
+    let settle = |ui: &mut Runtime<AppState>| {
+        ui.update(|state, tx| {
+            state.storage.as_ref().unwrap().flush_on_close().unwrap();
+            state.poll_content_blocker_results(&Polled::default(), tx);
+        });
+        ui.frame(0.1);
+    };
+    for element in ["ad", "promo"] {
+        ui.update(|state, tx| {
+            state.pick_shields_element(id, [20., 30.]);
+            let request = state.shields_picker.as_ref().unwrap().request.unwrap();
+            let mut polled = Polled::default();
+            polled
+                .picked_elements
+                .push((id, request, PATH.replace("ad", element)));
+            assert!(state.poll_shields_picker(&polled, tx));
+            let filters = state.custom_content_blocker_filters.text.clone();
+            state.commit_custom_content_blocker_rules(filters, tx);
+            state.pick_shields_element(id, [20., 30.]);
+            assert!(
+                !state.shields_picker.as_ref().unwrap().request.is_some(),
+                "still saving"
+            );
+        });
+        settle(&mut ui);
+        assert!(ui.state.picking_element(id) && ui.state.element_review().is_none());
+        assert_eq!(
+            ui.state.picker_hint(),
+            "Click another element to hide · Esc when done"
+        );
+    }
+    let saved = |ui: &Runtime<AppState>| ui.state.settings.content_blocking.custom_filters.clone();
+    assert_eq!(saved(&ui), "news.example###ad\nnews.example###promo");
+    ui.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: elaris_ui::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    ui.frame(0.1);
+    settle(&mut ui);
+    assert_eq!(saved(&ui), "news.example###ad");
+    assert!(ui.state.picking_element(id));
+    ui.key(Key::Escape.into());
+    ui.frame(0.1);
+    assert!(ui.state.shields_picker.is_none());
 }

@@ -221,9 +221,11 @@ impl AppState {
             return;
         };
         if original == filters {
-            self.cancel_shields_picker();
-            self.close_content_blocking_dialog();
-            if matches!(edit, Edit::Hide(_)) {
+            if !matches!(edit, Edit::Hide(_)) {
+                self.cancel_shields_picker();
+                self.close_content_blocking_dialog();
+            } else {
+                self.resume_shields_picker(tx);
                 self.toasts.show(tx, "This filter already exists");
             }
             return;
@@ -248,9 +250,12 @@ impl AppState {
                 .ok_or_else(|| "Configuration storage is unavailable.".to_owned())
                 .and_then(|storage| storage.replace_filters(original.clone(), filters.clone()))
         };
-        if matches!(edit, Edit::Hide(_) | Edit::Restore(_)) {
-            self.cancel_shields_picker();
-            tx.focus(crate::ui::viewport::page_focus_key(&self.browser), false);
+        match edit {
+            Edit::Hide(_) => self.resume_shields_picker(tx),
+            Edit::Restore(_) => {
+                self.dismiss_element_picker(tx);
+            }
+            Edit::Editor | Edit::Undo => {}
         }
         match result {
             Ok(reply) => {

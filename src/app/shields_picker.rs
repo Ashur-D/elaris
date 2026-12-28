@@ -36,6 +36,8 @@ pub(super) struct Picker {
     bounds: Option<Bounds>,
     pointer: Option<[f32; 2]>,
     above: bool,
+    /// Whether an earlier pick was reviewed in this run.
+    resumed: bool,
     review: Option<Review>,
 }
 
@@ -178,6 +180,9 @@ impl AppState {
         if event.key == Key::Escape {
             return self.dismiss_element_picker(tx);
         }
+        if event.edit_command() == Some('z') && !event.mods.shift && !tx.key_repeat() {
+            return self.undo_element(tx);
+        }
         if event.mods != Default::default() {
             return false;
         }
@@ -207,7 +212,8 @@ impl AppState {
             || self.omnibox.open
             || self.find_open
             || self.page_menu.open()
-            || self.shields_picker.is_some()
+            || self.element_review().is_some()
+            || self.element_pending()
             || self
                 .picker_target()
                 .is_none_or(|t| t.id() != tab || t.ime_caret.is_some())
@@ -240,6 +246,7 @@ impl AppState {
             bounds: None,
             pointer: None,
             above: false,
+            resumed: false,
             review: None,
         });
         self.filter_undo = None;
@@ -278,6 +285,29 @@ impl AppState {
             if picker.review.is_some() {
                 self.close_content_blocking_dialog();
             }
+        }
+    }
+
+    /// Ends the current review and waits for another click, until Escape.
+    pub(super) fn resume_shields_picker(&mut self, tx: &mut Tx) {
+        let Some(picker) = &mut self.shields_picker else {
+            return;
+        };
+        picker.review = None;
+        picker.request = None;
+        picker.above = false;
+        picker.resumed = true;
+        let id = picker.tab;
+        self.close_content_blocking_dialog();
+        self.preview_element(id, None);
+        tx.focus(crate::ui::viewport::page_focus_key(&self.browser), false);
+    }
+
+    pub(crate) fn picker_hint(&self) -> &'static str {
+        match &self.shields_picker {
+            Some(picker) if picker.request.is_some() => "Selecting… · Esc to cancel",
+            Some(picker) if picker.resumed => "Click another element to hide · Esc when done",
+            _ => "Click an element to hide · Esc to cancel",
         }
     }
 
@@ -486,6 +516,7 @@ impl AppState {
 
     pub(crate) fn pick_shields_element(&mut self, id: TabId, point: [f32; 2]) {
         if self.picking_element(id)
+            && self.filter_save.is_none()
             && let Some(picker) = &mut self.shields_picker
             && picker.request.is_none()
             && picker.review.is_none()
@@ -522,6 +553,7 @@ impl AppState {
             || self.omnibox.open
             || self.find_open
             || self.page_menu.open()
+            || self.site_permissions_open
             || self.page_owner().is_err()
             || polled.engine_restarted
             || polled.committed.iter().any(|(id, ..)| *id == picker.tab)
@@ -545,7 +577,11 @@ impl AppState {
         if let Some(review) = &picker.review
             && review.original != self.site_preferences().0.content_blocking.custom_filters
         {
-            self.cancel_shields_picker();
+            if review.restoring {
+                self.cancel_shields_picker();
+            } else {
+                self.resume_shields_picker(tx);
+            }
             self.toasts
                 .show(tx, "Filters changed. Select the element again.");
             return true;
@@ -582,7 +618,7 @@ impl AppState {
                 let filters = self.custom_content_blocker_filters.text.clone();
                 self.commit_custom_content_blocker_rules(filters, tx);
             } else {
-                self.cancel_shields_picker();
+                self.resume_shields_picker(tx);
                 self.toasts
                     .show(tx, "The page changed. Select the element again.");
             }
