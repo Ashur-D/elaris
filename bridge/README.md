@@ -129,6 +129,13 @@ cannot edit the next page. No remote debugging port is opened. Closing the dock
 releases the callbacks, mutation listener and picker. The Shields picker needs
 the same callbacks and is only available when the dock is closed.
 
+The [invalidation patch](patches/devtools-invalidation.patch) lets Elements ask
+WebContent for one change notification without serializing the mutated subtree.
+The bridge rearms it when requesting the next snapshot, spacing automatic updates
+from 400 ms to 2 s based on tree size. Other panels stop the watch. Standard
+Ladybird mutation listeners still receive full records. Remove this patch when
+upstream provides a lightweight one-shot DOM watch.
+
 The [overlay patch](patches/devtools-overlay.patch) adds one opt-in layout query
 to WebContent. It returns viewport geometry and accessibility data without changing
 the inspected node on hover. This replaces the built-in debug label and highlight

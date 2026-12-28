@@ -441,6 +441,7 @@ fn row_menu(
         selection::show_menu(state, id);
     });
     let mut menu = Menu::new(format!("bookmarks-menu-{}", id.get()))
+        .context_style()
         .trigger(trigger)
         .open(open)
         .on_close(|state: &mut AppState| state.bookmarks.row_menu = None);
@@ -543,13 +544,9 @@ fn edit_dialog(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     Dialog::new("bookmarks-edit", "Edit Bookmark")
         .open(true)
         .fit()
+        .width(theme::PAGE_DIALOG_WIDTH)
         .on_close(|state: &mut AppState| state.close_bookmark_editor())
-        .child(
-            col()
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .child(body),
-        )
+        .child(body)
         .build(&kit, overlays);
     overlays.extend(body_layer);
 }

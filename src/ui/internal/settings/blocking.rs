@@ -7,7 +7,7 @@ use elaris_ui::{El, Key, ScrollSpec, col, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, ScrollBar, SegmentedControl, TextArea};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{actions, dialog_footer, setting, setting_with};
+use crate::ui::components::widgets::{actions, dialog_actions, setting, setting_with};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::ContentBlockList;
@@ -407,14 +407,16 @@ fn filter_dialog(cx: &mut PageContext, dialog: Dialog, description: &str, field:
         .gap(theme::PAGE_ROW_GAP)
         .child(message)
         .child(field);
-    let actions = dialog_footer(&cx.kit)
-        .child(
+    let actions = dialog_actions(
+        &cx.kit,
+        [
             Button::new("Cancel")
                 .variant(ButtonVariant::Neutral)
                 .on_press(|state: &mut AppState| state.close_content_blocking_dialog())
                 .build(&cx.kit),
-        )
-        .child(submit);
+            submit,
+        ],
+    );
     dialog
         .open(true)
         .fit()

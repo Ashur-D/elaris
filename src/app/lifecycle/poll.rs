@@ -53,6 +53,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
     let mut polled = poll_browser(state, tx);
+    if !state.reduced_motion() {
+        state.swipe_motion.tick(state.browser.swipe(), clock, tx);
+    }
     changed |= state.poll_content_blocker_results(&polled, tx);
     changed |= super::super::mini::poll(state, tx);
     open_popups(state, &mut polled, tx);
