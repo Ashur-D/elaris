@@ -102,7 +102,7 @@ impl AppState {
             .map(Tab::id)
             .filter(|active| targets.contains(active))
         {
-            let pane = self.browser.split.and_then(|split| {
+            let pane = self.browser.displayed_split().and_then(|split| {
                 split
                     .panes()
                     .iter()

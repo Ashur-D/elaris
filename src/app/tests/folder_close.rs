@@ -257,6 +257,22 @@ fn a_mixed_split_is_not_brought_back_and_undo_leaves_the_tab_on_screen_alone() {
 }
 
 #[test]
+fn deleting_the_active_folder_does_not_focus_an_unrelated_background_split() {
+    let (mut state, tabs) = window(&["left.test", "right.test", "inside.test", "next.test"]);
+    let folder = state.browser.create_folder(&[tabs[3]], "Work").unwrap();
+    state.browser.begin_split(tabs[1], 0);
+    state.browser.place_split(tabs[2], 1);
+    state.activate(tabs[3]);
+    assert!(state.browser.displayed_split().is_none());
+
+    confirm_close(&mut state, folder);
+    assert_eq!(active(&state), Some(tabs[4]));
+    assert!(state.browser.displayed_split().is_none());
+    state.activate(tabs[1]);
+    assert_eq!(state.browser.visible_tabs(), [Some(tabs[1]), Some(tabs[2])]);
+}
+
+#[test]
 fn closing_and_undoing_work_in_a_private_window() {
     let mut state = AppState::new_private_window_with_url("https://a.example/");
     let first = state.browser.active_tab().unwrap().id();
@@ -320,6 +336,43 @@ fn every_page_must_agree_before_anything_closes() {
             .shown
             .iter()
             .any(|shown| shown.toast.action.is_some())
+    );
+}
+
+#[test]
+fn an_approved_folder_close_finishes_in_its_original_space_and_can_be_undone() {
+    let (mut state, fake, tabs, folder) = engine_window();
+    let home = state.browser.active_space();
+    let other = state
+        .browser
+        .create_space(
+            "Other",
+            None,
+            None,
+            elaris_core::context::ProfileId::DEFAULT,
+        )
+        .unwrap();
+    let before = urls(&state, folder);
+    confirm_close(&mut state, folder);
+    decide(&mut state, &fake, tabs[1], true);
+    state.switch_space(other, &mut Tx::default());
+    let current = state.browser.open_tab("other.test").unwrap();
+    decide(&mut state, &fake, tabs[2], true);
+
+    assert_eq!(active(&state), Some(current));
+    assert!(state.browser.folder(folder).is_none());
+    assert_eq!(state.browser.space_tab_count(home), 1);
+    assert_eq!(
+        state.browser.space_root(TabSection::Regular, home),
+        [Node::Tab(tabs[0])]
+    );
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), home);
+    let restored = folder_named(&state, "Work").unwrap();
+    assert_eq!(urls(&state, restored), before);
+    assert_eq!(
+        root(&state, TabSection::Regular),
+        [Node::Tab(tabs[0]), Node::Folder(restored)]
     );
 }
 
