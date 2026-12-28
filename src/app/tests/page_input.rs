@@ -457,6 +457,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
     use crate::engine::TabUpdate;
     use crate::site_controls::SiteControlAction;
     use elaris::ladybird::ReaderSnapshot;
+    use elaris_ui::PointerButton;
 
     let (mut ui, fake) = page_window();
     let id = ui.state.browser.active_tab().unwrap().id();
@@ -508,7 +509,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
             _ => None,
         })
         .unwrap();
-    let article = serde_json::json!({
+    let snapshot = serde_json::json!({
         "base":"https://example.com/",
         "nodes":[{"tag":"p","children":[{"text":"A long paragraph in a story. ".repeat(200)}]}]
     });
@@ -516,7 +517,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
         .send(Update::Reader(
             id,
             token,
-            ReaderSnapshot(article.to_string()),
+            ReaderSnapshot(snapshot.to_string()),
         ))
         .unwrap();
     ui.update(|state, _| {
@@ -553,5 +554,40 @@ fn reader_owns_page_keys_and_size_until_escape() {
     press(&mut ui, Key::Escape);
     settle(&mut ui);
     assert!(!ui.state.browser.tab(id).unwrap().reading());
+    assert_eq!(ui.state.browser.input_page(), Some(id));
+
+    // A mouse's Back button leaves Reader View on release, and the page hears none of it.
+    ui.state.browser.request_reader(id);
+    let token = fake.commands.try_iter().find_map(|command| match command {
+        Command::View(_, ViewCommand::RequestReader(n)) => Some(n),
+        _ => None,
+    });
+    let snapshot = ReaderSnapshot(snapshot.to_string());
+    let update = Update::Reader(id, token.unwrap(), snapshot);
+    fake.updates.send(update).unwrap();
+    ui.update(|state, _| {
+        state.browser.poll();
+    });
+    settle(&mut ui);
+    for (button, stays) in [(PointerButton::Forward, true), (PointerButton::Back, false)] {
+        ui.pointer_move(AT.0, AT.1);
+        ui.button_down(AT.0, AT.1, button);
+        settle(&mut ui);
+        assert!(ui.state.browser.tab(id).unwrap().reading());
+        ui.button_up(AT.0, AT.1, button);
+        settle(&mut ui);
+        assert_eq!(ui.state.browser.tab(id).unwrap().reading(), stays);
+    }
+    assert!(fake.commands.try_iter().all(|command| !matches!(
+        command,
+        Command::View(_, ViewCommand::Traverse(_))
+            | Command::View(
+                _,
+                ViewCommand::Mouse(elaris::ladybird::MouseEvent {
+                    kind: MouseKind::Down | MouseKind::Up,
+                    ..
+                })
+            )
+    )));
     assert_eq!(ui.state.browser.input_page(), Some(id));
 }

@@ -510,6 +510,13 @@ pub(super) fn page(
                     tx.mods(),
                     drag.clicks,
                 );
+            } else if reading
+                && drag.phase == Phase::Up
+                && !drag.cancelled()
+                && tx.button() == PointerButton::Back
+                && let Some(id) = id
+            {
+                state.browser.go_back(id);
             }
         })
         .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
