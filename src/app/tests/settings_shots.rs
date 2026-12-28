@@ -205,7 +205,7 @@ fn settings_screenshots() {
                         state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
                     }
                     if key.ends_with("-selected") {
-                        setup.selected = Some(setup.sources[1]);
+                        setup.selected = Some(setup.sources[1].source);
                     }
                     if key.starts_with("onboarding-swipe-") {
                         use elaris_core::settings::SidebarSide;
@@ -217,7 +217,11 @@ fn settings_screenshots() {
                             SidebarSide::Left
                         };
                     }
-                    crate::ui::components::browser_logo::preload();
+                    if setup.step == Step::Bookmarks {
+                        for logo in setup.sources.iter() {
+                            logo.load_blocking(logo.source.app().as_deref());
+                        }
+                    }
                     state.setup = Some(setup);
                     state
                 } else {
