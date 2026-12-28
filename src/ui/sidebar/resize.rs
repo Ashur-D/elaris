@@ -163,12 +163,10 @@ pub(crate) fn widen(state: &mut AppState, tx: &mut Tx) -> bool {
     if active(state) || state.horizontal_tabs() || state.is_mini() {
         return false;
     }
-    let min = toolbar::sidebar_min_width(state);
-    // Layout reports only moves past half a point.
-    if state.sidebar.width + 0.5 >= min {
+    let Some(width) = toolbar::widened_sidebar(state) else {
         return false;
-    }
-    state.sidebar.width = min;
+    };
+    state.sidebar.width = width;
     tx.instant();
     true
 }

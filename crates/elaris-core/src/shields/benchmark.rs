@@ -36,7 +36,7 @@ fn requests() -> Vec<(Request, bool)> {
             ("cdn.example", "banner.gif", "image", true, false),
         ] {
             let source = if third_party { "news.example" } else { target };
-            let request = Request::preparsed(
+            let request = Request::new_preparsed(
                 &format!("https://{target}/{path}"),
                 target,
                 source,
@@ -144,7 +144,7 @@ fn publisher_lists() {
         ("news.example", "site.css", "stylesheet", false),
         ("fonts.example.org", "type.woff2", "font", false),
     ] {
-        let request = Request::preparsed(
+        let request = Request::new_preparsed(
             &format!("https://{host}/{path}"),
             host,
             "news.example",

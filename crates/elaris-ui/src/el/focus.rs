@@ -61,6 +61,8 @@ pub(crate) struct FocusSpec {
     pub below: bool,
     /// [`crate::El::hover_passes_below`].
     pub hover_below: bool,
+    /// [`crate::El::observes_resize_edges`].
+    pub observes_edges: bool,
     /// [`crate::El::wheel_dismiss_below`].
     pub wheel_dismiss: bool,
     /// [`crate::El::secondary_passes_below`].
@@ -114,6 +116,7 @@ impl crate::cold::Empty for FocusSpec {
         return_to: None,
         below: false,
         hover_below: false,
+        observes_edges: false,
         wheel_dismiss: false,
         secondary_below: false,
         set_value: None,
@@ -550,6 +553,15 @@ impl El {
     /// keep `:hover` beside an open context menu, which puts nothing over them.
     pub fn hover_passes_below(mut self) -> Self {
         self.cold_mut().focus.hover_below = true;
+        self
+    }
+    /// This element's [`El::on_hover_change`] and [`El::on_pointer_move`] keep hearing the
+    /// pointer while a window resize edge ([`El::window_resize`], and the bands a borderless
+    /// Linux window resizes from) lies over it, so an element flush with the window's edge knows
+    /// the pointer is there. The resize edge keeps its cursor and presses, and nothing under it
+    /// gains hover styles, [`Tx::hovered`](crate::Tx::hovered) or, without this, events.
+    pub fn observes_resize_edges(mut self) -> Self {
+        self.cold_mut().focus.observes_edges = true;
         self
     }
     /// A non-momentum wheel event on this layer (a non-modal overlay's outside-press scrim) runs

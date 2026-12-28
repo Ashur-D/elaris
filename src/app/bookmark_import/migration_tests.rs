@@ -90,7 +90,7 @@ fn migration_preserves_profiles_spaces_and_folder_paths_after_restart_and_retry(
         assert_ne!(id, ProfileId::DEFAULT);
         let services = host.services(id).unwrap();
         let url = format!("https://{key}.test/");
-        assert_eq!(services.storage().history().recent(10)[0].url, url);
+        assert_eq!(services.storage().history().frequent(10)[0].url, url);
         let list = services.shared().bookmarks(true);
         assert_eq!(list.lock().bar()[0].children()[0].url(), Some(url.as_str()));
         assert_eq!(list.lock().links().count(), 1);

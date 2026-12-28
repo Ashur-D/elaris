@@ -142,6 +142,11 @@ fn unavailable_reader_leaves_the_page_visible_and_skips_known_non_articles() {
     assert_eq!(browser.input_page(), Some(id));
     assert_eq!(browser.tab(id).unwrap().url, URL);
     assert!(sent(&fake).is_empty());
+    assert!(browser.can_read(id));
+    browser.tab_mut(id).unwrap().update(TabUpdate::LoadError(
+        "Elaris Shields blocked this page.".into(),
+    ));
+    assert!(!browser.can_read(id));
     for url in [
         "https://example.com/paper.PDF?download=0",
         "file:///index.html",

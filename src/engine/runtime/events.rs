@@ -360,6 +360,8 @@ impl Runtime {
                 Event::Extension(button) => TabUpdate::Extension(button),
                 Event::ExtensionPrompt(prompt) => TabUpdate::ExtensionPrompt(prompt),
                 Event::Favicon(favicon) => TabUpdate::Favicon(favicon),
+                Event::ThemeColor(color) => TabUpdate::ThemeColor(color),
+                Event::BackgroundColor(color) => TabUpdate::BackgroundColor(color),
                 Event::FindResult {
                     request_id,
                     current_match_index,

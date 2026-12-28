@@ -4,12 +4,19 @@
 
 use std::collections::HashSet;
 
+use elaris::engine_api::AccessibilityEvent;
 use elaris_ui::accesskit::{Action, ActionData, ActionRequest, TreeId, TreeUpdate};
 
 use super::Browser;
 use crate::engine::ViewCommand;
-use crate::page_accessibility::{Applied, tree_id};
+use crate::page_accessibility::{Applied, PageAccessibility, tree_id};
 use crate::tab::TabId;
+
+#[derive(Default)]
+pub(super) struct TabAccessibility {
+    pub(super) pending: Vec<AccessibilityEvent>,
+    page: PageAccessibility,
+}
 
 /// What the window should hand Rune for its page trees this turn.
 #[derive(Debug, Default)]
@@ -27,16 +34,14 @@ impl Browser {
         self.accessibility = active;
         let ids: Vec<TabId> = self
             .tabs
-            .iter()
-            .filter(|tab| !tab.is_internal() && tab.engine.opened)
-            .map(|tab| tab.id())
+            .iter_mut()
+            .filter_map(|tab| {
+                tab.accessibility = None;
+                (!tab.is_internal() && tab.engine.opened).then(|| tab.id())
+            })
             .collect();
         for id in ids {
             self.send(id, ViewCommand::SetAccessibility(active));
-            if let Some(tab) = self.tab_mut(id) {
-                tab.accessibility = Default::default();
-                tab.accessibility_events.clear();
-            }
         }
     }
 
@@ -55,11 +60,6 @@ impl Browser {
         let mut live = HashSet::new();
         let mut reload = Vec::new();
         if self.accessibility {
-            let defaults: Vec<_> = self
-                .zoom
-                .iter()
-                .map(|(profile, zoom)| (*profile, zoom.default))
-                .collect();
             for tab in self
                 .tabs
                 .iter_mut()
@@ -67,19 +67,23 @@ impl Browser {
             {
                 let id = tab.id();
                 let tree = tree_id(id.raw());
-                let default = defaults
-                    .iter()
-                    .find(|(profile, _)| *profile == tab.profile())
-                    .map_or(100, |(_, zoom)| *zoom);
-                let scale = f32::from(tab.zoom_override.unwrap_or(default)) / 100.0;
                 live.insert(tree);
-                for event in std::mem::take(&mut tab.accessibility_events) {
-                    if tab.accessibility.apply(tree, event, scale) == Applied::NeedsWholeTree {
+                let profile = tab.profile();
+                let Some(accessibility) = &mut tab.accessibility else {
+                    continue;
+                };
+                let zoom = tab
+                    .zoom_override
+                    .unwrap_or_else(|| self.zoom.get(&profile).map_or(100, |zoom| zoom.default));
+                let scale = f32::from(zoom) / 100.0;
+                let page = &mut accessibility.page;
+                for event in accessibility.pending.drain(..) {
+                    if page.apply(tree, event, scale) == Applied::NeedsWholeTree {
                         reload.push(id);
                     }
                 }
-                tab.accessibility.rescale(tree, scale);
-                changes.updates.extend(tab.accessibility.take_updates());
+                page.rescale(tree, scale);
+                changes.updates.extend(page.take_updates());
             }
         }
         for id in reload {
@@ -102,6 +106,7 @@ impl Browser {
             return false;
         };
         let node = request.target_node.0 as i64;
+        let page = tab.accessibility.as_ref().map(|state| &state.page);
         let command = match (request.action, &request.data) {
             (Action::Click, _) => ViewCommand::AccessibilityAction {
                 node,
@@ -118,9 +123,8 @@ impl Browser {
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(selection)))
                 if selection.anchor.node == selection.focus.node =>
             {
-                let Some(node) = tab
-                    .accessibility
-                    .selection_target(node, selection.anchor.node)
+                let Some(node) =
+                    page.and_then(|page| page.selection_target(node, selection.anchor.node))
                 else {
                     return false;
                 };
@@ -136,7 +140,7 @@ impl Browser {
                 }
             }
             (Action::SetValue | Action::ReplaceSelectedText, Some(ActionData::Value(value)))
-                if tab.accessibility.can_edit_text(node) =>
+                if page.is_some_and(|page| page.can_edit_text(node)) =>
             {
                 ViewCommand::AccessibilitySetText {
                     node,
@@ -146,8 +150,7 @@ impl Browser {
             }
             (Action::SetValue | Action::Increment | Action::Decrement, data) => {
                 let Some(value) =
-                    tab.accessibility
-                        .slider_value(node, request.action, data.as_ref())
+                    page.and_then(|page| page.slider_value(node, request.action, data.as_ref()))
                 else {
                     return false;
                 };

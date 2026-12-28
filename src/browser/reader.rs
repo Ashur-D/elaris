@@ -81,6 +81,7 @@ impl Browser {
                     && !tab.web_fullscreen
                     && tab.devtools.is_none()
                     && tab.crash.is_none()
+                    && !tab.shields_blocked
                     && tab.error.is_none()
                     && tab.page_dialog.is_none()
                     && tab.pending_view_reset.is_none()

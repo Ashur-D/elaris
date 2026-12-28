@@ -12,6 +12,7 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 
 ## Project constraints
 
+- Never propose or implement AI features in Elaris, even behind a flag or as an opt-in. A future general-purpose CLI could let external tools use the browser, but all AI must stay outside it.
 - Keep changes focused. Reuse Elaris UI components and tokens, separate browser state from rendering and isolate platform code under `src/platform/`.
 - Keep default `cargo run` independent of Ladybird. Integrate the pinned upstream engine from Elaris. Leave vendor sources untouched and document any necessary minimal patches.
 - Prefer the current checkout. If a worktree is necessary, reuse the main Ladybird build where possible.

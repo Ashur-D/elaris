@@ -429,6 +429,8 @@ pub enum Event {
     },
     /// The page's favicon changed, or was cleared when its active document changed.
     Favicon(Option<Favicon>),
+    ThemeColor(Option<[u8; 3]>),
+    BackgroundColor(Option<[u8; 3]>),
     /// Ladybird completed a find request for a view.
     FindResult {
         request_id: u64,

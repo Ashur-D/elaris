@@ -196,9 +196,6 @@ pub(super) fn section_view(
     group
 }
 
-/// How strongly the strip's drop boxes show.
-const BOX_OPACITY: f32 = 0.38;
-
 /// The boxes a dragged selection lands in, from where each of the section's items starts and how
 /// wide it is.
 fn landing_boxes(
@@ -216,7 +213,7 @@ fn landing_boxes(
         section,
         rects,
         theme::HORIZONTAL_TAB_RADIUS,
-        BOX_OPACITY,
+        theme::HORIZONTAL_BOX_OPACITY,
         theme,
     )
 }
@@ -242,7 +239,7 @@ fn item_view(
                 .radius(theme::HORIZONTAL_TAB_RADIUS)
                 .fill(theme.tab_drop_indicator)
                 .opacity(if slot_shows_box(state) {
-                    BOX_OPACITY
+                    theme::HORIZONTAL_BOX_OPACITY
                 } else {
                     0.0
                 })

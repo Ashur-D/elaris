@@ -17,7 +17,7 @@ tabs faster** in the default profile, or in any profile while profiles share Per
 private window. `ELARIS_PREWARM_WEB_CONTENT=1` forces it on in development. Whoever turns it on, only
 ordinary tabs in the default profile's own session use the spare process.
 
-## Ladybird 2026.52.0
+## Ladybird 2026.52.1
 
 The default profile owns Ladybird's installed extensions. Ordinary Default tabs share the
 engine's default session and registry, regardless of their Space. Only the default profile's
@@ -49,8 +49,7 @@ is an ordinary popout when only private windows take part.
 The build-tree `extension-registry` patch selects profile ownership in manual mode. The
 `extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
 tab and navigation events, network observation and package access to the owning session.
-The `extension-resources` patch also stops a navigation from asking a source page that lost its process, such as a
-password manager's frame in a tab that just closed, whether it hosts an extension.
+Ladybird now captures the hosted extension at navigation start and checks that it is still loaded.
 The extensions page is native (`elaris://extensions`) and drives the registry through
 `elaris_ladybird_manage_extensions`; installs and reviews are only raised by that call.
 For legacy packages without approval, the registry decides whether to offer review. It checks
@@ -287,19 +286,17 @@ depend on context that an earlier patch in the sequence changed.
 
 The weekly `Ladybird patches` workflow runs the `--upstream` check so drift shows up before a bump.
 
-The [Rust dependencies patch](patches/rust-dependencies.patch) updates the `2026.52.0` engine's
+The [Rust dependencies patch](patches/rust-dependencies.patch) updates the `2026.52.1` engine's
 Rust dependencies without writing to the Ladybird checkout. CMake stages `Cargo.lock` and the
 build and license modules together. The pinned Cargo uses `CARGO_RESOLVER_LOCKFILE_PATH` for
-the engine workspace; the separate content blocker keeps its own lockfile. Builds use `--locked`.
+the engine workspace, including the content blocker. Builds use `--locked`.
 After `./elaris cpp-configure`, audit the effective inputs from the repository root:
 
 ```sh
 cargo audit -f build/cpp-ladybird/elaris-rust-dependencies/compiled/Cargo.lock
-cargo audit -f bridge/content-blocker/Cargo.lock
 ```
 
-Recheck both when updating Ladybird. Remove the patch and its staging block once the upstream
-lockfile includes the fixed versions of `serde_json`, `url` and `curve25519-dalek` (via `dtls`).
+Recheck when updating Ladybird. Revisit the patch and its staging block once upstream includes `url` 2.5.9.
 
 The [compact tile surfaces patch](patches/compact-tile-surfaces.patch) builds `compositor_core`
 from a staged Rust workspace, linking unchanged crates back to the pin. Partial tiles use the
@@ -435,12 +432,10 @@ The filter removes ad metadata from `ytInitialPlayerResponse` and from direct or
 
 The browser process compiles a session's rules once. Each page process then reads the compiled filters from one read-only file instead of parsing the lists and keeping its own engine. Sessions with the same rules share one snapshot.
 
-- `bridge/content-blocker` wraps Ladybird's `libfetch_rust` and replaces its archive, because a Rust archive carries its own standard library and only one can be linked. Its build script compiles Ladybird's own `content_blocker.rs` with renamed C symbols and adds `src/snapshot.rs`, which writes and opens the file.
-- `bridge/vendor/adblock.patch` lets an adblock-rust engine read its filters from memory it does not own. The filters are not verified when they are opened, so only a file that this build's browser process wrote may be used.
-- The `filter-snapshots` patch gives `ContentBlocker` the two calls, and `filter-snapshots-renderer` adds the message that sends the file to a page process.
+- The `session-policies` patch uses Ladybird's `ContentBlocker::compile_rules`, read-only file helper and `set_content_blockers` IPC for each session. An empty snapshot clears the rules without creating a file.
 - A page process must not be able to change the file, since every other page reads it. On macOS it is an unlinked file whose only shared descriptor was opened for reading. On Linux it is a memory file sealed against writes and resizing.
 
-The `elaris_ladybird_engine_features` test compares an engine opened from a file with one compiled from the same rules, tries to write to the file and checks that a page gets, changes and loses its hiding rules. [Tab cost](../benchmarks/tab-cost.md) measures the effect. When the pin moves to another adblock-rust release, run `scripts/vendor-adblock.sh` and match the version in `bridge/content-blocker/Cargo.toml`.
+The `elaris_ladybird_engine_features` test compares an engine opened from a file with one compiled from the same rules, tries to write to the file and checks that a page gets, changes and loses its hiding rules. [Tab cost](../benchmarks/tab-cost.md) measures the effect.
 
 The `shields-count` patches observe existing block notifications before Ladybird's
 100-entry, unique host/type display cache. The navigation loader attributes a

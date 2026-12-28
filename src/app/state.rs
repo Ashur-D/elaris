@@ -115,8 +115,8 @@ pub(crate) struct PressRipple {
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) radius: f32,
-    pub(crate) scale: f32,
-    pub(crate) opacity: f32,
+    pub(crate) scale: elaris_ui::Live<f32>,
+    pub(crate) opacity: elaris_ui::Live<f32>,
     pub(crate) id: u64,
     pub(crate) started: f64,
     pub(crate) until: f64,
@@ -141,6 +141,7 @@ pub(crate) struct AppState {
     /// The last omnibox suggestions, with every input they were computed from, so a frame that
     /// changed none of them reuses the result instead of recomputing it.
     pub(crate) suggestion_cache: RefCell<Option<(SuggestionCacheKey, Rc<[omnibox::Suggestion]>)>>,
+    pub(super) omnibox_history_revision: Option<(ProfileId, u64)>,
     /// The open Clear Browsing Data dialog.
     pub(crate) clear_data: Option<clear_data::ClearDataDialog>,
     /// Why the last Clear Browsing Data request of a profile failed.
@@ -256,6 +257,8 @@ pub(crate) struct AppState {
     pub(crate) form_picker: Option<crate::ui::form_picker::ActivePicker>,
     /// Last host preference, sampled at the window root for callbacks between frames.
     pub(crate) system_reduced_motion: Cell<bool>,
+    /// The window is driven by touch, so what a pointer reveals on hover shows without it.
+    pub(crate) hover_none: Cell<bool>,
     pub(crate) sidebar: SidebarState,
     pub(crate) hover_highlight: Option<crate::ui::components::hover_highlight::Target>,
     /// The animated icon under the pointer, which plays its motion glyph.
@@ -399,7 +402,6 @@ pub(crate) struct AppState {
     pub(super) recoverable_windows: Vec<Session>,
     /// Whether some profile's older windows could not be read, so the ones above are not all.
     pub(super) session_recovery_incomplete: bool,
-    pub(super) history_revision: u64,
     pub(crate) history_page: HistoryPage,
     pub(super) archive: super::archive::ArchiveState,
     pub(crate) downloads_page: DownloadsPage,

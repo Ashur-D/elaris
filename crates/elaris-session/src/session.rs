@@ -11,12 +11,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::sync::Arc;
 
+mod validation;
+
 const SESSION_VERSION: u8 = 5;
 /// Sessions that name the default profile of every space, the profile of every favourite and
 /// of every other tab outside its space's. Each window and space can mix profiles.
 const PROFILES_VERSION: u8 = 7;
 const CONTAINERS_VERSION: u8 = 8;
-const MAX_VERSION: u8 = CONTAINERS_VERSION;
 /// A collection that holds the windows of every profile. Each profile's own session file is
 /// read once, while the collection is still in the format before this one, and never again.
 const COLLECTION_FORMAT: u8 = 2;
@@ -1019,107 +1020,6 @@ impl Session {
             TabSection::Regular
         }
     }
-
-    pub fn is_supported(&self) -> bool {
-        matches!(self.version, 1..=MAX_VERSION)
-            && if self.version >= PROFILES_VERSION {
-                self.has_valid_owners()
-            } else {
-                self.favourite_profiles.is_empty()
-                    && self.favourite_spaces.is_empty()
-                    && self.tab_profiles.is_empty()
-                    && self.spaces.iter().all(|space| space.profile.is_none())
-            }
-            && if self.version == CONTAINERS_VERSION {
-                self.contexts.len() == self.tabs.len()
-                    && self
-                        .contexts
-                        .iter()
-                        .zip(self.tab_owners())
-                        .all(|(context, profile)| {
-                            context.profile == profile && context.container != 0
-                        })
-            } else {
-                self.contexts.is_empty()
-            }
-            && self
-                .spaces
-                .iter()
-                .all(|space| space.tabs.iter().all(|index| *index < self.tabs.len()))
-            && self
-                .identity
-                .is_none_or(|owner| owner.profile != 0 && owner.container != 0)
-            && (self.tabs.is_empty() || self.active_tab < self.tabs.len())
-            && self
-                .split
-                .iter()
-                .chain(&self.parked_splits)
-                .all(|split| split.is_valid(self.tabs.len()))
-            && self.favourites.iter().all(|index| *index < self.tabs.len())
-            && self.pinned.iter().all(|index| *index < self.tabs.len())
-            && self
-                .favourites
-                .iter()
-                .copied()
-                .collect::<HashSet<_>>()
-                .is_disjoint(&self.pinned.iter().copied().collect())
-            && self.tabs.iter().all(|tab| {
-                tab.favicon.as_deref().is_none_or(SessionFavicon::is_valid)
-                    && tab.pinned_page.as_ref().is_none_or(|page| {
-                        page.favicon.as_deref().is_none_or(SessionFavicon::is_valid)
-                    })
-            })
-    }
-}
-
-impl Session {
-    /// A version 7 session names a profile for every space and favourite, lists each favourite
-    /// once and every other tab in exactly one space, keeps either no favourite or each one's
-    /// entry in `favourite_spaces`, names other tabs' own profiles only for
-    /// tabs it has, and puts folders in its spaces. More spaces than a window holds would leave
-    /// some tabs in the wrong space.
-    fn has_valid_owners(&self) -> bool {
-        // What lists each tab: 0 for the favourites, then the spaces from 1.
-        let mut listed: Vec<Option<usize>> = vec![None; self.tabs.len()];
-        let favourites_unique = self.favourites.iter().all(|index| {
-            listed
-                .get_mut(*index)
-                .is_some_and(|slot| slot.replace(0).is_none())
-        });
-        let mut ids = Vec::new();
-        let spaces_valid = favourites_unique
-            && (1..=MAX_SPACES).contains(&self.spaces.len())
-            && self.identity.is_none()
-            && self.spaces.iter().all(|space| {
-                let unique = space.id.raw() != 0 && !ids.contains(&space.id);
-                ids.push(space.id);
-                unique && space.profile.is_some_and(|profile| profile != 0)
-            });
-        if !spaces_valid
-            || self.favourite_profiles.len() != self.favourites.len()
-            || self.favourite_profiles.contains(&0)
-            || !(self.favourite_spaces.is_empty()
-                || self.favourite_spaces.len() == self.favourites.len())
-            || self.tab_profiles.iter().any(|(index, profile)| {
-                *profile == 0 || listed.get(*index).is_none_or(Option::is_some)
-            })
-        {
-            return false;
-        }
-        let memberships_valid = (1..).zip(&self.spaces).all(|(position, space)| {
-            space.tabs.iter().all(|index| {
-                listed
-                    .get_mut(*index)
-                    .is_some_and(|slot| *slot.get_or_insert(position) == position)
-            })
-        }) && listed.iter().all(Option::is_some);
-        let first = self.spaces[0].id;
-        let folders_valid = self.folders.iter().all(|folder| {
-            let space = folder.space.unwrap_or(first);
-            self.spaces.iter().any(|saved| saved.id == space)
-        });
-        memberships_valid && folders_valid
-    }
 }
 
 impl SessionSplit {
@@ -1201,23 +1101,6 @@ impl SessionSplit {
             rows,
         })
     }
-
-    fn is_valid(&self, tabs: usize) -> bool {
-        self.left < tabs
-            && self.right < tabs
-            && self.left != self.right
-            && self.additional.iter().all(|index| *index < tabs)
-            && !self.additional.contains(&self.left)
-            && !self.additional.contains(&self.right)
-            && (self.rows.is_empty()
-                || (!self.rows.contains(&0)
-                    && self
-                        .rows
-                        .iter()
-                        .try_fold(0usize, |sum, row| sum.checked_add(*row))
-                        == Some(self.additional.len() + 2)))
-            && self.layout().is_some()
-    }
 }
 
 impl SessionFavicon {
@@ -1235,20 +1118,6 @@ impl SessionFavicon {
 
     pub fn shared_rgba(&self) -> Arc<[u8]> {
         self.rgba.clone()
-    }
-
-    fn is_valid(&self) -> bool {
-        self.width > 0
-            && self.height > 0
-            && usize::try_from(self.width)
-                .ok()
-                .and_then(|width| {
-                    usize::try_from(self.height)
-                        .ok()
-                        .and_then(|height| width.checked_mul(height))
-                })
-                .and_then(|pixels| pixels.checked_mul(4))
-                == Some(self.rgba.len())
     }
 }
 
@@ -1505,6 +1374,22 @@ mod tests {
     }
 
     #[test]
+    fn pins_can_repeat_but_cannot_name_a_favourite_or_missing_tab() {
+        let mut legacy = Session::new(vec![blank_tab(); 2], 0);
+        legacy.favourites = vec![1];
+        let mut upgraded = legacy.clone();
+        upgraded.upgrade("");
+        for mut session in [legacy, upgraded] {
+            session.pinned = vec![0, 0];
+            assert!(session.is_supported());
+            for index in [1, usize::MAX] {
+                session.pinned = vec![0, index];
+                assert!(!session.is_supported());
+            }
+        }
+    }
+
+    #[test]
     fn an_empty_window_keeps_a_space_the_user_set_up() {
         let untouched = v7(0, &Spaces::default());
         assert!(untouched.is_empty());
@@ -1668,6 +1553,30 @@ mod tests {
         session.retain_tabs(|index, _| index == 1);
         assert!(session.is_supported());
         assert_eq!(session.tab_container(0), Some(3));
+    }
+
+    #[test]
+    fn explicit_tab_owners_must_match_containers_and_do_not_replace_space_membership() {
+        let mut spaces = Spaces::default();
+        spaces.create("Work", None, None, 1).unwrap();
+        let mut session = v7(3, &spaces);
+        session.favourites = vec![0];
+        session.favourite_profiles = vec![2];
+        session.tab_profiles.insert(1, 3);
+        session.spaces[0].tabs = vec![1, 1, 2];
+        session.set_containers([2, 2, 2].into_iter());
+        assert!(session.is_supported());
+
+        for index in [0, 1] {
+            let mut damaged = session.clone();
+            damaged.contexts[index].profile = 1;
+            assert!(!damaged.is_supported());
+        }
+        session.spaces[1].tabs.push(1);
+        assert!(!session.is_supported());
+        session.spaces[1].tabs.clear();
+        session.spaces[0].tabs = vec![2];
+        assert!(!session.is_supported());
     }
 
     #[test]

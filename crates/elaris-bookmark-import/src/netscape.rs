@@ -79,29 +79,38 @@ struct Open {
 impl Open {
     /// Takes a finished list as a child; an unnamed one hands over its contents instead.
     fn adopt(&mut self, done: Self) {
-        if done.named {
-            self.node.children.push(done.into_node());
+        let mut nodes = if done.named {
+            vec![done.into_node()]
         } else {
-            self.node.children.extend(done.node.children);
+            done.node.children
+        };
+        // Only a top-level folder can become the bar, so one inside a folder is an ordinary folder.
+        if self.named {
+            for node in &mut nodes {
+                if let Some(title) = node.title.strip_prefix(TOOLBAR) {
+                    node.title = title.to_owned();
+                }
+            }
         }
+        self.node.children.append(&mut nodes);
     }
 
-    fn into_node(self) -> Node {
+    fn into_node(mut self) -> Node {
         if self.toolbar {
-            Node::folder(TOOLBAR, self.node.added, self.node.children)
-        } else {
-            self.node
+            self.node.title.insert_str(0, TOOLBAR);
         }
+        self.node
     }
 }
 
+/// Goes before the title of a folder the file marks as the bar, until its place is known.
 const TOOLBAR: &str = "\u{0}toolbar";
 
 /// The top-level folder the file marks as the bar becomes the bar; the rest stay as folders.
 fn split(top: Vec<Node>) -> Import {
     let mut import = Import::default();
     for node in top {
-        if node.url.is_none() && node.title == TOOLBAR {
+        if node.url.is_none() && node.title.starts_with(TOOLBAR) {
             import.bar.extend(node.children);
         } else {
             import.other.push(node);

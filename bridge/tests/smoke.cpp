@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "../src/network_preview.h"
 #include "dev_options.h"
 #include "private_session.h"
 
@@ -46,6 +47,7 @@ struct Events {
     std::string clipboard;
     bool editing{};
     unsigned title{};
+    uint32_t theme_color{};
     unsigned loading_started{};
     unsigned loading_finished{};
     bool loading{};
@@ -136,6 +138,9 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
     case ELARIS_LADYBIRD_NAVIGATION_COMMITTED:
         ++events.committed_navigation;
         events.committed_url = event->text;
+        break;
+    case ELARIS_LADYBIRD_THEME_COLOR:
+        events.theme_color = static_cast<uint32_t>(event->value);
         break;
     case ELARIS_LADYBIRD_TITLE:
         ++events.title;
@@ -820,7 +825,45 @@ static bool fullscreen_from_cancelled_key(ElarisLadybird* bridge, EventsByView& 
     return passed;
 }
 
+static bool test_network_preview() {
+    // A pipe read can be ready before the headers IPC has been dispatched.
+    auto early = std::string(24 * 1024, 'a');
+    auto late = std::string(16 * 1024, 'b');
+    auto expected = early + late.substr(0, 8 * 1024);
+    NetworkPreview reordered;
+    reordered.append(early);
+    if (reordered.is_text())
+        return false;
+    reordered.set_text(true);
+    reordered.append(late);
+    if (!reordered.is_text() || !reordered.truncated() || reordered.preview() != expected)
+        return false;
+
+    NetworkPreview ordered;
+    ordered.set_text(true);
+    ordered.append(early);
+    ordered.append(late);
+    if (!ordered.truncated() || ordered.preview() != expected)
+        return false;
+
+    NetworkPreview binary;
+    binary.append(early + late);
+    binary.set_text(false);
+    binary.append(late);
+    if (binary.is_text() || binary.truncated() || !binary.preview().empty())
+        return false;
+
+    NetworkPreview exact;
+    exact.set_text(true);
+    exact.append(expected);
+    return !exact.truncated() && exact.preview() == expected;
+}
+
 int main(int argc, char** argv) {
+    if (!test_network_preview()) {
+        std::cerr << "network preview regression failed\n";
+        return 1;
+    }
     apply_dev_options_from_environment();
     bool form_pickers_only = argc == 5 && std::string_view(argv[4]) == "--form-pickers";
     bool fullscreen_only = argc == 5 && std::string_view(argv[4]) == "--fullscreen";
@@ -948,7 +991,8 @@ int main(int argc, char** argv) {
         }
         if (events.navigation == 0 || events.committed_navigation == 0 || events.title == 0 ||
             events.loading_started == 0 || events.loading_finished == 0 || events.frames == 0 || events.favicons == 0 ||
-            events.favicon_width <= 0 || events.favicon_height <= 0 || events.last_title != "Elaris Bridge Smoke") {
+            events.theme_color != 0xff1864ab || events.favicon_width <= 0 || events.favicon_height <= 0 ||
+            events.last_title != "Elaris Bridge Smoke") {
             std::cerr << "view " << view_id << " smoke callbacks: navigation=" << events.navigation
                       << " committed=" << events.committed_navigation << " titles=" << events.title << " last_title='"
                       << events.last_title << "' started=" << events.loading_started

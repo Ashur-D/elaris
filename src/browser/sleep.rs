@@ -19,7 +19,7 @@ impl Tab {
     }
 
     /// What the tab is doing that closing its view would break or lose.
-    pub(crate) fn awake_reasons(&self) -> Vec<AwakeReason> {
+    pub(crate) fn awake_reasons(&self) -> impl Iterator<Item = AwakeReason> {
         use elaris_core::permissions::PermissionKind;
         let using = |kind: PermissionKind| self.permissions_in_use[kind.index()];
         [
@@ -48,41 +48,47 @@ impl Tab {
         ]
         .into_iter()
         .filter_map(|(applies, reason)| applies.then_some(reason))
-        .collect()
     }
 
     pub(crate) fn busy(&self) -> bool {
-        !self.awake_reasons().is_empty()
+        self.awake_reasons().next().is_some()
     }
 }
 
 impl Browser {
     /// The background tabs that could sleep, and how long each has gone unseen. Private windows
     /// offer none: closing their last view would end the private session.
-    pub(crate) fn sleep_candidates(&self, now: Instant) -> Vec<Candidate<TabId>> {
-        if self.private || self.engine.is_none() || self.engine_error.is_some() {
-            return Vec::new();
-        }
-        let visible = self.visible_tabs();
-        self.tabs
-            .iter()
-            .filter(|tab| {
+    pub(crate) fn sleep_candidates(
+        &self,
+        now: Instant,
+    ) -> impl Iterator<Item = (&Tab, Candidate<TabId>)> {
+        let tabs: &[Tab] = if self.private || self.engine.is_none() || self.engine_error.is_some() {
+            &[]
+        } else {
+            &self.tabs
+        };
+        let split = self.displayed_split();
+        let active = self.selection.active();
+        tabs.iter()
+            .filter(move |tab| {
                 !tab.is_internal()
                     && !tab.asleep
                     && !tab.engine.sleep_requested
-                    && Some(tab.id()) != self.selection.active()
-                    && !visible.contains(&Some(tab.id()))
+                    && Some(tab.id()) != active
+                    && !split.as_ref().is_some_and(|split| split.contains(tab.id()))
                     // A tab that has never loaded holds nothing to free.
                     && tab.engine.pending_load.is_none()
             })
-            .map(|tab| Candidate {
-                id: tab.id(),
-                idle: now.saturating_duration_since(tab.last_seen),
-                favourite: tab.section() == TabSection::Favourite,
-                busy: tab.busy(),
-                memory: None,
+            .map(move |tab| {
+                let candidate = Candidate {
+                    id: tab.id(),
+                    idle: now.saturating_duration_since(tab.last_seen),
+                    favourite: tab.section() == TabSection::Favourite,
+                    busy: tab.busy(),
+                    memory: None,
+                };
+                (tab, candidate)
             })
-            .collect()
     }
 
     /// Asks the engine to put the tab to sleep. Ladybird has the tab's pages save their state,
@@ -194,7 +200,7 @@ impl Browser {
         self.dismiss_peek();
         self.forget_all_keys();
         for tab in &mut self.tabs {
-            tab.lose_view(tab.handle(&self.engines).as_ref());
+            tab.lose_view(tab.handle(&self.engines).as_deref());
         }
         self.invalidate_tab_views();
     }
@@ -254,8 +260,7 @@ impl Tab {
         self.clear_page_hover();
         self.ime_caret = None;
         self.find.invalidate();
-        self.accessibility = Default::default();
-        self.accessibility_events.clear();
+        self.accessibility = None;
         self.translation = Default::default();
         // What the page was doing ends with its view, which a forced sleep closes even mid-way.
         self.leave_fullscreen();

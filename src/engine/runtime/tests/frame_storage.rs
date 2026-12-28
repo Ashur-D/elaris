@@ -30,10 +30,7 @@ fn bitmap_frames_reuse_storage_across_paints_but_not_hiding_or_closing() {
     let profile = tempfile::tempdir().unwrap();
     let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();
     let tab = TabId::from_raw(1);
-    let surface = Surface {
-        gpu: None,
-        ..Surface::default()
-    };
+    let surface = bitmap_surface();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("bridge/tests/smoke.html");
     for command in [
         Command::Open(tab, surface.clone(), ViewContext::DEFAULT, 60.0.into(), 0),

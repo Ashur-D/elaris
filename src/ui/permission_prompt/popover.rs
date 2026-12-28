@@ -6,13 +6,14 @@ use elaris::engine_api::{ExternalUrl, PermissionPrompt};
 use elaris_ui::tok::type_;
 use elaris_ui::{ScrollSpec, icon, text};
 use elaris_ui_kit::ControlSize;
+use std::sync::Arc;
 
 pub(crate) const WIDTH: f32 = 300.;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Request {
-    Permission(PermissionPrompt, PermissionKind, bool),
-    External(ExternalUrl),
+    Permission(Arc<PermissionPrompt>, PermissionKind, bool),
+    External(Arc<ExternalUrl>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -229,13 +230,13 @@ mod tests {
 
     fn notification() -> Request {
         Request::Permission(
-            PermissionPrompt {
+            Arc::new(PermissionPrompt {
                 request_id: 7,
                 origin: "https://www.hindustantimes.com".into(),
                 requesting_origin: "https://www.hindustantimes.com".into(),
                 key: "notifications".into(),
                 os_denied: false,
-            },
+            }),
             PermissionKind::Notifications,
             false,
         )
@@ -304,7 +305,7 @@ mod tests {
             let Request::Permission(mut prompt, kind, private) = notification() else {
                 unreachable!()
             };
-            prompt.os_denied = os_denied;
+            Arc::make_mut(&mut prompt).os_denied = os_denied;
             state.browser.tab_mut(tab).unwrap().permission_prompt = Some(prompt.clone());
             fake.commands.try_iter().for_each(drop);
 

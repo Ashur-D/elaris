@@ -69,9 +69,19 @@ fn recent_places(state: &AppState) -> std::collections::HashMap<TabId, usize> {
 /// Joins each split whose tabs all show in `section`, in one folder or none, into one unit, where
 /// its first tab is.
 pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]) -> Vec<Unit> {
+    units_and_joined_panes(state, section, items).0
+}
+
+/// Also count the rows saved by joining panes in the original section, before a drag
+/// replaces any of those panes with slots.
+pub(crate) fn units_and_joined_panes(
+    state: &AppState,
+    section: TabSection,
+    items: &[PreviewItem],
+) -> (Vec<Unit>, usize) {
     use std::collections::{HashMap, HashSet};
     if state.browser.splits().next().is_none() {
-        return items.iter().copied().map(Unit::Item).collect();
+        return (items.iter().copied().map(Unit::Item).collect(), 0);
     }
     let tabs: HashMap<_, _> = state
         .browser
@@ -88,17 +98,20 @@ pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]
         .collect();
     let mut groups = Vec::new();
     let mut group_of = HashMap::new();
+    let mut joined = 0;
     for split in state.browser.splits() {
         let panes: Vec<_> = split.tabs().collect();
         let folder = tabs.get(&panes[0]).and_then(|tab| tab.folder());
         if panes.len() < 2
             || !panes.iter().all(|id| {
-                present.contains(id)
-                    && tabs
-                        .get(id)
-                        .is_some_and(|tab| tab.section() == section && tab.folder() == folder)
+                tabs.get(id)
+                    .is_some_and(|tab| tab.section() == section && tab.folder() == folder)
             })
         {
+            continue;
+        }
+        joined += panes.len() - 1;
+        if !panes.iter().all(|id| present.contains(id)) {
             continue;
         }
         for id in &panes {
@@ -120,7 +133,7 @@ pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]
             units.push(Unit::Item(item));
         }
     }
-    units
+    (units, joined)
 }
 
 /// The tabs of the split holding `id`, in pane order, when every one of them sits in `section`

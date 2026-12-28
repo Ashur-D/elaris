@@ -108,6 +108,8 @@ typedef enum {
     ELARIS_LADYBIRD_ARTWORK = 52,
     ELARIS_LADYBIRD_VALIDATION_MESSAGE = 53,
     ELARIS_LADYBIRD_SCREEN_WAKE_LOCK = 54,
+    ELARIS_LADYBIRD_THEME_COLOR = 55,
+    ELARIS_LADYBIRD_BACKGROUND_COLOR = 56,
     /* Challenge origin in text, reply token in request_id. Value 1 for this site, 2 for another, 0 to close. */
     ELARIS_LADYBIRD_AUTHENTICATION = 200,
     /* Hide the previous page while authenticating a top-level navigation. */

@@ -8,7 +8,7 @@
 
  namespace Web::DOM {
 
-@@ -7242,6 +7243,12 @@
+@@ -7246,6 +7247,12 @@
          if (!scrolling_blocked_in_new_document)
              try_to_scroll_to_the_fragment(allow_text_directive_scroll);
 

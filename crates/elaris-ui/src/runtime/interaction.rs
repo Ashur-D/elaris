@@ -93,6 +93,7 @@ impl RuntimeCore {
             Action::HoverChange(p, _) => ("on_hover_change", 1, Some(p)),
             Action::LinkHover(p, ..) => ("on_link_hover", 1, Some(p)),
             Action::PointerMove(p, _) => ("on_pointer_move", 1, Some(p)),
+            Action::PointerExit(p) => ("on_pointer_exit", 1, Some(p)),
             Action::PointerLockMotion(p, _) => ("pointer_lock", 1, Some(p)),
             _ => return None,
         };

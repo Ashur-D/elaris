@@ -442,10 +442,10 @@ impl RuntimeCore {
                 }
                 TouchEffect::PointerMove((x, y)) => self.pointer_move(app, x, y),
                 TouchEffect::PointerUp((x, y)) => self.pointer_up(app, x, y),
-                TouchEffect::PointerLeave => self.pointer_leave(),
+                TouchEffect::PointerLeave => self.drop_pointer(),
                 TouchEffect::ReleaseWithoutClick => {
                     self.pointer.note_button_up(crate::PointerButton::Primary);
-                    self.pointer_leave();
+                    self.drop_pointer();
                 }
                 TouchEffect::ClaimDrag { node, horizontal } => {
                     if self.claim_press_drag(node, horizontal) && let Some((x, y)) = self.pointer.pos {

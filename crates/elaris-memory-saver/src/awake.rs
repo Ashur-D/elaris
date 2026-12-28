@@ -107,6 +107,9 @@ pub fn site_of(input: &str) -> Option<String> {
 
 /// Whether a page's host is one of the sites the user keeps awake, or a subdomain of one.
 pub fn keeps_awake(sites: &[String], host: &str) -> bool {
+    if sites.is_empty() {
+        return false;
+    }
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     sites.iter().any(|site| {
         host == *site
@@ -147,6 +150,7 @@ mod tests {
     #[test]
     fn a_kept_site_covers_its_subdomains_only() {
         let sites = vec!["example.com".to_owned()];
+        assert!(!keeps_awake(&[], "example.com"));
         assert!(keeps_awake(&sites, "example.com"));
         assert!(keeps_awake(&sites, "mail.Example.com"));
         assert!(!keeps_awake(&sites, "notexample.com"));

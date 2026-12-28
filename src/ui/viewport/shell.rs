@@ -65,7 +65,7 @@ pub(crate) fn view(
         })
         .pb(inset)
         .h_full();
-    if state.toolbar_customize.is_some() && !fullscreen {
+    if crate::ui::toolbar::covers_page(state) {
         return viewport.child(crate::ui::toolbar::workbench(state, theme, overlays));
     }
     let floating = toolbar::floating(state);

@@ -4,6 +4,7 @@ use super::*;
 use elaris_core::settings::SidebarSide;
 use elaris_ui::Mods;
 
+mod clear_button;
 mod close_motion;
 mod download_panel;
 mod favourites;
@@ -48,8 +49,7 @@ fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
     );
     runtime.frame(0.0);
     runtime.pointer_move(edge, 320.0);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
+    settle(&mut runtime);
     runtime
 }
 

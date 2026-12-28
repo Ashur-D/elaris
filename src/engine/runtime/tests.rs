@@ -192,19 +192,25 @@ fn resetting_a_view_cancels_only_its_cache_reloads() {
     runtime.close();
 }
 
+fn bitmap_surface() -> Surface {
+    Surface {
+        gpu: None,
+        ..Surface::default()
+    }
+}
+
 #[test]
 #[ignore = "requires a built Ladybird bridge and helper processes"]
 fn hidden_frames_keep_two_recent_views_and_restore_idle_tabs() {
-    let profile =
-        std::env::temp_dir().join(format!("elaris-frame-eviction-{}", std::process::id()));
-    let (mut runtime, _) = Runtime::start(profile.clone(), None).unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();
     runtime.hidden_order = Some(Vec::new());
     let url = format!(
         "file://{}/benchmarks/pages/idle.html",
         env!("CARGO_MANIFEST_DIR")
     );
     let tabs: Vec<_> = (1..=5)
-        .map(|id| (TabId::from_raw(id), Surface::default()))
+        .map(|id| (TabId::from_raw(id), bitmap_surface()))
         .collect();
     let size = (400, 300);
     let mut previews = HashMap::new();
@@ -261,7 +267,6 @@ fn hidden_frames_keep_two_recent_views_and_restore_idle_tabs() {
     );
     assert_eq!(surface.pixels.size(), size);
     runtime.close();
-    std::fs::remove_dir_all(profile).unwrap();
 }
 
 #[test]

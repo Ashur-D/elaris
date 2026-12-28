@@ -25,6 +25,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
+    state.hover_none.set(cx.hover_none());
     // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
     #[cfg(debug_assertions)]
     if gallery::requested() {
@@ -465,7 +466,9 @@ mod tests {
         ui.frame(0.016);
         assert!(ui.find("new-tab-planet").is_none());
         let low = draw(&mut ui, 20, 0);
-        assert!(ui.find("new-tab-planet").is_some());
+        assert!(ui.find("new-tab-page").is_some());
+        assert!(ui.find("new-tab-planet").is_none());
+        assert!(low.wash.is_some());
         assert_eq!(opacity(&ui, "window-solid"), 0.0);
         assert_eq!(opacity(&ui, "window-grain"), 0.0);
         if cfg!(elaris_ui = "macos") {
