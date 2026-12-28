@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { place, readPost } from "./forum.mjs";
 import { load, pictures } from "./images.mjs";
@@ -8,7 +9,7 @@ const minute = 60_000;
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
   `error|broke|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
-  `\\bvote\\b|arena|daily|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
+  `\\bvote\\b|arena|daily|\\brules?\\b|\\blimit|strict|\\busage\\b|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
 
 function shorten(text, limit) {
   if (text.length <= limit) return text;
@@ -91,7 +92,12 @@ export function chat(scope, ask, offer, now = Date.now, {
 
   // Aris stops answering people who keep pushing for small talk, with a 🚫 now and then so they know why.
   async function refuse(message, called) {
-    if (called && limit.refuse(message.author.id)) await message.react("🚫");
+    if (!called) return;
+    const { author: { id: user }, channelId, channel } = message;
+    if (limit.refuse(user)) await message.react("🚫");
+    if (place(scope, message) === "channel" && limit.remind(user, channelId)) {
+      await channel.send({ content: readFileSync(new URL("rules.md", import.meta.url), "utf8"), flags: MessageFlags.SuppressEmbeds });
+    }
   }
 
   async function respond(message, catchingUp = false) {

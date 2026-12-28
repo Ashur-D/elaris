@@ -65,7 +65,7 @@ test("a victory is announced only after the final card and saved payout, with no
   assert.deepEqual(speak.mock.calls[0].arguments, [channel, state.match.winner]);
 });
 
-const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false };
+const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false, remind: () => false };
 
 function conversation(render) {
   let time = 100_000;

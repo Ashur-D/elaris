@@ -57,6 +57,7 @@ Update both after a release, then restart Aris.
 Aris reads these for every message, so edits apply without a restart:
 
 - `personality.md`: who Aris is and how it talks.
+- `rules.md`: the reminder it posts when several people keep pestering it.
 - `guide.md`: what it knows about using Elaris.
 - `welcome.md`: how it greets new members.
 - `answers.md`: answers staff taught it. Git ignores it because it quotes members.
@@ -133,7 +134,9 @@ then mention Aris. Check that other channels stay quiet.
 | Small talk answered | 3 an hour | 10 an hour |
 
 Once someone is out of small talk, Aris stops answering it and sometimes reacts with 🚫. Trying to get it to say sexual, romantic or
-silly things uses up their small talk for an hour straight away. Elaris questions, forum posts, `/issue` and the games still work.
+silly things uses up their small talk for an hour straight away. If at least two people are turned down five times between them within
+30 minutes, Aris posts `rules.md` in that channel, at most once every three hours. Elaris questions, forum posts, `/issue` and the
+games still work.
 
 Unpinged messages are only sent if they look like they're about Elaris, or come within two minutes of Aris answering that member.
 They pause for 15 minutes when the Codex allowance runs out. Aris checks the account's Codex limits every two minutes. Once either

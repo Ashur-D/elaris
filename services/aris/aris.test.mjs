@@ -22,7 +22,7 @@ import { issueContent } from "../feedback/github.mjs";
 
 const scope = { guildId: "server", channels: new Set(["support", "help"]) };
 const user = { id: "person" };
-const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false };
+const unlimited = { busy: () => false, asked() {}, chattedOut: () => false, chatted() {}, block() {}, refuse: () => false, remind: () => false };
 const bot = { id: "123", bot: true };
 
 function message(overrides = {}) {
@@ -542,7 +542,7 @@ test("people who keep pushing for small talk get silence and an occasional 🚫,
   const say = (content, who = "fan") => {
     time += 25000;
     return send(message({
-      content, author: { id: who }, react: async emoji => reactions.push(emoji),
+      content, author: { id: who }, react: async emoji => reactions.push(emoji), channel: { sendTyping: async () => {}, send: async () => {} },
       reply: async data => { replies.push(data.content); return { id: "r" + replies.length }; },
     }));
   };
@@ -570,6 +570,32 @@ test("people who keep pushing for small talk get silence and an occasional 🚫,
   time += 60 * 60000;
   await say("aris hello", "flirt");
   assert.equal(replies.length, 7);
+});
+
+test("when several people keep pestering Aris, it posts the rules once in a while", async () => {
+  let time = 0;
+  const posts = [];
+  const send = chat(scope, luna(async () => "BLOCK"), undefined, () => time, { limit: limits(() => time, () => 0.5) });
+  const pester = (who, channelId = "support") => {
+    time += 20000;
+    return send(message({
+      channelId, content: "aris scream", author: { id: who }, react: async () => {},
+      channel: { sendTyping: async () => {}, send: async data => posts.push([channelId, data.content]) },
+    }));
+  };
+  for (let i = 0; i < 8; i++) await pester("a");
+  assert.equal(posts.length, 0);
+  await pester("b", "help");
+  assert.equal(posts.length, 0);
+  await pester("b");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0][0], "support");
+  assert.match(posts[0][1], /reminder about Aris/);
+  for (let i = 0; i < 6; i++) await pester(i % 2 ? "a" : "b");
+  assert.equal(posts.length, 1);
+  time += 3 * 60 * 60000;
+  for (let i = 0; i < 5; i++) await pester(i % 2 ? "a" : "b");
+  assert.equal(posts.length, 2);
 });
 
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {
