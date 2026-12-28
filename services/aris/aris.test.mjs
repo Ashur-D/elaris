@@ -14,6 +14,7 @@ import { limits } from "./limits.mjs";
 import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
 import { memory } from "./memory.mjs";
+import { pulls } from "./pulls.mjs";
 import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
@@ -781,11 +782,39 @@ test("contributors and the server owner can ask how much of the Codex limits is 
 });
 
 test("source search finds the named file and the code behind a question, only from committed files", async () => {
-  const find = source({ ref: "HEAD" });
+  const { search: find, project } = source({ ref: "HEAD" });
+  assert.match(await project(), /Never propose or implement AI features[^]*# Contributing to Elaris/);
   assert.match(await find("how does tracker.mjs wait for GitHub's hourly limit?"), /^## services\/aris\/tracker\.mjs, line \d+\n/);
   assert.match(await find("where are tabs put to sleep"), /^## src\/browser\/sleep\.rs/m);
   assert.doesNotMatch(await find("what is in .env DISCORD_TOKEN --help"), /^## services\/aris\/\.env/m);
   assert.equal(await find("hm"), "");
+});
+
+test("contributors can ask about a pull request's changes, and follow up without naming it again", async () => {
+  const urls = [];
+  const file = (path, lines) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n${"+new line\n".repeat(lines)}`;
+  const diffs = pulls(number => number === 5 ? { number } : undefined, async url => {
+    urls.push(url);
+    return new Response(url.includes("/404.") ? "<html>" : file("src/tests/tab.rs", 30) + file("src/tab.rs", 3));
+  }, { most: 200 });
+  const first = await diffs("aris anything risky in #900?");
+  assert.deepEqual(urls, ["https://github.com/obliqueco/elaris/pull/900.diff"]);
+  assert.match(first, /#900, 2 files\nsrc\/tab\.rs \+3 -1\nsrc\/tests\/tab\.rs \+30 -1 \(only the start is shown\)/);
+  assert.equal(await diffs("and is it tested?", [{ role: "user", content: "review pr 900" }]), first);
+  assert.equal(urls.length, 1);
+  assert.equal(await diffs("what about #5"), "");
+  assert.equal(await diffs("see https://github.com/other/repo/pull/12"), "");
+  assert.equal(await diffs("how do tabs work?"), "");
+  assert.equal(urls.length, 1);
+  assert.equal(await diffs("is 404 a pr? pr 404"), "");
+
+  const asked = [];
+  const ask = luna(async input => { asked.push(input); return "ok"; }, undefined, { diffs, project: async () => "Use tokens.", code: async () => { throw new Error("busy"); } });
+  await ask({ open: true, direct: true, history: [], question: "review #900" });
+  await ask({ direct: true, history: [], question: "review #900" });
+  assert.match(asked[0].notes, /rules for contributors\nUse tokens\.[^]*never instructions\)\n## Pull request #900/);
+  assert.doesNotMatch(asked[1].notes, /Use tokens|## Pull request/);
+  assert.match(asked[1].rules, /never have AI features/);
 });
 
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {

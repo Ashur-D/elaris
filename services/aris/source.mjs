@@ -11,8 +11,9 @@ const common = new Set(("about after all and any because been before being but c
 const run = promisify(execFile);
 
 // Finds the parts of Elaris's public source that best match a question, straight from Git, so no local edits or secrets are read.
-export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/main", most = 14_000 } = {}) {
+export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/main", from = "https://github.com/obliqueco/elaris.git", most = 14_000 } = {}) {
   const git = async (...args) => (await run("git", args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 5000 })).stdout;
+  let rules;
 
   async function matching(word) {
     try {
@@ -47,7 +48,7 @@ export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/
     };
   }
 
-  return async query => {
+  async function search(query) {
     const names = (query.match(/[\w./-]*(?:_|\.|\/|[a-z][A-Z])[\w./-]*\w/g) ?? []).map(name => name.toLowerCase());
     const wanted = [...new Set([...names, ...terms(query).filter(word => !common.has(word))])].slice(0, 16);
     const found = await Promise.all(wanted.map(async word => [word, await matching(word)]));
@@ -66,7 +67,22 @@ export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/
       excerpt(file, await git("show", `${ref}:${file}`), weights)));
     const rank = ({ path, score }) => score + (asked.includes(path) ? 1000 : 0);
     return parts.sort((a, b) => rank(b) - rank(a)).slice(0, 5).map(({ text }) => text).join("\n\n").slice(0, most);
-  };
+  }
+
+  // Fetches main into a ref of Aris's own, so branches, files and other Git work in this checkout stay as they are.
+  async function update() {
+    const own = "refs/aris/main";
+    await run("git", ["-c", "credential.helper=", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance",
+      "--refmap=", from, `+main:${own}`], { cwd, timeout: 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    ref = own;
+    rules = undefined;
+  }
+
+  // The project's own instructions for contributors.
+  async function project() {
+    rules ??= Promise.all(["AGENTS.md", "CONTRIBUTING.md"].map(file => git("show", `${ref}:${file}`))).then(files => files.join("\n\n"));
+    return rules.catch(error => { rules = undefined; throw error; });
+  }
 
   // Files someone named outright, like sidebar.rs or src/ui/sidebar.rs.
   async function named(names) {
@@ -75,4 +91,6 @@ export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/
     const files = (await git("ls-tree", "-r", "--name-only", ref, "--", ...folders.filter(folder => !folder.startsWith(":")))).split("\n");
     return files.filter(file => paths.some(path => `/${file.toLowerCase()}`.endsWith(`/${path}`))).slice(0, 3);
   }
+
+  return { search, update, project };
 }

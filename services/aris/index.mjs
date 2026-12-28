@@ -11,6 +11,7 @@ import { command, issues } from "./issues.mjs";
 import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
 import { memory } from "./memory.mjs";
+import { pulls } from "./pulls.mjs";
 import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
@@ -91,8 +92,10 @@ const filed = reports(github, async ({ user, channel }, text) => {
 const news = releases(github, run, async data => (await client.channels.fetch(releaseChannel)).send(data),
   `${import.meta.dirname}/.release.json`, tellStaff);
 const pages = docs();
+const code = source();
 const taught = lessons(new URL("answers.md", import.meta.url));
 const sync = async () => {
+  if (open.size) code.update().catch(error => console.warn(`Couldn't update the source. ${error.message}`));
   try {
     await github.sync();
     await github.releases();
@@ -113,7 +116,7 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: source() }), onCommand.offer, Date.now, {
+const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github.get) }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)),
 });

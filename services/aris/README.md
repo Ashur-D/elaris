@@ -129,8 +129,14 @@ then mention Aris. Check that other channels stay quiet.
 
 Set `DISCORD_OPEN_CHANNEL_IDS` to private channels, also listed in `DISCORD_CHANNEL_IDS`, where Aris should help with anything. It has no
 message or small-talk limits there, remembers an hour of conversation, writes up to 1,900 characters and can use up to 90 seconds.
-It also searches the committed source on `origin/main` for code that matches each question and sends up to 14,000 characters of it to OpenAI.
-It never reads local edits, and still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
+For each question there, it sends OpenAI:
+
+- Up to 14,000 characters of matching source from `main`. Aris fetches `main` from GitHub every ten minutes into its own ref, `refs/aris/main`, so
+  your branches and files don't change. It never reads local edits.
+- `AGENTS.md` and `CONTRIBUTING.md`, so its suggestions follow the project's rules.
+- The public diff of up to two pull requests named by number, up to 60,000 characters. Tests and docs are cut first, and it's told what it can't see.
+
+It still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
 
 People in these channels, and the server owner anywhere, can ask Aris how much of the Codex limits is used.
 

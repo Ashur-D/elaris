@@ -18,6 +18,7 @@ Alt is Option on macOS.
 - **Do passkeys work?** Elaris can create and use its own passkeys, a security key, or a phone by QR code with Bluetooth on. Passkeys from iCloud Keychain and other browsers are not available, and Elaris passkeys don't sync.
 - **Does it sync between devices?** No. Profiles, bookmarks and settings stay on the device.
 - **Does it support extensions?** Yes, Firefox extensions, though they aren't tested on Elaris and some won't work. See Extensions.
+- **Will it get AI features?** No, never, not even as an option. A command-line tool may one day let outside tools use the browser, but AI stays outside Elaris.
 - **Does it collect data?** No telemetry, analytics or automatic crash reports.
 - **How do I report a bug or suggest something?** Ask Aris to file it, use /issue, or use Send feedback in the sidebar. Security problems go only to https://github.com/obliqueco/elaris/security/advisories/new.
 - **How do I build it?** Clone the repository, then ./elaris setup --ui --run for the interface only or ./elaris setup --run for the full browser. See SETUP.md and CONTRIBUTING.md.
