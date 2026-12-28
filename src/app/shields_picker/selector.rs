@@ -342,24 +342,29 @@ pub(super) fn propose(host: &str, picked: &str) -> Option<Proposal> {
     let unlock = ["body", "html"]
         .iter()
         .filter_map(|root| {
-            let position = if *locked.get(*root)? {
-                "; position: static !important"
-            } else {
-                ""
-            };
-            Some(format!(
-                "{host}##{root}:style(overflow: visible !important{position})"
-            ))
+            let fixed = *locked.get(*root)?;
+            Some(unlock_rule(host, root, fixed))
         })
         .collect();
     (!choices.is_empty()).then_some(Proposal { choices, unlock })
 }
 
+/// Lets `root` scroll again, also if it is kept from it by being fixed.
+fn unlock_rule(host: &str, root: &str, fixed: bool) -> String {
+    let position = if fixed {
+        "; position: static !important"
+    } else {
+        ""
+    };
+    format!("{host}##{root}:style(overflow: visible !important{position})")
+}
+
 /// Whether `line` is a rule from [`Proposal::unlock`] for `host`.
 pub(super) fn unlocks(host: &str, line: &str) -> bool {
-    line.strip_prefix(host).is_some_and(|rule| {
-        rule.starts_with("##body:style(overflow: visible !important")
-            || rule.starts_with("##html:style(overflow: visible !important")
+    ["body", "html"].iter().any(|root| {
+        [false, true]
+            .iter()
+            .any(|fixed| unlock_rule(host, root, *fixed) == line)
     })
 }
 

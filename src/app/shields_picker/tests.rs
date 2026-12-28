@@ -445,7 +445,8 @@ fn a_cookie_wall_can_hide_its_like_and_unlock_scrolling_and_restore_removes_both
     assert_eq!(draft(&ui), "! keep\nnews.example##div.consent");
     click(&mut ui, "shields-picker-unlock");
     let unlock = "news.example##body:style(overflow: visible !important)";
-    let hidden = format!("! keep\nnews.example##div.consent\n{unlock}");
+    let note = "! Scrolling unlocked with news.example##div.consent";
+    let hidden = format!("! keep\nnews.example##div.consent\n{note}\n{unlock}");
     assert_eq!(draft(&ui), hidden);
     drop(fake);
 
@@ -460,6 +461,32 @@ fn a_cookie_wall_can_hide_its_like_and_unlock_scrolling_and_restore_removes_both
             format!("{unlock}\n! keep\n! end")
         );
     });
+}
+
+#[test]
+fn restoring_an_element_keeps_scroll_rules_the_user_wrote_after_it() {
+    let (mut state, _fake, _) = page();
+    let mut tx = elaris_ui::Tx::default();
+    let mut restored = |filters: &str| {
+        state.settings.content_blocking.custom_filters = filters.into();
+        state.apply_shields(crate::shields::Action::Restore, &mut tx);
+        let draft = state.custom_content_blocker_filters.text.clone();
+        state.cancel_shields_picker();
+        draft
+    };
+    let body = "news.example##body:style(overflow: visible !important";
+    let note = "! Scrolling unlocked with news.example###ad";
+    for own in [format!("{body})"), format!("{body}; color: red)")] {
+        assert_eq!(
+            restored(&format!("news.example###ad\n{own}\n")),
+            format!("{own}\n")
+        );
+        let filters = format!("news.example###ad\n{note}\n{body})\n{own}\n");
+        assert_eq!(restored(&filters), format!("{own}\n"));
+    }
+    let edited = format!("{body}; color: red)\n");
+    let filters = format!("news.example###ad\n{note}\n{edited}");
+    assert_eq!(restored(&filters), edited);
 }
 
 #[test]

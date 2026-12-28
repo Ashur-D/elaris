@@ -103,26 +103,43 @@ impl Review {
         if self.restoring {
             let rule = self.rule();
             let host = rule.split_once("##").map_or("", |(host, _)| host);
-            let mut removed = false;
+            let note = unlock_note(rule);
+            let mut noted = false;
             return draft
                 .split_inclusive('\n')
                 .filter(|line| {
                     let line = line.trim();
-                    removed = line == rule || removed && selector::unlocks(host, line);
-                    !removed
+                    let unlock = std::mem::replace(&mut noted, line == note);
+                    let owned = unlock && selector::unlocks(host, line);
+                    !(line == rule || noted || owned)
                 })
                 .collect();
         }
-        for rule in self.added() {
-            if !draft.lines().any(|line| line.trim() == rule) {
-                if !draft.is_empty() && !draft.ends_with('\n') {
-                    draft.push('\n');
-                }
-                draft.push_str(&rule);
+        let mut add = |line: &str| {
+            if !draft.is_empty() && !draft.ends_with('\n') {
+                draft.push('\n');
+            }
+            draft.push_str(line);
+        };
+        let missing = |rule: &str| !self.original.lines().any(|line| line.trim() == rule);
+        let rule = self.rule();
+        if missing(rule) {
+            add(rule);
+        }
+        for unlock in self.unlock_rules.iter().filter(|_| self.unlock) {
+            if missing(unlock) {
+                add(&unlock_note(rule));
+                add(unlock);
             }
         }
         draft
     }
+}
+
+/// The comment before each scroll rule added along with `rule`, so that restoring the element
+/// removes that rule and never one the user wrote.
+fn unlock_note(rule: &str) -> String {
+    format!("! Scrolling unlocked with {rule}")
 }
 
 fn host(tab: &Tab) -> Option<String> {
