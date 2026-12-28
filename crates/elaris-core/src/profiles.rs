@@ -520,7 +520,8 @@ impl ProfileRegistry {
         Ok(())
     }
 
-    /// Finishes what an earlier process started and left, for profiles nobody holds.
+    /// Finishes what an earlier process started and left, for profiles nobody holds. A profile whose
+    /// directory can't be removed keeps its record for the next try, so it can't stop the others opening.
     fn recover_locked(&self) -> io::Result<()> {
         let document = self.load()?;
         for record in document.profiles.iter().filter(|r| r.id != 1) {
@@ -538,7 +539,14 @@ impl ProfileRegistry {
                     }
                 }
             };
-            self.remove_root(id, record.owner, record.state)?;
+            if let Err(error) = self.remove_root(id, record.owner, record.state) {
+                crate::log::warn!(
+                    "storage",
+                    "could not finish removing profile {}: {error}",
+                    record.id
+                );
+                continue;
+            }
             let mut document = self.load()?;
             document.profiles.retain(|r| r.id != record.id);
             self.save(&document)?;

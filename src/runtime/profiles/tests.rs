@@ -561,6 +561,30 @@ fn profiles_from_before_sharing_share_the_default_ones_controls_once() {
 }
 
 #[test]
+fn a_profile_stuck_in_deletion_does_not_start_sharing() {
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = host_in(dir.path());
+    profiles.registry().create("Stuck").unwrap();
+    drop(profiles);
+    let owner = dir.path().join("profiles/2/.elaris-profile-owner");
+    assert!(owner.exists());
+    std::fs::write(owner, [0; 16]).unwrap();
+    let registry = dir.path().join("profiles/registry.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
+    saved["profiles"][1]["state"] = "deleting".into();
+    std::fs::write(&registry, saved.to_string()).unwrap();
+
+    let profiles = host_in(dir.path());
+    assert_eq!(profiles.list().unwrap().len(), 2, "still stuck");
+    assert!(!profiles.sharing.chosen());
+    assert!(!shared_file(dir.path()).exists());
+
+    profiles.create("Work").unwrap();
+    assert!(profiles.sharing.chosen());
+}
+
+#[test]
 fn a_choice_of_what_to_share_is_never_replaced_by_the_default_one() {
     for file in [
         "[sharing]\ngroups = []\n",
