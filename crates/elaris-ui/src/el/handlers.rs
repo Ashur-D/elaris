@@ -571,8 +571,9 @@ impl El {
     /// [`El::on_hover_change`] also ends when the pointer stays where it is: the window loses
     /// focus, or something opens above the element. This hears only the leave the platform
     /// reports, after the hover it ends, and still hears it once losing focus has ended that
-    /// hover. It comes at once while a button is held. Inert and exiting elements and those
-    /// behind an open modal are skipped.
+    /// hover. It never waits, so a hover end put off by [`El::hover_delays`] comes after it, and
+    /// it comes at once while a button is held. Inert and exiting elements and those behind an
+    /// open modal are skipped.
     ///
     /// ```
     /// # use elaris_ui::{Cx, El, Env, Runtime, el};
