@@ -13,6 +13,14 @@ use super::{BitmapSpare, Verdict, View};
 use elaris_core::perf::{self, Count, Stage};
 
 impl View {
+    #[cfg(target_os = "linux")]
+    fn note_frame_route(&mut self, route: &'static str, width: u32, height: u32) {
+        if self.frame_route != Some(route) {
+            self.frame_route = Some(route);
+            elaris_core::log::debug!("engine", "page frames: {route}, {width}x{height}");
+        }
+    }
+
     /// Whether the view shows its frames from GPU memory.
     fn shows_gpu_frames(&self) -> bool {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -165,6 +173,8 @@ fn show_bitmap(
     let rgba = perf::time(Stage::Copy, || {
         view.view.copy_frame_into(frame, spare.take(frame))
     })?;
+    #[cfg(target_os = "linux")]
+    view.note_frame_route("CPU bitmap", frame.width, frame.height);
     let thumbnail = if sample && wants_thumbnail(view) {
         view.sample_bitmap(frame.width, frame.height, &rgba)
     } else {
@@ -203,10 +213,9 @@ fn show_gpu_frame(view: &mut View, skipped: u64, frame: GpuFrame) -> Result<(), 
         gpu.set_hosted(true);
     }
     use super::super::gpu::Shown;
-    let redraws_window = match perf::time(Stage::Set, || gpu.show(frame))? {
+    let shown = perf::time(Stage::Set, || gpu.show(frame))?;
+    let redraws_window = match shown {
         Shown::Rune => true,
-        #[cfg(target_os = "linux")]
-        Shown::RuneWaiting => true,
         // The page's subsurface commits itself, so only the first frame needs the window.
         #[cfg(target_os = "linux")]
         Shown::Subsurface => view.surface.frames() == 0,
@@ -223,7 +232,15 @@ fn show_gpu_frame(view: &mut View, skipped: u64, frame: GpuFrame) -> Result<(), 
         }
     };
     #[cfg(target_os = "linux")]
-    gpu.set_bitmap(false);
+    {
+        let route = if matches!(shown, Shown::Subsurface) {
+            "Wayland DMA-BUF"
+        } else {
+            "Vulkan texture import"
+        };
+        gpu.set_bitmap(false);
+        view.note_frame_route(route, width, height);
+    }
     if redraws_window {
         view.surface.count_frame();
     }

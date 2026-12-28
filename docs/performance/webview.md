@@ -122,12 +122,14 @@ The holds left are refreshes for which the Compositor produced no frame.
 
 ### Linux (untested on a GPU)
 
-Frames are shared as the dmabuf of Ladybird's own backing store, by default under Wayland and with
-`ELARIS_GPU_FRAMES=1` elsewhere (`ELARIS_GPU_FRAMES=0` turns them off). The engine asks for them
-before Ladybird starts (`elaris_ladybird_request_gpu_frames`), and the bridge asks the Compositor
-for the layouts the desktop advertises (linear ones without that feedback), presents without CPU
-memory, and returns a duplicate of the store's descriptor with its stride, offset, format and
-modifier. On a desktop presenting on the proprietary NVIDIA driver, frames are shared only when that
+Wayland and X11 try to share Ladybird's own backing stores as DMA-BUFs by default.
+`ELARIS_GPU_FRAMES=0` turns this off in development builds. The engine requests GPU frames
+before Ladybird starts (`elaris_ladybird_request_gpu_frames`), and the bridge applies that
+choice when creating each view. It returns a duplicate of the store's descriptor with its
+stride, offset, format and modifier. The compositor's DRM device takes precedence over
+`LADYBIRD_RENDER_DEVICE` and Rune's render node, when available. Ladybird prefers tiled layouts
+on the same GPU and uses linear buffers when it can't identify a shared GPU.
+On Wayland with the proprietary NVIDIA driver, frames are shared only when that
 GPU can render into and export one of the desktop's explicit tiled layouts
 (`nvidia_takes_gpu_frames` in `src/engine/gpu.rs`).
 
@@ -143,8 +145,10 @@ attached and committed as it arrives: the desktop's compositor shows it, or scan
 copy, no push to Rune and no frame of the window's. For rounded pages, opaque chrome covers the
 corners of the rectangular subsurface outside Rune's cutout. Rounded pages with translucent
 chrome use Rune's GPU path so page pixels can't show through the chrome. Each backing store's
-`wl_buffer` is made once, asynchronously (`zwp_linux_buffer_params_v1.create`), so a dmabuf the
-compositor refuses fails only that tab, which then goes back to Rune. A store stays out of Ladybird's hands until the
+`wl_buffer` is made once, asynchronously (`zwp_linux_buffer_params_v1.create`). The page uses
+an opaque buffer format and region. If the compositor advertises layouts, the page uses only
+those layouts. Rune doesn't import the same frame while Wayland is deciding. A refused
+import or one unanswered after 500 ms sends that tab to Rune's Vulkan path. A store stays out of Ladybird's hands until the
 compositor releases its buffer. Ladybird's Compositor paints on the GPU the compositor presents
 on: its main device from the default dmabuf feedback, matched to a Vulkan device by its DRM node
 (`presentation_gpu_linux.cpp`).
@@ -156,21 +160,27 @@ VSYNC timestamp and nonzero interval only for `CLOCK_MONOTONIC` and the view's c
 Ladybird's timer keeps running without feedback, including on discarded frames and variable-rate
 outputs that report no interval. Feedback never releases a backing store.
 
-**Pages under translucent chrome** and Peek cards (they scale the page, which a subsurface can't
-follow) stay in Rune's GPU path. X11 copies frames through the CPU. In Rune's path the engine
+**X11**, pages under translucent chrome and Peek cards (they scale the page, which a subsurface can't
+follow) use Rune's GPU path. The engine
 caches one Rune `DmabufBuffer` per store and pushes a `Dmabuf` per frame. Rune copies it into a
 texture of its own and calls back when it has read it; until then the bridge holds the store,
 since the Compositor would otherwise paint into it (`ElarisWebView::release_backing_store`). A
 frame Rune replaced before drawing it is covered by the next one it read.
 
-It needs a Ladybird built with Vulkan dmabuf images (`USE_VULKAN_DMABUF_IMAGES`, which wants
-`glslangValidator`); the devcontainer image lacks it, so there the bridge reports no support and
-frames are copied as before. Thumbnails and page edge colours come from Compositor snapshots,
+The native Linux build requires `USE_VULKAN_DMABUF_IMAGES` (see [setup](../../SETUP.md#already-have-the-system-packages)).
+If Vulkan can't start, the driver has no safe sharing path, Ladybird allocates a bitmap or
+neither renderer can import a frame, Elaris can still use CPU bitmaps. This does not guarantee 60 FPS.
+Thumbnails and page edge colours come from Compositor snapshots,
 since the CPU can't read the dmabufs. They follow the macOS capture schedule above: page changes,
 a one-second follow-up after the first success, a 10-second visible fallback, one-second retries
 until success, and a capture on hide. The bridge downsamples them to at most 320 pixels across
 before converting and transferring RGBA.
-The subsurface path has not run on real hardware.
+
+To diagnose a slow page, quit Elaris, then run `ELARIS_LOG=warn,engine=debug elaris` with a
+single tab. Look for `page frames: Wayland DMA-BUF`, `Vulkan texture import` or `CPU bitmap`
+at the first frame and each change of path. The log identifies the submission path, not a
+successful scanout. Record the build source, GPU, compositor, refresh rate, scale, these lines
+and any GPU warnings alongside the [scroll comparison](../../benchmarks/README.md#compare-scroll-pacing).
 
 ## Measuring
 

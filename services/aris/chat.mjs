@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { place, readPost } from "./forum.mjs";
+import { readBack } from "./history.mjs";
 import { load, pictures } from "./images.mjs";
 import { limits } from "./limits.mjs";
 import { voiceReplies } from "./voice.mjs";
@@ -124,6 +125,27 @@ export function chat(scope, ask, offer, now = Date.now, {
     // Every conversation starts afresh a while after it began, however busy it is.
     const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), size.memory).unref();
     sessions.set(key, { turns, lastId: sent.id, support, expiry });
+  }
+
+  // Contributors can ask about their own channel or a named, listed channel whose history is public to everyone.
+  // A listed channel is not necessarily public: Discord channel overwrites are the authority.
+  async function lookBack(message, text) {
+    const nameOf = other => other.author.id === message.client.user.id ? "Aris" : named(other.member, other.author, message.guild?.ownerId);
+    const everyone = message.guild?.roles?.everyone;
+    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(channel => {
+      const { id, name } = channel;
+      return scope.channels.has(id) && !scope.open.has(id) && everyone && channel.messages?.fetch &&
+        channel.permissionsFor?.(everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]) &&
+        (message.content.includes(`<#${id}>`) || new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text));
+    });
+    const parts = await Promise.all([[message.channel, { before: message.id }], ...others.map(channel => [channel, {}])].map(async ([channel, options]) => {
+      const found = await readBack(channel, nameOf, options).catch(error => {
+        console.warn(`Couldn't read back. ${error.message}`);
+        return "";
+      });
+      return found && `## ${channel === message.channel ? "This channel" : `#${channel.name}`}\n${found}`;
+    }));
+    return parts.filter(Boolean).join("\n");
   }
 
   // While Codex is down, one member an hour in each channel hears why, rather than everyone who asks.
@@ -267,9 +289,10 @@ export function chat(scope, ask, offer, now = Date.now, {
       let images = [];
       try {
         images = shown.length ? await load(shown, request) : [];
+        const past = open && !others && message.channel?.messages ? await lookBack(message, text) : "";
         answer = await ask({
           // What they told Aris before makes a message to someone else look like it carries on from that.
-          direct, named: called, name, recent, history: others ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, others, engaged,
+          direct, named: called, name, recent, history: others ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, others, engaged, past,
           account: open || (user === message.guild?.ownerId) ? account() : "",
           // Pictures use the account several times faster than words, so they stop first.
           draws: !inForum && !!draw && usage() < 80,

@@ -76,6 +76,13 @@ class SetupTests(unittest.TestCase):
         ])
         launch.assert_not_called()
 
+    def test_linux_engine_setup_installs_the_shader_compiler_without_changing_ui_setup(self):
+        for manager, packages in dependencies.LINUX_PACKAGES.items():
+            with self.subTest(manager=manager):
+                compiler = "glslang-tools" if manager == "apt-get" else "glslang"
+                self.assertIn(compiler, packages)
+                self.assertNotIn(compiler, dependencies.UI_LINUX_PACKAGES[manager])
+
     def test_apt_ui_install_does_not_add_package_repositories(self):
         with (
             patch.object(dependencies.platform, "system", return_value="Linux"),
