@@ -416,6 +416,7 @@ pub(super) fn page(
         page = page.child(
             crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
                 .key(format!("pane-grain-{side}"))
+                .paint_order(-1)
                 .transition(Transition::none()),
         );
     }

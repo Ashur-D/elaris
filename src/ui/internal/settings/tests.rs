@@ -54,12 +54,21 @@ fn spacing_between_layout_previews_stays_even_when_selection_changes() {
 
 #[test]
 fn webpage_themes_switch_is_searchable_and_reversible() {
-    let mut ui = runtime(settings_state("settings-experimental"));
+    let mut state = settings_state("settings-experimental");
+    state.set_space_theme(Some(Default::default()));
+    let mut ui = runtime(state);
     let hits = search("webpage themes", &ui.state, CATEGORIES);
     assert_eq!(hits[0].category, "settings-experimental");
+    let key = "page-switch-0-webpage-themes";
+    let initial = ui.presented(key).unwrap();
     for enabled in [true, false] {
-        click(&mut ui, "page-switch-0-webpage-themes");
+        click(&mut ui, key);
         assert_eq!(ui.state.settings.webpage_themes, enabled);
+        for _ in 0..60 {
+            ui.frame(0.016);
+            assert_eq!(ui.presented(key), Some(initial));
+        }
+        assert_eq!(ui.presented("pane-grain-0").is_some(), !enabled);
     }
 }
 
