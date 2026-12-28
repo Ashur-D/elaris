@@ -8,7 +8,7 @@ import { voiceReplies } from "./voice.mjs";
 const minute = 60_000;
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
-  `error|broke|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
+  `error|broke|\\bhelp\\b|problem|stuck|\\bfix|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
   `\\bvote\\b|arena|daily|\\brules?\\b|\\blimit|strict|\\busage\\b|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
 
 function shorten(text, limit) {
@@ -109,21 +109,24 @@ export function chat(scope, ask, offer, now = Date.now, {
     const poster = inForum && message.channel.ownerId === user;
     if (message.type === MessageType.Reply && !direct && !called) return;
     if (inForum && !poster && !direct && !called) return;
-    if (!direct && !poster && (!text || /<@|@everyone|@here/.test(message.content))) return;
-    const key = `${message.channelId}:${user}`;
     const time = now();
+    const asker = lines.findLast(line => line.toId === user);
+    const answering = !inForum && !direct && !called && !!asker?.asked && time - asker.time < 5 * minute;
+    const blank = !text && !(answering && files.length);
+    if (!direct && !poster && (blank || /<@|@everyone|@here/.test(message.content))) return;
+    const key = `${message.channelId}:${user}`;
     if (!direct) {
-      const fragment = !called && !poster && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
+      const fragment = !called && !poster && !answering && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
       if (fragment || time < pausedUntil) return;
     }
     // Pinging Aris right after an unpinged message replaces it, so only the ping gets an answer.
     const before = pending.get(user);
-    if (before && !poster && !direct && !called) return;
+    if (before && !poster && !answering && !direct && !called) return;
     const asked = text || lines.findLast(line => line.user === user && line.text)?.text || "";
-    const onTopic = inForum || topics.test(asked) || files.length > 0 || sessions.get(key)?.support;
+    const onTopic = inForum || topics.test(asked) || files.length > 0 || answering || sessions.get(key)?.support;
     // Overhearing everything would use up the account, so unpinged messages only count if they could be about Elaris.
     const answered = lines.some(line => line.toId === user && time - line.time < 2 * minute);
-    if (!direct && !called && !poster && !topics.test(text) && !answered) return;
+    if (!direct && !called && !poster && !topics.test(text) && !answered && !answering) return;
     if (!onTopic && limit.chattedOut(user)) return refuse(message, direct || called);
     if (!onTopic && usage() >= 80) {
       if ((direct || called) && time - (saving.get(user) ?? -Infinity) > 6 * 60 * minute) {
@@ -140,9 +143,10 @@ export function chat(scope, ask, offer, now = Date.now, {
       return;
     }
     limit.asked(user);
-    // People often add details right after posting. The newest message gets one answer that covers them all.
-    if (poster && before?.post === message.channelId) before.replaced = true;
-    const turn = { direct: direct || called, post: poster && !direct && !called ? message.channelId : undefined };
+    // People often add details in several messages. The newest one gets a single answer that covers them all.
+    const follows = (poster || answering) && !direct && !called;
+    if ((poster || answering) && before?.follows === message.channelId) before.replaced = true;
+    const turn = { direct: direct || called || answering, follows: follows ? message.channelId : undefined };
     pending.set(user, turn);
     let post;
     if (inForum) {
@@ -199,7 +203,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       try {
         const images = shown.length ? await load(shown, request) : [];
         answer = await ask({
-          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post,
+          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post, answering,
           earlier: !files.length && !post,
         });
       } catch (error) {
@@ -255,7 +259,9 @@ export function chat(scope, ask, offer, now = Date.now, {
         if (speak) sent = await voice.reply(message, content, voiceMode === "requested");
         sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }
-      remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id });
+      remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id,
+        asked: !chatting && content.includes("?"),
+      });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       // Every conversation starts afresh ten minutes after it began, however busy it is.
       const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), 10 * minute).unref();

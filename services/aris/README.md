@@ -138,7 +138,8 @@ silly things uses up their small talk for an hour straight away. If at least two
 30 minutes, Aris posts `rules.md` in that channel, at most once every three hours. Elaris questions, forum posts, `/issue` and the
 games still work.
 
-Unpinged messages are only sent if they look like they're about Elaris, or come within two minutes of Aris answering that member.
+Unpinged messages are only sent if they look like they're about Elaris, come within two minutes of Aris answering that
+member, or come within five minutes of Aris asking them something.
 They pause for 15 minutes when the Codex allowance runs out. Aris checks the account's Codex limits every two minutes. Once either
 is 80% used, it stops small talk for everyone.
 

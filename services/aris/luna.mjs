@@ -44,7 +44,7 @@ function context(query) {
 }
 
 export function luna(run, search = () => "", { taught = () => "", latest = () => null } = {}) {
-  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, post, earlier, remembered = { everyone: [], member: [] } }) => {
+  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, post, earlier, answering, remembered = { everyone: [], member: [] } }) => {
     // Read for every message, so edits to these files apply without a restart.
     const rules = `You are Aris, the friendly support bot in the Elaris browser Discord.
 ${post ? `You're in a post in the #${post.forum} forum${post.tags.length ? `, tagged ${post.tags.join(", ")}` : ""}.
@@ -59,7 +59,8 @@ ${post.first ? `It's new and nobody has helped yet. Reply once, and be useful to
 Never return SKIP here.` : direct || named ? "Someone is talking to you. Answer them." : `Its author just wrote again. Answer if they're replying to
 something you asked, agreeing to file it, or asking for help. Return only SKIP if they're talking to someone else or just adding a comment.`}
 When they agree to file it, use what they wrote in this post, including the title, for the ISSUE draft.` : direct ? "You were addressed directly. Answer the newest message, using the recent chat to work out what it means." : named ?
-    "Someone said your name. Answer anything said to you, including questions about yourself. If they're talking about you, like \"aris is so dumb\", don't write back: return only SKIP or a fitting REACT." :
+    "Someone said your name. Answer anything said to you, including questions about yourself. If they're talking about you, like \"aris is so dumb\", don't write back: return only SKIP or a fitting REACT." : answering ?
+    "You just asked this member something, and this is probably their answer, even if it's short or vague. Carry on helping them, using the recent chat. If you still don't know what happened, ask one specific question. Return only SKIP if the message is clearly for someone else." :
     `Nobody pinged you. You're overhearing people chat, and most messages aren't for you, so return only SKIP by default.
 Speak only if the message is clearly one of these:
 - a question, problem or request about the Elaris browser that you can answer from the guide or notes. It may not name
@@ -174,7 +175,7 @@ ${post.title}` : ""}${recent ? `
 ${recent}` : ""}
 # Who you're answering
 The newest message is from ${name}.`;
-    const effort = direct || named || post ? "medium" : "low";
+    const effort = direct || named || post || answering ? "medium" : "low";
     const reply = (await run({ rules, notes, effort, history, question, images }))?.trim()
       .replace(/\s*—\s*|\s+–\s+/g, ", ");
     // The model doesn't always write the colon, or puts VOICE or CHAT before another word like BAD.

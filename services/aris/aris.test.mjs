@@ -598,6 +598,42 @@ test("when several people keep pestering Aris, it posts the rules once in a whil
   assert.equal(posts.length, 2);
 });
 
+test("Aris follows up when someone answers its question without a ping, even in several messages", async () => {
+  let time = 0;
+  const waiting = [];
+  const replies = [];
+  const send = chat(scope, luna(input => new Promise(resolve => { waiting.push({ input, resolve }); })), undefined, () => time);
+  const say = async (id, content, who = "theo") => {
+    time += 1000;
+    const done = send(message({
+      id, content, author: { id: who, displayName: who }, channel: { sendTyping: async () => {} },
+      reply: async data => { replies.push(data.content); return { id: `re-${id}` }; },
+    }));
+    await new Promise(setImmediate);
+    return done;
+  };
+  const first = say("1", "Aris I need help");
+  await new Promise(setImmediate);
+  waiting[0].resolve("What’s going wrong in Elaris?");
+  await first;
+  await say("2", "same tbh", "someone");
+  assert.equal(waiting.length, 1);
+  const vague = say("3", "It blew up");
+  await new Promise(setImmediate);
+  const detail = say("4", "when I opened a big pdf");
+  await new Promise(setImmediate);
+  assert.match(waiting[1].input.rules, /just asked this member something/);
+  assert.equal(waiting[1].input.effort, "medium");
+  assert.match(waiting[2].input.notes, /theo \(latest\): It blew up/);
+  waiting[2].resolve("Thanks, does it happen with every PDF?");
+  waiting[1].resolve("What happened?");
+  await Promise.all([vague, detail]);
+  assert.deepEqual(replies, ["What’s going wrong in Elaris?", "Thanks, does it happen with every PDF?"]);
+  time += 5 * 60000;
+  await say("5", "gonna grab lunch");
+  assert.equal(waiting.length, 3);
+});
+
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const asked = [];
