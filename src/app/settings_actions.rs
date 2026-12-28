@@ -920,14 +920,36 @@ impl super::AppState {
             Change::Close => self.customize = None,
             Change::Cancel => {
                 let previous = open.previous;
+                let (previous_grain_enabled, previous_grain) = open.previous_grain;
                 self.customize = None;
                 self.set_space_theme(previous);
+                self.set_grain_enabled(previous_grain_enabled);
+                self.set_grain(previous_grain);
+            }
+            Change::Noise(value) if open.mixer.theme.is_none_or(|mix| mix.noise_only) => {
+                let value = value.min(100);
+                if open.mixer.theme.is_some() {
+                    open.mixer.theme = None;
+                    self.set_space_theme(None);
+                }
+                self.set_grain_from_dial(value);
             }
             _ => {
-                open.mixer.apply(change);
+                let profile_grain = self.settings.grain_enabled.then_some(self.settings.grain);
+                open.mixer.apply(change, profile_grain);
                 let next = open.mixer.theme;
                 self.set_space_theme(next);
             }
+        }
+    }
+
+    pub(crate) fn set_grain_from_dial(&mut self, grain: u8) {
+        let grain = grain.min(100);
+        if grain == 0 {
+            self.set_grain_enabled(false);
+        } else {
+            self.set_grain_enabled(true);
+            self.set_grain(grain);
         }
     }
 

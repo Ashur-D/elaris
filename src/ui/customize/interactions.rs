@@ -12,6 +12,7 @@ fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .fill(theme.overlay_panel)
         .child(panel(
             state.customize.unwrap().mixer,
+            profile_grain(&state.settings),
             &theme,
             theme::CUSTOMIZE_PADDING,
             |state: &mut AppState, change, tx| {
@@ -259,11 +260,82 @@ fn turning_only_the_dial_preserves_the_profile_background() {
     ui.pointer_down(x, y - 18.);
     ui.pointer_up(x, y - 18.);
     ui.frame(0.016);
-    assert_eq!(ui.state.space_theme().unwrap().noise, 50);
+    assert_eq!(ui.state.space_theme(), None);
+    assert!(ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 50);
     assert_eq!(theme::for_window(&ui.state, false).digest(), original);
     click(&mut ui, "customize-preset-3");
     assert_ne!(theme::for_window(&ui.state, false).digest(), original);
     assert_eq!(ui.state.space_theme().unwrap().noise, 50);
+}
+
+#[test]
+fn noise_dial_syncs_with_profile_grain_settings_and_cancels_cleanly() {
+    use elaris_ui::{Key, KeyEvent};
+
+    let mut ui = runtime(true);
+    let dial_percent = |ui: &Runtime<AppState>| {
+        let opacity = ui
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("customize-noise-grain") && !e.exiting)
+            .expect("customize-noise-grain")
+            .opacity;
+        (((opacity - 0.015) / 0.17) * 100.0).round() as u8
+    };
+    let key = |ui: &mut Runtime<AppState>, k| {
+        ui.update(|_, tx| tx.focus("customize-noise", true));
+        ui.frame(0.016);
+        ui.key(KeyEvent {
+            key: k,
+            mods: Default::default(),
+        });
+        ui.frame(1.0);
+    };
+
+    // With grain off and no space theme, the dial reflects 0%.
+    assert_eq!(dial_percent(&ui), 0);
+
+    // Changes from Settings → Appearance reflect on the dial immediately.
+    ui.update(|state, tx| {
+        state.set_grain_enabled(true);
+        state.set_grain(65);
+        tx.instant();
+    });
+    ui.frame(0.016);
+    assert_eq!(dial_percent(&ui), 65);
+
+    // Adjusting the dial updates the profile grain setting directly without creating a space theme.
+    key(&mut ui, Key::Right);
+    assert_eq!(ui.state.space_theme(), None);
+    assert!(ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 66);
+    assert_eq!(dial_percent(&ui), 66);
+
+    // Dragging/stepping to 0% turns grain off while keeping the remembered intensity.
+    key(&mut ui, Key::Home);
+    assert_eq!(ui.state.space_theme(), None);
+    assert!(!ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 66);
+    assert_eq!(dial_percent(&ui), 0);
+
+    // Cancelling restores the grain state from when Customize was opened.
+    ui.state.apply_customize(Change::Cancel);
+    assert!(!ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 40);
+
+    // Once a space colour theme is active, the dial edits only the space's noise.
+    ui.update(|state, _| {
+        state.set_grain_enabled(true);
+        state.set_grain(30);
+        state.open_customize();
+    });
+    ui.frame(0.016);
+    click(&mut ui, "customize-preset-1");
+    assert_eq!(ui.state.space_theme().unwrap().noise, 30);
+    key(&mut ui, Key::Right);
+    assert_eq!(ui.state.space_theme().unwrap().noise, 31);
+    assert_eq!(ui.state.settings.grain, 30);
 }
 
 #[test]

@@ -31,6 +31,7 @@ struct Popover {
 struct Edit {
     showing: u64,
     mixer: Mixer,
+    grain: Option<(bool, u8)>,
     close: Option<Change>,
 }
 
@@ -119,6 +120,7 @@ fn view(popover: &Popover, cx: &mut Cx<Popover>) -> El {
         })
         .child(customize::panel(
             popover.mixer,
+            customize::profile_grain(settings),
             &theme,
             theme::CUSTOMIZE_PADDING,
             edit,
@@ -155,10 +157,35 @@ fn native_mixer_sends_the_visible_roll_and_escape_to_its_owner() {
 
 fn edit(popover: &mut Popover, change: Change, tx: &mut Tx) {
     tx.motion(theme::CUSTOMIZE_SPRING);
-    popover.mixer.apply(change);
+    let mut grain = None;
+    match change {
+        Change::Noise(value) if popover.mixer.theme.is_none_or(|mix| mix.noise_only) => {
+            let value = value.min(100);
+            popover.mixer.theme = None;
+            if value == 0 {
+                popover.settings.set_grain_enabled(false);
+            } else {
+                popover.settings.set_grain_enabled(true);
+                popover.settings.set_grain(value);
+            }
+            grain = Some((popover.settings.grain_enabled, popover.settings.grain));
+        }
+        _ => {
+            let profile_grain = popover
+                .settings
+                .grain_enabled
+                .then_some(popover.settings.grain);
+            popover.mixer.apply(change, profile_grain);
+        }
+    }
+    let previous_grain = EDIT
+        .get()
+        .filter(|e| e.showing == popover.showing)
+        .and_then(|e| e.grain);
     EDIT.set(Some(Edit {
         showing: popover.showing,
         mixer: popover.mixer,
+        grain: grain.or(previous_grain),
         close: matches!(change, Change::Cancel | Change::Close).then_some(change),
     }));
     crate::engine::wake_all_windows();
@@ -201,6 +228,10 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
             open.mixer = edit.mixer;
             if edit.close != Some(Change::Cancel) {
                 state.set_space_theme(edit.mixer.theme);
+                if let Some((enabled, grain)) = edit.grain {
+                    state.set_grain_enabled(enabled);
+                    state.set_grain(grain);
+                }
             }
             if let Some(change) = edit.close {
                 state.apply_customize(change);

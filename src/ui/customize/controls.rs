@@ -461,8 +461,7 @@ fn dial_point(t: f32) -> [f32; 2] {
     [DIAL / 2.0 + 19.0 * sin, DIAL / 2.0 - 19.0 * cos]
 }
 
-pub(super) fn noise<S: 'static>(mix: SpaceTheme, theme: &Theme, apply: Apply<S>) -> El {
-    let value = mix.noise;
+pub(super) fn noise<S: 'static>(value: u8, theme: &Theme, apply: Apply<S>) -> El {
     let fraction = f32::from(value) / 100.0;
     let mut shape = Shape::new();
     for i in 0..=18 {

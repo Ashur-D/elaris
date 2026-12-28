@@ -138,8 +138,11 @@ impl Mixer {
         }
     }
 
-    pub(crate) fn apply(&mut self, change: Change) {
-        let mut mix = self.theme.unwrap_or_default();
+    pub(crate) fn apply(&mut self, change: Change, profile_grain: Option<u8>) {
+        let mut mix = self.theme.unwrap_or_else(|| SpaceTheme {
+            noise: profile_grain.unwrap_or(SpaceTheme::default().noise),
+            ..SpaceTheme::default()
+        });
         mix.noise_only =
             matches!(change, Change::Noise(_)) && (self.theme.is_none() || mix.noise_only);
         self.dragging = None;
@@ -221,11 +224,11 @@ mod tests {
     fn adding_a_third_colour_crosses_red_instead_of_jumping_to_green() {
         let mut mixer = Mixer::new(Some(preset(1, ThemeMode::Dark)));
         let pair = mixer.theme.unwrap();
-        mixer.apply(Change::Add);
+        mixer.apply(Change::Add, None);
         let [first, mid, last] = mixer.theme.unwrap().colors;
         assert_eq!([first, last], pair.colors[..2]);
         assert!(mid.hue < 10 || mid.hue > 350);
-        mixer.apply(Change::Remove);
+        mixer.apply(Change::Remove, None);
         assert_eq!(mixer.theme, Some(pair));
     }
 }
