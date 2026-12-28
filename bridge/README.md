@@ -419,16 +419,18 @@ blocked navigation to its view. `elaris_ladybird_shields_snapshot` reads this
 counter and optionally enables a bounded host/type log outside private mode.
 Remove these hooks when upstream provides per-navigation totals and equivalent
 privacy controls. `elaris_ladybird_pick_element` uses the existing inspector's
-one-shot node hit test and tree callback. It returns only the selected ancestor
-path, refuses private views and times out rather than taking over an active picker.
+one-shot node hit test and tree callback. It returns the selected ancestor path,
+how many elements share each step's tag and classes, and whether `body` or `html`
+keeps the page from scrolling. A pick inside a frame or a shadow tree returns the
+top-level frame or host element. It times out rather than taking over an active picker.
 `elaris_ladybird_preview_element` takes a preview ID and device coordinates at
 depth −1, or a picked ancestor depth starting at zero. It shares the dock's
-layout query and returns only top-level viewport bounds to Shields. Frame-local
-coordinates are discarded. Engines without the query use the native highlight.
+layout query and returns only top-level viewport bounds to Shields. An element in
+a frame is outlined as the frame. Engines without the query use the native highlight.
 Depth −2 releases the callbacks and cancels pending work. Before saving,
 `elaris_ladybird_recheck_element` reads the path of the same node in the same
-document again. Rust checks the host, unique IDs, simple classes and child
-positions and refuses selectors based on position alone. Ladybird serializes
+document again. Rust checks the host, chooses the shortest selector from IDs,
+classes and child positions and refuses selectors based on position alone. Ladybird serializes
 the DOM before the bridge can limit its work. The ID scan stops at 100,000
 elements or 500,000 child entries, and the selected path at 64 levels.
 No script resources are loaded by the bridge.
