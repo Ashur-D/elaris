@@ -312,6 +312,128 @@ fn a_row_too_full_to_centre_takes_buttons_until_it_runs_out_of_room() {
         assert_eq!(widths, spacers, "{item:?}");
         assert!(!window.update_if(crate::ui::widen_sidebar));
     }
+
+    // Done keeps the sidebar's width, as every button fits it off-centre.
+    let sidebar = window.state.sidebar.width;
+    window.update(|state, tx| state.close_toolbar_customize(tx));
+    settle(&mut window);
+    assert!(!window.update_if(crate::ui::widen_sidebar));
+    assert_eq!(window.state.sidebar.width, sidebar);
+    assert_in_end_row(
+        &window,
+        &[
+            "toggle-sidebar",
+            "toolbar-history",
+            "bookmarks-button",
+            "toolbar-menu",
+            "back",
+            "forward",
+            "reload",
+            "toolbar-new-tab",
+        ],
+    );
+    let off_centre = |window: &Runtime<AppState>| {
+        center(window, "bookmarks-button")[0] - center(window, "toolbar-end")[0]
+    };
+    assert!(off_centre(&window).abs() > 1.0);
+
+    // A sidebar the user widens centres them again.
+    window.update(|state, _| state.sidebar.width += 80.0);
+    settle(&mut window);
+    assert!(off_centre(&window).abs() < 0.5);
+}
+
+/// Checks that `keys` follow one another in the sidebar's bottom row, none past its end.
+fn assert_in_end_row(window: &Runtime<AppState>, keys: &[&str]) {
+    let [row, _, width, _] = rect(window, "toolbar-end").unwrap();
+    let mut edge = row;
+    for key in keys {
+        let [x, _, w, _] = rect(window, key).unwrap_or_else(|| panic!("{key} is drawn"));
+        assert!(x >= edge - 0.5, "{key} at {x} overlaps what ends at {edge}");
+        edge = x + w;
+    }
+    assert!(edge <= row + width + 0.5, "{edge} > {row} + {width}");
+}
+
+/// Without its first spacer the row is too lopsided to centre in even the widest sidebar.
+#[test]
+fn a_row_that_loses_a_spacer_to_the_other_row_keeps_its_buttons_in_view() {
+    use ToolbarItem::*;
+    for collapsed in [false, true] {
+        let mut window = customizing_with_room(
+            Toolbar {
+                start: vec![Settings],
+                end: vec![
+                    SidebarToggle,
+                    Spacer,
+                    Back,
+                    Forward,
+                    Reload,
+                    NewTab,
+                    Bookmarks,
+                    Spacer,
+                    History,
+                    Spacer,
+                    Menu,
+                ],
+            },
+            ToolbarArea::End,
+            300.0,
+        );
+        if collapsed {
+            window.update(|state, tx| {
+                state.set_address_bar(elaris_core::settings::AddressBarPosition::Toolbar);
+                crate::ui::toggle_sidebar(state, tx);
+            });
+            settle(&mut window);
+            assert!(window.state.collapsed_bar());
+        }
+        let sidebar = window.state.sidebar.width;
+        let spacer = center(&window, "toolbar-spacer-end-1");
+        let [x, y, _, h] = rect(&window, "toolbar-settings").unwrap();
+        drag(&mut window, spacer, [x + 2.0, y + h / 2.0]);
+        let toolbar = window.state.toolbar();
+        assert_eq!(toolbar.start, [Spacer, Settings], "collapsed: {collapsed}");
+        assert_eq!(
+            toolbar.end,
+            [
+                SidebarToggle,
+                Back,
+                Forward,
+                Reload,
+                NewTab,
+                Bookmarks,
+                Spacer,
+                History,
+                Spacer,
+                Menu
+            ],
+            "collapsed: {collapsed}"
+        );
+
+        window.update(|state, tx| state.close_toolbar_customize(tx));
+        settle(&mut window);
+        if collapsed {
+            window.update(crate::ui::toggle_sidebar);
+            settle(&mut window);
+        }
+        assert!(!window.state.sidebar.collapsed);
+        assert!(!window.update_if(crate::ui::widen_sidebar));
+        assert_eq!(window.state.sidebar.width, sidebar);
+        assert_in_end_row(
+            &window,
+            &[
+                "toggle-sidebar",
+                "back",
+                "forward",
+                "reload",
+                "toolbar-new-tab",
+                "bookmarks-button",
+                "toolbar-history",
+                "toolbar-menu",
+            ],
+        );
+    }
 }
 
 #[test]
