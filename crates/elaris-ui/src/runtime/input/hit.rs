@@ -379,6 +379,13 @@ impl RuntimeCore {
         self.top_hit_where(x, y, |i| !self.tree.nodes[i].focus.hover_below)
     }
 
+    /// What lies under the bare window resize edge `top` at (x, y), for the elements that keep
+    /// observing the pointer there (`El::observes_resize_edges`).
+    pub(in crate::runtime) fn below_resize_edge(&self, top: usize, x: f32, y: f32) -> Option<usize> {
+        self.bare_resize_edge(top)?;
+        self.top_hit_where(x, y, |i| !self.tree.nodes[i].focus.hover_below && self.bare_resize_edge(i).is_none())
+    }
+
     /// [`Self::top_hit`] taking only elements `accept` allows (without checking modal backdrop
     /// occlusion; used internally by modal point queries).
     #[inline]

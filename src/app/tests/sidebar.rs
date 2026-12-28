@@ -48,8 +48,7 @@ fn peeking_runtime(state: AppState) -> elaris_ui::Runtime<AppState> {
     );
     runtime.frame(0.0);
     runtime.pointer_move(edge, 320.0);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
+    settle(&mut runtime);
     runtime
 }
 

@@ -46,6 +46,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let load_released = state.browser.release_load_progress();
     changed |= load_released;
     changed |= window::settle_chrome(state, clock, tx);
+    let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
 
     let previous_peek = state.browser.peek.as_ref().map(|peek| peek.page.id());
     let tab_count = state.browser.tabs().len();
@@ -120,7 +121,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     announce_downloads(state, &mut polled, tx);
     changed |= polled.changed;
     // A reveal needs that commit even in an inactive window: it finds the row in what was built.
-    idle_changed || tab_revealed || gpc_changed || (changed && state.window_active != Some(false))
+    // A floating sidebar slides out of one the pointer left for another app.
+    idle_changed
+        || tab_revealed
+        || gpc_changed
+        || peek_settled
+        || (changed && state.window_active != Some(false))
 }
 
 fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {

@@ -21,12 +21,14 @@ impl RuntimeCore {
         self.autoscroll_moved(x, y);
         if self.in_viewport(x, y) { self.pointer.set_left(false); }
         if let Some(top) = self.top_hit(x, y) {
+            let below = self.below_resize_edge(top, x, y);
             for &(id, rect) in self.hit.hits() {
                 if self.hit_contains(id, rect, x, y)
                     && let Some(&i) = self.tree.node_index.get(&id)
                     && self.allowed(i)
                     && self.tree.nodes[i].handlers.get().is_some_and(|h| h.on_pointer_move.is_some())
-                    && self.node_holds(i, top)
+                    && (self.node_holds(i, top)
+                        || self.tree.nodes[i].focus.observes_edges && below.is_some_and(|below| self.node_holds(i, below)))
                 {
                     let point = self.pointer_event(i, x, y);
                     self.frame.queue.push(Action::PointerMove(self.tree.nodes[i].path.clone(), point));
@@ -170,7 +172,23 @@ impl RuntimeCore {
             || self.pointer.app_drag.has_hover()
     }
 
+    /// The platform reported the pointer leaving the window.
     pub fn pointer_leave(&mut self) {
+        if self.pointer_position_locked() { return; }
+        self.drop_pointer();
+        for i in 0..self.tree.nodes.len() {
+            if self.tree.nodes[i].handlers.get().is_some_and(|h| h.on_pointer_exit.is_some())
+                && self.allowed(i)
+                && !self.subtree_exiting(i)
+            {
+                self.frame.queue.push(Action::PointerExit(self.tree.nodes[i].path.clone()));
+            }
+        }
+    }
+
+    /// Ends what the pointer hovers, as if it had left the window. It may still be there: the
+    /// window lost focus, or a touch lifted.
+    pub(in crate::runtime) fn drop_pointer(&mut self) {
         if self.pointer_position_locked() { return; }
         self.wheel_lost();
         self.host.titlebar.leave();

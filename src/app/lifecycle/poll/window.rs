@@ -82,7 +82,6 @@ pub(super) fn settle_chrome(state: &mut AppState, clock: f64, tx: &mut Tx) -> bo
     {
         changed |= state.sync_font(tx);
     }
-    changed |= crate::ui::settle_sidebar_peek(state, clock, tx);
     changed |= crate::ui::settle_site_action(state, clock);
     changed |= state.settle_settings_highlight(clock, tx);
     changed |= crate::ui::press_ripple::advance(state, clock, tx);
