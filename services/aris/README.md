@@ -124,6 +124,12 @@ The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` o
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet.
 
+## When Codex stops working
+
+If Aris loses its ChatGPT sign-in, uses up its Codex limit or fails three times in a row, it mentions the server owner in the review
+channel and says how to fix it, at most once an hour. In each channel, one member an hour hears that it can't answer. Aris checks every
+two minutes without using the limit, picks up a new sign-in by itself, and then answers what it missed in the last hour.
+
 ## Limits
 
 `limits.mjs` caps what Aris sends to Luna. The caps are in memory, so a restart resets them.

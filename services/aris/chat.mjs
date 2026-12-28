@@ -6,6 +6,8 @@ import { limits } from "./limits.mjs";
 import { voiceReplies } from "./voice.mjs";
 
 const minute = 60_000;
+const working = { down: () => false, answered() {}, failed() {} };
+const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
   `error|broke|\\bhelp\\b|problem|stuck|\\bfix|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
@@ -30,7 +32,7 @@ export function link(text) {
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
-  usage = () => 0, limit = limits(now), unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  usage = () => 0, limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -39,11 +41,12 @@ export function chat(scope, ask, offer, now = Date.now, {
   const seen = new Set();
   const saving = new Map();
   const slowed = new Map();
+  const excused = new Map();
   let pausedUntil = 0;
 
   // Unpinged messages only make sense next to what others just said.
   function remember(channelId, line) {
-    const lines = (rooms.get(channelId) ?? []).filter(({ time }) => now() - time < 10 * minute);
+    const lines = (rooms.get(channelId) ?? []).filter(({ time, id }) => now() - time < 10 * minute && (!id || id !== line.id));
     rooms.set(channelId, line.text || line.files.length ?
       [...lines, { ...line, text: shorten(line.text, 300) }].slice(-20) : lines);
     return lines;
@@ -90,6 +93,15 @@ export function chat(scope, ask, offer, now = Date.now, {
     return { id, reply, direct, called, text, files, user, name, lines };
   }
 
+  // While Codex is down, one member an hour in each channel hears why, rather than everyone who asks.
+  async function excuse(message) {
+    const { client, channelId, content, mentions } = message;
+    const called = mentions.users.has(client.user.id) || mentions.repliedUser?.id === client.user.id || /\baris\b/i.test(content);
+    if (!called || place(scope, message) === "forum" || now() - (excused.get(channelId) ?? -Infinity) < 60 * minute) return;
+    excused.set(channelId, now());
+    await message.reply(`${sorry} I’ll be back as soon as I can. For bugs and suggestions, use /issue.`);
+  }
+
   // Aris stops answering people who keep pushing for small talk, with a 🚫 now and then so they know why.
   async function refuse(message, called) {
     if (!called) return;
@@ -102,6 +114,7 @@ export function chat(scope, ask, offer, now = Date.now, {
 
   async function respond(message, catchingUp = false) {
     if (seen.has(message.id) || !eligible(message) && !joined(message)) return;
+    if (health.down() && !joined(message)) return excuse(message);
     if (message.id) seen.add(message.id);
     if (joined(message)) return join(message);
     const { id, reply, direct, called, text, files, user, name, lines } = read(message);
@@ -209,9 +222,16 @@ export function chat(scope, ask, offer, now = Date.now, {
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
-        if (turn.direct) await message.reply("I can’t answer right now. Please try again shortly.");
+        health.failed(error);
+        if (health.down()) {
+          // It's answered once Codex works again.
+          seen.delete(message.id);
+          return excuse(message);
+        }
+        if (turn.direct && !turn.replaced) await message.reply(`${sorry} Please try again shortly.`);
         return;
       }
+      health.answered();
       if (!answer || turn.replaced || (!turn.direct && !post && pending.get(user) !== turn)) return;
       const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat)));
       if (answer.block) {
@@ -278,7 +298,7 @@ export function chat(scope, ask, offer, now = Date.now, {
     const from = Math.max(offlineSince, now() - 60 * minute);
     const ordered = [...messages].sort((a, b) => a.createdTimestamp - b.createdTimestamp).filter(({ id }) => !seen.has(id));
     const mine = ordered.filter(message => message.author.id === message.client.user.id);
-    const answered = new Set(mine.map(message => message.reference?.messageId));
+    const answered = new Set(mine.filter(({ content }) => !content.startsWith(sorry)).map(message => message.reference?.messageId));
     const missed = new Map();
     for (const message of ordered) {
       if (!eligible(message)) continue;

@@ -129,6 +129,11 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     const { rateLimits } = await call("account/rateLimits/read");
     return Math.max(rateLimits?.primary?.usedPercent ?? 0, rateLimits?.secondary?.usedPercent ?? 0);
   };
+  // A fresh start picks up a new sign-in, which a running server ignores.
+  run.restart = () => {
+    server?.child.kill();
+    server = undefined;
+  };
   run.stop = () => server?.child.kill();
   return run;
 }

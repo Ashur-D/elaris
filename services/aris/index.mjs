@@ -41,11 +41,28 @@ if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Bo
 const token = required("DISCORD_TOKEN");
 const run = codex();
 const scope = { guildId, channels, forums };
+const tellStaff = async (content, ping) => {
+  if (!logChannel) return;
+  const channel = await client.channels.fetch(logChannel);
+  const { ownerId } = channel.guild;
+  await channel.send(ping ? { content: `<@${ownerId}> ${content}`, allowedMentions: { users: [ownerId] } } : { content });
+};
+const status = health((content, ping) => {
+  tellStaff(content, ping).catch(error => console.warn(`Couldn't tell staff about Codex. ${error.message}`));
+});
 let used = 0;
-const checkUsage = () => run.usage().then(percent => { used = percent; })
-  .catch(error => console.warn(`Couldn't check the Codex limit. ${error.message}`));
-checkUsage();
-setInterval(checkUsage, 2 * 60_000).unref();
+async function checkUsage() {
+  if (status.down()) run.restart();
+  try {
+    used = await run.usage();
+  } catch (error) {
+    console.warn(`Couldn't check the Codex limit. ${error.message}`);
+    status.unchecked();
+    return;
+  }
+  const since = status.checked(used);
+  if (since && client.isReady()) await catchUp(since);
+}
 const game = daily(scope, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
 const onVote = vote(scope, `${import.meta.dirname}/.vote.json`, github);
@@ -130,15 +147,14 @@ setInterval(() => {
   if (caughtUp && client.isReady() && Date.now() - online < 60_000) markOnline();
 }, 10_000).unref();
 client.on(Events.ShardResume, () => { if (caughtUp) markOnline(); });
-// Fires on startup and whenever Discord starts a new session, such as after the computer slept.
-client.on(Events.ShardReady, async () => {
+async function catchUp(since) {
   const guild = client.guilds.cache.get(guildId);
   for (const id of channels) {
     try {
       const messages = await (await client.channels.fetch(id)).messages.fetch({ limit: 50 });
       const people = new Set(messages.filter(message => !message.author.bot).map(message => message.author.id));
       await Promise.all([...people].map(person => guild.members.fetch(person).catch(() => null)));
-      await onMessage.catchUp(messages.values(), online);
+      await onMessage.catchUp(messages.values(), since);
     } catch (error) {
       console.warn(`Couldn't catch up on a channel. ${error.message}`);
     }
@@ -146,13 +162,17 @@ client.on(Events.ShardReady, async () => {
   if (forums.size) {
     try {
       const { threads } = await guild.channels.fetchActiveThreads();
-      for (const message of await missedPosts([...threads.filter(thread => forums.has(thread.parentId)).values()], online)) {
+      for (const message of await missedPosts([...threads.filter(thread => forums.has(thread.parentId)).values()], since)) {
         await onMessage(message, true);
       }
     } catch (error) {
       console.warn(`Couldn't catch up on the forums. ${error.message}`);
     }
   }
+}
+// Fires on startup and whenever Discord starts a new session, such as after the computer slept.
+client.on(Events.ShardReady, async () => {
+  await catchUp(online);
   caughtUp = true;
   markOnline();
 });
@@ -174,6 +194,8 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
     client.destroy();
   });
 }
+checkUsage();
+setInterval(checkUsage, 2 * 60_000).unref();
 try {
   await client.login(token);
 } catch {

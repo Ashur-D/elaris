@@ -7,6 +7,7 @@ import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { missedPosts } from "./forum.mjs";
+import { health } from "./health.mjs";
 import { command, issues } from "./issues.mjs";
 import { limits } from "./limits.mjs";
 import { lessons } from "./lessons.mjs";
@@ -632,6 +633,61 @@ test("Aris follows up when someone answers its question without a ping, even in 
   time += 5 * 60000;
   await say("5", "gonna grab lunch");
   assert.equal(waiting.length, 3);
+});
+
+test("a lost sign-in alerts staff once, tells members once, and missed questions are answered afterwards", async () => {
+  let time = 1e9;
+  let broken = true;
+  const alerts = [];
+  const replies = [];
+  const asked = [];
+  const status = health((text, ping) => alerts.push([text, ping]), () => time);
+  const send = chat(scope, async ({ question }) => {
+    asked.push(question);
+    if (broken) throw new Error('Codex turn failed: "unauthorized"');
+    return "Right-click it.";
+  }, undefined, () => time, { health: status });
+  const sent = [];
+  const say = (id, who, content) => {
+    time += 1000;
+    const item = message({
+      id, content, author: { id: who, displayName: who }, createdTimestamp: time,
+      reply: async data => {
+        const text = data.content ?? data;
+        replies.push([id, text]);
+        sent.push(message({ id: `re-${id}`, author: bot, content: text, reference: { messageId: id }, createdTimestamp: time }));
+        return { id: `re-${id}` };
+      },
+    });
+    sent.push(item);
+    return send(item);
+  };
+  await say("1", "a", "aris how do I pin a tab?");
+  await say("2", "b", "aris how do I pin a tab?");
+  await say("3", "b", "nice tabs");
+  assert.equal(asked.length, 1);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0][0], /sign-in[^]*codex login/);
+  assert.equal(alerts[0][1], true);
+  assert.deepEqual(replies.map(([id]) => id), ["1"]);
+  assert.match(replies[0][1], /can’t answer right now/);
+
+  broken = false;
+  const since = status.checked(5);
+  assert.match(alerts[1][0], /answering again/);
+  await send.catchUp(sent, since);
+  assert.deepEqual(replies.slice(1), [["1", "Right-click it."], ["2", "Right-click it."]]);
+  assert.equal(status.checked(5), undefined);
+
+  status.failed(new Error("Codex timed out"));
+  status.failed(new Error("Codex timed out"));
+  assert.equal(status.down(), false);
+  status.answered();
+  status.failed(new Error('Codex turn failed: "usageLimitExceeded"'));
+  assert.equal(status.checked(100), undefined);
+  assert.equal(status.down(), true);
+  assert.ok(status.checked(3));
+  assert.equal(alerts.length, 2);
 });
 
 test("a conversation starts afresh ten minutes after it began, however busy it is", async t => {
