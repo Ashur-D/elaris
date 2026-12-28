@@ -1,6 +1,6 @@
 --- a/Services/WebContent/ConnectionFromClient.cpp
 +++ b/Services/WebContent/ConnectionFromClient.cpp
-@@ -2694,6 +2694,113 @@
+@@ -2694,6 +2694,120 @@
      async_did_get_debugger_object_properties(page_id, request_id, {}, properties.release_value());
  }
 
@@ -20,8 +20,15 @@
 +                return false;
 +            --remaining_nodes;
 +            auto const* box = node->layout_node(read);
-+            if (box && Web::Painting::has_committed_box(*box) && !Web::Painting::is_visible(*box))
-+                continue;
++            // Visibility can be overridden by a descendant. Opacity hides the entire subtree.
++            bool visible = false;
++            if (box && box->has_style_or_parent_with_style()) {
++                auto const* styled = as_if<Web::Layout::NodeWithStyle>(*box);
++                auto const& style = styled ? *styled : *box->parent();
++                if (style.opacity() == 0 || style.content_visibility() == Web::CSS::ContentVisibility::Hidden)
++                    continue;
++                visible = style.visibility() == Web::CSS::Visibility::Visible;
++            }
 +            JsonObject row;
 +            auto set = [&](StringView key, Utf16View value) {
 +                if (value.length_in_code_units() > remaining_bytes)
@@ -34,7 +41,7 @@
 +                return true;
 +            };
 +            if (auto const* text = as_if<Web::DOM::Text>(*node)) {
-+                if (!box)
++                if (!visible)
 +                    continue;
 +                if (!set("text"sv, text->data().utf16_view()))
 +                    return false;
@@ -54,7 +61,7 @@
 +                return element->get_attribute(name);
 +            };
 +            if (attribute("hidden"_utf16_fly_string).has_value() || attribute("inert"_utf16_fly_string).has_value()
-+                || attribute("contenteditable"_utf16_fly_string).has_value())
++                || element->is_content_editable())
 +                continue;
 +            if (auto hidden = attribute("aria-hidden"_utf16_fly_string); hidden.has_value() && hidden->equals_ignoring_ascii_case(u"true"sv))
 +                continue;
@@ -65,7 +72,7 @@
 +                    "search"sv, "button"sv, "textbox"sv))
 +                continue;
 +            if (tag == "img"sv) {
-+                if (auto alt = attribute("alt"_utf16_fly_string); box && alt.has_value() && alt->length_in_code_units() <= 2048
++                if (auto alt = attribute("alt"_utf16_fly_string); visible && alt.has_value() && alt->length_in_code_units() <= 2048
 +                    && !role.is_one_of("none"sv, "presentation"sv) && !set("text"sv, *alt))
 +                    return false;
 +            } else if (tag == "a"sv) {
@@ -78,7 +85,7 @@
 +            JsonArray content;
 +            if (!append(*element, content, depth + 1))
 +                return false;
-+            if (content.is_empty() && !row.has("text"sv) && !(box && tag == "br"sv))
++            if (content.is_empty() && !row.has("text"sv) && !(visible && tag == "br"sv))
 +                continue;
 +            if (tag.bytes().size() > remaining_bytes)
 +                return false;
@@ -114,7 +121,7 @@
  void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, u64 request_id, Optional<Web::UniqueNodeID> node_id, String url)
  {
      auto page = this->page(page_id);
-@@ -2702,6 +2809,11 @@
+@@ -2702,6 +2816,11 @@
          return;
      }
 

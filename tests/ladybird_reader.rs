@@ -21,6 +21,13 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
           <h1>Lake survey</h1><p>Follow the <a href="map" onclick="privateHandler()">map</a>.</p>
           <img alt="Gravel beach" width="32" height="32" src="data:,">
           <p style="display:none">privateDisplay</p><p style="visibility:hidden">privateVisibility</p>
+          <div style="visibility:hidden">privateParent<span>privateChild</span>
+            <article style="visibility:visible">Visible story</article>
+            <img alt="privateImage" width="32" height="32" src="data:,">
+          </div>
+          <div style="opacity:0"><p style="visibility:visible">privateTransparent</p></div>
+          <article contenteditable="false">Read-only story</article>
+          <div contenteditable="plaintext-only">privatePlaintext</div>
           <div contenteditable>privateEditor</div><div role="textbox">privateTextbox</div>
           <p hidden>privateHidden</p><aside>privateSidebar</aside>
           <input value="privateInput"><textarea>privateField</textarea>
@@ -68,6 +75,10 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     for expected in ["Lake survey", "Gravel beach", r#""href":"map""#] {
         assert!(snapshot.contains(expected), "{snapshot}");
     }
+    assert!(
+        snapshot.contains("Visible story") && snapshot.contains("Read-only story"),
+        "{snapshot}"
+    );
     assert!(!snapshot.contains("private") && !snapshot.contains("data:,"));
 
     // Cancelled and replaced requests are never answered, and don't disturb the one that follows.
