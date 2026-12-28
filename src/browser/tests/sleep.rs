@@ -495,7 +495,7 @@ fn abandoning_a_pending_sleep_forgets_saved_state() {
 #[test]
 fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() {
     use crate::engine::{TabUpdate, Update};
-    use elaris::engine_api::{AccessibilityEvent, AccessibilityNode};
+    use elaris::engine_api::AccessibilityEvent;
     use elaris_ui::accesskit::NodeId;
 
     let (mut browser, fake) = ready();
@@ -506,20 +506,7 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     assert!(browser.tab(id).unwrap().accessibility.is_none());
     sent(&fake);
     let tree = crate::page_accessibility::tree_id(id.raw());
-    fake.updates
-        .send(Update::Tab(
-            id,
-            TabUpdate::Accessibility(AccessibilityEvent::Tree {
-                seq: 1,
-                nodes: vec![AccessibilityNode {
-                    id: 1,
-                    role: "document".into(),
-                    focused: true,
-                    ..Default::default()
-                }],
-            }),
-        ))
-        .unwrap();
+    report_document(&fake, id, 1, 1);
     browser.poll();
     let changes = browser.take_accessibility_changes();
     assert_eq!(changes.updates[0].focus, NodeId(1));
@@ -527,20 +514,7 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
 
     assert!(browser.sleep_tab(id, true, false));
     report_sleep(&fake, id, true);
-    fake.updates
-        .send(Update::Tab(
-            id,
-            TabUpdate::Accessibility(AccessibilityEvent::Tree {
-                seq: 2,
-                nodes: vec![AccessibilityNode {
-                    id: 4,
-                    role: "document".into(),
-                    focused: true,
-                    ..Default::default()
-                }],
-            }),
-        ))
-        .unwrap();
+    report_document(&fake, id, 2, 4);
     browser.poll();
     fake.updates.send(Update::SleepClosed(id, true)).unwrap();
     browser.poll();
@@ -556,20 +530,7 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     assert!(sent(&fake).contains(&view(id, ViewCommand::SetAccessibility(true))));
     assert!(browser.take_accessibility_changes().updates.is_empty());
     assert!(browser.tab(id).unwrap().accessibility.is_none());
-    fake.updates
-        .send(Update::Tab(
-            id,
-            TabUpdate::Accessibility(AccessibilityEvent::Tree {
-                seq: 3,
-                nodes: vec![AccessibilityNode {
-                    id: 9,
-                    role: "document".into(),
-                    focused: true,
-                    ..Default::default()
-                }],
-            }),
-        ))
-        .unwrap();
+    report_document(&fake, id, 3, 9);
     browser.poll();
     let changes = browser.take_accessibility_changes();
     assert!(changes.removed.is_empty());

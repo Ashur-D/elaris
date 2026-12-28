@@ -53,6 +53,26 @@ fn view(id: TabId, command: ViewCommand) -> Command {
     Command::View(id, command)
 }
 
+fn report_document(fake: &FakeEngine, id: TabId, seq: u64, node: i64) {
+    use crate::engine::{TabUpdate, Update};
+    use elaris::engine_api::{AccessibilityEvent, AccessibilityNode};
+
+    fake.updates
+        .send(Update::Tab(
+            id,
+            TabUpdate::Accessibility(AccessibilityEvent::Tree {
+                seq,
+                nodes: vec![AccessibilityNode {
+                    id: node,
+                    role: "document".into(),
+                    focused: true,
+                    ..Default::default()
+                }],
+            }),
+        ))
+        .unwrap();
+}
+
 fn resize(width: i32, height: i32, scale: f64) -> ViewCommand {
     ViewCommand::Resize {
         width,
