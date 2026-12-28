@@ -512,6 +512,48 @@ fn private_update(status: DownloadStatus) -> downloads::Update {
 }
 
 #[test]
+fn repeated_download_progress_does_not_request_a_browser_rebuild() {
+    let (mut browser, fake) = connected();
+    let profile = crate::profiles::other_profile_id();
+    browser.add_profile(profile, None);
+    browser.share_profile_downloads(profile, Default::default());
+    let origin = ContextKey::Persistent(profile, elaris_core::context::ContainerId::DEFAULT);
+    let id = downloads::DownloadId::next().unwrap();
+    let progress = |bytes_downloaded, announced| {
+        let update = downloads::Update {
+            bytes_downloaded,
+            total_bytes: Some(100),
+            announced,
+            ..transfer_update(DownloadStatus::Downloading)
+        };
+        fake.updates
+            .send(Update::Download(id, update, origin))
+            .unwrap();
+    };
+
+    progress(0, true);
+    progress(0, false);
+    let started = browser.poll();
+    assert!(started.changed);
+    assert_eq!(started.downloads_changed, [profile]);
+    assert_eq!(
+        started.download_notices.get(&id),
+        Some(&(profile, Notice::Started("file.zip".into())))
+    );
+
+    progress(0, false);
+    let repeated = browser.poll();
+    assert!(!repeated.changed);
+    assert!(repeated.download_notices.is_empty());
+    assert!(repeated.downloads_changed.is_empty());
+
+    progress(1, false);
+    let advanced = browser.poll();
+    assert!(advanced.changed);
+    assert_eq!(advanced.downloads_changed, [profile]);
+}
+
+#[test]
 fn a_transfer_reports_completion_once_even_after_resuming() {
     let browser = Browser::default();
     let id = downloads::DownloadId::next().unwrap();

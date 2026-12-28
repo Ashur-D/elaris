@@ -454,14 +454,15 @@ impl Browser {
                             elaris_core::context::ContainerId::DEFAULT
                         }
                     };
-                    if let Some(notice) =
-                        self.downloads_of(profile)
-                            .apply_in(id, update, self.private, container)
-                    {
+                    let mut downloads = self.downloads_of(profile);
+                    let revision = downloads.revision(self.private);
+                    if let Some(notice) = downloads.apply_in(id, update, self.private, container) {
                         polled.download_notices.insert(id, (profile, notice));
                     }
-                    polled.downloads_changed.push(profile);
-                    polled.changed = true;
+                    if downloads.revision(self.private) != revision {
+                        polled.downloads_changed.push(profile);
+                        polled.changed = true;
+                    }
                 }
                 Update::DownloadStartFailed(id, error, _) => {
                     self.downloads_of(profile).record_error(id, error, true);
