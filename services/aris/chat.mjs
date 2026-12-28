@@ -17,7 +17,7 @@ function shorten(text, limit) {
 // Names come from members, so keep them from looking like another line of the chat.
 function named(member, user, ownerId) {
   const name = (member?.displayName ?? user.displayName ?? user.username ?? "Member")
-    .replace(/[\n\r:()[\]#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 32).toWellFormed() || "Member";
+    .replace(/[\n\r:()[\]#→]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 32).toWellFormed() || "Member";
   if (user.id === ownerId) return `${name} (server owner)`;
   return /^aris$/i.test(name) ? `${name} (member)` : name;
 }
@@ -84,7 +84,9 @@ export function chat(scope, ask, offer, now = Date.now, {
     const user = message.author.id;
     const name = named(message.member, message.author, message.guild?.ownerId);
     const time = message.createdTimestamp ?? now();
-    const lines = remember(message.channelId, { time, user, author: name, text, files, id: message.id });
+    const replied = message.mentions.repliedUser;
+    const to = replied && (replied.id === id ? "Aris" : named(members?.get(replied.id), replied, message.guild?.ownerId));
+    const lines = remember(message.channelId, { time, user, author: name, to, text, files, id: message.id });
     return { id, reply, direct, called, text, files, user, name, lines };
   }
 
@@ -162,7 +164,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       let shown = files;
       const latest = new Map(lines.map(line => [line.user, line]));
       const repeated = line => latest.get(line.user) === line && lines.some(other => other !== line && other.user === line.user);
-      let recent = lines.map(line => `${line.author}${repeated(line) ? " (latest)" : ""}: ${line.text}${line.files.length && line.user !== id ? " [picture]" : ""}`).join("\n");
+      let recent = lines.map(line => `${line.author}${repeated(line) ? " (latest)" : ""}${line.to ? ` → ${line.to}` : ""}: ${line.text}${line.files.length && line.user !== id ? " [picture]" : ""}`).join("\n");
       if (post) {
         recent = post.recent;
         if (!shown.length) shown = post.files;
@@ -174,10 +176,15 @@ export function chat(scope, ask, offer, now = Date.now, {
       }
       // A bare ping, or a question about a picture, is about whatever they sent just before it.
       const mine = lines.filter(line => line.user === user && time - line.time < 3 * minute);
-      const last = lines.findLast(line => line.user === id);
+      const told = lines.findLast(line => line.user === id && (reply ? line.id === message.reference?.messageId : line.toId === user));
       if (turn.direct && !shown.length) shown = mine.findLast(line => line.files.length)?.files ?? [];
-      // Anyone can follow up on the picture Aris just talked about.
-      if (!shown.length && last && time - last.time < 3 * minute) shown = last.files;
+      // Members can follow up on a picture Aris just told them about. Anyone else can only do it straight after that answer,
+      // and it's not kept for them, so it can't spread into every conversation.
+      const last = lines.at(-1);
+      const about = told ?? (!reply && last?.user === id ? last : undefined);
+      let shownAt = time;
+      if (!shown.length && about?.files.length && time - about.shownAt < 3 * minute) ({ files: shown, shownAt } = about);
+      const kept = shown === about?.files && about !== told ? [] : shown;
       const question = shorten(text || mine.findLast(line => line.text)?.text ||
         (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
           "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), 1500);
@@ -195,6 +202,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         const images = shown.length ? await load(shown, request) : [];
         answer = await ask({
           direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user), voiceMode, post,
+          earlier: !files.length && !post,
         });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
@@ -225,7 +233,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         answer = answer.remember ? notes.remember(user, staff, answer.remember) : notes.forget(user, staff, answer.forget);
       }
       if (answer.bad) {
-        bad(message, reply ? message.reference?.messageId : last?.id)
+        bad(message, reply ? message.reference?.messageId : (told ?? lines.findLast(line => line.user === id))?.id)
           .catch(error => console.warn(`Couldn't log a correction. ${error.message}`));
         answer = answer.text || "Sorry about that. I’ve flagged it for Theo.";
       }
@@ -243,7 +251,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         const aside = turn.direct && !onTopic ? nudge(message.channelId) : "";
         sent ??= await message.reply({ content: link(content) + aside, flags: MessageFlags.SuppressEmbeds });
       }
-      remember(message.channelId, { time: now(), user: id, author: "Aris", text: content, files: shown, id: sent.id });
+      remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();
@@ -279,9 +287,13 @@ export function chat(scope, ask, offer, now = Date.now, {
       seen.add(message.id);
       if (joined(message)) await join(message, answered.has(message.id) || message.createdTimestamp < from);
       else if (eligible(message)) read(message);
-      else if (mine.includes(message)) remember(message.channelId, {
-        time: message.createdTimestamp, user: message.author.id, author: "Aris", text: message.content, files: [], id: message.id,
-      });
+      else if (mine.includes(message)) {
+        const { repliedUser: other, members } = message.mentions;
+        remember(message.channelId, {
+          time: message.createdTimestamp, user: message.author.id, author: "Aris", text: message.content, files: [], id: message.id,
+          to: other && named(members?.get(other.id), other, message.guild?.ownerId), toId: other?.id,
+        });
+      }
     }
   };
   return respond;

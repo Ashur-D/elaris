@@ -304,6 +304,38 @@ test("telling Aris an answer was wrong logs the complaint with that answer, and 
   assert.match(posts[1], /> bad answer/);
 });
 
+test("Aris knows who said what to whom, and one member's picture stays out of other conversations", async () => {
+  const asked = [];
+  let sent = 0;
+  let time = 1000;
+  const request = async () => new Response("pixels", { headers: { "content-type": "image/webp" } });
+  const send = chat(scope, luna(async input => { asked.push(input); return `Answer ${asked.length}`; }), undefined, () => time, { request });
+  const say = (who, content, extra) => {
+    time += 1000;
+    return send(message({
+      id: `m${time}`, content, author: { id: who, displayName: who }, channel: { sendTyping: async () => {} },
+      reply: async () => ({ id: `r${++sent}` }), ...extra,
+    }));
+  };
+  const picture = { contentType: "image/png", width: 1, height: 1, proxyURL: "https://media.discordapp.net/a.png" };
+  const replyTo = messageId => ({
+    type: MessageType.Reply, mentions: { repliedUser: bot, users: new Set() }, reference: { messageId },
+    fetchReference: async () => ({ author: bot, content: "Answer" }),
+  });
+  await say("Doug", "aris what is this", { attachments: new Map([["a", picture]]) });
+  await say("Yakk", "aris do you like fakemink");
+  await say("Theo", "aris tell me a joke");
+  await say("Doug", "aris what about the left side");
+  await say("Theo", "that was funny", replyTo("r3"));
+  assert.deepEqual(asked.map(({ images }) => images.length), [1, 1, 0, 1, 0]);
+  assert.match(asked[1].rules, /attached picture is from earlier/);
+  assert.doesNotMatch(asked[0].rules, /attached picture is from earlier/);
+  assert.match(asked[4].notes, /Yakk: aris do you like fakemink\nAris → Yakk: Answer 2\nTheo: aris tell me a joke\nAris → Theo: Answer 3/);
+  assert.match(asked[4].notes, /# Who you're answering\nThe newest message is from Theo\.$/);
+  await say("Yakk", "aris you there?");
+  assert.match(asked[5].notes, /Theo \(latest\) → Aris: that was funny/);
+});
+
 test("Aris remembers what members ask, privately to them, and only staff can save for everyone", async () => {
   const folder = mkdtempSync(join(tmpdir(), "aris-test-"));
   const file = join(folder, "memory.md");
