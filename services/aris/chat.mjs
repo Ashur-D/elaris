@@ -188,7 +188,8 @@ export function chat(scope, ask, offer, now = Date.now, {
           history = [{ role: "assistant", content: shorten(referenced.content, 350) }];
         }
       }
-      const voiceMode = turn.direct && !catchingUp && !post ? voice?.mode(question) : undefined;
+      const mode = !catchingUp && !post ? voice?.mode(question) : undefined;
+      const voiceMode = turn.direct || mode === "requested" ? mode : undefined;
       let answer;
       try {
         const images = shown.length ? await load(shown, request) : [];
@@ -202,7 +203,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         return;
       }
       if (!answer || turn.replaced || (!turn.direct && !post && pending.get(user) !== turn)) return;
-      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && typeof answer === "string"));
+      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad)));
       if (answer.voice) answer = answer.text;
       if (answer.react && answer.to && turn.direct) {
         const who = answer.to.toLowerCase();

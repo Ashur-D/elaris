@@ -50,7 +50,7 @@ export function voiceReplies(now = Date.now, render = synthesize) {
   function mode(question) {
     if (/\b(?:no voice|no audio|text[- ]only|don['’]?t (?:speak|read|send|use)|without (?:a )?(?:voice|audio))\b/i.test(question)) return;
     const speech = /\b(?:read|say|speak)\b.{0,60}\b(?:aloud|out loud)\b|\bhear your voice\b/i;
-    const audio = /\b(?:answer|respond|reply|say|send|give|record|speak|make|use)\b.{0,60}\b(?:voice|audio|voicenote)\b/i;
+    const audio = /\b(?:answer|respond|reply|say|send|give|record|speak|make|use|scream|shout|sing|whisper|laugh|tell)\b.{0,60}\b(?:voice|audio|voicenote)\b/i;
     const voiceNote = /\bvoice[- ]?(?:note|message|reply|clip)\b(?: please| pls)?[?!. ]*$/i;
     return speech.test(question) || audio.test(question) || voiceNote.test(question) ? "requested" : "optional";
   }
