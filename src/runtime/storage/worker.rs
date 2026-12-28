@@ -425,7 +425,14 @@ pub(super) fn run_worker(
                 let _ = finished.send(session_saves.commit(&snapshot));
             }
             Command::ReplaceFilters(expected, filters, finished) => {
-                let _ = finished.send(config_saves.replace_filters(&expected, filters));
+                let result = config_saves.replace_filters(&expected, filters);
+                if result.is_ok() {
+                    config
+                        .lock()
+                        .expect("configuration lock poisoned")
+                        .save_issue = None;
+                }
+                let _ = finished.send(result);
                 notify(&shared);
             }
             Command::SaveConfig(change) => {
