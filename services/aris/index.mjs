@@ -1,4 +1,5 @@
 import { Client, Events, GatewayIntentBits, MessageFlags, Options, Partials } from "discord.js";
+import { arena, arenaCommand } from "./arena.mjs";
 import { chat, link } from "./chat.mjs";
 import { codex } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
@@ -7,6 +8,7 @@ import { luna } from "./luna.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
 import { tracker } from "./tracker.mjs";
+import { vote, voteCommand } from "./vote.mjs";
 
 try {
   process.loadEnvFile(new URL(".env", import.meta.url));
@@ -30,8 +32,10 @@ if (![guildId, ...channels, ...logChannel ? [logChannel] : []].every(id => /^\d{
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
-const game = daily({ guildId, channels }, `${import.meta.dirname}/.daily.json`);
+const scope = { guildId, channels };
+const game = daily(scope, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
+const onVote = vote(scope, `${import.meta.dirname}/.vote.json`, github);
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions,
     GatewayIntentBits.MessageContent],
@@ -57,19 +61,25 @@ const sync = async () => {
 };
 sync();
 setInterval(sync, 10 * 60_000).unref();
-const answers = review({ guildId, channels }, async data => {
+const battles = arena(scope, `${import.meta.dirname}/.arena.json`, async (channel, message, data) => {
+  const target = await client.guilds.cache.get(guildId).channels.fetch(channel);
+  await target.messages.edit(message, data);
+});
+const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
-const onCommand = issues({ guildId, channels }, fetch, filed.add);
-const onMessage = chat({ guildId, channels }, luna(run, github.search), onCommand.offer, Date.now, { unsure: answers.unsure });
+const onCommand = issues(scope, fetch, filed.add);
+const onMessage = chat(scope, luna(run, github.search), onCommand.offer, Date.now, { unsure: answers.unsure });
 
 client.on(Events.Error, () => console.error("Discord connection error."));
 client.once(Events.ClientReady, async ready => {
   try {
     const guild = ready.guilds.cache.get(guildId);
     if (!guild) throw new Error();
-    await guild.commands.create(command);
-    await guild.commands.create(dailyCommand);
+    for (const entry of [command, dailyCommand, arenaCommand, voteCommand]) await guild.commands.create(entry);
+    setInterval(() => {
+      if (client.isReady()) battles.tick().catch(() => console.warn("Arena update failed."));
+    }, 2000).unref();
     if (dailyChannel) {
       const post = () => game.announce(data => guild.channels.cache.get(dailyChannel).send(data))
         .catch(() => console.warn("Couldn’t post the daily game. Check the channel and permissions."));
@@ -90,8 +100,9 @@ client.on(Events.MessageReactionAdd, (reaction, user) => {
   answers.onReaction(reaction, user).catch(error => console.warn(`Couldn't log a reaction. ${error.message}`));
 });
 client.on(Events.InteractionCreate, interaction => {
-  onCommand(interaction).catch(() => console.warn("Discord interaction failed."));
-  game.interact(interaction).catch(() => console.warn("Daily game interaction failed."));
+  for (const handle of [onCommand, game.interact, battles.interact, onVote]) {
+    handle(interaction).catch(() => console.warn("Discord interaction failed."));
+  }
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {

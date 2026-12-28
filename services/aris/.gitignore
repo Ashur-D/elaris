@@ -3,4 +3,8 @@ node_modules/
 .github-cache.json
 .daily.json
 .daily.json.tmp
+.arena.json
+.arena.json.tmp
+.vote.json
+.vote.json.tmp
 .reports.json

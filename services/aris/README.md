@@ -78,7 +78,7 @@ tools, files, MCP servers or inherited instructions. It refuses to answer if Cod
 doesn't confirm that isolation. Codex 0.179.0 is known to work. Set `ARIS_CODEX_HOME`
 to use a different login folder. A reply that takes over 12 seconds is retried once.
 
-The ready log follows registration of the server's `/issue` and `/daily` commands. Test
+The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` on the server. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet. Luna requests are
 limited to six per member per minute, 30 per minute overall and 500 per UTC
@@ -87,14 +87,15 @@ Codex allowance runs out. Limits are in memory and reset on restart, not a cap o
 
 ## Elaris Daily
 
-Run `/daily` in any listed channel. **Play** starts your timer and opens three
+Run `/daily` in any listed channel to post a public game card. **Play** starts your timer and opens three
 private clues. Pick a feature and optionally type its default macOS or Linux
 shortcut (for example `⌘⇧T` or `Ctrl+Shift+T`). Closing and reopening the form
 keeps the original timer. You get one submission per UTC day across all channels.
 
 A correct guess earns 100 points, plus 60 minus one per full second (minimum
-zero speed points), plus 25 for the correct shortcut. **Leaderboard** shows
-today’s top ten solvers by points, then time, without revealing the answer.
+zero speed points), plus 25 for the correct shortcut. The public card shows
+today’s top ten solvers by points, then time, without revealing the answer. Use
+**Refresh scores** to include results from other cards.
 Everyone gets the same puzzle. A new one starts at midnight UTC.
 
 To post a **Play** invitation automatically, set `DISCORD_DAILY_CHANNEL_ID` to
@@ -102,6 +103,28 @@ one of `DISCORD_CHANNEL_IDS`. Otherwise the game runs only on demand. Aris
 checks on startup and every minute. Keep `.daily.json` writable and persistent:
 it holds the puzzle rotation, posting status and the current round’s Discord
 user IDs, times and scores. Aris never stores shortcut text or sends guesses to Luna.
+
+## Feature Arena
+
+`/arena` opens a public match. Pick either feature to bet 10 play points before
+the 60-second countdown ends. One bet per member. The card updates hit by hit:
+each hit is a coin flip and the first to two wins. The champion defends its title
+next time. There’s one match per server, with five minutes between the close of
+betting and the next challenge.
+
+Players start with 100 points. A win pays 20 including the stake. At zero the
+next stake is free. Points have no cash value and are separate from quiz scores.
+**My stats** is private. Keep `.arena.json` writable across restarts for the
+current match, Discord IDs, bets, balances and win/loss records.
+
+## Feature Vote
+
+`/vote` posts a public ballot with links to feature requests. Pick one from the
+menu to vote or switch, or **Withdraw vote**. Totals are shared across the
+server; **Refresh totals** updates older cards. Only the voter sees their
+confirmation. `.vote.json` maps each voter’s Discord ID to one issue number.
+Edit the shortlist in `vote.mjs`; the GitHub cache hides closed requests and
+their votes. Voting doesn't change GitHub or commit the project to a release.
 
 ## Public issues
 
