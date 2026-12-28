@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use elaris::ladybird::{
-    AccessibilityEvent, BrowsingData, Event, Ladybird, MouseEvent, MouseKind, PermissionPrompt,
-    WebView, WheelPhase, button,
+    AccessibilityEvent, BrowsingData, Event, Ladybird, LinkClick, MouseEvent, MouseKind,
+    PermissionPrompt, WebView, WheelPhase, button,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -323,6 +323,7 @@ fn click(view: &mut WebView, button: i32) -> TestResult<()> {
             clicks: 1,
             locked_movement: None,
             press: 0,
+            link_click: LinkClick::Engine,
         })?;
     }
     Ok(())
