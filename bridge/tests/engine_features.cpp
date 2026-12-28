@@ -37,6 +37,7 @@
 namespace {
 
 struct Events {
+    std::string load_error;
     std::string title;
     bool saw_viewer_title = false;
     int32_t download_status{};
@@ -79,6 +80,8 @@ struct Events {
 
 void on_event(void* context, ElarisLadybirdEvent const* event) {
     auto& events = *static_cast<Events*>(context);
+    if (event->kind == ELARIS_LADYBIRD_LOAD_ERROR && event->view_id == 1)
+        events.load_error = event->text;
     if (event->kind == ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST) {
         events.window_requested = true;
         events.window_request = event->request_id;
@@ -496,7 +499,25 @@ bool shared_filters_match_rules(ElarisLadybird* bridge, Events& events, std::str
             std::cerr << "expected '" << title << "' from the filtered page, got '" << events.title << "'\n";
         return events.title == title;
     };
+    auto fails_with = [&](std::string_view expected) {
+        events.load_error.clear();
+        if (!check(elaris_ladybird_load(view, "http://127.0.0.1:49149/blocked"), "load blocked document"))
+            return false;
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (events.load_error.empty() && std::chrono::steady_clock::now() < deadline) {
+            if (!check(elaris_ladybird_pump(bridge), "pump"))
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        if (events.load_error != expected)
+            std::cerr << "expected '" << expected << "', got '" << events.load_error << "'\n";
+        return events.load_error == expected;
+    };
     bool passed = check(elaris_ladybird_create_view(bridge, 1, &view), "create filtered view") &&
+                  check(elaris_ladybird_set_view_shields(view, 1, "[]", "||127.0.0.1^$document"), "block document") &&
+                  fails_with("Elaris Shields blocked this page.") &&
+                  check(elaris_ladybird_set_view_shields(view, 1, R"(["127.0.0.1"])", nullptr), "pause Shields") &&
+                  fails_with("This page could not be loaded.") &&
                   check(elaris_ladybird_set_view_shields(view, 1, "[]", "##.elaris-ad"), "set hiding rules") &&
                   check(elaris_ladybird_resize(view, 800, 600, 1), "resize filtered view") &&
                   check(elaris_ladybird_load(view, ("file://" + player.string()).c_str()), "load player fixture") &&

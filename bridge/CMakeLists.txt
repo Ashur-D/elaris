@@ -45,6 +45,10 @@ endforeach()
 list(PREPEND CMAKE_MODULE_PATH "${ELARIS_RUST_MODULES}")
 
 function(elaris_add_ladybird_bridge)
+    get_target_property(fetch_sources LibFetch SOURCES)
+    list(FILTER fetch_sources EXCLUDE REGEX "(^|/)ErrorPageTemplate\\.cpp$")
+    set_property(TARGET LibFetch PROPERTY SOURCES "${fetch_sources}")
+    target_sources(LibFetch PRIVATE "${ELARIS_BRIDGE_DIR}/src/ErrorPageTemplate.cpp")
     elaris_patch_ladybird(peek
         Libraries/LibWeb/DOM/Element.cpp
         Libraries/LibWeb/DOM/Node.cpp

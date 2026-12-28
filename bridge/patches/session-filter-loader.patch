@@ -58,11 +58,11 @@
      // The content blocker does not filter a request whose top-level creation URL's site is one of these hosts.
      void set_sites_without_content_blocking(HashTable<String> sites) { m_sites_without_content_blocking = move(sites); }
 +    void set_content_blocking_session(BrowsingSession const&);
-+    Function<void(URL::URL const&)> on_blocked_navigation;
-+    virtual void did_block_resource(URL::URL const& url, Optional<Web::Fetch::Infrastructure::Request::Destination> const&) override
++    Function<void(URL::URL const&, bool)> on_blocked_navigation;
++    virtual void did_block_resource(URL::URL const& url, Optional<Web::Fetch::Infrastructure::Request::Destination> const& destination) override
 +    {
 +        if (on_blocked_navigation)
-+            on_blocked_navigation(url);
++            on_blocked_navigation(url, destination == Web::Fetch::Infrastructure::Request::Destination::Document);
 +    }
 
      // The settings its fetches read: the UI process's, with the site compatibility data a test gave, if any.

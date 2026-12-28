@@ -220,6 +220,7 @@ pub(crate) struct Tab {
     pub(crate) muted: bool,
     /// The page's process crashed or ran out of memory; a reload recovers it.
     pub(crate) crash: Option<elaris::engine_api::Crash>,
+    pub(crate) shields_blocked: bool,
     /// When a crash last reloaded this page by itself, so a page that keeps crashing isn't
     /// reloaded in a loop.
     pub(crate) crash_reloaded: Option<std::time::Instant>,
@@ -505,6 +506,7 @@ impl Tab {
             artwork: None,
             muted: false,
             crash: None,
+            shields_blocked: false,
             crash_reloaded: None,
             translation: Default::default(),
             asleep: false,
@@ -1040,6 +1042,7 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                self.shields_blocked = false;
                 self.navigated_at = std::time::Instant::now();
                 self.shields = None;
                 self.authentication = None;
@@ -1123,7 +1126,9 @@ impl Tab {
                 self.web_history = (back, forward);
                 self.sync_history();
             }
-            TabUpdate::LoadError(_) => {}
+            TabUpdate::LoadError(reason) => {
+                self.shields_blocked = reason == "Elaris Shields blocked this page.";
+            }
             TabUpdate::Error(error) => self.error = Some(error),
         }
         true
@@ -1378,6 +1383,21 @@ mod tests {
         assert_eq!(tab.sleeping_favicon().unwrap().rgba(), [182, 182, 182, 128]);
         tab.update(TabUpdate::Favicon(None));
         assert!(tab.sleeping_favicon().is_none());
+    }
+
+    #[test]
+    fn only_a_shields_failure_offers_a_session_exception() {
+        let mut tab = tab("https://example.com/");
+        tab.update(TabUpdate::LoadError("Offline".into()));
+        assert!(!tab.shields_blocked);
+        tab.update(TabUpdate::LoadError(
+            "Elaris Shields blocked this page.".into(),
+        ));
+        assert!(tab.shields_blocked);
+        tab.update(TabUpdate::NavigationCommitted(
+            "https://example.org/".into(),
+        ));
+        assert!(!tab.shields_blocked);
     }
 
     #[test]

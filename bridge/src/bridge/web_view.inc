@@ -41,6 +41,8 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     using WebView::ViewImplementation::browser_ui_load_url;
 
     void record_blocked_request(URL::URL const& url, StringView kind) override {
+        if (kind == "Document"sv)
+            blocked_document = url;
         ++blocked_requests;
         if (!log_blocks)
             return;
@@ -58,6 +60,7 @@ class ElarisWebView final : public WebView::HeadlessWebView {
         log_blocks = false;
     }
 
+    Optional<URL::URL> blocked_document;
     uint64_t blocked_requests{};
     bool log_blocks{};
     std::deque<String> blocked_log;

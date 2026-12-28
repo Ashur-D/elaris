@@ -16,11 +16,10 @@
 -    network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
 +    network_loader->set_content_blocking_session(page.client().session());
 +    if (performance_view) {
-+        network_loader->on_blocked_navigation = [view = performance_view->make_weak_ptr()](URL::URL const& url) {
++        network_loader->on_blocked_navigation = [view = performance_view->make_weak_ptr()](URL::URL const& url, bool document) {
 +            if (view)
-+                view->record_blocked_request(url, "Navigation"sv);
++                view->record_blocked_request(url, document ? "Document"sv : "Navigation"sv);
 +        };
 +    }
      return network_loader;
  }
-

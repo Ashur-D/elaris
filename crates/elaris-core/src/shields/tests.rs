@@ -284,6 +284,32 @@ fn bad_downloads_are_not_replacements() {
 }
 
 #[test]
+fn document_rules_block_visits_without_blocking_embeds() {
+    let list =
+        prepare_list("||blocked.example^$document\n@@||blocked.example/help$document").unwrap();
+    let engine = Engine::new_with_list_text(list.rules);
+    for (path, kind, blocked) in [
+        ("home", "document", true),
+        ("help", "document", false),
+        ("home", "subdocument", false),
+        ("home", "image", false),
+    ] {
+        let request = Request::new_preparsed(
+            &format!("https://blocked.example/{path}"),
+            "blocked.example",
+            "blocked.example",
+            kind,
+            false,
+            "GET",
+        );
+        assert_eq!(
+            engine.check_network_request(&request).should_block(),
+            blocked
+        );
+    }
+}
+
+#[test]
 fn prepared_rules_have_the_expected_network_effect() {
     let list = prepare_list(
         "||ads.example^$script,3p\n@@||ads.example/allowed.js$script\n\
