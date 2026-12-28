@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { Client, Events, GatewayIntentBits, MessageFlags, Options, Partials } from "discord.js";
 import { arena, arenaCommand } from "./arena.mjs";
 import { chat, link } from "./chat.mjs";
@@ -95,6 +96,37 @@ client.once(Events.ClientReady, async ready => {
     await client.destroy();
     process.exitCode = 1;
   }
+});
+const onlineFile = new URL(".online", import.meta.url);
+let online = Date.now();
+try {
+  online = Number(readFileSync(onlineFile, "utf8")) || online;
+} catch {}
+let caughtUp = false;
+function markOnline() {
+  online = Date.now();
+  writeFileSync(onlineFile, String(online));
+}
+setInterval(() => {
+  // A long gap means the computer slept, so keep the old time until Aris has caught up.
+  if (caughtUp && client.isReady() && Date.now() - online < 60_000) markOnline();
+}, 10_000).unref();
+client.on(Events.ShardResume, () => { if (caughtUp) markOnline(); });
+// Fires on startup and whenever Discord starts a new session, such as after the computer slept.
+client.on(Events.ShardReady, async () => {
+  const guild = client.guilds.cache.get(guildId);
+  for (const id of channels) {
+    try {
+      const messages = await (await client.channels.fetch(id)).messages.fetch({ limit: 50 });
+      const people = new Set(messages.filter(message => !message.author.bot).map(message => message.author.id));
+      await Promise.all([...people].map(person => guild.members.fetch(person).catch(() => null)));
+      await onMessage.catchUp(messages.values(), online);
+    } catch (error) {
+      console.warn(`Couldn't catch up on a channel. ${error.message}`);
+    }
+  }
+  caughtUp = true;
+  markOnline();
 });
 client.on(Events.MessageCreate, message => {
   onMessage(message).catch(() => console.warn("Discord reply failed."));

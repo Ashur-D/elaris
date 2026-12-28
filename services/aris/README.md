@@ -47,9 +47,8 @@ checks for changes every ten minutes. It reads titles and descriptions, not comm
 Only listed channels in that server are eligible. DMs, bots, webhooks and
 files aren't forwarded. Pictures are: up to three PNG, JPEG, WebP or GIF images go to OpenAI with a message Aris
 considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent. Aris keeps two exchanges per member and the last
-twelve messages per channel in memory for ten minutes. It sends those recent messages along with each question so Luna
-can follow the conversation. Replies between members are left out unless they name Aris
-or someone pings Aris in a reply to one. It doesn't log message bodies and uses ephemeral Codex threads.
+twenty messages per channel in memory for thirty minutes. It sends those recent messages, including replies between members, and everyone's
+display names along with each question so Luna can follow the conversation. It doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release named in `luna.mjs`.
 Update both after a release, then restart Aris.
 
@@ -82,6 +81,9 @@ npm ci --ignore-scripts
 npm test
 npm start
 ```
+
+After a restart or a long disconnect, Aris reads each channel's last 50 messages and answers each member's last ping
+or message to it that it missed, up to an hour old.
 
 Run **one copy** on a machine that stays awake, with outbound HTTPS and WebSocket
 access. No public port or Discord webhook is needed.

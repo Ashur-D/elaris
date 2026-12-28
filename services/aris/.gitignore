@@ -9,3 +9,4 @@ node_modules/
 .vote.json.tmp
 .reports.json
 memory.md
+.online

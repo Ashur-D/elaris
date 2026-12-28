@@ -9,6 +9,14 @@ function shorten(text, limit) {
   return `${start.replace(/\s+\S*$/, "").trimEnd()}…`;
 }
 
+// Names come from members, so keep them from looking like another line of the chat.
+function named(member, user, ownerId) {
+  const name = (member?.displayName ?? user.displayName ?? user.username ?? "Member")
+    .replace(/[\n\r:()[\]#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 32).toWellFormed() || "Member";
+  if (user.id === ownerId) return `${name} (server owner)`;
+  return /^aris$/i.test(name) ? `${name} (member)` : name;
+}
+
 export function link(text) {
   return text.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)");
 }
@@ -18,42 +26,56 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
   const pending = new Map();
   const rooms = new Map();
   const reacted = new Map();
+  const seen = new Set();
   let pausedUntil = 0;
   let requests = [];
   let day;
   let count = 0;
 
   // Unpinged messages only make sense next to what others just said.
-  function remember(channelId, author, text, files = [], id) {
-    const time = now();
-    const lines = (rooms.get(channelId) ?? []).filter(line => time - line.time < 10 * minute);
-    const line = { time, author, text: shorten(text, 300), files, id };
-    rooms.set(channelId, text || files.length ? [...lines, line].slice(-12) : lines);
+  function remember(channelId, line) {
+    const lines = (rooms.get(channelId) ?? []).filter(({ time }) => now() - time < 30 * minute);
+    rooms.set(channelId, line.text || line.files.length ?
+      [...lines, { ...line, text: shorten(line.text, 300) }].slice(-20) : lines);
     return lines;
   }
 
-  return async message => {
-    if (message.guildId !== guildId || !channels.has(message.channelId) ||
-        message.author.bot || message.webhookId ||
-        ![MessageType.Default, MessageType.Reply].includes(message.type)) return;
+  function eligible(message) {
+    return message.guildId === guildId && channels.has(message.channelId) && !message.author.bot && !message.webhookId &&
+      [MessageType.Default, MessageType.Reply].includes(message.type);
+  }
+
+  // Works out who a message is for and adds it to the channel's recent chat.
+  function read(message) {
     const id = message.client.user.id;
     const ping = new RegExp(`<@!?${id}>`, "g");
     const reply = message.mentions.repliedUser?.id === id;
     const greeting = /^(\w+\W+)?aris\W*$/i.test(message.content);
     const direct = reply || greeting || message.mentions.users.has(id);
-    const named = /\baris\b/i.test(message.content);
-    if (message.type === MessageType.Reply && !direct && !named) return;
-    const text = message.content.replace(ping, "").replace(/<(@[!&]?|#)\d+>/g, "[$1]").trim();
+    const called = /\baris\b/i.test(message.content);
+    const { users, members } = message.mentions;
+    const text = message.content.replace(ping, "").replace(/<@!?(\d+)>/g, (_, other) => {
+      const found = users?.get?.(other);
+      return found ? `@${named(members?.get(other), found)}` : "[@]";
+    }).replace(/<(@&|#)\d+>/g, "[$1]").trim();
     const files = pictures(message);
-    if (!text && !files.length && !direct) return;
     const user = message.author.id;
-    const name = `Member ${user.slice(-4)}`;
-    const lines = remember(message.channelId, name, text, files);
+    const name = named(message.member, message.author, message.guild?.ownerId);
+    const time = message.createdTimestamp ?? now();
+    const lines = remember(message.channelId, { time, user, author: name, text, files, id: message.id });
+    return { id, reply, direct, called, text, files, user, name, lines };
+  }
+
+  async function respond(message) {
+    if (!eligible(message) || seen.has(message.id)) return;
+    if (message.id) seen.add(message.id);
+    const { id, reply, direct, called, text, files, user, name, lines } = read(message);
+    if (message.type === MessageType.Reply && !direct && !called) return;
     if (!direct && (!text || /<@|@everyone|@here/.test(message.content))) return;
     const key = `${message.channelId}:${user}`;
     const time = now();
     if (!direct) {
-      const fragment = !named && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
+      const fragment = !called && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
       if (fragment || time < pausedUntil) return;
     }
     const today = Math.floor(time / 86_400_000);
@@ -63,7 +85,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     }
     requests = requests.filter(entry => time - entry.time < minute);
     // Pinging Aris right after an unpinged message replaces it, so only the ping gets an answer.
-    if (pending.has(user) && !direct && !named) return;
+    if (pending.has(user) && !direct && !called) return;
     if (requests.filter(entry => entry.user === user).length >= 6) return;
     if (count >= 500 || requests.length >= 30) {
       if (direct) await message.reply("I’m at my chat limit. Try again later or use /issue for feedback.");
@@ -71,7 +93,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     }
     count++;
     requests.push({ user, time });
-    const turn = { direct: direct || named };
+    const turn = { direct: direct || called };
     pending.set(user, turn);
     // Discord hides the typing indicator after ten seconds.
     const type = () => message.channel?.sendTyping().catch(() => {});
@@ -79,15 +101,17 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
     if (turn.direct) type();
     try {
       let shown = files;
-      let recent = lines.map(line => `${line.author}: ${line.text}${line.files.length && line.author !== "Aris" ? " [picture]" : ""}`).join("\n");
+      const latest = new Map(lines.map(line => [line.user, line]));
+      const repeated = line => latest.get(line.user) === line && lines.some(other => other !== line && other.user === line.user);
+      let recent = lines.map(line => `${line.author}${repeated(line) ? " (latest)" : ""}: ${line.text}${line.files.length && line.user !== id ? " [picture]" : ""}`).join("\n");
       if (message.type === MessageType.Reply && !reply) {
         const original = await message.fetchReference().catch(() => null);
         if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1000)}`;
         if (original && !shown.length) shown = pictures(original);
       }
       // A bare ping, or a question about a picture, is about whatever they sent just before it.
-      const mine = lines.filter(line => line.author === name && time - line.time < 3 * minute);
-      const last = lines.findLast(line => line.author === "Aris");
+      const mine = lines.filter(line => line.user === user && time - line.time < 3 * minute);
+      const last = lines.findLast(line => line.user === id);
       if (turn.direct && !shown.length) shown = mine.findLast(line => line.files.length)?.files ?? [];
       // Anyone can follow up on the picture Aris just talked about.
       if (!shown.length && last && time - last.time < 3 * minute) shown = last.files;
@@ -104,7 +128,9 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       let answer;
       try {
         const images = shown.length ? await load(shown, request) : [];
-        answer = await ask({ direct, named, recent, history, question, images, remembered: notes?.recall(user) });
+        answer = await ask({
+          direct, named: called, name, recent, history, question, images, remembered: notes?.recall(user),
+        });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
@@ -112,8 +138,16 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
         return;
       }
       if (!answer || (!turn.direct && pending.get(user) !== turn)) return;
+      if (answer.react && answer.to && turn.direct) {
+        const who = answer.to.toLowerCase();
+        const target = lines.findLast(line => line.id && line.author.toLowerCase().startsWith(who)) ??
+          lines.findLast(line => line.id && line.author.toLowerCase().includes(who));
+        if (target) await message.channel.messages.react(target.id, answer.react);
+        else await message.reply("I can’t see a recent message from them.");
+        return;
+      }
       if (answer.react) {
-        if (!direct && !named && time - (reacted.get(message.channelId) ?? -Infinity) < 5 * minute) return;
+        if (!direct && !called && time - (reacted.get(message.channelId) ?? -Infinity) < 5 * minute) return;
         reacted.set(message.channelId, time);
         await message.react(answer.react);
         return;
@@ -137,7 +171,7 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
       const sent = answer.report ? await offer(message, answer.report) :
         await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
-      remember(message.channelId, "Aris", content, shown, sent.id);
+      remember(message.channelId, { time: now(), user: id, author: "Aris", text: content, files: shown, id: sent.id });
       const turns = [...history.slice(-2), { role: "user", content: question }, { role: "assistant", content }];
       clearTimeout(sessions.get(key)?.expiry);
       const expiry = setTimeout(() => sessions.delete(key), 10 * minute).unref();
@@ -146,5 +180,36 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now, { unsure
       clearInterval(typing);
       if (pending.get(user) === turn) pending.delete(user);
     }
+  }
+
+  // After a restart or a long disconnect, fills in the recent chat, then answers each member's last call to Aris
+  // since it went offline, up to an hour ago.
+  respond.catchUp = async (messages, offlineSince) => {
+    const from = Math.max(offlineSince, now() - 60 * minute);
+    const ordered = [...messages].sort((a, b) => a.createdTimestamp - b.createdTimestamp).filter(({ id }) => !seen.has(id));
+    const mine = ordered.filter(message => message.author.id === message.client.user.id);
+    const answered = new Set(mine.map(message => message.reference?.messageId));
+    const missed = new Map();
+    for (const message of ordered) {
+      if (!eligible(message)) continue;
+      const { users, repliedUser } = message.mentions;
+      const id = message.client.user.id;
+      if (!users.has(id) && repliedUser?.id !== id && !/\baris\b/i.test(message.content)) continue;
+      if (answered.has(message.id) || message.reactions?.cache.some(reaction => reaction.me)) missed.delete(message.author.id);
+      else if (message.createdTimestamp >= from) missed.set(message.author.id, message);
+    }
+    const waiting = new Set(missed.values());
+    for (const message of ordered) {
+      if (waiting.has(message)) {
+        await respond(message);
+        continue;
+      }
+      seen.add(message.id);
+      if (eligible(message)) read(message);
+      else if (mine.includes(message)) remember(message.channelId, {
+        time: message.createdTimestamp, user: message.author.id, author: "Aris", text: message.content, files: [], id: message.id,
+      });
+    }
   };
+  return respond;
 }
