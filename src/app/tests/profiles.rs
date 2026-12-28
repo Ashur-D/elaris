@@ -1671,7 +1671,7 @@ fn asking_for_the_camera(
     let tab = state.browser.open_tab(ORIGIN).unwrap();
     let (engine, fake) = crate::engine::Engine::fake();
     state.browser.connect(engine);
-    state.browser.tab_mut(tab).unwrap().permission_prompt = Some(camera_prompt());
+    state.browser.tab_mut(tab).unwrap().permission_prompt = Some(camera_prompt().into());
     fake.commands.try_iter().for_each(drop);
     (state, tab, fake)
 }
@@ -2166,7 +2166,7 @@ fn a_prompt_answer_goes_to_its_pages_profile() {
     let work = state.browser.tab(tab).unwrap().profile();
     let (engine, fake) = crate::engine::Engine::fake();
     state.browser.connect(engine);
-    state.browser.tab_mut(tab).unwrap().permission_prompt = Some(camera_prompt());
+    state.browser.tab_mut(tab).unwrap().permission_prompt = Some(camera_prompt().into());
     fake.commands.try_iter().for_each(drop);
     state.answer_permission(tab, 1, Some(false));
     let own = std::sync::Arc::clone(&state.shared);

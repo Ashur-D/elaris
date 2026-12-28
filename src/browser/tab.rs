@@ -169,7 +169,7 @@ pub(crate) struct Tab {
     folder: Option<FolderId>,
     /// Where a favourite or pinned tab was pinned, which resetting it goes back to. Only
     /// favourites and pinned tabs have one.
-    pinned_page: Option<elaris_session::PinnedPage>,
+    pinned_page: Option<Box<elaris_session::PinnedPage>>,
     /// The browser asked to load the pinned page, so the next commit is where it lands.
     awaiting_pinned_landing: bool,
     /// The page's address, once Ladybird has committed it; the address asked for until then.
@@ -193,15 +193,15 @@ pub(crate) struct Tab {
     pub(crate) hovered_link_right: bool,
     pub(crate) tooltip: String,
     pub(crate) page_cursor: elaris_ui::Cursor,
-    pub(crate) page_dialog: Option<PageDialog>,
+    pub(crate) page_dialog: Option<Box<PageDialog>>,
     pub(crate) authentication: Option<Box<AuthenticationDialog>>,
     pub(crate) page_covered: bool,
-    pub(crate) permission_prompt: Option<elaris::engine_api::PermissionPrompt>,
+    pub(crate) permission_prompt: Option<std::sync::Arc<elaris::engine_api::PermissionPrompt>>,
     /// Read-back for the open private Site Control Centre, never written to storage.
     pub(crate) private_site_permissions: Option<[PermissionState; PermissionKind::ALL.len()]>,
     /// Read-back for the private site's temporary force-dark choice.
     pub(crate) private_site_force_dark: SiteForceDark,
-    pub(crate) external_url: Option<elaris::engine_api::ExternalUrl>,
+    pub(crate) external_url: Option<std::sync::Arc<elaris::engine_api::ExternalUrl>>,
     /// The step of a site's passkey ceremony that waits for the user.
     pub(crate) passkey: Option<Box<crate::passkey::PasskeyState>>,
     pub(super) accessibility: Option<Box<super::accessibility::TabAccessibility>>,
@@ -320,8 +320,10 @@ pub(crate) struct Applied {
 }
 
 pub(crate) struct PageDialog {
-    pub(crate) request: elaris::engine_api::PageDialog,
-    pub(crate) response: Box<elaris_ui::TextEdit>,
+    pub(crate) request_id: u64,
+    pub(crate) kind: elaris::engine_api::PageDialogKind,
+    pub(crate) message: String,
+    pub(crate) response: elaris_ui::TextEdit,
 }
 
 pub(crate) struct AuthenticationDialog {
@@ -663,11 +665,11 @@ impl Tab {
     }
 
     pub(crate) fn pinned_page(&self) -> Option<&elaris_session::PinnedPage> {
-        self.pinned_page.as_ref()
+        self.pinned_page.as_deref()
     }
 
     pub(crate) fn set_pinned_page(&mut self, page: Option<elaris_session::PinnedPage>) {
-        self.pinned_page = page;
+        self.pinned_page = page.map(Box::new);
     }
 
     pub(crate) fn clear_navigation_items(&mut self) -> u64 {
@@ -925,7 +927,9 @@ impl Tab {
                 #[cfg(not(target_os = "macos"))]
                 let _ = context_id;
             }
-            TabUpdate::PermissionPrompt(prompt) => self.permission_prompt = prompt,
+            TabUpdate::PermissionPrompt(prompt) => {
+                self.permission_prompt = prompt.map(std::sync::Arc::new)
+            }
             TabUpdate::PrivateSitePermissions(origin, permissions) => {
                 if PermissionStore::origin(&self.committed_url).as_deref() != Some(origin.as_str())
                 {
@@ -940,7 +944,7 @@ impl Tab {
                 }
                 self.private_site_force_dark = choice;
             }
-            TabUpdate::ExternalUrl(request) => self.external_url = request,
+            TabUpdate::ExternalUrl(request) => self.external_url = request.map(std::sync::Arc::new),
             TabUpdate::Passkey(prompt) => {
                 crate::passkey::PasskeyState::apply(&mut self.passkey, prompt)
             }
@@ -969,9 +973,14 @@ impl Tab {
             TabUpdate::PageCover(covered) => self.page_covered = covered,
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
-                    let mut response = Box::<elaris_ui::TextEdit>::default();
-                    response.replace_text(request.default_text.clone());
-                    PageDialog { request, response }
+                    let mut response = elaris_ui::TextEdit::default();
+                    response.replace_text(request.default_text);
+                    Box::new(PageDialog {
+                        request_id: request.request_id,
+                        kind: request.kind,
+                        message: request.message,
+                        response,
+                    })
                 });
             }
             TabUpdate::HoveredLink(url) => {
