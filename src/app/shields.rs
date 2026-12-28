@@ -3,7 +3,6 @@
 use super::AppState;
 use super::space_profiles::preferences;
 use crate::engine::{Command, Engine};
-use crate::profiles::ProfileServices;
 use crate::shields::{Action, Job, Service, Site};
 use crate::tab::Tab;
 use elaris_core::context::{ContextKey, ProfileId};
@@ -20,7 +19,8 @@ pub(super) fn send_policy(engine: &Engine, shields: &Service, config: &ContentBl
 }
 
 /// Starts the filter service of a profile a window browses with besides its own.
-pub(super) fn configure(services: &ProfileServices) {
+#[cfg(any(test, feature = "ladybird-bridge"))]
+pub(super) fn configure(services: &crate::profiles::ProfileServices) {
     services.shared().shields.configure(
         services.lease(),
         &preferences(services).0.content_blocking,

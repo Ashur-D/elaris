@@ -3,9 +3,10 @@
 //! User-authored content-blocker subscriptions and rules.
 
 use std::path::Path;
-use std::sync::mpsc::TryRecvError;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
-use crate::profiles::FilterWrite;
+use crate::profiles::{FilterOutcome, ProfileShared};
 use crate::shields::Job;
 use crate::tab::TabId;
 use elaris_core::context::ProfileId;
@@ -31,7 +32,11 @@ enum Edit {
 pub(super) struct FilterSave {
     owner: ProfileId,
     edit: Edit,
-    write: FilterWrite,
+    original: String,
+    filters: String,
+    /// The owner's, which this window may stop using before storage answers.
+    shared: Arc<ProfileShared>,
+    outcome: Receiver<FilterOutcome>,
 }
 
 impl AppState {
@@ -271,14 +276,21 @@ impl AppState {
                     _ => None,
                 };
                 if let Some(reply) = reply {
+                    let shared = self
+                        .represented
+                        .get(&owner)
+                        .map_or(&self.shared, |services| services.shared());
                     self.filter_save = Some(FilterSave {
                         owner,
                         edit,
-                        write: FilterWrite {
-                            original,
-                            filters,
+                        outcome: shared.await_filter_write(
+                            original.clone(),
+                            filters.clone(),
                             reply,
-                        },
+                        ),
+                        shared: Arc::clone(shared),
+                        original,
+                        filters,
                     });
                 } else {
                     self.filters_written(owner, edit, original, filters, tx);
@@ -306,57 +318,43 @@ impl AppState {
         let Some(pending) = &self.filter_save else {
             return false;
         };
-        let result = match pending.write.reply.try_recv() {
+        pending.shared.apply_filter_writes();
+        let outcome = match pending.outcome.try_recv() {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("Configuration storage stopped.".into()),
-            Ok(result) => result,
+            Ok(outcome) => outcome,
         };
-        self.filters_saved(result, tx);
+        self.filters_saved(outcome, tx);
         true
     }
 
-    /// Leaves a filter save that a closing window started to its profile, which outlives it.
-    pub(super) fn hand_over_filter_save(&mut self) {
-        if let Some(pending) = self.filter_save.take() {
-            self.as_profile(pending.owner, |state| {
-                state.shared.adopt_filter_write(pending.write);
-            });
-        }
-    }
-
-    fn filters_saved(&mut self, result: Result<(), String>, tx: &mut Tx) {
+    fn filters_saved(&mut self, outcome: FilterOutcome, tx: &mut Tx) {
         let Some(FilterSave {
             owner,
             edit,
-            write: FilterWrite {
-                original, filters, ..
-            },
+            original,
+            filters,
+            ..
         }) = self.filter_save.take()
         else {
             return;
         };
-        if let Err(error) = result {
-            self.filter_undo = None;
-            self.filter_write_error(edit, error, tx);
-            return;
-        }
-        self.sync_shared_settings();
-        let current = self.as_profile(owner, |state| {
-            let active = &mut state.settings.content_blocking.custom_filters;
-            if *active != original && *active != filters {
-                return false;
+        let current = match outcome {
+            Ok(current) => current,
+            Err(error) => {
+                self.filter_undo = None;
+                self.filter_write_error(edit, error, tx);
+                return;
             }
-            active.clone_from(&filters);
-            state.shared.publish_settings(&state.settings);
-            true
-        });
-        if current != Some(true) {
+        };
+        self.sync_shared_settings();
+        if !current {
             self.filter_undo = None;
             self.toasts
                 .show(tx, "Filters changed again. Check the saved rules.");
             return;
         }
-        self.filters_changed_in(owner);
+        self.send_shields_policy_of(owner);
         self.filters_written(owner, edit, original, filters, tx);
     }
 
@@ -400,16 +398,6 @@ impl AppState {
         );
         if let Some((_, id)) = &mut self.filter_undo {
             *id = Some(toast);
-        }
-    }
-
-    /// Applies the saved filters of `profile` to its pages here.
-    fn filters_changed_in(&mut self, profile: ProfileId) {
-        if let Ok(Some(owner)) = self.other_services(profile) {
-            super::shields::configure(&owner);
-            self.send_shields_policy_of(profile);
-        } else {
-            self.sync_engine_content_blocking();
         }
     }
 }

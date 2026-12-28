@@ -152,6 +152,7 @@ fn check_review(keep: &str) {
     let (mut state, fake, id) = page();
     state.storage = Some(std::sync::Arc::new(storage));
     state.settings.content_blocking.custom_filters = keep.into();
+    state.shared.publish_settings(&state.settings);
     let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
     ui.frame(0.);
     ui.update(|state, tx| {

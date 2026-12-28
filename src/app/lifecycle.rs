@@ -550,7 +550,6 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     if state.window_was_closed || elaris_ui::quitting() {
         return;
     }
-    state.hand_over_filter_save();
     state.close_extension_window();
     state.filter_file_import.cancel();
     #[cfg(elaris_ui = "macos")]
