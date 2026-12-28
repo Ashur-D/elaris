@@ -11,6 +11,7 @@ import { docs, guideVersion } from "./docs.mjs";
 import { drawing, profile } from "./draw.mjs";
 import { missedPosts } from "./forum.mjs";
 import { health } from "./health.mjs";
+import { readBack } from "./history.mjs";
 import { command, issues } from "./issues.mjs";
 import { limits } from "./limits.mjs";
 import { lessons } from "./lessons.mjs";
@@ -808,6 +809,88 @@ test("contributors can have any number of pictures made and changed, until the a
   await say("aris draw a tree");
   assert.match(asked.at(-1).rules, /can't make pictures here/);
   assert.equal(drawn.length, count);
+});
+
+test("Aris checks GitHub again before answering about it, and knows the time, dates and what's only on main", async () => {
+  const day = new Date().toISOString();
+  let title = "Tabs crash";
+  let left = 50;
+  const urls = [];
+  const github = tracker(async url => {
+    urls.push(url);
+    return Response.json([{ number: 9, title, state: "open", body: "", created_at: day, user: { login: "dave" }, labels: [{ name: "bug" }] },
+      { number: 7, title: "Old one", state: "closed", closed_at: "2026-12-28T21:00:30Z", created_at: "2026-12-20T00:00:00Z" }],
+    { headers: { "x-ratelimit-remaining": String(left), "x-ratelimit-reset": String(Math.round(Date.now() / 1000) + 600) } });
+  });
+  const real = Date.now;
+  let ahead = 0;
+  Date.now = () => real() + ahead;
+  try {
+    await Promise.all([github.sync(), github.sync()]);
+    assert.equal(urls.length, 1);
+    const asked = [];
+    const ask = luna(async input => { asked.push(input); return "ok"; }, github.search, {
+      refresh: github.refresh, commits: async version => `1 commits\n2026-12-28 Theo: fix after ${version}`,
+    });
+    const about = question => ask({ direct: true, history: [], question });
+    await about("what bugs were opened on github today?");
+    assert.equal(urls.length, 1);
+    title = "Tabs crash on launch";
+    ahead = 2 * 60000;
+    await about("hello");
+    assert.equal(urls.length, 1);
+    await about("any new issues?");
+    assert.equal(urls.length, 2);
+    const { notes, rules } = asked.at(-1);
+    assert.match(notes, /Checked on GitHub just now/);
+    assert.match(notes, new RegExp(`All 1 open issues[^]*#9 issue, open: Tabs crash on launch \\(opened ${day.slice(0, 10)} by dave, bug\\)`));
+    assert.match(notes, /All 1 issues opened today, open or closed\n#9 /);
+    assert.match(notes, /Recently closed issues\n#7 issue, closed 2026-12-28: Old one/);
+    assert.match(notes, /# Now\nIt's \w+,? \d+ \w+ \d{4}/);
+    assert.match(notes, /not released yet\)\n1 commits\n2026-12-28 Theo: fix after/);
+    assert.match(rules, /Never agree just to please them/);
+    left = 15;
+    ahead += 2 * 60000;
+    await about("any new issues?");
+    ahead += 2 * 60000;
+    await about("any new issues?");
+    assert.equal(urls.length, 3);
+    assert.match(asked.at(-1).notes, /Checked on GitHub 2 minutes ago/);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("contributors can ask about older messages, which never reach public channels", async () => {
+  const day = Date.parse("2026-12-28T12:00:00Z");
+  const channel = (id, name, count) => ({
+    id, name, sendTyping: async () => {}, messages: { fetch: async ({ limit, before }) => {
+      const last = before === undefined || before === "now" ? count : Number(before);
+      return new Map(Array.from({ length: Math.min(limit, last) }, (_, i) => last - 1 - i).map(i => [String(i), {
+        id: String(i), content: `${name} message ${i}`, createdTimestamp: day + i * 60000, author: { id: "ash", displayName: "ash" }, mentions: {},
+      }]));
+    } },
+  });
+  const help = channel("help", "contributors", 250);
+  const support = channel("support", "general", 30);
+  const all = await readBack(help, () => "ash", { before: "now" });
+  assert.equal(all.split("\n").length, 250);
+  assert.match(all, /^\[28 Dec, \d\d:\d\d\] ash: contributors message 0\n/);
+  assert.match(all, /contributors message 249$/);
+  assert.match(await readBack(help, () => "ash", { before: "now", room: 200 }), /message 247[^]*message 249$/);
+
+  const asked = [];
+  const send = chat({ ...scope, open: new Set(["help"]) }, luna(async input => { asked.push(input); return "ok"; }));
+  const guild = { channels: { cache: new Map([["help", help], ["support", support]]) } };
+  const say = (where, content) => send(message({ id: "now", channelId: where.id, channel: where, guild, content }));
+  await say(help, "aris what bugs did I find?");
+  assert.match(asked[0].notes, /# Earlier messages[^]*## This channel\n\[[^]*contributors message 249/);
+  assert.doesNotMatch(asked[0].notes, /general message/);
+  await send(message({ id: "later", channelId: "help", channel: help, guild, content: "aris check general too" }));
+  assert.match(asked[1].notes, /## #general\n\[[^]*general message 29/);
+  await send(message({ id: "public", channelId: "support", channel: support, guild, content: "aris what was said in contributors?" }));
+  assert.doesNotMatch(asked[2].notes, /Earlier messages|contributors message/);
+  assert.match(asked[2].rules, /only see the last few messages/);
 });
 
 test("Aris stays out of other people's conversations, and stops when told to be quiet", async () => {
