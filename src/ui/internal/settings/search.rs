@@ -2,6 +2,9 @@
 
 //! Settings search: local matching over the entries and the keyboard shortcuts.
 
+use std::borrow::Cow;
+use std::cell::LazyCell;
+
 use crate::app::AppState;
 
 use super::entry::Category;
@@ -17,11 +20,11 @@ pub(super) struct Hit {
 }
 
 /// What a query is matched against.
-pub(super) struct Fields<'a> {
-    pub(super) title: &'a str,
-    pub(super) keywords: &'a [&'a str],
-    pub(super) description: &'a str,
-    pub(super) category: &'a str,
+struct Fields<'a> {
+    title: &'a str,
+    keywords: &'a [&'a str],
+    description: &'a str,
+    lowercase_category: &'a str,
 }
 
 const TITLE_WORD: u32 = 8;
@@ -30,38 +33,49 @@ const KEYWORD: u32 = 3;
 const CATEGORY: u32 = 2;
 const DESCRIPTION: u32 = 1;
 
+fn lowercase(text: &str) -> Cow<'_, str> {
+    if text
+        .bytes()
+        .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+    {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.to_lowercase())
+    }
+}
+
 /// The words of a query, lower-cased.
-pub(super) fn tokens(query: &str) -> Vec<String> {
-    query.split_whitespace().map(str::to_lowercase).collect()
+fn tokens(query: &str) -> Vec<Cow<'_, str>> {
+    query.split_whitespace().map(lowercase).collect()
 }
 
 /// How well `fields` match: every word of the query must match somewhere, and a word that starts a
 /// word of the title counts most. `None` when any word matches nothing.
-pub(super) fn score(tokens: &[String], fields: &Fields) -> Option<u32> {
+fn score(tokens: &[Cow<'_, str>], fields: &Fields) -> Option<u32> {
     if tokens.is_empty() {
         return None;
     }
-    let title = fields.title.to_lowercase();
-    let description = fields.description.to_lowercase();
-    let category = fields.category.to_lowercase();
+    let title = lowercase(fields.title);
+    let description = LazyCell::new(|| lowercase(fields.description));
     let mut total = 0;
     for token in tokens {
+        let token = token.as_ref();
         let best = if title
             .split(|c: char| !c.is_alphanumeric())
-            .any(|word| word.starts_with(token.as_str()))
+            .any(|word| word.starts_with(token))
         {
             TITLE_WORD
-        } else if title.contains(token.as_str()) {
+        } else if title.contains(token) {
             TITLE
         } else if fields
             .keywords
             .iter()
-            .any(|keyword| keyword.to_lowercase().contains(token.as_str()))
+            .any(|keyword| lowercase(keyword).contains(token))
         {
             KEYWORD
-        } else if category.contains(token.as_str()) {
+        } else if fields.lowercase_category.contains(token) {
             CATEGORY
-        } else if description.contains(token.as_str()) {
+        } else if description.contains(token) {
             DESCRIPTION
         } else {
             return None;
@@ -69,11 +83,7 @@ pub(super) fn score(tokens: &[String], fields: &Fields) -> Option<u32> {
         total += best;
     }
     // Prefer exact titles to longer titles sharing all of the same word prefixes.
-    total += u32::from(
-        title
-            .split_whitespace()
-            .eq(tokens.iter().map(String::as_str)),
-    );
+    total += u32::from(title.split_whitespace().eq(tokens));
     Some(total)
 }
 
@@ -86,12 +96,13 @@ pub(super) fn search(query: &str, state: &AppState, categories: &[Category]) -> 
     }
     let mut hits: Vec<(u32, Hit)> = Vec::new();
     for category in categories {
+        let lowercase_category = LazyCell::new(|| lowercase(category.nav.title));
         for entry in category.entries.iter().filter(|e| (e.visible)(state)) {
             let fields = Fields {
                 title: entry.title,
                 keywords: entry.keywords,
                 description: entry.description,
-                category: category.nav.title,
+                lowercase_category: &lowercase_category,
             };
             if let Some(score) = score(&tokens, &fields) {
                 hits.push((
@@ -115,13 +126,14 @@ pub(super) fn search(query: &str, state: &AppState, categories: &[Category]) -> 
 
 /// Shortcuts come from the keymap's own list at query time, so a new action is searchable without
 /// another definition here.
-fn append_shortcuts(tokens: &[String], categories: &[Category], hits: &mut Vec<(u32, Hit)>) {
+fn append_shortcuts(tokens: &[Cow<'_, str>], categories: &[Category], hits: &mut Vec<(u32, Hit)>) {
     let Some(keyboard) = categories
         .iter()
         .find(|category| category.nav.key == super::KEYBOARD_CATEGORY)
     else {
         return;
     };
+    let lowercase_category = lowercase(keyboard.nav.title);
     hits.extend(
         crate::shortcuts::settings_list()
             .iter()
@@ -131,7 +143,7 @@ fn append_shortcuts(tokens: &[String], categories: &[Category], hits: &mut Vec<(
                     title,
                     keywords: &["shortcut", "key", "binding", "hotkey"],
                     description: group,
-                    category: keyboard.nav.title,
+                    lowercase_category: &lowercase_category,
                 };
                 let score = score(tokens, &fields)?;
                 Some((
@@ -157,7 +169,7 @@ mod tests {
             title,
             keywords,
             description,
-            category: "Privacy & security",
+            lowercase_category: "privacy & security",
         }
     }
 
@@ -188,6 +200,17 @@ mod tests {
     fn keywords_and_category_names_match() {
         assert!(score(&tokens("cookies"), &fields("Site data", &["cookies"], "")).is_some());
         assert!(score(&tokens("privacy"), &fields("Site data", &[], "")).is_some());
+    }
+
+    #[test]
+    fn unicode_and_mixed_case_matches_keep_their_field_weights() {
+        let fields = fields("İstanbul", &["ΣΟΣ", "Sec-GPC"], "ÜBER");
+        let query = tokens("i\u{307}stanbul\u{2003}σος GPC PRIVACY über");
+        assert_eq!(
+            score(&query, &fields),
+            Some(TITLE + 2 * KEYWORD + CATEGORY + DESCRIPTION)
+        );
+        assert_eq!(score(&tokens("σοσ"), &fields), None);
     }
 
     #[test]
