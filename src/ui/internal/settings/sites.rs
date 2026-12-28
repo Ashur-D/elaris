@@ -72,7 +72,8 @@ fn defaults(cx: &mut PageContext) -> El {
         state.set_autoplay_default(AutoplayPolicy::ALL[index]);
     })
     .build(&cx.kit);
-    super::settings_rows(
+    section(
+        "Defaults",
         cx.theme,
         [
             if selected.is_some() {

@@ -94,7 +94,7 @@ fn mode_section(mode: MemorySaver, cx: &PageContext) -> El {
         col()
             .w_full()
             .gap(theme::PAGE_SECTION_TITLE_GAP)
-            .child(marked(cx, MEMORY_SAVER.key(), caption(cx)))
+            .child(marked(cx, MEMORY_SAVER.key(), caption(cx)).px(theme::PAGE_GROUP_PADDING))
             .child(super::settings_rows(theme, modes(mode, cx))),
     )
 }

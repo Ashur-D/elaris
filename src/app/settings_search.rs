@@ -50,6 +50,10 @@ impl super::AppState {
         self.shortcut_filter.clear();
         self.site_filter.clear();
         tx.scroll_into_view(target.clone());
+        self.highlight_setting(target, tx);
+    }
+
+    pub(crate) fn highlight_setting(&mut self, target: String, tx: &mut Tx) {
         self.settings_highlight = Some((target, tx.clock() + theme::SETTINGS_HIGHLIGHT_SECONDS));
         tx.wake_after(Duration::from_secs_f64(theme::SETTINGS_HIGHLIGHT_SECONDS));
     }

@@ -767,6 +767,49 @@ fn settings_search_timing() {
 }
 
 #[test]
+fn section_jumps_reveal_the_group_without_changing_page_or_filters() {
+    let mut state = settings_state("settings-layout");
+    state.site_filter.replace_text("example");
+    let mut ui = runtime(state);
+    let target = "settings-section-Pinned tabs";
+    let [_, top, _, height] = rect(&ui, SCROLL).unwrap();
+    assert!(rect(&ui, target).unwrap()[1] > top + height);
+    click(&mut ui, "jump-settings-section-Pinned tabs");
+    let y = rect(&ui, target).unwrap()[1];
+    assert!((top..top + height).contains(&y), "{y}");
+    assert_eq!(ui.state.settings_category(), "settings-layout");
+    assert_eq!(ui.state.site_filter.text, "example");
+    assert_eq!(ui.state.settings_highlight.as_ref().unwrap().0, target);
+    click(&mut ui, "settings-general-nav");
+    assert!(ui.state.settings_highlight.is_none());
+    assert!(rect(&ui, "jump-settings-section-Pinned tabs").is_none());
+    assert!(rect(&ui, "jump-settings-section-Downloads").is_some());
+}
+
+#[test]
+fn section_links_follow_conditional_rows_and_hide_while_searching() {
+    let mut ui = runtime(settings_state("settings-privacy"));
+    let key = "jump-settings-section-What to block";
+    assert!(rect(&ui, key).is_some());
+    ui.update(|state, _| state.settings.content_blocking.enabled = false);
+    ui.frame(0.016);
+    assert!(rect(&ui, key).is_none());
+    ui.update(|state, _| state.settings_search.replace_text("data"));
+    ui.frame(0.016);
+    assert!(rect(&ui, "settings-section-index").is_none());
+    assert!(rect(&ui, "settings-search-results").is_some());
+}
+
+#[test]
+fn keyboard_section_jump_focuses_the_first_control() {
+    let mut ui = runtime(settings_state("settings-general"));
+    ui.update(|_, tx| tx.focus("jump-settings-section-Startup & quitting", true));
+    ui.frame(0.016);
+    press_key(&mut ui, elaris_ui::Key::Enter);
+    ui.update(|_, tx| assert_eq!(tx.focused(), Some("settings-startup-field")));
+}
+
+#[test]
 fn category_navigation_leaves_search_and_preserves_filters() {
     let mut state = settings_state("settings-general");
     state.settings_search.text = "zoom".into();

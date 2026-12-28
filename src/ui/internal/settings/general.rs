@@ -92,17 +92,11 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let startup = super::settings_rows(
+    let browser = section(
+        "Browser",
         cx.theme,
         [
             default_browser(cx),
-            startup(cx),
-            preference(
-                cx,
-                &QUIT,
-                |s| s.settings.confirm_quit,
-                AppState::set_confirm_quit,
-            ),
             preference(
                 cx,
                 &FEEDBACK_BAR,
@@ -111,12 +105,30 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             ),
         ],
     );
-    vec![startup, downloads(cx), super::profiles::profiles(cx)]
+    let launch = section(
+        "Startup & quitting",
+        cx.theme,
+        [
+            startup(cx),
+            preference(
+                cx,
+                &QUIT,
+                |s| s.settings.confirm_quit,
+                AppState::set_confirm_quit,
+            ),
+        ],
+    );
+    vec![
+        browser,
+        launch,
+        downloads(cx),
+        super::profiles::profiles(cx),
+    ]
 }
 
 fn startup(cx: &mut PageContext) -> El {
     const OPTIONS: [StartupMode; 2] = [StartupMode::RestoreSession, StartupMode::BlankWindow];
-    let select = Dropdown::new("settings-startup", "Startup behavior")
+    let select = Dropdown::setting("settings-startup", "Startup behavior")
         .width(super::shell::control_width(cx))
         .options(OPTIONS.map(|option| (option, option.label())))
         .current(cx.state.app_setting(|settings| settings.startup))
@@ -126,7 +138,7 @@ fn startup(cx: &mut PageContext) -> El {
 }
 
 pub(super) fn profile_switch(cx: &mut PageContext) -> Vec<El> {
-    let select = Dropdown::new("settings-profile-switch", "Profile switching")
+    let select = Dropdown::setting("settings-profile-switch", "Profile switching")
         .width(super::shell::control_width(cx))
         .options(ProfileSwitchMode::ALL.map(|mode| (mode, mode.label())))
         .current(cx.state.settings.profile_switch_mode)
