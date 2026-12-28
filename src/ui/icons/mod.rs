@@ -33,6 +33,7 @@ icon_module!(copy, COPY);
 icon_module!(download, DOWNLOAD, DOWNLOAD_MOTION);
 
 icon_module!(duplicate, DUPLICATE);
+icon_module!(edit, EDIT);
 icon_module!(folder, FOLDER, FOLDER_MOTION);
 icon_module!(feedback, FEEDBACK);
 icon_module!(filter, FILTER);
@@ -70,6 +71,7 @@ icon_module!(pause, PAUSE);
 icon_module!(playback, PLAY, PAUSE_FILLED, PREVIOUS_TRACK, NEXT_TRACK);
 icon_module!(person, PERSON);
 icon_module!(plus, PLUS);
+icon_module!(plus_square, PLUS_SQUARE);
 icon_module!(power, POWER);
 icon_module!(reload, RELOAD);
 icon_module!(resume, RESUME);
@@ -93,6 +95,7 @@ icon_module!(star, STAR, STAR_FILLED);
 icon_module!(system, SYSTEM);
 mod tick;
 icon_module!(translate, TRANSLATE);
+icon_module!(trash, TRASH);
 
 pub(crate) use tick::TICK;
 

@@ -142,6 +142,7 @@ fn settings_screenshots() {
                 "tabs",
                 "tab-switcher",
                 "horizontal-tabs",
+                "horizontal-spaces",
                 "horizontal-bookmarks",
                 "horizontal-bookmarks-menu",
                 "horizontal-site-hover",
@@ -822,6 +823,17 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             {
                 state.browser.open_tab(route).unwrap();
             }
+        }
+        "horizontal-spaces" => {
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            let other = state
+                .browser
+                .create_space("Elaris", None, None, state.browser.active_profile())
+                .unwrap();
+            state.browser.set_space_icon(other, Some("flask".into()));
+            state.browser.focus_space(other);
+            state.browser.open_tab("elaris://settings").unwrap();
+            state.open_keyed_dropdown("toolbar-spaces");
         }
         "horizontal-start" | "horizontal-empty" => {
             state.discard_startup_tab();
