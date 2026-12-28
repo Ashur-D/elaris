@@ -144,7 +144,7 @@ const SWITCH_TO_LINK_TABS: Entry = Entry::new(
 const PEEK_CLICK: Entry = Entry::new(
     "peek-click",
     "Preview links with",
-    "Shows the page in Peek, over the current tab. When this isn’t Shift-click, Shift-click opens a new window.",
+    "Shows the page in Peek, over the current tab. Unless you choose it here, Shift-click opens a new window.",
 )
 .keywords(&["peek", "glance", "shift", "alt", "option", "modifier", "new window"]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
