@@ -293,6 +293,15 @@ struct ElarisLadybirdView {
     Vector<Web::UniqueNodeID> element_overlay_nodes{};
     JsonArray element_outlines{};
     bool element_outlines_moved{};
+    ByteString element_outlines_sent{};
+    uint64_t element_outlines_sent_for{};
+    bool element_outlines_changed{};
+    Web::DevicePixelPoint element_hover_point{};
+    // Measures the outlined elements while the page scrolls.
+    RefPtr<Core::Timer> element_follow{};
+    // The last wheel event the page has yet to handle, and when a wheel was last sent or handled.
+    Optional<u64> wheel_due{};
+    Optional<MonotonicTime> wheel_time{};
     i64 element_hovered_node{};
     HashMap<i64, i64> element_containers{};
     Optional<MonotonicTime> element_containers_read{};

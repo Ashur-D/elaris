@@ -270,8 +270,21 @@ static bool element_document_current(ElarisLadybirdView& handle) {
            handle.element_document == view.traversable().active_document().id();
 }
 
+static bool following_element(ElarisLadybirdView const& handle) {
+    return handle.element_follow && handle.element_follow->is_active();
+}
+
 static void emit_element_outlines(ElarisLadybirdView& handle) {
+    // The page answers at once but scrolls with its next frame, so these are about to be wrong.
+    if (handle.wheel_due.has_value() && following_element(handle))
+        return;
     auto json = handle.element_outlines.serialized().to_byte_string();
+    bool same = handle.element_outlines_sent_for == handle.element_preview && handle.element_outlines_sent == json;
+    if (same && following_element(handle))
+        return;
+    handle.element_outlines_changed = true;
+    handle.element_outlines_sent = json;
+    handle.element_outlines_sent_for = handle.element_preview;
     emit(&handle, ELARIS_LADYBIRD_ELEMENT_OVERLAY, {json.characters(), json.length()}, 0, handle.element_preview);
 }
 
@@ -338,6 +351,67 @@ static void refresh_element_outlines(ElarisLadybirdView& handle) {
         handle.element_outlines_moved = true;
     else
         preview_nodes(handle, Vector<Web::UniqueNodeID>{handle.element_overlay_nodes});
+}
+
+static void measure_element(ElarisLadybirdView& handle) {
+    // Another element can be under a pointer that stayed where it was.
+    if (handle.hovering_element)
+        handle.view->node_picker_hover(handle.element_hover_point);
+    else if (handle.dom_tree_reader)
+        return;
+    refresh_element_outlines(handle);
+}
+
+// Keeps the outline on its element after a wheel. Ladybird moves the page over several frames once it has handled the
+// wheel, and does not tell when it stops.
+static void follow_element(ElarisLadybirdView& handle) {
+    static constexpr auto interval = AK::Duration::from_milliseconds(50);
+    static constexpr auto settle = AK::Duration::from_milliseconds(300);
+    static constexpr auto limit = AK::Duration::from_seconds(2);
+    if (!handle.element_preview || !handle.wheel_time.has_value() || following_element(handle))
+        return;
+    auto since = MonotonicTime::now() - *handle.wheel_time;
+    if (since >= (handle.wheel_due.has_value() ? limit : settle))
+        return;
+    if (!handle.element_follow) {
+        handle.element_follow = Core::Timer::create_repeating(interval, [&handle, weak = handle.view->make_weak_ptr()] {
+            if (!weak)
+                return;
+            auto since = MonotonicTime::now() - *handle.wheel_time;
+            if (since >= limit) {
+                handle.wheel_due.clear();
+                handle.element_follow->stop();
+            } else if (handle.wheel_due.has_value() ||
+                       handle.element_outlines.size() < handle.element_overlay_nodes.size()) {
+                return;
+            } else if (since >= settle && !handle.element_outlines_changed) {
+                handle.element_follow->stop();
+                return;
+            }
+            handle.element_outlines_changed = false;
+            measure_element(handle);
+        });
+    }
+    handle.element_follow->start();
+}
+
+static void wheel_sent(ElarisLadybirdView& handle, Optional<u64> event_id) {
+    if (!event_id.has_value())
+        return;
+    handle.wheel_due = event_id;
+    handle.wheel_time = MonotonicTime::now();
+    follow_element(handle);
+}
+
+static void wheel_finished(ElarisLadybirdView& handle, u64 event_id) {
+    if (handle.wheel_due.has_value() && *handle.wheel_due != event_id)
+        return;
+    handle.wheel_due.clear();
+    handle.wheel_time = MonotonicTime::now();
+    if (!handle.element_preview)
+        return;
+    follow_element(handle);
+    measure_element(handle);
 }
 
 static void preview_hovered_node(ElarisLadybirdView& handle, i64 id) {
@@ -423,6 +497,8 @@ static void end_element_preview(ElarisLadybirdView* handle) {
             supersede_dom_trees(*handle);
     }
     handle->element_preview = 0;
+    if (handle->element_follow)
+        handle->element_follow->stop();
     handle->element_overlay_nodes.clear();
     handle->element_outlines.clear();
     handle->element_hovered_node = 0;
@@ -471,6 +547,7 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
         };
     }
     bool moved = std::exchange(handle->element_preview, request_id) != request_id;
+    follow_element(*handle);
     if (depth >= 0) {
         supersede_dom_trees(*handle);
         if (classes)
@@ -478,7 +555,8 @@ extern "C" int32_t elaris_ladybird_preview_element(ElarisLadybirdView* handle, u
         else
             preview_nodes(*handle, {handle->picked_nodes[depth].id});
     } else {
-        view.node_picker_hover({x, y});
+        handle->element_hover_point = {x, y};
+        view.node_picker_hover(handle->element_hover_point);
         // The node picker reports only a change of node, and scrolling can move the same one.
         if (moved)
             refresh_element_outlines(*handle);

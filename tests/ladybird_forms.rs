@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris::ladybird::{
-    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, StartupOptions, WebView,
+    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, MouseEvent, MouseKind,
+    StartupOptions, WebView, WheelPhase,
 };
 use elaris_core::context::{ContextKey, ProfileId};
 use std::io::{BufRead, BufReader, Write};
@@ -65,7 +66,7 @@ fn respond(mut stream: TcpStream) {
         Some("/picker") => (
             "200 OK",
             "",
-            r#"<!doctype html><section id="promotion" class="ad promo"><div id="repeat" style="height:100px">Sponsor</div></section><aside id="repeat"></aside>
+            r#"<!doctype html><section id="promotion" class="ad promo"><div id="repeat" style="height:100px;background:lime">Sponsor</div></section><aside id="repeat"></aside>
             <section class="promo">Similar</section><section class="AD">Other case</section><p style="height:2000px">Tall</p>
             <script>onkeydown = event => {
                 if (event.key === "s") return scrollBy(0, 30);
@@ -75,7 +76,6 @@ fn respond(mut stream: TcpStream) {
             onscroll = () => document.title = "scrolled";
             setInterval(() => document.title = document.querySelector("div").offsetHeight ? "visible" : "hidden", 50)</script>"#,
         ),
-        Some("/cookies") => (
         // In quirks mode, `a.promo` hides both the HTML link and the first SVG one.
         Some("/quirks") => (
             "200 OK",
@@ -84,6 +84,7 @@ fn respond(mut stream: TcpStream) {
             <svg width="90" height="30"><a class="PROMO"><rect width="20" height="20"/></a><a class="wide"><rect x="40" width="20" height="20"/></a></svg>
             <script>document.title = document.compatMode</script>"#,
         ),
+        Some("/cookies") => (
             "200 OK",
             "",
             r#"<script>document.title = "cookies:" + document.cookie.split("; ").sort().join(",")</script>"#,
@@ -242,6 +243,40 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         let scrolled: serde_json::Value = serde_json::from_str(&scrolled).unwrap();
         assert_eq!(scrolled[0]["height"].as_f64(), Some(100.0));
         assert!(scrolled[0]["y"].as_f64() < rect[0]["y"].as_f64());
+        // A wheel moves only a page that has been painted.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while view.frame().unwrap().is_none_or(|frame| {
+            let pixels = view.copy_frame(&frame).unwrap();
+            pixels[40 * frame.stride + 400 * 4..][..3] != [0, 255, 0]
+        }) {
+            assert!(Instant::now() < deadline, "the page was not painted");
+            app.wait(Some(Duration::from_millis(20))).unwrap();
+        }
+        // The outline is asked for before the page can handle the wheel, and nothing else follows.
+        view.mouse_event(MouseEvent {
+            kind: MouseKind::Wheel,
+            x: 20,
+            y: 16,
+            button: 0,
+            buttons: 0,
+            modifiers: 0,
+            wheel: (0.0, 30.0),
+            precise: false,
+            phase: WheelPhase::None,
+            clicks: 0,
+            locked_movement: None,
+            press: 0,
+        })
+        .unwrap();
+        view.preview_element(46, Some([20, 16]), None, 0).unwrap();
+        let top = scrolled[0]["y"].as_f64().unwrap() - 30.0;
+        wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(46, json) => {
+                let rect: serde_json::Value = serde_json::from_str(&json).unwrap();
+                rect[0]["y"].as_f64().filter(|y| (y - top).abs() < 0.5)
+            }
+            _ => None,
+        });
         view.pick_element(42, [20, 16]).unwrap();
         let path = wait_for(&mut app, &events, |event| match event {
             Event::PickedElement {
@@ -291,6 +326,34 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         title_is("hidden", &mut app);
         view.set_shields(true, &[], Some(c"")).unwrap();
         title_is("visible", &mut app);
+        view.load(&format!("{origin}/quirks")).unwrap();
+        title_is("BackCompat", &mut app);
+        view.pick_element(47, [20, 16]).unwrap();
+        let path = wait_for(&mut app, &events, |event| match event {
+            Event::PickedElement {
+                request_id: 47,
+                path,
+            } => Some(path),
+            _ => None,
+        });
+        let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
+        let link = &steps["path"][0];
+        assert_eq!(link["tag"], "A");
+        assert_eq!(link["classes"], serde_json::json!(["", "wide"]));
+        let mut peers: Vec<_> = link["peers"].as_array().unwrap().iter().collect();
+        peers.sort_by_key(|count| count[0].as_u64());
+        assert_eq!(
+            serde_json::json!(peers),
+            serde_json::json!([[0, 1], [2, 1], [3, 1]])
+        );
+        assert_eq!(link["siblings"], serde_json::json!([[3, 1]]));
+        view.preview_element(48, None, Some(0), 0b10).unwrap();
+        let wide = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(48, json) => Some(json),
+            _ => None,
+        });
+        let wide: serde_json::Value = serde_json::from_str(&wide).unwrap();
+        assert_eq!(wide.as_array().unwrap().len(), 2);
     }
     for (restore, expected, gpc) in [
         (true, "cookies:persistent=1,session=1", true),
@@ -324,31 +387,3 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
         assert_eq!(title, expected);
     }
 }
-        view.load(&format!("{origin}/quirks")).unwrap();
-        title_is("BackCompat", &mut app);
-        view.pick_element(47, [20, 16]).unwrap();
-        let path = wait_for(&mut app, &events, |event| match event {
-            Event::PickedElement {
-                request_id: 47,
-                path,
-            } => Some(path),
-            _ => None,
-        });
-        let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
-        let link = &steps["path"][0];
-        assert_eq!(link["tag"], "A");
-        assert_eq!(link["classes"], serde_json::json!(["", "wide"]));
-        let mut peers: Vec<_> = link["peers"].as_array().unwrap().iter().collect();
-        peers.sort_by_key(|count| count[0].as_u64());
-        assert_eq!(
-            serde_json::json!(peers),
-            serde_json::json!([[0, 1], [2, 1], [3, 1]])
-        );
-        assert_eq!(link["siblings"], serde_json::json!([[3, 1]]));
-        view.preview_element(48, None, Some(0), 0b10).unwrap();
-        let wide = wait_for(&mut app, &events, |event| match event {
-            Event::ElementOverlay(48, json) => Some(json),
-            _ => None,
-        });
-        let wide: serde_json::Value = serde_json::from_str(&wide).unwrap();
-        assert_eq!(wide.as_array().unwrap().len(), 2);
