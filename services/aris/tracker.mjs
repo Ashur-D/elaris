@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { terms, words } from "./words.mjs";
 
 const first = "https://api.github.com/repos/obliqueco/elaris/issues?state=all&per_page=100&sort=updated&direction=desc";
@@ -12,11 +13,19 @@ function line(item) {
   return `#${item.number} ${item.pull_request ? "PR" : "issue"}, ${status(item)}: ${item.title}`;
 }
 
-export function tracker(request = fetch) {
-  const items = new Map();
+export function tracker(request = fetch, file) {
+  let items = new Map();
   let since;
+  let heldUntil = 0;
+  // Restarting continues from the saved copy instead of downloading everything again.
+  try {
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    items = new Map(saved.items.map(item => [item.number, item]));
+    since = saved.since;
+  } catch {}
 
   async function sync() {
+    if (Date.now() < heldUntil) return;
     const started = new Date(Date.now() - 60_000).toISOString();
     let url = since ? `${first}&since=${since}` : first;
     while (url) {
@@ -25,13 +34,23 @@ export function tracker(request = fetch) {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "Elaris-Aris" },
         signal: AbortSignal.timeout(15000),
       });
+      if (response.status === 403 || response.status === 429) {
+        const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+        const retry = Date.now() + Number(response.headers.get("retry-after")) * 1000;
+        heldUntil = Math.max(reset, retry, Date.now() + 60_000);
+        throw new Error(`GitHub's limit is used up until ${new Date(heldUntil).toISOString()}`);
+      }
       if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-      for (const item of await response.json()) {
-        items.set(item.number, { ...item, title: item.title.slice(0, 200), body: (item.body ?? "").slice(0, 3000) });
+      for (const { number, title, body, state, state_reason, draft, pull_request } of await response.json()) {
+        items.set(number, {
+          number, title: title.slice(0, 200), body: (body ?? "").slice(0, 3000), state, state_reason, draft,
+          pull_request: pull_request && { merged_at: pull_request.merged_at },
+        });
       }
       url = response.headers.get("link")?.match(/<(https:\/\/api\.github\.com\/[^>]+)>; rel="next"/)?.[1];
     }
     since = started;
+    if (file) writeFileSync(file, JSON.stringify({ since, items: [...items.values()] }));
   }
 
   function search(query) {

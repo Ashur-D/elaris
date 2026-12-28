@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MessageFlags, MessageType } from "discord.js";
 import { chat } from "./chat.mjs";
 import { codex } from "./codex.mjs";
@@ -97,11 +100,66 @@ test("unpinged messages carry the recent chat, and ones aimed at other members n
   await send(message({ content: "@everyone new release" }));
   assert.equal(calls.length, 0);
   await send(message({ content: "in general" }));
+  assert.equal(calls.length, 0);
+  await send(message({ content: "in general chat" }));
   assert.match(calls[0].notes, /Member rson: \[@\] try it now/);
   assert.match(calls[0].rules, /SKIP by default/);
   await send(message({ channelId: "help", content: "aris is so dumb" }));
   assert.doesNotMatch(calls[1].notes, /try it now/);
   assert.match(calls[1].rules, /talking about you or the name, return only SKIP/);
+});
+
+test("Aris can react instead of replying, but only now and then when nobody asked", async () => {
+  let time = 0;
+  const reactions = [];
+  const react = async emoji => { reactions.push(emoji); };
+  const reply = () => assert.fail("replied");
+  const send = answer => chat(scope, luna(async () => answer), undefined, () => time);
+  const party = send("REACT 🎉");
+  await party(message({ react, reply }));
+  await party(message({ react, reply }));
+  assert.deepEqual(reactions, ["🎉"]);
+  await party(message({ react, reply, mentions: { users: new Set([bot.id]) } }));
+  time += 5 * 60000;
+  await party(message({ react, reply }));
+  assert.equal(reactions.length, 3);
+  await send("REACT hello")(message({ react, reply }));
+  assert.equal(reactions.length, 3);
+});
+
+test("replies have no em dashes, and a used-up allowance pauses unpinged messages without naming the model", async () => {
+  const replies = [];
+  const reply = async value => { replies.push(value); return { id: "r" }; };
+  await chat(scope, luna(async () => "Yes — open Settings – then Import."))(message({ reply }));
+  assert.equal(replies[0].content, "Yes, open Settings, then Import.");
+  let count = 0;
+  const send = chat(scope, async () => { count++; throw new Error('Codex turn failed: "usageLimitExceeded"'); }, undefined, () => 0);
+  await send(message({ reply }));
+  await send(message({ reply }));
+  assert.equal(count, 1);
+  await send(message({ reply, mentions: { users: new Set([bot.id]) } }));
+  assert.equal(count, 2);
+  assert.doesNotMatch(replies[1], /luna|gpt|codex/i);
+});
+
+test("GitHub data survives a restart, and Aris waits out GitHub's limit", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "aris-test-"));
+  const file = join(folder, "cache.json");
+  try {
+    await tracker(async () => Response.json([{ number: 8, title: "Reader View", state: "open", body: "" }]), file).sync();
+    const urls = [];
+    const github = tracker(async url => {
+      urls.push(url);
+      return new Response(null, { status: 403, headers: { "x-ratelimit-reset": String(Date.now() / 1000 + 600) } });
+    }, file);
+    assert.match(github.search("reader"), /#8 issue, open: Reader View/);
+    await assert.rejects(github.sync(), /limit is used up/);
+    await github.sync();
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /since=/);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("rate limits per user and server before calling Luna, then resets", async () => {

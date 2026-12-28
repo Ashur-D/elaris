@@ -16,6 +16,8 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
   const sessions = new Map();
   const pending = new Set();
   const rooms = new Map();
+  const reacted = new Map();
+  let pausedUntil = 0;
   let requests = [];
   let day;
   let count = 0;
@@ -46,6 +48,10 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
     if (!direct && /<@|@everyone|@here/.test(message.content)) return;
     const key = `${message.channelId}:${user}`;
     const time = now();
+    if (!direct) {
+      const fragment = !named && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
+      if (fragment || time < pausedUntil) return;
+    }
     const today = Math.floor(time / 86_400_000);
     if (day !== today) {
       day = today;
@@ -74,10 +80,17 @@ export function chat({ guildId, channels }, ask, offer, now = Date.now) {
         answer = await ask({ direct, named, recent, history, question });
       } catch (error) {
         console.warn(`Luna request failed. ${error.message}`);
-        if (direct) await message.reply("I can’t reach Luna right now. Please try again shortly.");
+        if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
+        if (direct) await message.reply("I can’t answer right now. Please try again shortly.");
         return;
       }
       if (!answer) return;
+      if (answer.react) {
+        if (!direct && !named && time - (reacted.get(message.channelId) ?? -Infinity) < 5 * minute) return;
+        reacted.set(message.channelId, time);
+        await message.react(answer.react);
+        return;
+      }
       const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, 350);
       const sent = answer.report ? await offer(message, answer.report) :
         await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
