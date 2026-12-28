@@ -260,7 +260,7 @@ pub(super) fn page(
         }
         if !internal {
             let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
-            page = page.child(state.swipe_motion.layer(swipe, reduced_motion));
+            page = page.child(state.swipe_motion.layer(swipe, theme, reduced_motion));
         }
     } else {
         internal = true;

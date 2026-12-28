@@ -34,8 +34,10 @@ fn chevron(p: vec2f) -> f32 {
 @fragment
 fn fs_main(input: RuneShaderIn) -> @location(0) vec4f {
     let gesture = u_rune.params[0];
-    let snap = max(0.0, u_rune.params[1].x);
-    let release = u_rune.params[1].y;
+    let base = u_rune.params[1].rgb;
+    let chevron_color = u_rune.params[2].rgb;
+    let snap = max(0.0, u_rune.params[3].x);
+    let release = u_rune.params[3].y;
     let scale = max(0.15, 1.0 - release * gesture.w);
     let reach = gesture.y * (1.0 - release * (1.0 - gesture.w));
     let radius = gesture.z;
@@ -53,10 +55,9 @@ fn fs_main(input: RuneShaderIn) -> @location(0) vec4f {
     let radial = saturate(length(center) / max(0.01, radius * scale));
     let sheen = pow(radial, 3.5) * (0.072 - 0.04 * center.y / radius);
     let rim = 0.07 * exp(-abs(d) * 2.0);
-    let tint = mix(0.765, 0.655 + sheen + rim, smoothstep(0.0, 25.0, edge));
-    let glass = vec3f(tint, tint + 0.005, tint + 0.025);
+    let glass = base + mix(0.11, sheen + rim, smoothstep(0.0, 25.0, edge));
     let ink = mix(0.75 * smoothstep(34.0, 62.0, reach), 1.0, saturate(snap));
     let arrow = saturate(0.5 - chevron(center / max(0.01, scale)) * scale * u_rune.scale);
-    let color = glass * (1.0 - arrow * ink * (1.0 - release * gesture.w));
+    let color = mix(glass, chevron_color, arrow * ink * (1.0 - release * gesture.w));
     return rune_from_srgb(vec4f(color, coverage));
 }
