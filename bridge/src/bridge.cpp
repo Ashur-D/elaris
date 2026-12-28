@@ -153,6 +153,12 @@
 #include <LibCompositing/PictureInPictureControls.h>
 #include <LibWebView/PictureInPictureManager.h>
 
+// Ladybird's Vector has a zero-length inline buffer when it has no inline capacity. GCC's -Wpedantic rejects that
+// inside a struct or a lambda capture. Clang accepts it and keeps the warning on.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wpedantic"
+#endif
+
 static Core::EventLoop* s_event_loop;
 static std::thread::id s_event_loop_thread;
 static Optional<AK::ByteString> s_download_directory_override;
@@ -380,12 +386,6 @@ static void emit_discard(ElarisLadybirdView& handle, bool kept) {
 
 // What a sleeping tab had, kept until the tab wakes or closes: its session history, and the state Ladybird keeps for
 // it, such as its sessionStorage.
-// Ladybird's Vector has a zero-length inline buffer when it has no inline capacity. GCC's -Wpedantic rejects that
-// inside a struct, though Ladybird's own compilers accept it, so silence only this struct on GCC.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
-#endif
 struct DiscardedTab {
     WeakPtr<WebView::BrowsingSession> session;
     WebView::SessionHistorySnapshot history;
@@ -393,9 +393,6 @@ struct DiscardedTab {
     // A load from the address bar that had not committed, which the history doesn't have yet.
     Optional<URL::URL> pending_load;
 };
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 static std::map<uint64_t, DiscardedTab> s_discarded_tabs;
 
 // Ladybird holds the sessionStorage snapshot independently of the session and its views.
