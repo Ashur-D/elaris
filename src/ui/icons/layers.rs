@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::icon;
+use elaris_ui::Icon;
+
+pub(crate) static LAYERS: Icon = icon(
+    "layers",
+    r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.61 3.27L16.89 5.17A2 2 0 0 1 16.89 8.83L12.61 10.73A1.5 1.5 0 0 1 11.39 10.73L7.11 8.83A2 2 0 0 1 7.11 5.17L11.39 3.27A1.5 1.5 0 0 1 12.61 3.27Z"/><path d="M3 12L11.19 15.64A2 2 0 0 0 12.81 15.64L21 12"/><path d="M3 17L11.19 20.64A2 2 0 0 0 12.81 20.64L21 17"/></g>"#,
+);

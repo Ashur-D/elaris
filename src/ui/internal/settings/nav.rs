@@ -10,6 +10,7 @@ use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Category;
+use super::{SECTION_PREFIX, style};
 
 pub(crate) struct NavItem {
     pub(crate) key: &'static str,
@@ -20,7 +21,12 @@ pub(crate) struct NavItem {
     pub(super) group: Option<&'static str>,
 }
 
-pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> El {
+pub(super) fn nav(
+    categories: &[Category],
+    selected: &str,
+    sections: &[El],
+    cx: &PageContext,
+) -> El {
     let visible = categories
         .iter()
         .filter(|category| {
@@ -36,7 +42,11 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
     let categories = visible.as_slice();
     let count = categories.len();
     let browsing = cx.state.settings_search.text.trim().is_empty();
-    let mut list = col().w_full().gap(theme::PAGE_NAV_GAP);
+    let mut list = col().w_full().gap(if cx.side_nav {
+        space::S1 / 2.0
+    } else {
+        theme::PAGE_NAV_GAP
+    });
     let mut strip = row().w_full().gap(theme::PAGE_NAV_GAP);
     const MIN_DESTINATION_WIDTH: f32 = 72.0;
     let scroll = !cx.side_nav && cx.width < theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP * 2.0;
@@ -68,7 +78,7 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         let entry = destination(cx, item, browsing && item.key == selected)
             .position_in_set(index + 1, count);
         if cx.side_nav {
-            list = list.child(entry.h(theme::FIELD_HEIGHT));
+            list = list.child(entry.h(theme::PAGE_NAV_ROW_HEIGHT));
         } else {
             strip = strip.child(entry.h(theme::PAGE_NAV_ROW_HEIGHT).grow(1.0));
             if (index + 1).is_multiple_of(per_row) || index + 1 == count {
@@ -78,6 +88,9 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         }
     }
 
+    if cx.side_nav && sections.len() > 1 {
+        list = list.children(section_index(cx, sections));
+    }
     let list = if scroll {
         row()
             .w_full()
@@ -94,6 +107,72 @@ pub(super) fn nav(categories: &[Category], selected: &str, cx: &PageContext) -> 
         .child(list)
 }
 
+fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
+    let mut links = sections
+        .iter()
+        .filter_map(El::key_ref)
+        .filter_map(|key| Some((key, key.strip_prefix(SECTION_PREFIX)?)))
+        .peekable();
+    links.peek()?;
+    let theme = cx.theme;
+    let items = links.map(|(key, title)| {
+        let target = key.to_owned();
+        row()
+            .key(format!("jump-{key}"))
+            .w_full()
+            .min_h(theme::PAGE_NAV_ROW_HEIGHT)
+            .center_y()
+            .gap(space::S2)
+            .px(theme::PAGE_NAV_ROW_PADDING)
+            .radius(theme::FIELD_RADIUS)
+            .continuous_corners()
+            .hover(theme.hover)
+            .press(theme.press)
+            .role("button")
+            .label(format!("Jump to {title}"))
+            .focusable(true)
+            .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
+            .on_press_tx(move |state: &mut AppState, tx| {
+                if tx.by_keys() {
+                    tx.focus(&target, true);
+                }
+                tx.scroll_key_to(&target, space::S3);
+                state.highlight_setting(target.clone(), tx);
+            })
+            .child(
+                icon(style::section_icon(title), theme::ICON)
+                    .color(theme.icon)
+                    .a11y_hidden(),
+            )
+            .child(
+                text(title)
+                    .font(type_::BODY)
+                    .color(theme.text_muted)
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .wrap()
+                    .a11y_hidden(),
+            )
+    });
+    Some(
+        col()
+            .key("settings-section-index")
+            .w_full()
+            .pt(space::S3 + space::S1)
+            .gap(space::S1)
+            .child(el().w_full().h(1.0).fill(theme.separator))
+            .child(
+                text("On this page")
+                    .role("heading")
+                    .font(type_::SECTION)
+                    .color(theme.text_muted)
+                    .px(theme::PAGE_NAV_ROW_PADDING)
+                    .pt(space::S2),
+            )
+            .child(col().w_full().children(items)),
+    )
+}
+
 fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
     let theme = cx.theme;
     let key = item.key;
@@ -105,7 +184,15 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(radius)
             .continuous_corners()
-            .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
+            .linear_gradient(
+                std::f32::consts::PI,
+                [
+                    (0.0, theme.settings_panel.alpha(0.9)),
+                    (0.55, theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA)),
+                    (1.0, theme.accent.alpha(if theme.dark { 0.6 } else { 0.48 })),
+                ],
+            )
+            .border(1.0, theme.accent.alpha(0.24))
             // This covers the row's own ring, so it draws the ring again on top.
             .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
             .paint_order(-2)
@@ -162,7 +249,7 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .child(
             icon(item.icon, theme::ICON + space::S1)
                 .key(format!("{key}-nav-icon"))
-                .color(if selected { theme.accent } else { theme.icon })
+                .color(if selected { theme.text } else { theme.icon })
                 .a11y_hidden(),
         )
         .child(

@@ -58,12 +58,12 @@ fn address_bar(cx: &mut PageContext) -> El {
         .chain(custom)
         .map(|engine| (engine, settings.search_engine_label(engine).to_owned()))
         .collect();
-    let select = Dropdown::new("settings-search-engine", ENGINE.title)
+    let select = Dropdown::setting("settings-search-engine", ENGINE.title)
         .options(options)
         .current(cx.state.settings.search_engine)
         .on_choose(AppState::set_search_engine)
         .build(cx.state, cx.theme, cx.overlays);
-    super::settings_rows(cx.theme, [setting(cx, &ENGINE, select)])
+    section("Address bar", cx.theme, [setting(cx, &ENGINE, select)])
 }
 
 fn keywords(cx: &PageContext) -> El {

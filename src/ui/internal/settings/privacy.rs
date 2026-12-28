@@ -176,7 +176,7 @@ fn browsing_data(cx: &mut PageContext) -> El {
     if expanded {
         rows.extend(clear_on_quit(cx));
     }
-    super::settings_rows(cx.theme, rows)
+    section("Browsing data", cx.theme, rows)
 }
 
 fn clear_on_quit(cx: &mut PageContext) -> [El; 4] {

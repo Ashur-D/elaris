@@ -23,7 +23,7 @@ use super::section;
 use super::visual;
 
 const SLIDER_HEIGHT: f32 = 22.0;
-const SLIDER_TRACK: f32 = 4.0;
+const SLIDER_TRACK: f32 = 18.0;
 const SLIDER_KNOB: f32 = 16.0;
 const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 
@@ -135,7 +135,7 @@ fn accent_color_control(selected: Accent, theme: &Theme) -> El {
                     .a11y_hidden(),
             );
         if is_selected {
-            choice = choice.border(3.0, theme.accent);
+            choice = choice.border(2.0, theme.accent);
         }
         choices = choices.child(choice);
     }
@@ -192,7 +192,7 @@ fn page(cx: &mut PageContext) -> El {
         "Websites",
         theme,
         [
-            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles),
+            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles, PageStyle::ALL.len()),
             preference(
                 cx,
                 &FORCE_DARK,
@@ -330,7 +330,7 @@ fn interface(cx: &mut PageContext) -> El {
     } else {
         vec![state.settings.font.clone()]
     };
-    let font = Dropdown::new(AppState::FONT_PICKER, "Interface font")
+    let font = Dropdown::setting(AppState::FONT_PICKER, "Interface font")
         .options(families.into_iter().map(|family| (family.clone(), family)))
         .current(state.settings.font.clone())
         .search(search)
@@ -340,7 +340,8 @@ fn interface(cx: &mut PageContext) -> El {
         })
         .on_choose(|state, family: String| state.set_font(&family))
         .build(state, cx.theme, cx.overlays);
-    super::settings_rows(
+    section(
+        "Interface",
         cx.theme,
         [
             setting(
@@ -404,14 +405,18 @@ fn material_slider(
                 .absolute(0.0, (SLIDER_HEIGHT - SLIDER_TRACK) / 2.0)
                 .size(theme::PAGE_CONTROL_WIDTH, SLIDER_TRACK)
                 .radius(SLIDER_TRACK / 2.0)
-                .fill(theme.control_border),
+                .fill(theme.overlay_control)
+                .border(1.0, theme.separator),
         )
         .child(
             el().key("fill")
                 .absolute(0.0, (SLIDER_HEIGHT - SLIDER_TRACK) / 2.0)
-                .size(position, SLIDER_TRACK)
+                .size(position + SLIDER_KNOB / 2.0, SLIDER_TRACK)
                 .radius(SLIDER_TRACK / 2.0)
-                .fill(theme.focus),
+                .gradient(
+                    theme.accent,
+                    theme.accent.mix(elaris_ui::Color::WHITE, 0.23),
+                ),
         )
         .child(
             el().key("knob")
@@ -421,7 +426,8 @@ fn material_slider(
                 )
                 .size(SLIDER_KNOB, SLIDER_KNOB)
                 .radius(SLIDER_KNOB / 2.0)
-                .fill(theme.icon),
+                .fill(elaris_ui::Color::WHITE)
+                .shadow(1.0, space::S1, theme.tab_active_shadow),
         );
     let slider = crate::ui::components::controls::percent_slider(
         cx.rune,
@@ -432,14 +438,22 @@ fn material_slider(
         fallback,
         move |state, value, _| set_with_haptic(state, value, get, set),
     );
-    let control = col().gap(theme::PAGE_ROW_COPY_GAP).child(slider).child(
-        row().w_full().justify_end().child(
-            text(format!("{value}%"))
-                .font(type_::LABEL)
-                .color(theme.text_muted)
-                .a11y_hidden(),
-        ),
-    );
+    let percent = text(format!("{value}%"))
+        .font(type_::LABEL)
+        .color(theme.text_muted)
+        .a11y_hidden();
+    let control = if cx.compact {
+        col()
+            .gap(theme::PAGE_ROW_COPY_GAP)
+            .child(slider)
+            .child(row().w_full().justify_end().child(percent))
+    } else {
+        row()
+            .gap(space::S2)
+            .center_y()
+            .child(slider)
+            .child(row().w(theme::FIELD_HEIGHT).justify_end().child(percent))
+    };
     setting(cx, entry, control)
 }
 

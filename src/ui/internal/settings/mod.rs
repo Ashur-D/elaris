@@ -37,8 +37,8 @@ pub(in crate::ui) use visual::layout_sketch;
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::tok::type_;
-use elaris_ui::{El, col, row, text};
+use elaris_ui::tok::{space, type_};
+use elaris_ui::{El, col, icon, row, text};
 
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
@@ -52,6 +52,7 @@ use nav::NavItem;
 pub(super) const SCROLL: &str = "settings-scroll";
 pub(crate) const ABOUT_CATEGORY: &str = "settings-about";
 const KEYBOARD_CATEGORY: &str = "settings-keyboard";
+const SECTION_PREFIX: &str = "settings-section-";
 
 pub(super) const ACTIONS: &[PageAction] = &[
     PageAction {
@@ -284,7 +285,7 @@ fn captioned_section(
         col()
             .w_full()
             .gap(theme::PAGE_ROW_PADDING)
-            .child(row::marked(cx, entry.key(), caption))
+            .child(row::marked(cx, entry.key(), caption).px(theme::PAGE_GROUP_PADDING))
             .child(settings_rows(cx.theme, rows)),
     )
 }
@@ -292,10 +293,19 @@ fn captioned_section(
 fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) -> El {
     let header = row()
         .w_full()
+        .min_h(theme::FIELD_HEIGHT)
+        .px(theme::PAGE_GROUP_PADDING)
+        .py(space::S1)
+        .gap(space::S2)
         .center_y()
         .child(
+            icon(style::section_icon(title), theme::ICON + space::S1)
+                .color(theme.icon)
+                .a11y_hidden(),
+        )
+        .child(
             text(title)
-                .font(theme::DIALOG_TITLE)
+                .font(theme::PAGE_SECTION_TITLE)
                 .wrap()
                 .color(theme.text)
                 .role("heading")
@@ -304,9 +314,13 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
         )
         .children(action);
     col()
-        .key(format!("settings-section-{title}"))
+        .key(format!("{SECTION_PREFIX}{title}"))
         .w_full()
-        .gap(theme::PAGE_SECTION_TITLE_GAP)
+        .radius(style::SECTION_RADIUS)
+        .continuous_corners()
+        .fill(theme.text.alpha(if theme.dark { 0.08 } else { 0.05 }))
+        .px(space::S1)
+        .pb(space::S1)
         .child(header)
         .child(content)
 }
@@ -315,6 +329,7 @@ fn settings_group(theme: &Theme) -> El {
     widgets::group(theme)
         .fill(theme.settings_panel.alpha(1.0))
         .border(1.0, theme.separator)
+        .shadow(1.0, space::S1, theme.tab_active_shadow)
 }
 
 /// Settings groups resize immediately when their contents change.

@@ -76,7 +76,8 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 
 #[cfg(elaris_ui = "macos")]
 fn dock_icon(cx: &mut PageContext) -> El {
-    super::settings_rows(
+    section(
+        "Dock",
         cx.theme,
         [preference(
             cx,
@@ -92,7 +93,7 @@ fn window_frame(cx: &mut PageContext) -> El {
     use crate::app::LinuxDecorations;
     use elaris_core::settings::WindowDecorations;
 
-    let select = Dropdown::new("settings-window-frame", "Window frame")
+    let select = Dropdown::setting("settings-window-frame", "Window frame")
         .options(WindowDecorations::ALL.map(|mode| (mode, mode.label())))
         .current(cx.state.settings.window_decorations)
         .on_choose(AppState::set_window_decorations)
