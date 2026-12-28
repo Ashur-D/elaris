@@ -1193,6 +1193,73 @@ fn a_spacer_is_refused_where_balancing_pinned_extensions_leaves_no_room() {
     }
 }
 
+/// The pins even out the row's ends, so its centred width hides how much they add.
+#[test]
+fn extensions_are_refused_where_a_lopsided_row_has_no_room_for_their_pins() {
+    use ToolbarItem::*;
+    for (pins, taken) in [(2, true), (5, false)] {
+        let row = [
+            SidebarToggle,
+            Back,
+            Forward,
+            Reload,
+            NewTab,
+            Bookmarks,
+            Spacer,
+            History,
+            Spacer,
+            Menu,
+        ];
+        let mut window = customizing_with_room(
+            Toolbar {
+                start: vec![Settings],
+                end: row.to_vec(),
+            },
+            ToolbarArea::End,
+            340.0,
+        );
+        window.update(|state, _| pin_extensions(state, pins));
+        settle(&mut window);
+        let tile = center(&window, "toolbar-tile-extensions");
+        let [x, y, _, h] = rect(&window, "toolbar-menu").unwrap();
+        let to = [x + 2.0, y + h / 2.0];
+        hover_drag(&mut window, tile, to);
+        settle(&mut window);
+        let previewed = rect(&window, "toolbar-drop-box").is_some();
+        assert_eq!(previewed, taken, "{pins} pins");
+        window.pointer_up(to[0], to[1]);
+        settle(&mut window);
+        let mut expected = row.to_vec();
+        if taken {
+            expected.insert(9, Extensions);
+        }
+        assert_eq!(window.state.toolbar().end, expected, "{pins} pins");
+
+        window.update(|state, tx| state.close_toolbar_customize(tx));
+        settle(&mut window);
+        window.update_if(crate::ui::widen_sidebar);
+        settle(&mut window);
+        let pinned = (0..if taken { pins } else { 0 })
+            .map(|index| format!("toolbar-pinned-extension-extension-{index}"));
+        let keys: Vec<_> = [
+            "toggle-sidebar",
+            "back",
+            "forward",
+            "reload",
+            "toolbar-new-tab",
+            "bookmarks-button",
+            "toolbar-history",
+        ]
+        .map(String::from)
+        .into_iter()
+        .chain(pinned)
+        .chain(["toolbar-menu".into()])
+        .collect();
+        let keys: Vec<_> = keys.iter().map(String::as_str).collect();
+        assert_in_end_row(&window, &keys);
+    }
+}
+
 #[test]
 fn a_hidden_downloads_button_does_not_hold_the_sidebar_width() {
     let min_width = |hide| {

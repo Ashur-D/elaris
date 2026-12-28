@@ -749,8 +749,8 @@ pub(in crate::ui) fn widened_sidebar(state: &AppState) -> Option<f32> {
 }
 
 /// The layout after dropping `dragged` at `to` if its row has room for every button, also once
-/// customizing ends and each pinned extension has its own. A row with no room left still takes a
-/// drop that makes it no wider.
+/// customizing ends and each pinned extension has its own, and for centring them. A row with no
+/// room left still takes a drop that makes it no wider.
 fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> Option<Toolbar> {
     let (Target::Slot((area, _)) | Target::Center(area)) = to;
     let mut toolbar = state.toolbar().clone();
@@ -786,17 +786,19 @@ fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> O
     };
     let pins = pin_count(state);
     let widths = |items: &[ToolbarItem]| {
-        (
-            customize_width(items, reserved),
-            sidebar_row_width(state, area, items, pins, reserved, true),
-        )
+        let shown = |centered| sidebar_row_width(state, area, items, pins, reserved, centered);
+        [customize_width(items, reserved), shown(false), shown(true)]
     };
-    let (before, before_shown) = widths(state.toolbar().area(area));
-    let (after, after_shown) = widths(toolbar.area(area));
-    let fits_in = |sidebar: f32, width: f32| width <= sidebar - reserved + 0.5;
-    ((after <= before || fits_in(state.sidebar.width, after))
-        && (after_shown <= before_shown || fits_in(theme::SIDEBAR_MAX_WIDTH, after_shown)))
-    .then_some(toolbar)
+    let widest = theme::SIDEBAR_MAX_WIDTH;
+    let before = widths(state.toolbar().area(area));
+    let after = widths(toolbar.area(area));
+    // Each width counts on its own: a row too lopsided to centre can fill up without its centred
+    // width growing.
+    [state.sidebar.width, widest, widest]
+        .into_iter()
+        .zip(before.into_iter().zip(after))
+        .all(|(sidebar, (before, after))| after <= before || after <= sidebar - reserved + 0.5)
+        .then_some(toolbar)
 }
 
 fn area_row(area: ToolbarArea, bar: Bar) -> El {
