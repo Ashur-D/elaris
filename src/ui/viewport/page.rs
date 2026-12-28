@@ -536,8 +536,6 @@ pub(super) fn page(
         })
         .on_magnify(move |state: &mut AppState, magnify, tx| {
             if let Some(id) = id.filter(|_| !internal) {
-                // Ctrl + wheel is page zoom, as Ctrl + and Ctrl - are: kept for the site and
-                // across navigations. A trackpad pinch magnifies the page's own viewport.
                 if magnify.wheel {
                     // It focuses its pane, as a press does: the zoom shows only for the focused
                     // tab, and notches turned over another pane don't count toward this one.
@@ -545,7 +543,7 @@ pub(super) fn page(
                         state.activate(id);
                         tx.focus(pane_key(side), false);
                     }
-                    if let Some(step) = state.browser.wheel_zoom_step(magnify) {
+                    if let Some(step) = state.browser.ctrl_wheel(id, magnify, tx.mods()) {
                         state.change_page_zoom(id, step);
                     }
                 } else {

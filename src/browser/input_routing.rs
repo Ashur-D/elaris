@@ -398,9 +398,13 @@ impl Browser {
     /// wheel, which Rune also reports as a pinch, stays a wheel for the page.
     pub(crate) fn pinch_page(&mut self, id: TabId, magnify: MagnifyEvent, mods: Mods) {
         if magnify.wheel {
-            let mut wheel =
-                WheelEvent::new(0.0, magnify.delta * PINCH_WHEEL).at(magnify.x, magnify.y);
-            wheel.mods = mods;
+            let dy = magnify
+                .ticks
+                .map_or(magnify.delta * PINCH_WHEEL, |ticks| ticks * PRECISE_NOTCH);
+            let mut wheel = WheelEvent::new(0.0, dy)
+                .at(magnify.x, magnify.y)
+                .precise(magnify.ticks.is_none());
+            wheel.mods = Mods { ctrl: true, ..mods };
             self.wheel_page(id, wheel);
             return;
         }
@@ -424,8 +428,39 @@ impl Browser {
         }
     }
 
+    pub(crate) fn ctrl_wheel(&mut self, id: TabId, event: MagnifyEvent, mods: Mods) -> Option<i16> {
+        if !self.accepts_pointer(id) {
+            return None;
+        }
+        if self.engine().is_none() {
+            return self.wheel_zoom_step(event);
+        }
+        if self.tab(id).is_some_and(|tab| tab.engine.opened) {
+            self.input.swipes.expect_zoom(id, event);
+            self.pinch_page(id, event, mods);
+        }
+        None
+    }
+
+    pub(crate) fn reset_wheel_zoom(&mut self) {
+        self.input.swipes.forget_zooms();
+        self.input.zoom_wheel = 0.0;
+    }
+
     /// Ladybird finished a wheel event; returns whether that began a history swipe.
-    pub(super) fn wheel_result(&mut self, id: TabId, used: bool) -> bool {
+    pub(super) fn wheel_result(
+        &mut self,
+        id: TabId,
+        used: bool,
+        polled: &mut super::Polled,
+    ) -> bool {
+        if let Some(event) = self.input.swipes.take_zoom(id) {
+            if used {
+                self.input.zoom_wheel = 0.0;
+            } else if let Some(step) = self.wheel_zoom_step(event) {
+                polled.wheel_zooms.push((id, step));
+            }
+        }
         let (back, forward) = self.tab(id).map_or((false, false), |tab| {
             (self.can_go_back(tab), tab.can_go_forward)
         });
@@ -524,7 +559,7 @@ impl Browser {
         }
         self.forget_all_keys();
         self.input.swipes.cancel();
+        self.reset_wheel_zoom();
         self.input.pinch = None;
-        self.input.zoom_wheel = 0.0;
     }
 }

@@ -10,7 +10,7 @@
 
 use std::collections::VecDeque;
 
-use elaris_ui::{GesturePhase, WheelEvent};
+use elaris_ui::{GesturePhase, MagnifyEvent, WheelEvent};
 
 use crate::tab::TabId;
 
@@ -68,6 +68,7 @@ struct Sent {
     tab: Option<TabId>,
     sent: u64,
     finished: u64,
+    zooms: VecDeque<(u64, MagnifyEvent)>,
 }
 
 struct Gesture {
@@ -104,6 +105,23 @@ impl Gesture {
 }
 
 impl Swipes {
+    pub(super) fn expect_zoom(&mut self, tab: TabId, event: MagnifyEvent) {
+        self.track(tab);
+        self.sent.zooms.push_back((self.sent.sent, event));
+    }
+
+    pub(super) fn take_zoom(&mut self, tab: TabId) -> Option<MagnifyEvent> {
+        let sent = &mut self.sent;
+        if sent.tab != Some(tab) || sent.zooms.front()?.0 != sent.finished {
+            return None;
+        }
+        sent.zooms.pop_front().map(|(_, event)| event)
+    }
+
+    pub(super) fn forget_zooms(&mut self) {
+        self.sent.zooms.clear();
+    }
+
     /// `natural` when content follows the fingers, as macOS's natural scrolling has it; swipes
     /// always follow the fingers.
     pub(crate) fn wheel(
@@ -112,7 +130,7 @@ impl Swipes {
         wheel: &WheelEvent,
         natural: impl FnOnce() -> bool,
     ) -> Step {
-        if !wheel.precise {
+        if !wheel.precise || wheel.mods.ctrl {
             self.cancel();
             return self.send_to_page(tab);
         }
