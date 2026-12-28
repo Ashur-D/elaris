@@ -426,16 +426,16 @@ bool shared_filters_match_rules(ElarisLadybird* bridge, Events& events, std::str
                            "||policy.test^$csp=script-src 'none'\n##.elaris-ad\n###elaris-banner\n"
                            "##.listed-one, .listed-two\nsite.test##.only-here\nsite.test#@#.elaris-ad\n"sv;
     Web::ContentBlocker compiled;
-    Web::ContentBlocker shared;
+    auto snapshot = adopt_ref(*new WebView::BrowsingSession::FilterSnapshot);
+    auto& shared = snapshot->blocker;
     if (compiled.set_rules_from_bytes(rules.bytes()).is_error())
         return false;
-    auto file = compiled.share_engine();
-    if (file.is_error() || shared.use_shared_engine(file.value()).is_error()) {
+    if (snapshot->compile(rules.bytes()).is_error()) {
         std::cerr << "the compiled filters could not be shared\n";
         return false;
     }
-    bool writable = pwrite(file.value(), "x", 1, 0) >= 0 || ftruncate(file.value(), 0) == 0;
-    close(file.value());
+    auto fd = snapshot->shared_engine.fd();
+    bool writable = pwrite(fd, "x", 1, 0) >= 0 || ftruncate(fd, 0) == 0;
     if (writable) {
         std::cerr << "the shared filters can be changed\n";
         return false;

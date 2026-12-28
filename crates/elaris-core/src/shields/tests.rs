@@ -73,7 +73,7 @@ fn bundled_privacy_filters_target_third_party_requests() {
         ("hotjar.com.example", "record.js", "script", true, false),
     ] {
         let source = if third_party { "news.example" } else { host };
-        let request = Request::preparsed(
+        let request = Request::new_preparsed(
             &format!("https://{host}/{path}"),
             host,
             source,
@@ -124,7 +124,7 @@ fn fingerprint_rules_respect_first_party_requests_and_site_scoped_exceptions() {
         let (host, _) = target.split_once('/').unwrap();
         let url = format!("https://{target}");
         let blocked = |source, third_party| {
-            let request = Request::preparsed(&url, host, source, kind, third_party, method);
+            let request = Request::new_preparsed(&url, host, source, kind, third_party, method);
             engine.check_network_request(&request).should_block()
         };
         assert!(blocked("news.example", true), "{target}");
@@ -202,7 +202,7 @@ fn manual_rules_and_lists_use_the_same_capability_checks() {
 
 #[test]
 fn short_bare_rules_cannot_block_youtubes_bootstrap_script() {
-    let script = Request::preparsed(
+    let script = Request::new_preparsed(
         "https://www.youtube.com/s/desktop/10f48ce7/jsbin/webcomponents-sd.vflset/webcomponents-sd.js",
         "www.youtube.com",
         "www.youtube.com",
@@ -218,7 +218,7 @@ fn short_bare_rules_cannot_block_youtubes_bootstrap_script() {
     assert!(validate_rules(saved).unwrap_err().starts_with("Line 3:"));
     assert!(
         engine
-            .check_network_request(&Request::preparsed(
+            .check_network_request(&Request::new_preparsed(
                 "https://www.youtube.com/youtubei/v1/log_event?alt=json",
                 "www.youtube.com",
                 "www.youtube.com",
@@ -293,7 +293,7 @@ fn prepared_rules_have_the_expected_network_effect() {
     .unwrap();
     let engine = Engine::new_with_list_text(list.rules);
     let request = |host, path, kind| {
-        Request::preparsed(
+        Request::new_preparsed(
             &format!("https://{host}/{path}"),
             host,
             "news.example",

@@ -443,11 +443,7 @@ static ErrorOr<bool> install_filter_snapshot(WebView::BrowsingSession& session, 
     }
     auto snapshot = adopt_ref(*new WebView::BrowsingSession::FilterSnapshot);
     snapshot->rules_digest = digest;
-    TRY(snapshot->blocker.set_rules_from_bytes(bytes));
-    if (snapshot->blocker.has_rules()) {
-        snapshot->shared_engine = IPC::File::adopt_fd(TRY(snapshot->blocker.share_engine()));
-        TRY(snapshot->blocker.use_shared_engine(snapshot->shared_engine.fd()));
-    }
+    TRY(snapshot->compile(bytes));
     s_latest = snapshot->make_weak_ptr();
     session.filter_snapshot = AK::move(snapshot);
     return true;

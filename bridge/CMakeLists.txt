@@ -44,21 +44,6 @@ foreach(helper IN ITEMS run_quiet.cmake sync_rust_ffi_header.cmake start_sccache
 endforeach()
 list(PREPEND CMAKE_MODULE_PATH "${ELARIS_RUST_MODULES}")
 
-# Links LibFetch against Elaris's build of its Rust archive, which can save and restore a content blocker.
-function(elaris_replace_fetch_archive)
-    get_target_property(fetch_binary_dir LibFetch BINARY_DIR)
-    set(ffi_header "${fetch_binary_dir}/ElarisContentBlockerFFI.h")
-    file(RELATIVE_PATH manifest "${CMAKE_CURRENT_SOURCE_DIR}" "${ELARIS_BRIDGE_DIR}/content-blocker/Cargo.toml")
-    import_rust_crate(MANIFEST_PATH "${manifest}" CRATE_NAME elaris_fetch_rust FEATURES allocator
-        FFI_OUTPUT_DIR "${fetch_binary_dir}" FFI_HEADERS ElarisContentBlockerFFI.h)
-    get_target_property(archive elaris_fetch_rust IMPORTED_LOCATION)
-    set_target_properties(libfetch_rust PROPERTIES IMPORTED_LOCATION "${archive}")
-    add_dependencies(LibFetch elaris_fetch_rust-build)
-    set_property(SOURCE
-        "${CMAKE_BINARY_DIR}/elaris-session-filter-loader/compiled/Libraries/LibFetch/Loader/ContentBlocker.cpp"
-        TARGET_DIRECTORY LibFetch APPEND PROPERTY OBJECT_DEPENDS "${ffi_header}")
-endfunction()
-
 function(elaris_add_ladybird_bridge)
     elaris_patch_ladybird(peek
         Libraries/LibWeb/DOM/Element.cpp
@@ -128,20 +113,17 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/FetchController.cpp
         Libraries/LibWebView/ExtensionIdentity.cpp
         Libraries/LibWebView/ServiceWorkerNavigationPreload.cpp
-        Libraries/LibWebView/ServiceWorkerScriptFetch.cpp
-        Libraries/LibFetch/Loader/ContentBlocker.cpp
-        THEN filter-snapshots)
+        Libraries/LibWebView/ServiceWorkerScriptFetch.cpp)
     get_source_file_property(fetch_dependencies
         "${LADYBIRD_SOURCE_DIR}/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
         TARGET_DIRECTORY LibFetch OBJECT_DEPENDS)
     set_property(SOURCE "${CMAKE_BINARY_DIR}/elaris-session-filter-loader/compiled/Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
         TARGET_DIRECTORY LibFetch PROPERTY OBJECT_DEPENDS "${fetch_dependencies}")
-    elaris_replace_fetch_archive()
     elaris_patch_ladybird(accessibility-text-selection
         Services/WebContent/ConnectionFromClient.cpp
         Services/WebContent/ConnectionFromClient.h
         Services/WebContent/WebContentServer.ipc
-        THEN filter-snapshots-renderer devtools-overlay)
+        THEN devtools-overlay)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)

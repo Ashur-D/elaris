@@ -10,8 +10,8 @@ the same host. The latest rule appears first. Select a rule and choose
 **Restore**. This removes that custom selector, not any matching rules
 from subscriptions or other hosts.
 
-Elaris checks one Adblock rule per line against `adblock` 0.13.5 and the
-features used by Ladybird `839165a3e`. A successful parse alone is not enough:
+Elaris checks one Adblock rule per line against `adblock` 0.14.0 and the
+features used by Ladybird `20fa4e74e`. A successful parse alone is not enough:
 for example, this version parses `$to` but discards those rules when building
 the matcher. This is not full uBlock Origin or AdGuard compatibility.
 
