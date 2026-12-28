@@ -196,12 +196,15 @@ pub(super) fn ghost_page(
     });
     // The real list opens with this divider when nothing is above its tabs.
     if pinned.is_none() && !has_favourites && regular.is_some() {
-        page = page.child(divider("ghost-regular-divider", true, theme));
+        page = page.child(divider(state, "ghost-regular-divider", true, theme));
     }
     if let Some(pinned) = pinned {
-        page = page
-            .child(pinned)
-            .child(divider("ghost-pinned-divider", regular.is_some(), theme));
+        page = page.child(pinned).child(divider(
+            state,
+            "ghost-pinned-divider",
+            regular.is_some(),
+            theme,
+        ));
     }
     if new_tab == NewTabPosition::Top {
         page = page.child(new_tab_button(theme));
@@ -325,7 +328,7 @@ pub(super) fn view(
     let section_divider = || {
         block(
             "tabs-divider",
-            divider("tabs-divider-content", has_regular_tabs, theme),
+            divider(state, "tabs-divider-content", has_regular_tabs, theme),
         )
         .pb(theme::TAB_GAP)
     };
@@ -424,6 +427,7 @@ pub(super) fn view(
                 reduced_motion,
             ))
             .child(divider(
+                state,
                 "favourites-divider",
                 has_regular_tabs && !pinned_divider,
                 theme,
