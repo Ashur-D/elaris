@@ -4,8 +4,11 @@
 
 use super::*;
 use crate::profiles::ProfileShared;
+use elaris_core::context::ProfileId;
+use elaris_core::paths::Paths;
 use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_session::{Session, SessionTab};
+use std::path::PathBuf;
 
 const ORIGIN: &str = "https://example.test";
 
@@ -735,19 +738,7 @@ fn saved_urls(paths: &elaris_core::paths::Paths) -> Vec<String> {
 fn migrated_windows_share_the_default_store_across_launches_and_close() {
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
-    let host = crate::profiles::host(paths.clone()).unwrap();
-    let work = host.create("Work").unwrap();
-    let work_paths = host.services(work).unwrap().paths().clone();
-    let legacy = session_of(elaris_session::SessionIdentity {
-        profile: work.raw(),
-        ..elaris_session::SessionIdentity::DEFAULT
-    });
-    std::fs::write(
-        &work_paths.session_file,
-        serde_json::to_vec(&legacy).unwrap(),
-    )
-    .unwrap();
-    drop(host);
+    let (work, _) = legacy_work_session(&paths);
 
     let host = crate::profiles::host(paths.clone()).unwrap();
     let mut first = AppState::new(None);
@@ -777,27 +768,33 @@ fn migrated_windows_share_the_default_store_across_launches_and_close() {
 
 /// Data from before profiles shared one session file: a Work profile whose own file holds
 /// `https://a.example/`. Returns that profile and its session file.
-fn legacy_work_session(
-    paths: &elaris_core::paths::Paths,
-) -> (elaris_core::context::ProfileId, std::path::PathBuf) {
-    legacy_session(paths, "Work", "https://a.example/")
+fn legacy_work_session(paths: &Paths) -> (ProfileId, PathBuf) {
+    let window = Session::new(vec![saved_tab("https://a.example/")], 0);
+    write_legacy_session(paths, "Work", window)
 }
 
-fn legacy_session(
-    paths: &elaris_core::paths::Paths,
-    name: &str,
-    url: &str,
-) -> (elaris_core::context::ProfileId, std::path::PathBuf) {
+fn legacy_play_session(paths: &Paths) -> (ProfileId, PathBuf) {
+    let window = Session::new(vec![saved_tab("https://play.example/")], 0);
+    write_legacy_session(paths, "Play", window)
+}
+
+fn write_legacy_session(paths: &Paths, name: &str, mut window: Session) -> (ProfileId, PathBuf) {
     let host = crate::profiles::host(paths.clone()).unwrap();
     let profile = host.create(name).unwrap();
-    let file = host.services(profile).unwrap().paths().session_file.clone();
-    let mut legacy = Session::new(vec![saved_tab(url)], 0);
-    legacy.set_identity(elaris_session::SessionIdentity {
+    let file = host.registry().paths(profile).session_file;
+    window.set_identity(elaris_session::SessionIdentity {
         profile: profile.raw(),
         ..elaris_session::SessionIdentity::DEFAULT
     });
-    std::fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    std::fs::write(&file, serde_json::to_vec(&window).unwrap()).unwrap();
     (profile, file)
+}
+
+fn legacy_work_and_closed_play(paths: &Paths) -> (ProfileId, ProfileId) {
+    let (work, _) = legacy_work_session(paths);
+    let (play, play_file) = legacy_play_session(paths);
+    close_at_launch(&play_file);
+    (work, play)
 }
 
 /// Rewrites a single-window session file as one its launch leaves closed.
@@ -960,9 +957,7 @@ fn a_session_migration_stopped_before_its_marker_is_recorded_without_importing_a
 fn the_first_merged_save_keeps_windows_that_stay_closed() {
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
-    legacy_work_session(&paths);
-    let (play, play_file) = legacy_session(&paths, "Play", "https://play.example/");
-    close_at_launch(&play_file);
+    let (_, play) = legacy_work_and_closed_play(&paths);
     let home = Session::new(vec![saved_tab("https://home.example/")], 0);
     std::fs::write(&paths.session_file, serde_json::to_vec(&home).unwrap()).unwrap();
     close_at_launch(&paths.session_file);
@@ -1002,9 +997,7 @@ fn skipped_urls(paths: &elaris_core::paths::Paths) -> Vec<String> {
 fn ordinary_saves_keep_closed_windows_apart_across_launches() {
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
-    legacy_work_session(&paths);
-    let (play, play_file) = legacy_session(&paths, "Play", "https://play.example/");
-    close_at_launch(&play_file);
+    let (_, play) = legacy_work_and_closed_play(&paths);
 
     for launch in 0..3 {
         let host = crate::profiles::host(paths.clone()).unwrap();
@@ -1054,9 +1047,7 @@ fn ordinary_saves_keep_closed_windows_apart_across_launches() {
 fn a_closed_window_that_blocks_a_profile_deletion_can_be_reopened() {
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
-    let (work, _) = legacy_work_session(&paths);
-    let (play, play_file) = legacy_session(&paths, "Play", "https://play.example/");
-    close_at_launch(&play_file);
+    let (work, play) = legacy_work_and_closed_play(&paths);
     let _host = crate::profiles::host(paths.clone()).unwrap();
     let mut state = AppState::new(None);
 
@@ -1124,30 +1115,21 @@ fn a_confirmed_deletion_waits_for_the_profiles_last_writes() {
 /// A window that cannot open stays saved.
 #[test]
 fn restoring_closed_windows_leaves_out_history_cleared_since_the_offer() {
-    use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
     let host = crate::profiles::host(paths).unwrap();
     let play = host.create("Play").unwrap();
     let mut state = AppState::new(None);
-    let closed = |urls: &[&str], container: u64| {
-        let mut window = Session::new(urls.iter().map(|url| saved_tab(url)).collect(), 0);
-        window.set_identity(elaris_session::SessionIdentity {
-            profile: play.raw(),
-            container,
-        });
-        window
+    let owner = elaris_session::SessionIdentity {
+        profile: play.raw(),
+        ..elaris_session::SessionIdentity::DEFAULT
     };
-    let own = elaris_session::SessionIdentity::DEFAULT.container;
-    let mut pinned = closed(&["https://pin.example/seen", "https://old.example/"], own);
-    pinned.pinned = vec![0];
-    let tabs = Arc::make_mut(&mut pinned.tabs);
-    Arc::make_mut(&mut tabs[0]).pinned_page = Some(elaris_session::PinnedPage {
-        url: "https://pin.example/".into(),
-        title: String::new(),
-        favicon: None,
-        landing: None,
-    });
+    let mut pinned = session_with_pin(
+        "https://pin.example/",
+        "https://pin.example/seen",
+        &["https://old.example/"],
+    );
+    pinned.set_identity(owner);
     let shared = state.session_shared();
     shared.sessions().guard_skipped([pinned]);
 
@@ -1156,7 +1138,11 @@ fn restoring_closed_windows_leaves_out_history_cleared_since_the_offer() {
     let offer = &state.toasts.shown.last().unwrap().toast;
     assert_eq!(offer.action.as_ref().unwrap().label, "Restore");
     state.clear_saved_history(play).unwrap();
-    let foreign = closed(&["https://foreign.example/"], own + 1);
+    let mut foreign = Session::new(vec![saved_tab("https://foreign.example/")], 0);
+    foreign.set_identity(elaris_session::SessionIdentity {
+        container: owner.container + 1,
+        ..owner
+    });
     shared.sessions().guard_skipped([foreign.clone()]);
 
     let windows = state.reopen_skipped_windows(|session| session.uses_profile(play.raw()));
@@ -1171,7 +1157,7 @@ fn session_recovery_offers_readable_profiles_and_reports_the_rest() {
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
     let (_, work_file) = legacy_work_session(&paths);
-    let (_, play_file) = legacy_session(&paths, "Play", "https://play.example/");
+    let (_, play_file) = legacy_play_session(&paths);
     let host = crate::profiles::host(paths.clone()).unwrap();
     drop((AppState::new(None), host));
     std::fs::remove_file(&paths.session_file).unwrap();
@@ -1263,18 +1249,13 @@ fn recovery_leaves_out_history_cleared_before_or_after_the_offer() {
     for offered_first in [false, true] {
         let root = tempfile::tempdir().unwrap();
         let paths = elaris_core::paths::Paths::for_profile_root(root.path());
-        let (work, work_file) = legacy_work_session(&paths);
-        legacy_session(&paths, "Play", "https://play.example/");
-        let mut legacy = session_with_pin(
+        let legacy = session_with_pin(
             "https://pin.example/",
             "https://away.example/",
             &["https://old.example/"],
         );
-        legacy.set_identity(elaris_session::SessionIdentity {
-            profile: work.raw(),
-            ..elaris_session::SessionIdentity::DEFAULT
-        });
-        std::fs::write(&work_file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (work, _) = write_legacy_session(&paths, "Work", legacy);
+        legacy_play_session(&paths);
         let clear = |state: &AppState| {
             // A clear that cannot be recorded fails.
             let marker = paths
@@ -1320,7 +1301,7 @@ fn an_unmerged_file_found_after_migration_is_only_offered() {
     let root = tempfile::tempdir().unwrap();
     let paths = elaris_core::paths::Paths::for_profile_root(root.path());
     let (work, _) = legacy_work_session(&paths);
-    legacy_session(&paths, "Play", "https://play.example/");
+    legacy_play_session(&paths);
     let host = crate::profiles::host(paths.clone()).unwrap();
     let state = AppState::new(None);
     state.clear_saved_history(work).unwrap();
@@ -2750,16 +2731,7 @@ fn only_profiles_with_restored_pages_get_their_session_cookies_back() {
         ("https://home.example/", "elaris://downloads", true, false),
         ("https://home.example/", "elaris://downloads", false, true),
     ] {
-        let mut session = Session::new(vec![saved_tab(last)], 0);
-        session.pinned = vec![0];
-        let tabs = std::sync::Arc::make_mut(&mut session.tabs);
-        std::sync::Arc::make_mut(&mut tabs[0]).pinned_page = Some(elaris_session::PinnedPage {
-            url: pinned.into(),
-            title: String::new(),
-            favicon: None,
-            landing: None,
-        });
-        first.restored_windows = vec![session];
+        first.restored_windows = vec![session_with_pin(pinned, last, &[])];
         first.settings.pinned_restore_home = home;
         assert_eq!(first.restores_default_cookies(), expected, "{last} {home}");
     }
