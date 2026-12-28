@@ -205,7 +205,7 @@ fn poll_page_controls(
     state.poll_download_prompts(polled, tx);
     let mut changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, polled);
-    let page_menu_closed = close_page_menu_after_navigation(state, polled, tx);
+    let page_menu_closed = close_page_menu_of_left_page(state, polled, tx);
     let page_ui_closed = state.sync_page_ui() || page_menu_closed;
     if page_ui_closed {
         // The native site controls popover was polled above, and closes on the next poll.
@@ -500,12 +500,18 @@ fn close_site_controls_after_navigation(state: &mut AppState, polled: &Polled) {
 }
 
 /// Closes the page menu of a tab that loaded another document, a reload of the same address
-/// included, and forgets a press the page has yet to answer. Whether there was one.
-fn close_page_menu_after_navigation(state: &mut AppState, polled: &Polled, tx: &mut Tx) -> bool {
-    let left = polled
-        .committed
+/// included, or that now shows Reader View, and forgets a press the page has yet to answer.
+/// Whether there was one.
+fn close_page_menu_of_left_page(state: &mut AppState, polled: &Polled, tx: &mut Tx) -> bool {
+    let mut committed = polled.committed.iter().map(|(tab, ..)| *tab);
+    let mut reading = state
+        .browser
+        .tabs()
         .iter()
-        .any(|(tab, ..)| state.page_menu.belongs_to(*tab));
+        .filter(|tab| tab.reading())
+        .map(Tab::id);
+    let left = committed.any(|tab| state.page_menu.belongs_to(tab))
+        || reading.any(|tab| state.page_menu.belongs_to(tab));
     if left {
         state.dismiss_page_menu();
         tx.animated();

@@ -470,6 +470,71 @@ fn a_navigation_ends_the_menu_of_the_page_it_leaves() {
     assert!(copies(&mut runtime, tab));
 }
 
+/// Asks for Reader View on `tab` and returns the article the engine answers with.
+fn article(runtime: &mut Runtime<AppState>, fake: &FakeEngine, tab: TabId) -> Update {
+    let page = runtime.state.browser.tab_mut(tab).unwrap();
+    page.engine.pending_load = None;
+    page.update(TabUpdate::NavigationCommitted(
+        "https://example.com/".into(),
+    ));
+    page.update(TabUpdate::Loading(false));
+    runtime.state.browser.request_reader(tab);
+    let token = fake.commands.try_iter().find_map(|command| match command {
+        Command::View(_, ViewCommand::RequestReader(token)) => Some(token),
+        _ => None,
+    });
+    let text = "A long paragraph in a story. ".repeat(20);
+    let snapshot = serde_json::json!({"base":"https://example.com/", "nodes":[
+        {"tag":"p","children":[{"text":text}]}
+    ]});
+    let snapshot = elaris::ladybird::ReaderSnapshot(snapshot.to_string());
+    Update::Reader(tab, token.unwrap(), snapshot)
+}
+
+/// Reader View covers the page, so a menu of that page must not open over it, stay open or act.
+#[test]
+fn reader_view_ends_the_menu_of_the_page_it_covers() {
+    let target = || link("https://target.example/a");
+    for order in ["menu open", "menu later", "menu first", "reader first"] {
+        let (mut runtime, fake, tab) = window(false);
+        let polls = if order == "menu open" {
+            open_menu(&mut runtime, &fake, tab, target());
+            assert!(runtime.state.page_menu_answers(tab, 7));
+            vec![vec![article(&mut runtime, &fake, tab)]]
+        } else {
+            let press = right_click(&mut runtime, &fake);
+            let menu = Update::ContextMenu(tab, PageMenu { press, ..target() });
+            let reader = article(&mut runtime, &fake, tab);
+            match order {
+                "menu later" => vec![vec![reader], vec![menu]],
+                "menu first" => vec![vec![menu, reader]],
+                _ => vec![vec![reader, menu]],
+            }
+        };
+        for updates in polls {
+            poll(&mut runtime, &fake, updates);
+        }
+        assert!(runtime.state.browser.tab(tab).unwrap().reading(), "{order}");
+        assert!(!runtime.state.page_menu.open(), "{order}");
+        assert!(!runtime.state.page_menu.belongs_to(tab), "{order}");
+    }
+
+    // A row can be chosen once Reader View is open but before the window has closed the menu.
+    let (mut runtime, fake, tab) = window(false);
+    open_menu(&mut runtime, &fake, tab, target());
+    let reader = article(&mut runtime, &fake, tab);
+    fake.updates.send(reader).unwrap();
+    runtime.state.browser.poll();
+    assert!(!runtime.state.page_menu_answers(tab, 7));
+    choose(&mut runtime, "Open Link in New Tab");
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|command| matches!(command, Command::View(_, ViewCommand::OpenContext { .. })))
+    );
+}
+
 /// A busy page can answer a right-click after the next one has landed, at the same place in the same
 /// tab. Requests 7 and 8 stand for the menus of the first and the second.
 #[test]

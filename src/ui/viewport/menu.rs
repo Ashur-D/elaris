@@ -93,9 +93,10 @@ impl AppState {
     }
 }
 
-/// Whether tab `id` is the active one and the omnibox is not over it.
+/// Whether tab `id` is the active one, with neither the omnibox nor Reader View over its page.
 fn in_front(state: &AppState, id: TabId) -> bool {
-    state.browser.active_tab().is_some_and(|tab| tab.id() == id) && !state.omnibox.open
+    let active = state.browser.active_tab();
+    active.is_some_and(|tab| tab.id() == id && !tab.reading()) && !state.omnibox.open
 }
 
 /// The name a saved file starts with: the last path segment of its address, without query or
