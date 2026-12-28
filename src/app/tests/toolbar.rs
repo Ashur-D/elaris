@@ -213,17 +213,19 @@ fn a_drop_in_the_gap_between_buttons_lands_between_them() {
         }
         customizing_with_room(toolbar, area, 340.0)
     };
-    let horizontal = |_| {
+    let horizontal = || {
         let mut state = AppState::new(Some("one.example"));
         state.set_tab_layout(TabLayout::Horizontal);
+        state.reset_toolbar();
         let mut window = runtime(state);
         window.update(|state, tx| state.open_toolbar_customize(tx));
         settle(&mut window);
         window
     };
     // The gap before `target`, in a row's start group, its middle and its end group, and at the
-    // edges of the spacers.
-    let gaps = [
+    // edges of the spacers. This test's windows share saved settings, so each closes before the
+    // next opens.
+    for (area, target, index) in [
         (ToolbarArea::Start, "bookmarks", 1),
         (ToolbarArea::Start, "spacer-start-2", 2),
         (ToolbarArea::Start, "menu", 3),
@@ -234,31 +236,40 @@ fn a_drop_in_the_gap_between_buttons_lands_between_them() {
         (ToolbarArea::Start, "reload", 8),
         (ToolbarArea::End, "new_tab", 4),
         (ToolbarArea::End, "forward", 7),
-    ];
-    let vertical = gaps.map(|(area, target, index)| (vertical(area), area, target, index));
-    let horizontal = [
+    ] {
+        assert_history_lands_before(&mut vertical(area), area, target, index);
+    }
+    for (area, target, index) in [
         (ToolbarArea::Start, "forward", 1),
         (ToolbarArea::End, "profile", 2),
-    ]
-    .map(|(area, target, index)| (horizontal(area), area, target, index));
-    for (mut window, area, target, index) in vertical.into_iter().chain(horizontal) {
-        let mut expected = window.state.toolbar().area(area).to_vec();
-        expected.insert(index, History);
-        let tile = center(&window, "toolbar-tile-history");
-        let [x, y, _, h] = rect(&window, &format!("toolbar-{target}")).unwrap();
-        let to = [x - 2.0, y + h / 2.0];
-        hover_drag(&mut window, tile, to);
-        settle(&mut window);
-        let slot = rect(&window, "toolbar-drop-box").expect(target);
-        // The preview moves the buttons, but not the targets.
-        window.pointer_move(to[0], to[1] + 1.0);
-        settle(&mut window);
-        assert_eq!(rect(&window, "toolbar-drop-box"), Some(slot), "{target}");
-        window.pointer_up(to[0], to[1] + 1.0);
-        settle(&mut window);
-        assert_eq!(window.state.toolbar().area(area), expected, "{target}");
-        assert_eq!(rect(&window, "toolbar-history"), Some(slot), "{target}");
+    ] {
+        assert_history_lands_before(&mut horizontal(), area, target, index);
     }
+}
+
+/// Drags History from the tiles into the gap before `target`, the button at `index` in `area`.
+fn assert_history_lands_before(
+    window: &mut Runtime<AppState>,
+    area: ToolbarArea,
+    target: &str,
+    index: usize,
+) {
+    let mut expected = window.state.toolbar().area(area).to_vec();
+    expected.insert(index, ToolbarItem::History);
+    let tile = center(window, "toolbar-tile-history");
+    let [x, y, _, h] = rect(window, &format!("toolbar-{target}")).unwrap();
+    let to = [x - 2.0, y + h / 2.0];
+    hover_drag(window, tile, to);
+    settle(window);
+    let slot = rect(window, "toolbar-drop-box").expect(target);
+    // The preview moves the buttons, but not the targets.
+    window.pointer_move(to[0], to[1] + 1.0);
+    settle(window);
+    assert_eq!(rect(window, "toolbar-drop-box"), Some(slot), "{target}");
+    window.pointer_up(to[0], to[1] + 1.0);
+    settle(window);
+    assert_eq!(window.state.toolbar().area(area), expected, "{target}");
+    assert_eq!(rect(window, "toolbar-history"), Some(slot), "{target}");
 }
 
 #[test]
