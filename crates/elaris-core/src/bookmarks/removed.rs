@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use super::{Bookmark, BookmarkId, Bookmarks, Error};
 
@@ -17,8 +18,8 @@ struct Place {
     /// The folders that held it, from the root down.
     folders: Vec<BookmarkId>,
     index: usize,
-    previous: Option<BookmarkId>,
-    next: Option<BookmarkId>,
+    /// Everything the last folder held then, in order.
+    siblings: Arc<[BookmarkId]>,
 }
 
 impl Removed {
@@ -36,13 +37,15 @@ fn find_places(
 ) {
     path.push(folder.id);
     let children = folder.children();
+    let mut siblings = None;
     for (index, child) in children.iter().enumerate() {
         if ids.contains(&child.id) {
             out.push(Place {
                 folders: path.clone(),
                 index,
-                previous: index.checked_sub(1).map(|index| children[index].id),
-                next: children.get(index + 1).map(|child| child.id),
+                siblings: Arc::clone(
+                    siblings.get_or_insert_with(|| children.iter().map(|child| child.id).collect()),
+                ),
             });
         } else {
             find_places(child, ids, path, out);
@@ -110,13 +113,13 @@ impl Bookmarks {
             let Some(children) = self.get_mut(folder).and_then(Bookmark::children_mut) else {
                 continue;
             };
-            let find = |id: Option<BookmarkId>| {
-                id.and_then(|id| children.iter().position(|child| child.id == id))
-            };
+            let find = |id: &BookmarkId| children.iter().position(|child| child.id == *id);
+            let (before, after) = place.siblings.split_at(place.index);
             let at = if in_place {
-                find(place.previous)
+                let previous = before.iter().rev().find_map(find);
+                previous
                     .map(|index| index + 1)
-                    .or_else(|| find(place.next))
+                    .or_else(|| after.iter().find_map(find))
                     .unwrap_or(place.index)
                     .min(children.len())
             } else {
@@ -188,6 +191,25 @@ mod tests {
             .unwrap();
         assert_eq!(list.restore(&removed, false), 0);
         assert_eq!(list.find_url("https://b.example/").unwrap().id, again);
+    }
+
+    #[test]
+    fn a_selection_keeps_its_order_around_a_page_bookmarked_again() {
+        for (skipped, expected) in [
+            (0, ["b", "c", "d"]),
+            (1, ["a", "c", "d"]),
+            (2, ["a", "b", "d"]),
+        ] {
+            let mut list = Bookmarks::default();
+            let names = ["a", "b", "c", "d"];
+            let ids = links(&mut list, BookmarkId::BAR, &names);
+            let removed = list
+                .remove_many(&ids[..3].iter().copied().collect())
+                .unwrap();
+            links(&mut list, BookmarkId::OTHER, &[names[skipped]]);
+            assert_eq!(list.restore(&removed, false), 2);
+            assert_eq!(titles(&list, BookmarkId::BAR), expected);
+        }
     }
 
     #[test]
