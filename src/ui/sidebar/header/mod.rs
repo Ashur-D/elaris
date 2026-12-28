@@ -139,13 +139,17 @@ pub(in crate::ui) fn with_toggle(lead: El, state: &AppState, theme: &Theme) -> E
         .child(el().w(theme::HEADER_GROUP_GAP - theme::NAV_GAP))
 }
 
-/// Whether the toolbar row spans the window rather than sitting over the sidebar. On macOS a
-/// right-hand sidebar leaves the window controls over the page, so the row spans the window as it
-/// does with the sidebar hidden. On Linux the row sits over the sidebar on either side, unless it
-/// holds the address bar.
+/// A hidden sidebar always leaves the toolbar the full window width.
 fn spans_window(state: &AppState) -> bool {
-    state.sidebar.collapsed
-        || (state.sidebar_on_right() && (!cfg!(elaris_ui = "linux") || state.toolbar_address_bar()))
+    state.sidebar.collapsed || spans_window_when_docked(state)
+}
+
+/// On macOS a right-hand sidebar leaves the window controls over the page. On Linux the row
+/// sits over the sidebar on either side unless it holds the address bar when docked.
+pub(in crate::ui) fn spans_window_when_docked(state: &AppState) -> bool {
+    state.sidebar_on_right()
+        && (!cfg!(elaris_ui = "linux")
+            || (!state.is_mini() && state.settings.address_bar != AddressBarPosition::Sidebar))
 }
 
 /// Whether the start area shares the sidebar's width, docked or floating.

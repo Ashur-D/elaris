@@ -738,6 +738,9 @@ pub(crate) fn spatial_motion(reduced: bool, spring: Spring) -> Spring {
 
 /// The short spring shared by live tab preview movement and the dragged tab's drop.
 pub(crate) const TAB_REORDER_MOTION: Spring = Spring::new(0.2, 0.12);
+/// Themed drop boxes for tabs and toolbar items in each layout.
+pub(crate) const ROW_BOX_OPACITY: f32 = 0.28;
+pub(crate) const HORIZONTAL_BOX_OPACITY: f32 = 0.38;
 /// How a tab row opens and its gap closes: brisk and without overshoot, so it lands cleanly.
 pub(crate) const TAB_PRESENCE_MOTION: Spring = Spring::new(0.22, 0.0);
 /// The feathered edge a tab row reveals through as it opens: shallow and quick to clear.
