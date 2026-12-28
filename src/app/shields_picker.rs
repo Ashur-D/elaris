@@ -321,11 +321,12 @@ impl AppState {
         tx.focus(crate::ui::viewport::page_focus_key(&self.browser), false);
     }
 
-    pub(crate) fn picker_hint(&self) -> &'static str {
+    /// What the picker waits for, and what Escape does meanwhile.
+    pub(crate) fn picker_hint(&self) -> (&'static str, &'static str) {
         match &self.shields_picker {
-            Some(picker) if picker.request.is_some() => "Selecting… · Esc to cancel",
-            Some(picker) if picker.resumed => "Click another element to hide · Esc when done",
-            _ => "Click an element to hide · Esc to cancel",
+            Some(picker) if picker.request.is_some() => ("Selecting…", "Escape cancels"),
+            Some(picker) if picker.resumed => ("Click another element to hide", "Escape when done"),
+            _ => ("Click an element to hide", "Escape cancels"),
         }
     }
 

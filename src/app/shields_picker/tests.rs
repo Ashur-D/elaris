@@ -501,7 +501,7 @@ fn the_picker_keeps_hiding_elements_until_escape_and_undoes_the_last() {
         assert!(ui.state.picking_element(id) && ui.state.element_review().is_none());
         assert_eq!(
             ui.state.picker_hint(),
-            "Click another element to hide · Esc when done"
+            ("Click another element to hide", "Escape when done")
         );
     }
     let saved = |ui: &Runtime<AppState>| ui.state.settings.content_blocking.custom_filters.clone();
