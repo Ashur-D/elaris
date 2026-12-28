@@ -749,3 +749,144 @@ fn compact_toolbar_replaces_the_previous_pane_on_the_first_frame() {
         }
     }
 }
+
+fn tab_to(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+    runtime.set_full_keyboard_access(true);
+    for _ in 0..80 {
+        runtime.key(elaris_ui::KeyEvent {
+            key: elaris_ui::Key::Tab,
+            mods: Default::default(),
+        });
+        settle(runtime);
+        if focused_key(runtime).as_deref() == Some(key) {
+            return;
+        }
+    }
+    panic!("Tab never reached {key}");
+}
+
+fn press_by_keyboard(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+    tab_to(runtime, key);
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Enter,
+        mods: Default::default(),
+    });
+    settle(runtime);
+}
+
+fn shown(state: AppState) -> elaris_ui::Runtime<AppState> {
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        crate::ui::WINDOW_MIN_SIZE,
+        elaris_ui::Env::default(),
+    );
+    settle(&mut runtime);
+    runtime
+}
+
+#[test]
+fn an_empty_bookmark_library_leads_to_the_import_settings() {
+    let mut runtime = shown(AppState::new(Some("elaris://bookmarks")));
+    press_by_keyboard(&mut runtime, "bookmarks-import");
+    assert_eq!(address(&runtime.state), "elaris://settings/bookmarks");
+    assert!(runtime.presented("bookmark-import-file").is_some());
+}
+
+#[test]
+fn bookmarks_offer_no_import_while_loading_in_private_or_in_an_empty_folder() {
+    let bar = elaris_core::bookmarks::BookmarkId::BAR;
+    let offered = |prepare: fn(&mut AppState)| {
+        let mut state = AppState::new(Some("elaris://bookmarks"));
+        prepare(&mut state);
+        shown(state).presented("bookmarks-import").is_some()
+    };
+    assert!(offered(|_| ()));
+    assert!(!offered(|state| state.set_bookmarks_ready(false)));
+    assert!(!offered(|state| state.browser.private = true));
+
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    let folder = state
+        .change_bookmarks(|bookmarks| bookmarks.add_folder(bar, "Later", 0))
+        .unwrap();
+    state.bookmarks.page.open_folder(folder);
+    assert!(shown(state).presented("bookmarks-import").is_none());
+}
+
+#[test]
+fn a_search_or_filter_without_matches_clears_from_its_empty_state() {
+    type Field = fn(&mut AppState) -> &mut elaris_ui::TextEdit;
+    let cases: [(&str, &str, &str, Field); 3] = [
+        (
+            "elaris://bookmarks",
+            "bookmarks-empty-clear",
+            crate::ui::BOOKMARKS_SEARCH,
+            |state| &mut state.bookmarks.page.search,
+        ),
+        (
+            "elaris://settings/sites",
+            "site-filter-empty-clear",
+            "site-filter",
+            |state| &mut state.site_filter,
+        ),
+        (
+            "elaris://settings/keyboard",
+            "shortcut-filter-empty-clear",
+            "shortcut-filter",
+            |state| &mut state.shortcut_filter,
+        ),
+    ];
+    for (page, button, field, input) in cases {
+        let mut state = AppState::new(Some(page));
+        // Without a saved site its filter has nothing to show.
+        state
+            .settings
+            .site_zoom
+            .insert("https://example.com".into(), 125);
+        input(&mut state).replace_text("zzzz");
+        let mut runtime = shown(state);
+        press_by_keyboard(&mut runtime, button);
+        assert!(input(&mut runtime.state).text.is_empty(), "{page}");
+        assert_eq!(focused_key(&runtime).as_deref(), Some(field), "{page}");
+        assert!(runtime.presented(button).is_none(), "{page}");
+    }
+}
+
+#[test]
+fn a_private_window_opens_saved_history_in_a_regular_window() {
+    let mut private = AppState::new(Some("elaris://history"));
+    private.browser.private = true;
+    let window = private.saved_history_window().unwrap();
+    assert!(!window.browser.private);
+    assert_eq!(address(&window), "elaris://history");
+    assert_eq!(window.window_profile(), private.window_profile());
+    assert!(
+        private.related_window(None, false).unwrap().browser.private,
+        "other windows opened from a private one stay private"
+    );
+    tab_to(&mut shown(private), "history-open-saved");
+}
+
+#[test]
+fn an_extension_search_without_results_clears_from_its_empty_state() {
+    let searched = |query: &str| {
+        let mut state = AppState::new(Some("elaris://extensions"));
+        state.extensions_page.list = Some(Vec::new());
+        let catalog = &mut state.extensions_page.catalog;
+        catalog.open = true;
+        catalog.input.replace_text(query);
+        catalog.query = query.to_owned();
+        shown(state)
+    };
+    // An empty popular list has no search to clear.
+    assert!(searched("").presented("discover-empty-clear").is_none());
+
+    let mut runtime = searched("zzzz");
+    press_by_keyboard(&mut runtime, "discover-empty-clear");
+    let catalog = &runtime.state.extensions_page.catalog;
+    assert!(catalog.input.text.is_empty());
+    assert_eq!(
+        focused_key(&runtime).as_deref(),
+        Some(crate::ui::DISCOVER_SEARCH)
+    );
+}

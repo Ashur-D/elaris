@@ -3,7 +3,9 @@
 //! Rows built from an [`Entry`]: its title and description, a trailing control, and the brief
 //! highlight a search result leaves.
 
-use elaris_ui::{El, Key, TextEdit, Transition, Tx, col, el};
+use elaris_ui::tok::type_;
+use elaris_ui::{El, Key, TextEdit, Transition, Tx, col, el, text};
+use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
@@ -80,6 +82,29 @@ pub(super) fn marked(cx: &PageContext, key: String, row: El) -> El {
             .a11y_hidden()
     });
     col().key(key).w_full().children(glow).child(row)
+}
+
+/// The row in place of a list whose [`filter`] matches nothing, with a button that clears the
+/// filter and returns to its field.
+pub(super) fn unmatched(
+    cx: &PageContext,
+    title: &str,
+    key: &'static str,
+    clear: fn(&mut AppState, &mut Tx),
+) -> El {
+    let detail = text("Try another word, or clear the filter.")
+        .font(type_::BODY)
+        .color(cx.theme.text_muted)
+        .wrap();
+    let button = Button::new("Clear Filter")
+        .variant(ButtonVariant::Neutral)
+        .on_press_tx(move |state: &mut AppState, tx| {
+            clear(state, tx);
+            tx.focus(key, true);
+        })
+        .build(&cx.kit)
+        .key(format!("{key}-empty-clear"));
+    widgets::setting_with(cx, title, detail, button)
 }
 
 /// A local filter clears independently of the Settings-wide query. The standard

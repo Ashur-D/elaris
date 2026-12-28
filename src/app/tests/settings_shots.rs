@@ -57,6 +57,8 @@ fn settings_screenshots() {
             for key in crate::ui::internal::settings_categories().chain([
                 "search-results",
                 "empty-results",
+                "sites-unmatched",
+                "keyboard-unmatched",
                 "gallery",
                 "gallery-hover",
                 "gallery-focus",
@@ -142,7 +144,12 @@ fn settings_screenshots() {
                 "page-downloads-empty",
                 "page-downloads",
                 "library-empty",
+                "library-empty-private",
+                "library-empty-folder",
+                "library-loading",
+                "library-unmatched",
                 "visits-empty",
+                "visits-private",
                 "page-downloads-filtered",
                 "page-about",
                 "page-gallery",
@@ -153,6 +160,7 @@ fn settings_screenshots() {
                 "page-extensions-removal",
                 "page-extensions-empty",
                 "page-extensions-discover",
+                "page-extensions-unmatched",
                 "page-extensions-install",
                 "page-privacy",
                 "page-unknown",
@@ -474,6 +482,12 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         return state;
     }
     let route = match key {
+        "library-empty-private"
+        | "library-empty-folder"
+        | "library-loading"
+        | "library-unmatched" => "elaris://bookmarks",
+        "visits-private" => "elaris://history",
+        "page-extensions-unmatched" => "elaris://extensions",
         "new-tab-default" | "new-tab-review" => "elaris://newtab",
         "library" | "library-empty" | "library-selection" => "elaris://bookmarks",
         "tab-archive" | "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
@@ -863,6 +877,13 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "page-extensions-filter"
         | "page-extensions-removal" => seed_extensions(&mut state, key),
         "page-extensions-empty" => state.extensions_page.list = Some(Vec::new()),
+        "page-extensions-unmatched" => {
+            state.extensions_page.list = Some(Vec::new());
+            let catalog = &mut state.extensions_page.catalog;
+            catalog.open = true;
+            catalog.input.text = "zzzz".into();
+            catalog.query = "zzzz".into();
+        }
         "page-extensions-discover" => {
             state.extensions_page.list = Some(Vec::new());
             let catalog = &mut state.extensions_page.catalog;
@@ -892,6 +913,21 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
         }
         "library" => seed_bookmarks(&mut state),
+        "library-empty-private" | "visits-private" => state.browser.private = true,
+        "library-empty-folder" => {
+            seed_bookmarks(&mut state);
+            let folder = state
+                .change_bookmarks(|bookmarks| {
+                    bookmarks.add_folder(elaris_core::bookmarks::BookmarkId::BAR, "Later", 0)
+                })
+                .unwrap();
+            state.bookmarks.page.open_folder(folder);
+        }
+        "library-loading" => state.set_bookmarks_ready(false),
+        "library-unmatched" => {
+            seed_bookmarks(&mut state);
+            state.bookmarks.page.search.text = "zzzz".into();
+        }
         "library-selection" => {
             seed_bookmarks(&mut state);
             let bookmarks = state.bookmarks();
@@ -1241,6 +1277,18 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         }
         "search-results" => state.settings_search.text = "tab".into(),
         "empty-results" => state.settings_search.text = "zzzz".into(),
+        "sites-unmatched" => {
+            state.show_settings_category("settings-sites");
+            state
+                .settings
+                .site_zoom
+                .insert("https://example.com".into(), 125);
+            state.site_filter.text = "zzzz".into();
+        }
+        "keyboard-unmatched" => {
+            state.show_settings_category("settings-keyboard");
+            state.shortcut_filter.text = "zzzz".into();
+        }
         _ => state.show_settings_category(key),
     }
     state

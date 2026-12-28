@@ -144,12 +144,12 @@ fn saved(cx: &mut PageContext) -> El {
         });
     rows.extend(shown);
     if rows.len() == 1 {
-        rows.push(
-            text("No saved site matches the filter.")
-                .font(type_::BODY)
-                .color(cx.theme.text_muted)
-                .wrap(),
-        );
+        rows.push(super::row::unmatched(
+            cx,
+            "No matching sites",
+            "site-filter",
+            |state, _| state.site_filter.clear(),
+        ));
     }
     section("Saved sites", cx.theme, rows)
 }

@@ -387,6 +387,11 @@ impl AppState {
         self.bookmarks.list.ready.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
+    pub(super) fn set_bookmarks_ready(&self, ready: bool) {
+        self.bookmarks.list.ready.store(ready, Ordering::Release);
+    }
+
     /// Whether another window changed the bookmarks since this one last drew them.
     pub(super) fn poll_bookmarks(&mut self) -> bool {
         if (self.bookmarks.bar_context.is_some() || !self.bookmarks.open_folders.is_empty())

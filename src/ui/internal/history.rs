@@ -63,7 +63,14 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                     .unwrap_or("To see your saved history, open a regular window."),
                 cx,
             )
-            .key("history-empty"),
+            .key("history-empty")
+            .child(
+                Button::new("Open Saved History")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press_tx(AppState::open_saved_history)
+                    .build(&cx.kit)
+                    .key("history-open-saved"),
+            ),
         );
     }
     if !state.history_page_belongs_to(cx.tab) {

@@ -143,13 +143,38 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 hint.push_str(&binding);
             }
             hint.push('.');
-            widgets::list_message(&icons::STAR, "No bookmarks here", &hint, cx)
+            // An empty folder in a library that has bookmarks needs no import, and a private
+            // window refuses to import from other browsers.
+            let import = !state.browser.private
+                && bookmarks
+                    .roots()
+                    .iter()
+                    .all(|root| root.children().is_empty());
+            widgets::list_message(&icons::STAR, "No bookmarks here", &hint, cx).children(
+                import.then(|| {
+                    Button::new("Import Bookmarks")
+                        .variant(ButtonVariant::Submit)
+                        .on_press_tx(AppState::open_bookmark_import)
+                        .build(kit)
+                        .key("bookmarks-import")
+                }),
+            )
         } else {
             widgets::list_message(
                 &icons::SEARCH,
                 "No matching bookmarks",
                 "Try another search.",
                 cx,
+            )
+            .child(
+                Button::new("Clear Search")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press_tx(|state: &mut AppState, tx| {
+                        clear_search(state, tx);
+                        tx.focus(BOOKMARKS_SEARCH, true);
+                    })
+                    .build(kit)
+                    .key("bookmarks-empty-clear"),
             )
         });
     } else {
@@ -262,6 +287,11 @@ fn select_folder(state: &mut AppState, id: BookmarkId, tx: &mut Tx) {
     tx.scroll_to_instant(BOOKMARKS_SCROLL, 0.0, 0.0);
 }
 
+fn clear_search(state: &mut AppState, tx: &mut Tx) {
+    state.bookmarks.page.search.clear();
+    tx.scroll_to_instant(BOOKMARKS_SCROLL, 0.0, 0.0);
+}
+
 fn search(state: &AppState, theme: &Theme, selecting: bool) -> El {
     let page = &state.bookmarks.page;
     let field = widgets::search_editor(
@@ -286,10 +316,7 @@ fn search(state: &AppState, theme: &Theme, selecting: bool) -> El {
         BOOKMARKS_SEARCH,
         "bookmarks-search-clear",
         !page.search.text.is_empty(),
-        |state, tx| {
-            state.bookmarks.page.search.clear();
-            tx.scroll_to_instant(BOOKMARKS_SCROLL, 0.0, 0.0);
-        },
+        clear_search,
     )
     .shrink();
     if selecting {

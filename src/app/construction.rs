@@ -552,6 +552,18 @@ impl AppState {
         self.show_related_window(window, tx);
     }
 
+    /// Opens the saved history of this window's profile in a regular window, for a private window,
+    /// which has none of its own.
+    pub(crate) fn open_saved_history(&mut self, tx: &mut elaris_ui::Tx) {
+        let window = self.saved_history_window();
+        self.show_related_window(window, tx);
+    }
+
+    pub(super) fn saved_history_window(&self) -> Option<Self> {
+        let window = self.empty_regular_window()?;
+        Some(window.start_related(Some(InternalPage::History.address()), false))
+    }
+
     fn show_related_window(&mut self, window: Option<Self>, tx: &mut elaris_ui::Tx) {
         if let Some(window) = window {
             crate::queue_browser_window(window, None);
@@ -682,6 +694,15 @@ impl AppState {
     }
 
     pub(super) fn empty_related_window(&self) -> Option<Self> {
+        let mut state = self.empty_regular_window()?;
+        if self.browser.private {
+            state.make_private();
+        }
+        Some(state)
+    }
+
+    /// An empty window of this window's profile that is not private, even when this one is.
+    fn empty_regular_window(&self) -> Option<Self> {
         let mut state = Self::build_state(
             None,
             false,
@@ -694,9 +715,6 @@ impl AppState {
         }
         state.discard_startup_tab();
         state.omnibox.close();
-        if self.browser.private {
-            state.make_private();
-        }
         Some(state)
     }
 
