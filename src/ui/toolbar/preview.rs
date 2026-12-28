@@ -6,7 +6,7 @@ use elaris_core::settings::{Toolbar, ToolbarArea, ToolbarItem, ToolbarSlot};
 use elaris_ui::{El, Transition, el};
 
 use super::{
-    Bar, Dragged, RowSize, Target, area_row, arrange, buttons_width, customize_button, reserved,
+    Bar, Dragged, Target, area_row, arrange, buttons_width, customize_button, customize_spacing,
 };
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
@@ -52,8 +52,7 @@ impl Preview {
             return frame.child(targets);
         }
         let motion = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);
-        let spacer =
-            RowSize::measure(items.iter().copied()).customize_spacer(reserved(state, area), bar);
+        let spacing = customize_spacing(state, area, bar, items);
         let mut parts = Vec::new();
         for (index, &item) in items.iter().enumerate() {
             let button = if self.slot == (area, index) {
@@ -82,7 +81,7 @@ impl Preview {
         if items.is_empty() {
             parts.push((ToolbarItem::Back, super::empty_slot(theme, area)));
         }
-        let view = arrange(area, bar, parts, false, spacer, theme::ICON_BUTTON)
+        let view = arrange(area, bar, parts, false, spacing, theme::ICON_BUTTON)
             .key("toolbar-preview")
             .motion(motion)
             .transition(Transition::none())

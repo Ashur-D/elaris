@@ -120,7 +120,7 @@ const GROUPS: [(&str, &[ToolbarItem]); 4] = [
 const TILE_WIDTH: f32 = 96.0;
 const TILE_HEIGHT: f32 = 72.0;
 const CENTER_MARK: f32 = 2.0;
-/// The narrowest a spacer gets outside Customize Toolbar, and its width in a horizontal toolbar.
+/// The narrowest a spacer gets while its row has room, and its width in a horizontal toolbar.
 const SPACER: f32 = theme::HEADER_GROUP_GAP - theme::NAV_GAP;
 
 /// One area's buttons in a row, or `None` for an empty area outside Customize Toolbar. While
@@ -154,7 +154,7 @@ pub(in crate::ui) fn area_with_glass(
         // A hidden sidebar's toolbar keeps the dock its start area had.
         let docks = bar == Bar::Vertical || (state.collapsed_bar() && area == ToolbarArea::Start);
         let minimum_dock = minimum_dock_width(state, bar);
-        let spacer = size.spacer_width(reserved, &[SPACER], minimum_dock, bar);
+        let spacer = size.spacer_width(reserved, minimum_dock, bar);
         let dock_width = if docks && size.docks > 0 {
             let count = state.browser.spaces().len() as f32;
             // A Start row outside the sidebar is not constrained by the remembered sidebar width.
@@ -185,9 +185,13 @@ pub(in crate::ui) fn area_with_glass(
                 (item, button(state, theme, item, slot, bar, &pins, layer))
             })
             .collect();
-        return (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacer, dock_width));
+        let spacing = Spacing {
+            spacer,
+            centered: true,
+        };
+        return (!parts.is_empty()).then(|| arrange(area, bar, parts, false, spacing, dock_width));
     };
-    let spacer = RowSize::measure(items.iter().copied()).customize_spacer(reserved, bar);
+    let spacing = customize_spacing(state, area, bar, items);
     let dragging = customizing.dragging.map(|(dragged, _)| dragged);
     let last = items.len();
     let can_center = bar == Bar::Vertical
@@ -232,7 +236,7 @@ pub(in crate::ui) fn area_with_glass(
         parts.push((ToolbarItem::Back, empty_slot(theme, area)));
     }
     // The preview owns the reorder motion. On release the controls take its places at once.
-    let row = arrange(area, bar, parts, true, spacer, theme::ICON_BUTTON)
+    let row = arrange(area, bar, parts, true, spacing, theme::ICON_BUTTON)
         .key("toolbar-targets")
         .instant_changes();
     let targets = takes_drops(row, bar, move |_| Target::Slot((area, last)));
@@ -254,15 +258,15 @@ fn empty_slot(theme: &Theme, area: ToolbarArea) -> El {
 /// Lays out `area`'s row from its items and the elements built for them. In the sidebar,
 /// spacers take the room the buttons leave. The first spacer and the buttons before it share one
 /// end of the row with the last spacer and the buttons after it, so two spacers put the buttons
-/// between them at the center, each spacer at least `spacer` wide. A horizontal toolbar keeps
-/// each spacer a narrow gap. While `customizing`, the gaps around an end's buttons take drops
-/// beside them.
+/// between them at the center, or as near it as `spacing` leaves room for. A horizontal toolbar
+/// keeps each spacer a narrow gap. While `customizing`, the gaps around an end's buttons take
+/// drops beside them.
 fn arrange(
     area: ToolbarArea,
     bar: Bar,
     parts: Vec<(ToolbarItem, El)>,
     customizing: bool,
-    spacer: f32,
+    Spacing { spacer, centered }: Spacing,
     dock_width: f32,
 ) -> El {
     let size = RowSize::measure(parts.iter().map(|&(item, _)| item));
@@ -283,10 +287,14 @@ fn arrange(
     let (Bar::Vertical, Some(&first), Some(&last)) = (bar, spacers.first(), spacers.last()) else {
         return row.children(parts);
     };
-    // The two ends take the same room, so what lies between them is centred.
-    let balance = size.balanced_ends(spacer, dock_width);
-    let minimum = balance.map_or_else(|| size.start_width(spacer, dock_width), |(a, b)| a.max(b));
-    let end = |name: &str, children: Vec<El>, at: usize| {
+    // Ends that take the same room centre what lies between them. Otherwise each keeps only its
+    // own, and the end with room to spare takes the rest.
+    let start = size.start_width(spacer, dock_width);
+    let (start_min, end_min) = match size.balanced_ends(spacer, dock_width) {
+        Some((a, b)) if centered => (a.max(b), a.max(b)),
+        ends => ends.unwrap_or((start, 0.0)),
+    };
+    let end = |name: &str, children: Vec<El>, at: usize, minimum: f32| {
         let end = elaris_ui::row()
             .key(format!("toolbar-{}-{name}", area.config_key()))
             .h(theme::ICON_BUTTON)
@@ -303,9 +311,11 @@ fn arrange(
     };
     let tail = (first != last).then(|| parts.split_off(last));
     let middle = parts.split_off(first + 1);
-    let row = row.child(end("start", parts, first)).children(middle);
+    let row = row
+        .child(end("start", parts, first, start_min))
+        .children(middle);
     match tail {
-        Some(tail) => row.child(end("end", tail, last + 1)),
+        Some(tail) => row.child(end("end", tail, last + 1, end_min)),
         None => row,
     }
 }
@@ -411,6 +421,14 @@ fn buttons_width(count: usize) -> f32 {
     (count as f32 * (theme::ICON_BUTTON + theme::NAV_GAP) - theme::NAV_GAP).max(0.0)
 }
 
+/// How a row shares its room among spacers: the narrowest each gets, and whether the row keeps
+/// the buttons between its first and last spacers centred.
+#[derive(Clone, Copy)]
+struct Spacing {
+    spacer: f32,
+    centered: bool,
+}
+
 /// Sidebar width is checked on every poll. Count visible items without allocating a row.
 #[derive(Default)]
 struct RowSize {
@@ -466,40 +484,45 @@ impl RowSize {
         })
     }
 
+    fn unbalanced_width(&self, spacer: f32, dock: f32) -> f32 {
+        buttons_width(self.items) - self.spacers as f32 * (theme::ICON_BUTTON - spacer)
+            + self.docks as f32 * (dock - theme::ICON_BUTTON)
+    }
+
     fn width(&self, spacer: f32, dock: f32, bar: Bar) -> f32 {
-        let unbalanced = buttons_width(self.items)
-            - self.spacers as f32 * (theme::ICON_BUTTON - spacer)
-            + self.docks as f32 * (dock - theme::ICON_BUTTON);
         let extra = if bar == Bar::Vertical {
             self.balanced_ends(spacer, dock)
                 .map_or(0.0, |(a, b)| (a - b).abs())
         } else {
             0.0
         };
-        unbalanced + extra
+        self.unbalanced_width(spacer, dock) + extra
     }
 
-    /// Use the first spacer width that fits the widest sidebar, or zero for crowded rows.
-    fn spacer_width(&self, reserved: Option<f32>, widths: &[f32], dock: f32, bar: Bar) -> f32 {
-        widths
-            .iter()
-            .copied()
-            .find(|&spacer| {
-                reserved.is_none_or(|reserved| {
-                    reserved + self.width(spacer, dock, bar) <= theme::SIDEBAR_MAX_WIDTH
-                })
-            })
-            .unwrap_or(0.0)
+    /// A narrow spacer where the widest sidebar fits the row, or zero for crowded rows.
+    fn spacer_width(&self, reserved: Option<f32>, dock: f32, bar: Bar) -> f32 {
+        let fits = reserved.is_none_or(|reserved| {
+            reserved + self.width(SPACER, dock, bar) <= theme::SIDEBAR_MAX_WIDTH
+        });
+        if fits { SPACER } else { 0.0 }
     }
 
-    /// While customizing, a spacer is a button wide to grab where it fits.
-    fn customize_spacer(&self, reserved: Option<f32>, bar: Bar) -> f32 {
-        self.spacer_width(
-            reserved,
-            &[theme::ICON_BUTTON, SPACER],
-            theme::ICON_BUTTON,
-            bar,
-        )
+    /// While customizing, a spacer is a button wide to grab where `available` has room. Spacers
+    /// narrow to keep a row centred before it gives that up.
+    fn customize_spacing(&self, available: f32) -> Spacing {
+        let share = |width| (available - width) / self.spacers.max(1) as f32;
+        let balanced = share(self.width(0.0, theme::ICON_BUTTON, Bar::Vertical));
+        // Layout reports only moves past half a point.
+        let centered = balanced + 0.5 >= SPACER;
+        let spacer = if centered {
+            balanced
+        } else {
+            share(self.unbalanced_width(0.0, theme::ICON_BUTTON))
+        };
+        Spacing {
+            spacer: spacer.clamp(0.0, theme::ICON_BUTTON),
+            centered,
+        }
     }
 
     /// Find a dock width using the same balanced-row model as layout and minimum sidebar width.
@@ -537,15 +560,33 @@ fn row_padding(state: &AppState) -> f32 {
         + 2.0 * theme::ICON_BUTTON_INSET
 }
 
-/// A row being customized keeps a drop slot even when empty.
-fn customize_width(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
+/// How `area`'s row lays out `items` in Customize Toolbar, as it is or as a drop would leave it.
+fn customize_spacing(
+    state: &AppState,
+    area: ToolbarArea,
+    bar: Bar,
+    items: &[ToolbarItem],
+) -> Spacing {
+    match (bar, reserved(state, area)) {
+        (Bar::Vertical, Some(reserved)) => RowSize::measure(items.iter().copied())
+            .customize_spacing(state.sidebar.width - reserved),
+        _ => Spacing {
+            spacer: theme::ICON_BUTTON,
+            centered: true,
+        },
+    }
+}
+
+/// The narrowest a row being customized can get, centred or not. It keeps a drop slot even when
+/// empty.
+fn customize_width(items: &[ToolbarItem], reserved: f32) -> f32 {
     let size = RowSize::measure(items.iter().copied());
-    size.width(
-        size.customize_spacer(reserved, Bar::Vertical),
-        theme::ICON_BUTTON,
-        Bar::Vertical,
-    )
-    .max(theme::ICON_BUTTON)
+    let width = size.unbalanced_width(SPACER, theme::ICON_BUTTON);
+    if reserved + width <= theme::SIDEBAR_MAX_WIDTH {
+        width.max(theme::ICON_BUTTON)
+    } else {
+        size.unbalanced_width(0.0, theme::ICON_BUTTON)
+    }
 }
 
 /// The width an area takes in a horizontal toolbar, each button with the gap after it, for rows
@@ -616,7 +657,7 @@ fn sidebar_row_width(
     let items = visible_items(state, area, items, Bar::Vertical, pins).map(|(_, item)| item);
     let size = RowSize::measure(items);
     let dock = minimum_dock_width(state, Bar::Vertical);
-    let spacer = size.spacer_width(Some(reserved), &[SPACER], dock, Bar::Vertical);
+    let spacer = size.spacer_width(Some(reserved), dock, Bar::Vertical);
     size.width(spacer, dock, Bar::Vertical)
 }
 
@@ -629,7 +670,7 @@ pub(crate) fn sidebar_min_width(state: &AppState) -> f32 {
             let items = state.toolbar().area(area);
             let reserved = reserved(state, area)?;
             let width = if state.toolbar_customize.is_some() {
-                customize_width(items, Some(reserved))
+                customize_width(items, reserved)
             } else {
                 sidebar_row_width(state, area, items, pins, reserved)
             };
@@ -678,7 +719,7 @@ fn fitting_layout(state: &AppState, dragged: Dragged, to: Target, bar: Bar) -> O
     let pins = pin_count(state);
     let widths = |items: &[ToolbarItem]| {
         (
-            customize_width(items, Some(reserved)),
+            customize_width(items, reserved),
             sidebar_row_width(state, area, items, pins, reserved),
         )
     };
@@ -1325,7 +1366,7 @@ mod shortcut_tests {
         let row =
             RowSize::measure([Spacer, Spaces, Spacer, Settings, History, Bookmarks].into_iter());
         let minimum = 16.0 * theme::SPACE_DOT_SQUEEZED;
-        let spacer = row.spacer_width(Some(18.0), &[SPACER], minimum, Bar::Vertical);
+        let spacer = row.spacer_width(Some(18.0), minimum, Bar::Vertical);
         let (left, right) = row.balanced_ends(spacer, minimum).unwrap();
         let minimum_row = row.width(spacer, minimum, Bar::Vertical);
         assert_eq!(

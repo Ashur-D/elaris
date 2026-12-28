@@ -90,6 +90,156 @@ fn toolbar_drop_box_matches_the_landing_slot_without_moving_the_target() {
     }
 }
 
+/// Customizes a vertical sidebar's toolbar, with `room` for the buttons in `area`'s row.
+fn customizing_with_room(toolbar: Toolbar, area: ToolbarArea, room: f32) -> Runtime<AppState> {
+    let mut state = AppState::new(Some("one.example"));
+    state.settings.toolbar = toolbar;
+    let mut window = runtime(state);
+    window.update(|state, tx| state.open_toolbar_customize(tx));
+    settle(&mut window);
+    let row = format!("toolbar-{}", area.config_key());
+    let measured = rect(&window, &row).unwrap()[2];
+    window.update(|state, _| state.sidebar.width += room - measured);
+    settle(&mut window);
+    assert_eq!(rect(&window, &row).unwrap()[2], room);
+    window
+}
+
+#[test]
+fn a_button_dropped_between_two_spacers_stays_centred_without_widening_the_sidebar() {
+    use ToolbarItem::*;
+    let mut window = customizing_with_room(
+        Toolbar {
+            start: vec![
+                SidebarToggle,
+                Bookmarks,
+                Spacer,
+                Menu,
+                NewTab,
+                Spacer,
+                Back,
+                Forward,
+                Reload,
+            ],
+            end: vec![Settings],
+        },
+        ToolbarArea::Start,
+        340.0,
+    );
+    let width = |window: &Runtime<AppState>, key: &str| rect(window, key).expect(key)[2];
+    assert_eq!(width(&window, "toolbar-spacer-start-2"), 72.0);
+    assert_eq!(width(&window, "toolbar-spacer-start-5"), 40.0);
+    let sidebar = window.state.sidebar.width;
+
+    let tile = center(&window, "toolbar-tile-history");
+    let target = rect(&window, "toolbar-new_tab").unwrap();
+    let to = [target[0] + 2.0, target[1] + target[3] / 2.0];
+    hover_drag(&mut window, tile, to);
+    settle(&mut window);
+    let slot = rect(&window, "toolbar-drop-box").expect("the row has room for History");
+    assert_eq!(slot[2], crate::ui::theme::ICON_BUTTON);
+    assert_eq!(rect(&window, "toolbar-new_tab"), Some(target));
+    let others = [
+        "sidebar",
+        "bookmarks",
+        "spacer-start-2",
+        "menu",
+        "new_tab",
+        "spacer-start-6",
+        "back",
+        "forward",
+        "reload",
+    ];
+    let previewed = others.map(|key| rect(&window, &format!("preview-toolbar-{key}")).expect(key));
+
+    window.pointer_up(to[0], to[1]);
+    settle(&mut window);
+    assert_eq!(
+        window.state.toolbar().start,
+        [
+            SidebarToggle,
+            Bookmarks,
+            Spacer,
+            Menu,
+            History,
+            NewTab,
+            Spacer,
+            Back,
+            Forward,
+            Reload
+        ]
+    );
+    assert_eq!(rect(&window, "toolbar-history"), Some(slot));
+    let landed = others.map(|key| rect(&window, &format!("toolbar-{key}")).expect(key));
+    assert_eq!(landed, previewed);
+    assert_eq!(width(&window, "toolbar-spacer-start-2"), 56.0);
+    assert_eq!(width(&window, "toolbar-spacer-start-6"), 24.0);
+    // History sits between Menu and New Tab, so it marks the middle of the row.
+    assert_eq!(
+        center(&window, "toolbar-history")[0],
+        center(&window, "toolbar-start")[0]
+    );
+
+    assert!(!window.update_if(crate::ui::widen_sidebar));
+    window.update(|state, tx| state.close_toolbar_customize(tx));
+    settle(&mut window);
+    assert!(!window.update_if(crate::ui::widen_sidebar));
+    assert_eq!(window.state.sidebar.width, sidebar);
+}
+
+#[test]
+fn a_row_too_full_to_centre_takes_buttons_until_it_runs_out_of_room() {
+    use ToolbarItem::*;
+    let mut window = customizing_with_room(
+        Toolbar {
+            start: vec![Settings],
+            end: vec![
+                SidebarToggle,
+                Spacer,
+                Menu,
+                Spacer,
+                Back,
+                Forward,
+                Reload,
+                NewTab,
+            ],
+        },
+        ToolbarArea::End,
+        300.0,
+    );
+    // The spacer at the emptier end gives up its room first, then both narrow together.
+    for (item, spacers) in [
+        (History, Some([44.0, 28.0])),
+        (Bookmarks, Some([20.0, 20.0])),
+        (Downloads, None),
+    ] {
+        let before = window.state.toolbar().clone();
+        let tile = center(&window, &format!("toolbar-tile-{}", item.config_key()));
+        let [x, y, _, h] = rect(&window, "toolbar-menu").unwrap();
+        let to = [x + 2.0, y + h / 2.0];
+        hover_drag(&mut window, tile, to);
+        settle(&mut window);
+        let slot = rect(&window, "toolbar-drop-box");
+        assert_eq!(slot.is_some(), spacers.is_some(), "{item:?}");
+        window.pointer_up(to[0], to[1]);
+        settle(&mut window);
+        let Some(spacers) = spacers else {
+            assert_eq!(window.state.toolbar(), &before);
+            continue;
+        };
+        assert_eq!(
+            rect(&window, &format!("toolbar-{}", item.config_key())),
+            slot
+        );
+        let end = &window.state.toolbar().end;
+        let last = end.iter().rposition(|&item| item == Spacer).unwrap();
+        let widths = [1, last]
+            .map(|index| rect(&window, &format!("toolbar-spacer-end-{index}")).unwrap()[2]);
+        assert_eq!(widths, spacers, "{item:?}");
+        assert!(!window.update_if(crate::ui::widen_sidebar));
+    }
+}
+
 #[test]
 fn the_horizontal_end_takes_a_drop_during_the_first_preview_frame() {
     use ToolbarItem::*;
