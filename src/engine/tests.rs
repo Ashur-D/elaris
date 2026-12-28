@@ -178,6 +178,18 @@ fn command_batches_wake_only_after_queuing_and_on_early_exit() {
     engine.send(focus(3));
     engine.send(focus(4));
     assert_eq!(woken.load(Ordering::Relaxed), 4);
+
+    let owner = engine.for_browser();
+    let batch = engine.batch();
+    batch.through(&owner).send(focus(5));
+    batch.through(&owner).send(resize(5, 120));
+    assert_eq!(woken.load(Ordering::Relaxed), 4);
+    drop(batch);
+    assert_eq!(woken.load(Ordering::Relaxed), 5);
+    assert_eq!(
+        fake.commands.try_iter().collect::<Vec<_>>(),
+        [focus(3), focus(4), focus(5), resize(5, 120)]
+    );
 }
 
 #[test]

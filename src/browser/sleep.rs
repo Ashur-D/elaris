@@ -200,7 +200,7 @@ impl Browser {
         self.dismiss_peek();
         self.forget_all_keys();
         for tab in &mut self.tabs {
-            tab.lose_view(tab.handle(&self.engines).as_ref());
+            tab.lose_view(tab.handle(&self.engines).as_deref());
         }
         self.invalidate_tab_views();
     }

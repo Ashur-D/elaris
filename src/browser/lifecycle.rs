@@ -598,7 +598,7 @@ impl Browser {
             && from.generation() != to.generation()
         {
             self.release_view(&tab);
-            tab.lose_view(tab.handle(&destination.engines).as_ref());
+            tab.lose_view(tab.handle(&destination.engines).as_deref());
         }
         if destination.display != self.display
             && !tab.is_internal()
