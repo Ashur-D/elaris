@@ -3,22 +3,22 @@
 //! Settings navigation. The same ordered destinations form a grouped rail or a compact strip.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Color, El, Icon, Spring, col, el, icon, row, text};
+use elaris_ui::{
+    Color, Current, Cursor, El, Icon, ScrollSpec, Spring, Tx, col, el, icon, row, text,
+};
 
 use crate::app::AppState;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Category;
-use super::{SECTION_PREFIX, style};
+use super::{ABOUT_CATEGORY, SCROLL, SECTION_PREFIX, style};
 
 pub(crate) struct NavItem {
     pub(crate) key: &'static str,
     pub(crate) title: &'static str,
     pub(super) short: &'static str,
     pub(crate) icon: &'static Icon,
-    /// Starts a new group on wide screens. The compact strip omits group captions.
-    pub(super) group: Option<&'static str>,
 }
 
 pub(super) fn nav(
@@ -39,17 +39,54 @@ pub(super) fn nav(
                     .any(|entry| (entry.visible)(cx.state))
         })
         .collect::<Vec<_>>();
-    let categories = visible.as_slice();
-    let count = categories.len();
     let browsing = cx.state.settings_search.text.trim().is_empty();
-    let mut list = col().w_full().gap(if cx.side_nav {
-        space::S1 / 2.0
-    } else {
-        theme::PAGE_NAV_GAP
+    let mut nav = col().key("page-nav").w_full().label("Settings categories");
+    let count = visible.len();
+    let choices = visible.iter().enumerate().map(|(index, category)| {
+        let item = &category.nav;
+        let active = browsing && item.key == selected;
+        let entry = destination(cx, item, active)
+            .h(theme::PAGE_NAV_ROW_HEIGHT)
+            .position_in_set(index + 1, count);
+        (item.key, active, entry)
     });
+    if cx.side_nav {
+        let mut primary = col().w_full().gap(space::S1 / 2.0).pb(space::S3);
+        let mut utility = col().w_full().gap(space::S1 / 2.0);
+        for (key, active, entry) in choices {
+            if matches!(
+                key,
+                "settings-advanced" | "settings-experimental" | ABOUT_CATEGORY
+            ) {
+                utility = utility.child(entry);
+            } else {
+                primary = primary.child(entry);
+                if active && sections.len() > 1 {
+                    primary = primary.children(section_index(cx, sections));
+                }
+            }
+        }
+        return nav
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(space::S2)
+            .child(
+                col()
+                    .key("settings-nav-scroll")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec::default())
+                    .scroll_edge_fade(space::S2)
+                    .child(primary),
+            )
+            .child(el().w_full().h(1.0).fill(cx.theme.separator))
+            .child(utility);
+    }
+    let mut list = col().w_full().gap(theme::PAGE_NAV_GAP);
     let mut strip = row().w_full().gap(theme::PAGE_NAV_GAP);
     const MIN_DESTINATION_WIDTH: f32 = 72.0;
-    let scroll = !cx.side_nav && cx.width < theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP * 2.0;
+    let scroll = cx.width < theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP * 2.0;
     let available = if scroll {
         theme::PAGE_MIN_WIDTH + theme::PAGE_SECTION_GAP
     } else {
@@ -59,52 +96,18 @@ pub(super) fn nav(
     let rows = count.div_ceil(capacity.max(1));
     let per_row = count.div_ceil(rows.max(1));
 
-    for (index, category) in categories.iter().enumerate() {
-        let item = &category.nav;
-        if cx.side_nav
-            && let Some(group) = item.group
-            && (index == 0 || categories[index - 1].nav.group != Some(group))
-        {
-            list = list.child(
-                text(group)
-                    .role("heading")
-                    .font(type_::SECTION)
-                    .color(cx.theme.text_muted)
-                    .px(theme::PAGE_NAV_ROW_PADDING)
-                    .pt(if index == 0 { 0.0 } else { space::S3 })
-                    .pb(space::S1),
-            );
-        }
-        let entry = destination(cx, item, browsing && item.key == selected)
-            .position_in_set(index + 1, count);
-        if cx.side_nav {
-            list = list.child(entry.h(theme::PAGE_NAV_ROW_HEIGHT));
-        } else {
-            strip = strip.child(entry.h(theme::PAGE_NAV_ROW_HEIGHT).grow(1.0));
-            if (index + 1).is_multiple_of(per_row) || index + 1 == count {
-                list = list.child(strip);
-                strip = row().w_full().gap(theme::PAGE_NAV_GAP);
-            }
+    for (index, (_, _, entry)) in choices.enumerate() {
+        strip = strip.child(entry.grow(1.0));
+        if (index + 1).is_multiple_of(per_row) || index + 1 == count {
+            list = list.child(strip);
+            strip = row().w_full().gap(theme::PAGE_NAV_GAP);
         }
     }
-
-    if cx.side_nav && sections.len() > 1 {
-        list = list.children(section_index(cx, sections));
+    if scroll {
+        nav = nav.w_full().scroll_x().scroll_edge_fade(space::S2);
+        list = list.w(available);
     }
-    let list = if scroll {
-        row()
-            .w_full()
-            .scroll_x()
-            .scroll_edge_fade(space::S2)
-            .child(list.w(available))
-    } else {
-        list
-    };
-    col()
-        .key("page-nav")
-        .w_full()
-        .label("Settings categories")
-        .child(list)
+    nav.child(list)
 }
 
 fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
@@ -117,18 +120,19 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
     let theme = cx.theme;
     let items = links.map(|(key, title)| {
         let target = key.to_owned();
-        row()
+        let link = row()
             .key(format!("jump-{key}"))
             .w_full()
-            .min_h(theme::PAGE_NAV_ROW_HEIGHT)
+            .min_h(theme::PAGE_NAV_ROW_HEIGHT - space::S1)
             .center_y()
             .gap(space::S2)
-            .px(theme::PAGE_NAV_ROW_PADDING)
+            .pl(space::S3)
+            .pr(space::S1)
             .radius(theme::FIELD_RADIUS)
             .continuous_corners()
-            .hover(theme.hover)
-            .press(theme.press)
+            .cursor(Cursor::Pointer)
             .role("button")
+            .controls(key)
             .label(format!("Jump to {title}"))
             .focusable(true)
             .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
@@ -136,7 +140,8 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
                 if tx.by_keys() {
                     tx.focus(&target, true);
                 }
-                tx.scroll_key_to(&target, space::S3);
+                tx.scroll_into_view_in(SCROLL, &target);
+                tx.scroll_into_view_in(SCROLL, format!("{target}/section-heading"));
                 state.highlight_setting(target.clone(), tx);
             })
             .child(
@@ -146,46 +151,66 @@ fn section_index(cx: &PageContext, sections: &[El]) -> Option<El> {
             )
             .child(
                 text(title)
-                    .font(type_::BODY)
+                    .font(type_::LABEL)
                     .color(theme.text_muted)
                     .min_w(0.0)
                     .grow(1.0)
                     .wrap()
                     .a11y_hidden(),
-            )
+            );
+        if cx
+            .state
+            .settings_highlight
+            .as_ref()
+            .is_some_and(|(target, _)| target == key)
+        {
+            link.current(Current::Location)
+        } else {
+            link
+        }
     });
     Some(
         col()
             .key("settings-section-index")
+            .instant_changes()
             .w_full()
-            .pt(space::S3 + space::S1)
-            .gap(space::S1)
-            .child(el().w_full().h(1.0).fill(theme.separator))
+            .pl(theme::PAGE_NAV_ROW_PADDING + theme::ICON / 2.0)
+            .py(space::S1)
             .child(
-                text("On this page")
-                    .role("heading")
-                    .font(type_::SECTION)
-                    .color(theme.text_muted)
-                    .px(theme::PAGE_NAV_ROW_PADDING)
-                    .pt(space::S2),
-            )
-            .child(col().w_full().children(items)),
+                col()
+                    .w_full()
+                    .child(
+                        el().pin(Some(0.0), Some(space::S1), None, Some(space::S1))
+                            .w(2.0)
+                            .radius(1.0)
+                            .fill(theme.text.alpha(0.12))
+                            .inert()
+                            .a11y_hidden(),
+                    )
+                    .children(items),
+            ),
     )
+}
+
+pub(super) fn open_category(state: &mut AppState, key: &'static str, tx: &mut Tx) {
+    state.select_settings_category(key, tx);
+    super::shell::show_from_top(tx);
+    tx.scroll_into_view(format!("{key}-nav"));
+    if tx.by_keys() {
+        tx.focus(format!("{key}-nav"), true);
+    }
 }
 
 fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
     let theme = cx.theme;
     let key = item.key;
     let radius = theme::FIELD_RADIUS;
-    // Anchor the highlight to the item itself. Group captions, text metrics and scroll
-    // position can change without any index-to-pixel calculation getting out of sync.
     let selection = selected.then(|| {
         el().key("page-nav-selection")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(radius)
             .continuous_corners()
             .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
-            .border(1.0, theme.accent.alpha(0.24))
             // This covers the row's own ring, so it draws the ring again on top.
             .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
             .paint_order(-2)
@@ -204,7 +229,6 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .role("button")
         .label(item.title)
         .help(item.title)
-        .checked(selected)
         .focusable(true)
         // Drawn inside the row, since the press ripple clips the row at its edges.
         .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
@@ -214,11 +238,11 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
             theme.hover
         })
         .press(theme.press)
-        .on_press_tx(move |state: &mut AppState, tx| {
-            state.select_settings_category(key, tx);
-            super::shell::show_from_top(tx);
-        })
+        .on_press_tx(move |state: &mut AppState, tx| open_category(state, key, tx))
         .children(selection);
+    if selected {
+        entry = entry.current(Current::Page);
+    }
     if !cx.reduced_motion {
         entry = entry.hover_motion(theme::HOVER_ENTER, theme::HOVER_EXIT);
     }
@@ -240,7 +264,7 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .w_full()
         .px(theme::PAGE_NAV_ROW_PADDING)
         .child(
-            icon(item.icon, theme::ICON + space::S1)
+            icon(item.icon, theme::ICON + space::S1 / 2.0)
                 .key(format!("{key}-nav-icon"))
                 .color(if selected { theme.text } else { theme.icon })
                 .a11y_hidden(),
@@ -248,7 +272,11 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .child(
             text(item.title)
                 .key(format!("{key}-nav-title"))
-                .font(theme::row_type(selected))
+                .font(if selected {
+                    theme::PAGE_SECTION_TITLE
+                } else {
+                    theme::PAGE_ROW_TITLE
+                })
                 .grow(1.0)
                 .min_w(0.0)
                 .color(if selected {

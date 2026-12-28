@@ -78,6 +78,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 fn dock_icon(cx: &mut PageContext) -> El {
     section(
         "Dock",
+        "How to tell test builds apart",
         cx.theme,
         [preference(
             cx,
@@ -118,6 +119,7 @@ fn window_frame(cx: &mut PageContext) -> El {
     }
     section(
         "Window",
+        "Who draws the title bar and borders",
         cx.theme,
         [described(cx, &WINDOW_FRAME, &description, select)],
     )
@@ -202,7 +204,12 @@ fn configuration(cx: &mut PageContext) -> El {
                 ),
         );
     }
-    section("Configuration", cx.theme, rows)
+    section(
+        "Configuration",
+        "Change settings in a text editor",
+        cx.theme,
+        rows,
+    )
 }
 
 /// Putting every setting back is destructive, so it asks first.
@@ -214,7 +221,12 @@ fn reset(cx: &mut PageContext) -> El {
         .variant(ButtonVariant::Danger)
         .on_press(|state: &mut AppState| state.settings_reset_confirm = true)
         .build(&cx.kit);
-    section("Reset", cx.theme, [setting(cx, &RESET, control)])
+    section(
+        "Reset",
+        "Return to the original settings",
+        cx.theme,
+        [setting(cx, &RESET, control)],
+    )
 }
 
 fn reset_dialog(cx: &mut PageContext) {

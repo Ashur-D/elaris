@@ -19,13 +19,13 @@ use super::section;
 const ZOOM: Entry = Entry::new(
     "page-zoom",
     "Default page zoom",
-    "Sites with a saved zoom level keep it.",
+    "Make text and images larger or smaller. Sites you’ve zoomed individually keep their own size.",
 )
 .keywords(&["scale", "size", "magnify"]);
 const AUTOPLAY: Entry = Entry::new(
     "autoplay",
     "Autoplay",
-    "Choose whether video and sound can start automatically.",
+    "Choose whether a site can play video or sound before you press play.",
 )
 .keywords(&["video", "audio", "media", "sound"]);
 const EXCEPTIONS: Entry = Entry::new(
@@ -74,6 +74,7 @@ fn defaults(cx: &mut PageContext) -> El {
     .build(&cx.kit);
     section(
         "Defaults",
+        "How pages open unless you’ve chosen otherwise",
         cx.theme,
         [
             if selected.is_some() {
@@ -93,10 +94,12 @@ fn defaults(cx: &mut PageContext) -> El {
 
 /// The sites with saved settings, filtered by host, each with a reset.
 fn saved(cx: &mut PageContext) -> El {
+    const SUMMARY: &str = "Permissions and exceptions for individual websites";
     // A private window keeps no site settings of its own, and leaves the saved ones alone.
     if cx.state.browser.private {
         return section(
             "Saved sites",
+            SUMMARY,
             cx.theme,
             [
                 text("Saved site settings aren\u{2019}t shown in private windows.")
@@ -114,6 +117,7 @@ fn saved(cx: &mut PageContext) -> El {
             .wrap();
         return section(
             "Saved sites",
+            SUMMARY,
             cx.theme,
             [marked(cx, EXCEPTIONS.key(), hint)],
         );
@@ -152,5 +156,5 @@ fn saved(cx: &mut PageContext) -> El {
                 .wrap(),
         );
     }
-    section("Saved sites", cx.theme, rows)
+    section("Saved sites", SUMMARY, cx.theme, rows)
 }

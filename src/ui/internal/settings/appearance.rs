@@ -30,7 +30,7 @@ const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
-    "Choose how websites fit in the window.",
+    "Leave a border around the page or let it fill the window.",
 )
 .keywords(&["card", "rounded", "corners", "frame"]);
 const FORCE_DARK: Entry = Entry::new(
@@ -42,7 +42,7 @@ const FORCE_DARK: Entry = Entry::new(
 const ACCENT: Entry = Entry::new(
     "accent-colour",
     "Accent colour",
-    "For buttons, switches and selections. With several spaces, each keeps its own.",
+    "Each space can use its own colour for buttons and switches.",
 )
 .keywords(&["color", "highlight", "blue"]);
 const GLASS: Entry = Entry::new(
@@ -76,14 +76,14 @@ const GRAIN: Entry = Entry::new(
 const GRAIN_INTENSITY: Entry = Entry::new(
     "grain-intensity",
     "Grain intensity",
-    "How strong the texture looks.",
+    "Move right for a more pronounced texture.",
 )
 .keywords(&["noise", "strength"])
 .when(grain_on);
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
-    "Applies to Elaris, not to websites.",
+    "Changes tabs and menus. Websites keep their own fonts.",
 )
 .keywords(&["typeface", "text", "family"]);
 const REDUCE_MOTION: Entry = Entry::new(
@@ -165,7 +165,12 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![interface(cx), material(cx), page(cx)]
+    vec![
+        interface(cx),
+        material(cx),
+        page(cx),
+        super::row::related(cx, &["settings-layout", "settings-sites"]),
+    ]
 }
 
 /// How the page sits in the window, drawn as miniature windows.
@@ -190,6 +195,7 @@ fn page(cx: &mut PageContext) -> El {
     let styles = visual::group("page-style-options", "Page style", styles);
     section(
         "Websites",
+        "Page borders and dark mode",
         theme,
         [
             visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles, PageStyle::ALL.len()),
@@ -289,7 +295,12 @@ fn material(cx: &mut PageContext) -> El {
             rows,
         )
     } else {
-        section("Window effects", cx.theme, rows)
+        section(
+            "Window effects",
+            "Transparency, texture and motion",
+            cx.theme,
+            rows,
+        )
     }
 }
 
@@ -342,6 +353,7 @@ fn interface(cx: &mut PageContext) -> El {
         .build(state, cx.theme, cx.overlays);
     section(
         "Interface",
+        "Colours and text in the browser",
         cx.theme,
         [
             setting(
