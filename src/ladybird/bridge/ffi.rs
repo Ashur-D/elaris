@@ -482,6 +482,7 @@ unsafe extern "C" {
         view: *mut RawView,
         request_id: u64,
         depth: i32,
+        classes: u32,
         x: i32,
         y: i32,
     ) -> i32;

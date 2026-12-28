@@ -78,7 +78,8 @@ pub(super) fn apply_to_view(
             request_id,
             point,
             depth,
-        } => web.preview_element(request_id, point, depth),
+            classes,
+        } => web.preview_element(request_id, point, depth, classes),
         ViewCommand::PickElement { request_id, point } => web.pick_element(request_id, point),
         ViewCommand::Screenshot { full } => web.take_screenshot(full),
         ViewCommand::Sleep {

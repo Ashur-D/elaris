@@ -397,12 +397,13 @@ impl WebView {
         request_id: u64,
         point: Option<[i32; 2]>,
         depth: Option<u8>,
+        classes: u32,
     ) -> Result<(), String> {
         let mode = depth.map_or(if point.is_some() { -1 } else { -2 }, i32::from);
         let [x, y] = point.unwrap_or_default();
         // SAFETY: The view is live on its owner's thread.
         status_result(unsafe {
-            elaris_ladybird_preview_element(self.raw.as_ptr(), request_id, mode, x, y)
+            elaris_ladybird_preview_element(self.raw.as_ptr(), request_id, mode, classes, x, y)
         })
     }
 

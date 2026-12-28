@@ -7,7 +7,7 @@ the picker waits for the next element. Escape ends it without saving a pending
 selection.
 
 - **Hide all … similar elements** appears when other elements share a class
-  with the selected one. It shows how many the page has now.
+  with the selected one. It shows how many the page has now and outlines them.
 - **Let the page scroll again** appears when the page itself is locked, as many
   cookie walls do. It adds `:style(...)` rules for `body` and `html`.
 - In a frame or a shadow tree the picker selects the frame or the host element,

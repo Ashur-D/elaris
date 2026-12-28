@@ -21,7 +21,8 @@ pub(crate) enum Dialog {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Edit {
     Editor,
-    Hide(TabId),
+    /// How many elements of the tab the change hides.
+    Hide(TabId, u32),
     Restore(TabId),
     Undo,
 }
@@ -212,7 +213,7 @@ impl AppState {
             let edit = if review.restoring {
                 Edit::Restore(tab.id())
             } else {
-                Edit::Hide(tab.id())
+                Edit::Hide(tab.id(), review.hides())
             };
             (tab.profile(), edit, review.original.clone())
         } else if let Some(original) = &self.filter_editor_original {
@@ -221,7 +222,7 @@ impl AppState {
             return;
         };
         if original == filters {
-            if !matches!(edit, Edit::Hide(_)) {
+            if !matches!(edit, Edit::Hide(..)) {
                 self.cancel_shields_picker();
                 self.close_content_blocking_dialog();
             } else {
@@ -258,7 +259,7 @@ impl AppState {
                 .map(Some)
         };
         match edit {
-            Edit::Hide(_) => self.resume_shields_picker(tx),
+            Edit::Hide(..) => self.resume_shields_picker(tx),
             Edit::Restore(_) => {
                 self.dismiss_element_picker(tx);
             }
@@ -267,7 +268,7 @@ impl AppState {
         match result {
             Ok(reply) => {
                 self.filter_undo = match edit {
-                    Edit::Hide(id) | Edit::Restore(id) => Some((id, None)),
+                    Edit::Hide(id, _) | Edit::Restore(id) => Some((id, None)),
                     _ => None,
                 };
                 if let Some(reply) = reply {
@@ -369,8 +370,9 @@ impl AppState {
                 self.toasts.show(tx, "Filter change undone");
                 return;
             }
-            Edit::Hide(_) => "Element hidden",
-            Edit::Restore(_) => "Element filter removed",
+            Edit::Hide(_, 1) => "Element hidden".to_owned(),
+            Edit::Hide(_, count) => format!("{count} elements hidden"),
+            Edit::Restore(_) => "Element filter removed".to_owned(),
         };
         let toast = self.toasts.show_with_id(
             tx,

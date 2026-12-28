@@ -15,7 +15,7 @@ use crate::browser::Polled;
 use crate::engine::ViewCommand;
 use crate::tab::{Tab, TabId};
 pub(crate) use selector::Choice;
-use selector::Proposal;
+use selector::{Proposal, Similar};
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
@@ -27,13 +27,22 @@ struct Bounds {
     height: f32,
 }
 
+/// An element that has no box of its own on the page reports none.
+fn outlines(json: &str) -> Vec<Bounds> {
+    let rects: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
+    rects
+        .into_iter()
+        .filter_map(|rect| serde_json::from_value(rect).ok())
+        .collect()
+}
+
 pub(super) struct Picker {
     tab: TabId,
     profile: ProfileId,
     url: String,
     request: Option<u64>,
     preview: u64,
-    bounds: Option<Bounds>,
+    bounds: Vec<Bounds>,
     pointer: Option<[f32; 2]>,
     above: bool,
     /// Whether an earlier pick was reviewed in this run.
@@ -58,9 +67,20 @@ impl Review {
     pub(crate) fn rule(&self) -> &str {
         let choice = &self.choices[self.index];
         match &choice.similar {
-            Some((rule, _)) if self.similar => rule,
+            Some(similar) if self.similar => &similar.rule,
             _ => &choice.rule,
         }
+    }
+
+    /// The similar elements to hide along with the selected one.
+    fn similar(&self) -> Option<&Similar> {
+        let similar = self.choices[self.index].similar.as_ref();
+        similar.filter(|_| self.similar)
+    }
+
+    /// How many elements of the page a confirmation hides.
+    pub(super) fn hides(&self) -> u32 {
+        self.similar().map_or(1, |similar| similar.count)
     }
 
     pub(crate) fn can_unlock(&self) -> bool {
@@ -240,7 +260,7 @@ impl AppState {
             url: tab.committed_url.clone(),
             request: None,
             preview: 0,
-            bounds: None,
+            bounds: Vec::new(),
             pointer: None,
             above: false,
             resumed: false,
@@ -277,6 +297,7 @@ impl AppState {
                     request_id: 0,
                     point: None,
                     depth: None,
+                    classes: 0,
                 },
             );
             if picker.review.is_some() {
@@ -318,7 +339,7 @@ impl AppState {
         picker.pointer = point;
         if point.is_none() {
             picker.preview = 0;
-            picker.bounds = None;
+            picker.bounds.clear();
         } else if picker.preview == 0 {
             picker.preview = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
         }
@@ -329,13 +350,26 @@ impl AppState {
                 request_id: picker.preview,
                 point: point.map(|p| p.map(|pos| crate::input::device(pos, scale))),
                 depth: None,
+                classes: 0,
             },
         );
     }
 
-    pub(crate) fn element_bounds(&self, tab: &Tab) -> Option<[f32; 4]> {
-        let picker = self.shields_picker.as_ref().filter(|p| p.tab == tab.id())?;
-        let rect = picker.bounds.as_ref()?;
+    /// The outlined elements, clipped to the page.
+    pub(crate) fn element_bounds(&self, tab: &Tab) -> Vec<[f32; 4]> {
+        let Some(picker) = self.shields_picker.as_ref().filter(|p| p.tab == tab.id()) else {
+            return Vec::new();
+        };
+        let visible = |rect| self.visible_bounds(tab, picker.pointer, rect);
+        picker.bounds.iter().filter_map(visible).collect()
+    }
+
+    fn visible_bounds(
+        &self,
+        tab: &Tab,
+        pointer: Option<[f32; 2]>,
+        rect: &Bounds,
+    ) -> Option<[f32; 4]> {
         let (width, height, scale) = tab.engine.viewport?;
         let zoom = f32::from(self.browser.page_zoom(tab)) / 100.0;
         let x = (rect.x * zoom).max(0.0);
@@ -343,7 +377,7 @@ impl AppState {
         let right = ((rect.x + rect.width) * zoom).min(width as f32 / scale as f32);
         let bottom = ((rect.y + rect.height) * zoom).min(height as f32 / scale as f32);
         // A hit test that misses produces no callback. Never leave an earlier outline behind.
-        if let Some([px, py]) = picker.pointer
+        if let Some([px, py]) = pointer
             && (px < x || px > right || py < y || py > bottom)
         {
             return None;
@@ -466,40 +500,56 @@ impl AppState {
         review.index = index;
         review.similar = false;
         if !review.restoring {
-            picker.bounds = None;
-            picker.preview = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
-            self.browser.send(
-                picker.tab,
-                ViewCommand::PreviewElement {
-                    request_id: picker.preview,
-                    point: None,
-                    depth: Some(index as u8),
-                },
-            );
+            picker.bounds.clear();
+            self.outline_review();
         }
         self.draft_element_rules();
     }
 
+    /// Asks for the outlines of what the review would hide. The current ones stay until then.
+    fn outline_review(&mut self) {
+        let Some(picker) = &mut self.shields_picker else {
+            return;
+        };
+        let Some(review) = &picker.review else {
+            return;
+        };
+        picker.preview = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+        self.browser.send(
+            picker.tab,
+            ViewCommand::PreviewElement {
+                request_id: picker.preview,
+                point: None,
+                depth: Some(review.index as u8),
+                classes: review.similar().map_or(0, |similar| similar.classes),
+            },
+        );
+    }
+
     pub(crate) fn toggle_similar_elements(&mut self) {
-        self.change_review(|review| review.similar = !review.similar);
+        if self.change_review(|review| review.similar = !review.similar) {
+            self.outline_review();
+        }
     }
 
     pub(crate) fn toggle_scroll_unlock(&mut self) {
-        self.change_review(|review| review.unlock = !review.unlock);
+        let _ = self.change_review(|review| review.unlock = !review.unlock);
     }
 
-    fn change_review(&mut self, change: impl FnOnce(&mut Review)) {
+    fn change_review(&mut self, change: impl FnOnce(&mut Review)) -> bool {
         if self.element_pending() {
-            return;
+            return false;
         }
         let review = self
             .shields_picker
             .as_mut()
             .and_then(|picker| picker.review.as_mut());
-        if let Some(review) = review {
-            change(review);
-            self.draft_element_rules();
-        }
+        let Some(review) = review else {
+            return false;
+        };
+        change(review);
+        self.draft_element_rules();
+        true
     }
 
     fn draft_element_rules(&mut self) {
@@ -523,7 +573,7 @@ impl AppState {
             picker.request = Some(request_id);
             picker.pointer = None;
             picker.preview = 0;
-            picker.bounds = None;
+            picker.bounds.clear();
             picker.above = self
                 .browser
                 .tab(id)
@@ -568,7 +618,7 @@ impl AppState {
                 .rev()
                 .find(|(id, request, _)| *id == picker.tab && *request == picker.preview)
         {
-            picker.bounds = serde_json::from_str(json).ok();
+            picker.bounds = outlines(json);
             changed = true;
         }
         let picker = self.shields_picker.as_ref().unwrap();
@@ -609,7 +659,7 @@ impl AppState {
                 .as_ref()
                 .and_then(|proposal| proposal.choices.first())
                 .is_some_and(|choice| match &choice.similar {
-                    Some((rule, _)) if review.similar => rule == review.rule(),
+                    Some(similar) if review.similar => similar.rule == review.rule(),
                     _ => !review.similar && choice.rule == review.rule(),
                 });
             if same {

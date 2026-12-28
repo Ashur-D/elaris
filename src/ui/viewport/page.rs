@@ -291,10 +291,10 @@ fn element_picker(state: &AppState, theme: &Theme) -> El {
             })
             .build(&kit)
     };
-    if let Some((_, matches)) = &review.choices[index].similar {
+    if let Some(similar) = &review.choices[index].similar {
         panel = panel.child(
             toggle(
-                format!("Hide all {matches} similar elements"),
+                format!("Hide all {} similar elements", similar.count),
                 review.similar,
                 AppState::toggle_similar_elements,
             )
@@ -393,10 +393,7 @@ pub(super) fn page(
                 })
                 .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
                     let highlighted = |state: &AppState| {
-                        state
-                            .browser
-                            .tab(id)
-                            .and_then(|tab| state.element_bounds(tab))
+                        state.browser.tab(id).map(|tab| state.element_bounds(tab))
                     };
                     let previous = highlighted(state);
                     state.preview_element(id, Some([pointer.x, pointer.y]));
@@ -430,19 +427,21 @@ pub(super) fn page(
                         state.pick_shields_element(id, [p.x, p.y]);
                     }
                 })
-                .children(state.element_bounds(tab).map(|[x, y, width, height]| {
-                    el().key("shields-picker-highlight")
-                        .instant_changes()
-                        .motion(Spring::NONE)
-                        .transition(Transition::none())
-                        .inert()
-                        .a11y_hidden()
-                        .absolute(x, y)
-                        .size(width, height)
-                        .fill(theme.accent.alpha(0.16))
-                        .border(2.0, theme.accent)
-                        .radius(theme::FIELD_RADIUS.min(width.min(height) / 2.0))
-                }))
+                .children((0..).zip(state.element_bounds(tab)).map(
+                    |(index, [x, y, width, height])| {
+                        el().key(format!("shields-picker-highlight-{index}"))
+                            .instant_changes()
+                            .motion(Spring::NONE)
+                            .transition(Transition::none())
+                            .inert()
+                            .a11y_hidden()
+                            .absolute(x, y)
+                            .size(width, height)
+                            .fill(theme.accent.alpha(0.16))
+                            .border(2.0, theme.accent)
+                            .radius(theme::FIELD_RADIUS.min(width.min(height) / 2.0))
+                    },
+                ))
                 .child(element_picker(state, theme));
         }
         if let Some(route) = &tab.internal {

@@ -34,8 +34,16 @@ struct Picked {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Choice {
     pub rule: String,
-    /// A rule for every element that looks like this one, and how many the page has.
-    pub similar: Option<(String, u32)>,
+    pub similar: Option<Similar>,
+}
+
+/// Every element that looks like a picked one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Similar {
+    pub rule: String,
+    /// The classes they share, as a bit mask over those of the picked element.
+    pub classes: u32,
+    pub count: u32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -298,9 +306,11 @@ fn describe(host: &str, elements: &[Step], generated: bool) -> Vec<Choice> {
         if named {
             choices.push(Choice {
                 rule: format!("{host}##{selector}"),
-                similar: step
-                    .similar(names)
-                    .map(|(mask, n)| (format!("{host}##{}", step.selector(mask)), n)),
+                similar: step.similar(names).map(|(classes, count)| Similar {
+                    rule: format!("{host}##{}", step.selector(classes)),
+                    classes,
+                    count,
+                }),
             });
         }
     }
@@ -492,14 +502,15 @@ mod tests {
                 .choices
                 .remove(0)
                 .similar
+                .map(|similar| (similar.rule, similar.classes, similar.count))
         };
         assert_eq!(
             similar(json!(["ad", "wide"]), json!([[1, 4], [3, 2]])),
-            Some(("news.example##div.ad.wide".into(), 2))
+            Some(("news.example##div.ad.wide".into(), 0b11, 2))
         );
         assert_eq!(
             similar(json!(["ad", "wide"]), json!([[1, 4], [3, 1]])),
-            Some(("news.example##div.ad".into(), 5))
+            Some(("news.example##div.ad".into(), 0b01, 5))
         );
         assert_eq!(similar(json!(["ad"]), json!([[1, 1]])), None);
         assert_eq!(similar(json!(["flex"]), json!([[1, 80]])), None);

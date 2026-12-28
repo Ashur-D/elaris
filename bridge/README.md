@@ -425,8 +425,9 @@ keeps the page from scrolling. A pick inside a frame or a shadow tree returns th
 top-level frame or host element. It times out rather than taking over an active picker.
 `elaris_ladybird_preview_element` takes a preview ID and device coordinates at
 depth −1, or a picked ancestor depth starting at zero. It shares the dock's
-layout query and returns only top-level viewport bounds to Shields. An element in
-a frame is outlined as the frame. Engines without the query use the native highlight.
+layout query and returns only top-level viewport bounds to Shields. At a picked
+depth, a class mask adds the elements with the same tag and those classes, up to
+200 outlines. An element in a frame is outlined as the frame. Engines without the query use the native highlight.
 Depth −2 releases the callbacks and cancels pending work. Before saving,
 `elaris_ladybird_recheck_element` reads the path of the same node in the same
 document again. Rust checks the host, chooses the shortest selector from IDs,

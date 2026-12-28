@@ -275,7 +275,8 @@ struct ElarisLadybirdView {
     std::unique_ptr<Inspector> inspector{};
     bool hovering_element{};
     uint64_t element_preview{};
-    i64 element_overlay_node{};
+    Vector<Web::UniqueNodeID> element_overlay_nodes{};
+    JsonArray element_outlines{};
     i64 element_hovered_node{};
     HashMap<i64, i64> element_containers{};
     Optional<MonotonicTime> element_containers_read{};

@@ -225,18 +225,18 @@ fn stale_highlights_and_changed_targets_cannot_confirm_a_pick() {
     replies.element_overlays.push((
         id,
         preview,
-        r#"{"x":1,"y":1,"width":60,"height":40}"#.into(),
+        r#"[{"x":1,"y":1,"width":60,"height":40}]"#.into(),
     ));
     assert!(state.poll_shields_picker(&replies, &mut tx));
     state.browser.tab_mut(id).unwrap().engine.viewport = Some((200, 100, 2.0));
     let bounds = |state: &AppState| state.element_bounds(state.browser.tab(id).unwrap());
-    assert_eq!(bounds(&state), Some([1., 1., 60., 40.]));
+    assert_eq!(bounds(&state), [[1., 1., 60., 40.]]);
     state.preview_element(id, Some([90., 15.]));
-    assert_eq!(bounds(&state), None);
+    assert!(bounds(&state).is_empty());
     state.preview_element(id, None);
     state.preview_element(id, Some([4., 5.]));
     assert!(!state.poll_shields_picker(&replies, &mut tx));
-    assert!(state.shields_picker.as_ref().unwrap().bounds.is_none());
+    assert!(state.shields_picker.as_ref().unwrap().bounds.is_empty());
 
     state.pick_shields_element(id, [4., 5.]);
     let request = state.shields_picker.as_ref().unwrap().request.unwrap();
@@ -567,4 +567,69 @@ fn private_windows_hide_elements_only_until_they_close() {
     hide(&mut state, &mut tx);
     state.shared.shields.clear_private();
     assert_eq!(rules(&state, true), "");
+}
+
+#[test]
+fn hiding_similar_elements_outlines_them_all_and_reports_how_many() {
+    let (mut state, fake, id) = page();
+    state.browser.private = true;
+    state.browser.tab_mut(id).unwrap().engine.viewport = Some((400, 300, 1.0));
+    let mut tx = elaris_ui::Tx::default();
+    state.start_shields_picker(&mut tx);
+    let mut picked = proposal(&["news.example###ad"]);
+    picked.choices[0].similar = Some(selector::Similar {
+        rule: "news.example##div.promo".into(),
+        classes: 0b10,
+        count: 3,
+    });
+    state.review_elements(picked, false);
+    let outlined = |state: &mut AppState| {
+        let request = fake
+            .commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Command::View(
+                    _,
+                    ViewCommand::PreviewElement {
+                        request_id,
+                        depth: Some(0),
+                        classes,
+                        ..
+                    },
+                ) => Some((request_id, classes)),
+                _ => None,
+            })
+            .last();
+        assert_eq!(
+            request.map(|(id, _)| id),
+            Some(state.shields_picker.as_ref().unwrap().preview)
+        );
+        request.unwrap().1
+    };
+    assert_eq!(outlined(&mut state), 0);
+    state.toggle_similar_elements();
+    assert_eq!(outlined(&mut state), 0b10);
+
+    // The second match has no box, and the third is below the visible page.
+    let mut replies = Polled::default();
+    replies.element_overlays.push((
+        id,
+        state.shields_picker.as_ref().unwrap().preview,
+        r#"[{"x":10,"y":20,"width":60,"height":40},{},{"x":10,"y":900,"width":60,"height":40},
+            {"x":380,"y":20,"width":60,"height":40}]"#
+            .into(),
+    ));
+    let mut poll = |state: &mut AppState| state.poll_shields_picker(&replies, &mut tx);
+    assert!(poll(&mut state));
+    assert_eq!(
+        state.element_bounds(state.browser.tab(id).unwrap()),
+        [[10., 20., 60., 40.], [380., 20., 20., 40.]]
+    );
+
+    let draft = state.custom_content_blocker_filters.text.clone();
+    state.commit_custom_content_blocker_rules(draft, &mut tx);
+    assert_eq!(
+        state.toasts.shown.last().unwrap().toast.message,
+        "3 elements hidden"
+    );
 }
