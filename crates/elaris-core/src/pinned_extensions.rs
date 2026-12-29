@@ -36,6 +36,10 @@ impl PinnedExtensions {
         self.0.is_empty()
     }
 
+    pub fn retain(&mut self, keep: impl FnMut(&PinnedExtension) -> bool) {
+        self.0.retain(keep);
+    }
+
     pub fn is_pinned(&self, id: &str) -> bool {
         self.0.iter().any(|pin| pin.id == id)
     }

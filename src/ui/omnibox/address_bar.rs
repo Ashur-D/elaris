@@ -25,11 +25,59 @@ pub(crate) fn editing(state: &AppState) -> bool {
         && state.tab_switcher.is_none()
 }
 
+/// A popover whose button leaves with it hands focus back to the page.
+pub(in crate::ui) fn crowded_out(state: &AppState) -> bool {
+    state.compact_tabs()
+        && elaris_ui::memo::layout_size("toolbar-address-bar")
+            .is_some_and(|[width, _]| launcher_minimum(state, width).is_none())
+}
+
+const FIELD_GAP: f32 = theme::TOOLBAR_EDIT_PADDING + theme::ICON + theme::ROW_GAP
+    - theme::HORIZONTAL_FIELD_INSET
+    - theme::CLOSE_BUTTON;
+
+/// The narrowest field with room for site controls, a readable piece of the URL and the star.
+const STAR_FIELD_MIN: f32 =
+    2.0 * (theme::HORIZONTAL_FIELD_INSET + theme::CLOSE_BUTTON) + FIELD_GAP + theme::ICON_BUTTON;
+
+/// Reserve the URL and its actions before the container chip takes the remaining width.
+/// None means that even with a dot for the container some actions have to leave.
+fn launcher_minimum(state: &AppState, width: f32) -> Option<f32> {
+    if !width.is_finite() {
+        return Some(0.0);
+    }
+    if width < theme::TOOLBAR_ADDRESS_MIN {
+        return None;
+    }
+    let Some(tab) = state.browser.active_tab() else {
+        return Some(0.0);
+    };
+    let mut actions = permission_prompt::address_activity(tab).count() as f32 * theme::ICON;
+    if !tab.is_internal() && !tab.reading() {
+        if translate::offered(tab) {
+            actions += theme::ICON_BUTTON;
+        }
+        if let Some(zoom) = tab.zoom_override {
+            actions += sidebar::header::zoom_indicator_width(zoom) + theme::NAV_GAP;
+        }
+    }
+    let chip = if tab.container().is_some() {
+        FIELD_GAP + theme::CLOSE_BUTTON + theme::NAV_GAP - theme::HORIZONTAL_FIELD_INSET
+    } else {
+        0.0
+    };
+    (width >= STAR_FIELD_MIN + actions + chip)
+        .then_some(theme::ICON_BUTTON + theme::CLOSE_BUTTON + actions)
+}
+
+/// Compact tabs pass the field's available width so the idle bar can leave out controls
+/// that menus also offer. Elsewhere `width` is infinite.
 pub(in crate::ui) fn address_bar(
     state: &AppState,
     cx: &mut Cx<AppState>,
     theme: &Theme,
     reduced: bool,
+    width: f32,
     overlays: &mut Vec<El>,
 ) -> El {
     let editing = editing(state);
@@ -58,9 +106,7 @@ pub(in crate::ui) fn address_bar(
             theme::ROW_PADDING
         })
         .gap(if horizontal && !editing {
-            theme::TOOLBAR_EDIT_PADDING + theme::ICON + theme::ROW_GAP
-                - theme::HORIZONTAL_FIELD_INSET
-                - theme::CLOSE_BUTTON
+            FIELD_GAP
         } else {
             theme::ROW_GAP
         })
@@ -120,6 +166,7 @@ pub(in crate::ui) fn address_bar(
             state,
             theme,
             reduced,
+            width,
             overlays,
         )
         .on_hover_change(move |state: &mut AppState, inside, tx| {
@@ -163,12 +210,12 @@ pub(in crate::ui) fn address_bar(
                     true,
                     "toolbar-address-bar",
                     radius,
-                    launcher(bar, state, theme, reduced, overlays),
+                    launcher(bar, state, theme, reduced, width, overlays),
                 );
             }
             bar = bar.system_material(elaris_ui::SystemMaterial::Glass);
         }
-        return launcher(bar, state, theme, reduced, overlays);
+        return launcher(bar, state, theme, reduced, width, overlays);
     }
 
     // The field becomes the omnibox: it takes the panel's surface and a focus ring while empty.
@@ -278,18 +325,52 @@ fn address_slot() -> El {
 }
 
 /// The idle bar: the page's address and the controls that sit in it.
-fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &mut Vec<El>) -> El {
+fn launcher(
+    bar: El,
+    state: &AppState,
+    theme: &Theme,
+    reduced: bool,
+    width: f32,
+    overlays: &mut Vec<El>,
+) -> El {
+    let minimum = launcher_minimum(state, width);
+    let crowded = minimum.is_none();
+    let squeezed = width < STAR_FIELD_MIN;
     let tab = state.browser.active_tab();
     let address = tab.and_then(crate::tab::Tab::display_address);
     let label = address
         .map(crate::omnibox::compact_address)
         .unwrap_or("Search or type a URL".into());
-    let zoom = sidebar::header::zoom_indicator(state, theme, overlays);
-    let container = container_chip(state, theme);
+    // An open menu keeps the button it hangs from.
+    let zoom = (!crowded || state.zoom_menu.is_some())
+        .then(|| sidebar::header::zoom_indicator(state, theme, overlays))
+        .flatten();
     let activity = tab
         .map(|tab| permission_prompt::address_indicators(tab, theme))
         .unwrap_or_default();
-    let launcher = address_slot();
+    // Crowded, the chip is only its dot, which keeps its name for its tooltip and takes the star's
+    // place. Camera, microphone and location use take the place of both.
+    let editing_bookmark = state.address_bookmark_editor_open();
+    let anchored = editing_bookmark
+        || state.translate_menu.is_some()
+        || matches!(
+            state.zoom_menu,
+            Some((_, crate::ui::ZoomAnchor::AddressBar))
+        );
+    let container = container_chip(state, theme)
+        .filter(|_| !crowded || (activity.is_empty() && !anchored))
+        .map(|chip| {
+            if crowded {
+                chip.max_w(theme::CLOSE_BUTTON)
+            } else {
+                chip
+            }
+        });
+    let starred = !crowded
+        || (!squeezed && !anchored && container.is_none() && activity.is_empty())
+        || editing_bookmark;
+    let launcher = address_slot().min_w(minimum.unwrap_or_default());
+    let bar = if squeezed { bar.gap(0.0) } else { bar };
     let bar = bar
         .role("button")
         .label("Search or type a URL")
@@ -375,8 +456,12 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         )
         .children(container.map(|chip| chip.ml(theme::NAV_GAP)))
     } else {
-        let translate = translate::button(state, theme, overlays);
-        let star = bookmarks::star(state, theme, overlays);
+        let translate = (!crowded || state.translate_menu.is_some())
+            .then(|| translate::button(state, theme, overlays))
+            .flatten();
+        let star = starred
+            .then(|| bookmarks::star(state, theme, overlays))
+            .flatten();
         // Standing in for the sidebar's launcher, the toolbar keeps its copy button.
         let copy_link = address
             .filter(|_| !state.horizontal_tabs())

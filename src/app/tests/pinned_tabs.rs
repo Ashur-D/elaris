@@ -1390,3 +1390,59 @@ fn a_page_silent_after_its_leave_prompt_times_out_without_overruling_stay() {
         }
     }
 }
+
+/// Pins `tab` from its menu in the sidebar.
+fn pin_from_menu(window: &mut elaris_ui::Runtime<AppState>, tab: TabId) {
+    window.update(|state, _| {
+        state.open_context_menu(Some(tab), elaris_ui::PointerPress { x: 120.0, y: 160.0 });
+    });
+    window.frame(0.016);
+    window.frame(0.5);
+    let [x, y, w, h] = window
+        .elements()
+        .into_iter()
+        .find(|element| !element.exiting && element.label.as_deref() == Some("Pin Tab"))
+        .expect("the menu pins the tab")
+        .rect;
+    window.pointer_move(x + w / 2.0, y + h / 2.0);
+    window.pointer_down(x + w / 2.0, y + h / 2.0);
+    window.pointer_up(x + w / 2.0, y + h / 2.0);
+    window.frame(0.016);
+    window.frame(1.0);
+}
+
+#[test]
+fn inactive_web_and_internal_tabs_pinned_from_the_menu_return_after_a_restart() {
+    let mut state = AppState::new(Some(HOME));
+    let web = state.browser.open_tab("https://other.example/").unwrap();
+    let extensions = state.browser.open_tab("elaris://extensions").unwrap();
+    let settings = state.browser.open_tab("elaris://settings").unwrap();
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    window.frame(0.0);
+    for tab in [web, extensions, settings] {
+        assert_ne!(window.state.browser.active_tab().unwrap().id(), tab);
+        pin_from_menu(&mut window, tab);
+    }
+
+    let mut restored = AppState::new(None);
+    restored.restore_session(&window.state.session_snapshot());
+    let pinned: Vec<_> = restored
+        .browser
+        .section_tabs(TabSection::Pinned)
+        .map(|tab| (tab.url.as_str(), tab.pinned_page().unwrap().url.as_str()))
+        .collect();
+    assert_eq!(
+        pinned,
+        [
+            "https://other.example/",
+            "elaris://extensions",
+            "elaris://settings"
+        ]
+        .map(|url| (url, url))
+    );
+}

@@ -104,6 +104,9 @@ pub(in crate::ui) fn button(state: &AppState, theme: &Theme, overlays: &mut Vec<
         .trigger(trigger)
         .open(state.translate_menu == Some(id))
         .on_close(|state: &mut AppState| state.translate_menu = None);
+    if state.translate_menu == Some(id) && crate::ui::omnibox::crowded_out(state) {
+        menu = menu.focus_return(crate::ui::viewport::page_focus_key(&state.browser));
+    }
     for choice in choices(tab) {
         menu = menu.item(
             MenuItem::new(choice.label.clone())

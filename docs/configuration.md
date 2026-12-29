@@ -323,6 +323,9 @@ Switching layouts keeps your tabs, favourites, pins and folders.
 
 As the strip fills, tabs shorten their titles and then show just their icons.
 The overflow menu appears only once the square icon buttons no longer fit.
+In Compact, a full toolbar narrows the address field to keep the active tab in view.
+When space is tight, the field hides the zoom, translation and bookmark buttons as
+needed to keep the address and permission indicators visible.
 
 A horizontal window starts on **New Tab** when it has no page to show. New tabs open
 at the right end of the strip regardless of the vertical sidebar's New Tab button
@@ -364,7 +367,8 @@ empty, `horizontal_address_bar_full_width` controls whether the idle address bar
 the available space. The horizontal toolbar keeps its own button order on either side
 of the address bar. `extensions` groups all pinned actions, including address-bar pins,
 beside the puzzle button. Open it to run or pin an extension, view its details, or
-choose **Manage Extensions**. Switching back to vertical tabs restores address-bar pins
+choose **Manage Extensions**. If you removed the group, **Pin to toolbar** on the Extensions
+page adds it back. Switching back to vertical tabs restores address-bar pins
 to their saved location.
 
 ## Toolbar buttons
@@ -396,10 +400,11 @@ An area left out of the file keeps its default buttons, except those the other a
 listed in both areas stays in `start`.
 
 `extensions` stands for one button per pinned extension, in pin order, and shows nothing while
-none is pinned. Pin an extension with **Pin to toolbar** on the Extensions page; the first pin adds
-the button to the `end` area. To put an extension beside the copy link button instead, right-click
-it in Site Control Center and choose **Pin to Address Bar**. Choose **Unpin from Address Bar**
-to remove it. Address bar pins have `location = "address-bar"` in the same list.
+none is pinned. With vertical tabs, **Pin to address bar** on the Extensions page puts an extension
+beside the copy link button; with horizontal tabs, **Pin to toolbar** adds it to the toolbar.
+Choose **Unpin** there to remove it from either. You can also right-click an extension in Site
+Control Center to pin or unpin it, or to move a toolbar button with **Pin to Address Bar** when
+tabs are vertical. Address bar pins have `location = "address-bar"` in the same list.
 A pinned extension's button runs the extension on the active website tab, and
 opens the Extensions page where that website has no button for it. On Elaris pages the icon is
 dimmed and inactive. Buttons are matched to pins by extension ID, so one drawn before another window

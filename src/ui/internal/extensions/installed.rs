@@ -5,7 +5,7 @@ use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, GrowthSpec, ScrollSpec, Transition, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, IconButton, IconButtonVariant};
 
-use super::filters::status;
+use super::filters::{pinned, status};
 use super::{PageContext, hint, identity, note};
 use crate::app::AppState;
 use crate::ui::components::{rule::hairline, widgets};
@@ -190,12 +190,7 @@ fn card(cx: &mut PageContext, item: &InstalledExtension) -> El {
 
 fn pin(cx: &PageContext, item: &InstalledExtension) -> El {
     let horizontal = cx.state.horizontal_tabs();
-    let pinned = !item.enabled
-        || if horizontal {
-            cx.state.is_extension_pinned(&item.id)
-        } else {
-            cx.state.pinned_extensions().in_address_bar(&item.id)
-        };
+    let pinned = pinned(cx.state, item);
     let label = if pinned {
         "Unpin"
     } else if horizontal {
@@ -218,11 +213,12 @@ fn pin(cx: &PageContext, item: &InstalledExtension) -> El {
     .label(format!("{label}: {}", item.name))
     .help(label)
     .pressed(pinned)
-    .on_press(move |state: &mut AppState| {
+    .on_press_tx(move |state: &mut AppState, tx| {
         if pinned {
             state.set_extension_pinned(&id, false);
         } else {
             state.set_address_pin(&id, &name, true);
+            crate::ui::toolbar::reveal_extension_pin(&id, tx);
         }
     })
     .build(&cx.kit)

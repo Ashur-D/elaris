@@ -341,8 +341,7 @@ fn permission_glyph(kind: PermissionKind) -> &'static Icon {
     }
 }
 
-/// Icon-only marks in the address bar for permissions the active page is using now.
-pub(super) fn address_indicators(tab: &crate::tab::Tab, theme: &Theme) -> Vec<El> {
+pub(super) fn address_activity(tab: &Tab) -> impl Iterator<Item = (&'static Icon, &'static str)> {
     [
         (
             PermissionKind::Microphone,
@@ -357,15 +356,22 @@ pub(super) fn address_indicators(tab: &crate::tab::Tab, theme: &Theme) -> Vec<El
         ),
     ]
     .into_iter()
-    .filter(|(kind, _, _)| tab.permissions_in_use[kind.index()])
-    .map(|(_, glyph, label)| {
-        row()
-            .center_y()
-            .label(label)
-            .help(label)
-            .child(elaris_ui::icon(glyph, theme::ICON).color(theme.text_muted))
+    .filter_map(|(kind, glyph, label)| {
+        tab.permissions_in_use[kind.index()].then_some((glyph, label))
     })
-    .collect()
+}
+
+/// Icon-only marks in the address bar for permissions the active page is using now.
+pub(super) fn address_indicators(tab: &Tab, theme: &Theme) -> Vec<El> {
+    address_activity(tab)
+        .map(|(glyph, label)| {
+            row()
+                .center_y()
+                .label(label)
+                .help(label)
+                .child(elaris_ui::icon(glyph, theme::ICON).color(theme.text_muted))
+        })
+        .collect()
 }
 
 #[cfg(test)]

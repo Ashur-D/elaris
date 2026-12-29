@@ -49,12 +49,22 @@ pub(super) fn status(item: &InstalledExtension) -> Option<&str> {
     }
 }
 
+/// Whether the page offers to unpin `item`. A disabled extension can only be unpinned, whether or
+/// not the tab layout has a button for it.
+pub(super) fn pinned(state: &AppState, item: &InstalledExtension) -> bool {
+    if item.enabled {
+        state.extension_pin_shown(&item.id)
+    } else {
+        state.is_extension_pinned(&item.id)
+    }
+}
+
 fn matches(state: &AppState, item: &InstalledExtension, filter: ExtensionFilter) -> bool {
     match filter {
         ExtensionFilter::All => true,
         ExtensionFilter::Enabled => item.enabled && !item.removal_pending,
         ExtensionFilter::Disabled => !item.enabled && !item.removal_pending,
-        ExtensionFilter::Pinned => state.is_extension_pinned(&item.id),
+        ExtensionFilter::Pinned => pinned(state, item),
         ExtensionFilter::Private => item.private_browsing_allowed && !item.private_browsing_refused,
         ExtensionFilter::Attention => status(item).is_some(),
     }
