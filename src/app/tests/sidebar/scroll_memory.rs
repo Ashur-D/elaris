@@ -140,6 +140,26 @@ fn a_swipe_previews_the_list_where_it_opens() {
     assert!((offset(&window) - y).abs() < 0.5);
 }
 
+#[test]
+fn a_swipe_keeps_the_active_row_still_after_earlier_tabs_close() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    settle_mid_list(&mut window, &tabs);
+    let row = row_top(&window, tabs[60]).unwrap();
+    switch(&mut window, work);
+    window.update(|state, _| {
+        for tab in &tabs[10..13] {
+            state.browser.close_tab(*tab);
+        }
+    });
+    run(&mut window);
+    let previewed = swipe(&mut window, -1.0, tabs[60]);
+    assert!((previewed - row).abs() < 1.0, "{previewed} vs {row}");
+    let landed = row_top(&window, tabs[60]).unwrap();
+    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+    run(&mut window);
+    assert!((row_top(&window, tabs[60]).unwrap() - row).abs() < 1.0);
+}
+
 /// The preview shows folders flat, which is no reason for the active tab to jump as it lands.
 #[test]
 fn a_swipe_keeps_the_active_tab_still_below_a_collapsed_folder() {

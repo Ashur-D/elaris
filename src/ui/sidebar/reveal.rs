@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Scrolling the tab list to the active tab's row when that row changes, or when the list gets too
-//! short for it. A list scrolled away by hand otherwise stays where it is, also while another space
-//! is on screen: it comes back at the same place, and only an active tab that changed meanwhile
-//! scrolls it, as far as that tab needs. Going back from a page to the tab before it also goes back
-//! to where the list was.
+//! short for it. Returning to a space or a previous tab keeps a visible row in place even if the
+//! rows above it changed. A list scrolled away by hand keeps its offset instead.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -30,6 +28,19 @@ struct Place {
     leader: Option<TabId>,
 }
 
+impl Place {
+    fn new(state: &AppState, space: SpaceId, tab: &Tab) -> Self {
+        let (id, section) = (tab.id(), tab.section());
+        Self {
+            tab: id,
+            space,
+            section,
+            folder: tab.folder(),
+            leader: split_tabs::members(state, section, id).map(|panes| panes[0]),
+        }
+    }
+}
+
 /// How a space's list was while it was last there.
 #[derive(Default)]
 struct View {
@@ -49,6 +60,33 @@ struct View {
     /// the latest last. Going back to one goes back there, unless the list was scrolled by hand
     /// since.
     back: Vec<(Place, f32, Option<f32>)>,
+}
+
+/// The preview reads the same position the real list will restore and consume on landing.
+struct Position {
+    offset: f32,
+    top: Option<f32>,
+    back: Option<usize>,
+}
+
+impl View {
+    fn position(&self, at: Place, entering: bool) -> Position {
+        if self.active.is_some_and(|from| from.tab != at.tab)
+            && let Some(index) = self.back.iter().rposition(|(place, ..)| *place == at)
+        {
+            let (_, offset, top) = self.back[index];
+            return Position {
+                offset,
+                top,
+                back: Some(index),
+            };
+        }
+        Position {
+            offset: self.offset,
+            top: self.row.filter(|_| entering && self.active == Some(at)),
+            back: None,
+        }
+    }
 }
 
 /// Whether a row `top` below the top of a list `height` tall shows whole.
@@ -147,26 +185,25 @@ fn list_shift(state: &AppState, space: SpaceId, start: Option<f32>) -> f32 {
 /// Scrolls the preview a swipe pulls in to where the list of `space` will open. Its folders show
 /// flat, so the active tab's row goes where it will be rather than the offset.
 pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
-    let view = state.sidebar.reveal.left.get(&space);
-    let left = view.map_or(0.0, |view| view.offset);
-    let shift = list_shift(state, space, view.and_then(|view| view.start));
-    let Some(tab) = state.browser.tab_to_show(space) else {
-        tx.scroll_from("space-ghost", (left - shift).max(0.0));
+    let empty = View::default();
+    let view = state.sidebar.reveal.left.get(&space).unwrap_or(&empty);
+    let shift = list_shift(state, space, view.start);
+    let Some(tab) = state
+        .browser
+        .tab_to_show(space)
+        .and_then(|id| state.browser.tab(id))
+    else {
+        tx.scroll_from("space-ghost", (view.offset - shift).max(0.0));
         return;
     };
-    let unchanged = view.filter(|view| view.active.is_some_and(|place| place.tab == tab));
-    let before = view.and_then(|view| view.back.iter().rfind(|(place, ..)| place.tab == tab));
-    let (offset, top) = match (unchanged, before) {
-        (Some(view), _) => (view.offset, view.row),
-        (None, Some((_, offset, top))) => (*offset, *top),
-        (None, None) => (left, None),
-    };
+    let at = Place::new(state, space, tab);
+    let Position { offset, top, .. } = view.position(at, true);
     tx.scroll_from("space-ghost", (offset - shift).max(0.0));
-    let row = format!("ghost-{}", tab.raw());
+    let row = format!("ghost-{}", tab.id().raw());
     let height = state.tab_drag.list_height() - shift;
     if let Some(top) = top.filter(|top| fits(*top, height)) {
         tx.scroll_key_to(row, top + shift);
-    } else if top.is_some() || unchanged.is_none() {
+    } else if top.is_some() || view.active != Some(at) {
         tx.scroll_into_view_in("space-ghost", row);
     }
 }
@@ -202,6 +239,7 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     if reveal.by_hand.take() || state.tab_drag.drag_over() {
         reveal.view.back.clear();
     }
+    let entering = reveal.space != Some(space);
     reveal.enter(space, offset, horizontal, state.browser.spaces());
     if !has_list(state) {
         return false;
@@ -220,13 +258,7 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         return false;
     };
     let (id, section) = (tab.id(), tab.section());
-    let at = Place {
-        tab: id,
-        space,
-        section,
-        folder: tab.folder(),
-        leader: split_tabs::members(state, section, id).map(|panes| panes[0]),
-    };
+    let at = Place::new(state, space, tab);
     let covering = covering_folder(state, tab);
     let last = &state.sidebar.reveal.view;
     let height = state.tab_drag.list_height() - list_shift(state, space, last.start);
@@ -236,11 +268,11 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         && last.shown
         && height < last.height
         && state.tab_drag.row_whole_in(last.height, id, covering) != Some(false);
+    let position = last.position(at, entering);
     // A favourite has no row in the list.
-    let asks = (state.horizontal_tabs() || section != TabSection::Favourite)
-        && (last.active != Some(at) || cut_off);
+    let asks = (horizontal || section != TabSection::Favourite)
+        && (last.active != Some(at) || cut_off || position.top.is_some());
     let from = last.active.filter(|from| !horizontal && from.tab != id);
-    let returns = from.and_then(|_| last.back.iter().rposition(|(place, ..)| *place == at));
     if !asks && !laid_out && from.is_none() {
         return false;
     }
@@ -253,10 +285,9 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         } else {
             last.shown
         };
-    let mut top = None;
-    if let Some(index) = returns {
+    if let Some(index) = position.back {
         let view = &mut state.sidebar.reveal.view;
-        (_, offset, top) = view.back[index];
+        offset = position.offset;
         view.offset = offset;
         view.back.truncate(index);
         // Before the row below is asked for, so the list moves on only if that row needs it.
@@ -270,7 +301,7 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         }
         view.back.push((from, view.offset, view.row));
     }
-    if let Some(top) = top.filter(|top| asks && fits(*top, height)) {
+    if let Some(top) = position.top.filter(|top| asks && fits(*top, height)) {
         // Tabs opened or closed above it since don't move it.
         let key = match covering {
             Some(folder) => super::tabs::folder_key(folder),
@@ -303,5 +334,5 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         view.height = height;
         view.offset = offset;
     }
-    asks || returns.is_some()
+    asks || position.back.is_some()
 }
