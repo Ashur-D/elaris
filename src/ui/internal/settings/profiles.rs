@@ -67,7 +67,7 @@ pub(super) static PROFILE_TABS_IN_OWN_SPACE: Entry = Entry::new(
 pub(super) static SITE_CONTAINERS: Entry = Entry::new(
     "site-containers",
     "Site containers",
-    "Separate sign-ins within a profile. Right-click a tab or link and choose Open in Container.",
+    "Containers keep sign-ins separate while sharing bookmarks and history. Choose a default in Edit Space, or right-click a tab or link and choose Open in Container.",
 )
 .keywords(&["accounts", "site data", "logins", "new container"])
 .when(|state| {

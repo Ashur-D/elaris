@@ -4,7 +4,7 @@ use crate::app::{AppState, space_actions::SpaceEditor};
 use crate::ui::components::{menu::Dropdown, widgets};
 use crate::ui::theme::Theme;
 use elaris_core::address::SearchEngine;
-use elaris_core::context::ProfileId;
+use elaris_core::context::{ContainerId, ProfileId};
 use elaris_core::profiles::ProfileState;
 use elaris_ui::El;
 
@@ -118,6 +118,45 @@ pub(super) fn profile_picker(
         picker.pill(super::editor::field_height(state))
     };
     if platform_popup {
+        picker.build_platform_popup(state, theme)
+    } else {
+        picker.build(state, theme, overlays)
+    }
+}
+
+pub(super) fn container_picker(
+    state: &AppState,
+    theme: &Theme,
+    editor: &SpaceEditor,
+    width: f32,
+    overlays: &mut Vec<El>,
+) -> El {
+    let profile = editor.profile;
+    let mut choices = vec![
+        ((profile, None), "Follow active tab".to_owned()),
+        (
+            (profile, Some(ContainerId::DEFAULT)),
+            "No container".to_owned(),
+        ),
+    ];
+    if let Ok(containers) = state.containers_of(profile) {
+        choices.extend(
+            containers
+                .iter()
+                .map(|info| ((profile, Some(info.id)), info.name.clone())),
+        );
+    }
+    let current = (profile, editor.container);
+    if !choices.iter().any(|(key, _)| *key == current) {
+        choices.push((current, "Unavailable".to_owned()));
+    }
+    let picker = Dropdown::new(AppState::SPACE_CONTAINER_PICKER, "Default container")
+        .width(width)
+        .pill(super::editor::field_height(state))
+        .options(choices)
+        .current(current)
+        .on_choose(AppState::pick_space_container);
+    if crate::ui::components::menu::native_menus() {
         picker.build_platform_popup(state, theme)
     } else {
         picker.build(state, theme, overlays)

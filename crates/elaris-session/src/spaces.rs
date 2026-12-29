@@ -123,6 +123,8 @@ pub struct Space {
     pub search_engine: Option<String>,
     /// The profile the space's tabs browse with, as the registry's raw number. Never zero.
     pub profile: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_container: Option<u64>,
 }
 
 /// A window's spaces in the order the switcher shows them. Never empty.
@@ -160,6 +162,7 @@ impl Spaces {
                 icon: None,
                 search_engine: None,
                 profile,
+                default_container: None,
             }],
             next: Some(SpaceId::FIRST.0 + 1),
         }
@@ -261,6 +264,7 @@ impl Spaces {
             icon: None,
             search_engine,
             profile,
+            default_container: None,
         });
         Some(id)
     }
@@ -281,6 +285,7 @@ impl Spaces {
         match self.list.iter_mut().find(|space| space.id == id) {
             Some(space) if profile != 0 && space.profile != profile => {
                 space.profile = profile;
+                space.default_container = None;
                 space.import_source = None;
                 true
             }
@@ -306,6 +311,16 @@ impl Spaces {
         match self.list.iter_mut().find(|space| space.id == id) {
             Some(space) if space.search_engine != engine => {
                 space.search_engine = engine;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn set_default_container(&mut self, id: SpaceId, container: Option<u64>) -> bool {
+        match self.list.iter_mut().find(|space| space.id == id) {
+            Some(space) if container != Some(0) && space.default_container != container => {
+                space.default_container = container;
                 true
             }
             _ => false,
@@ -518,6 +533,7 @@ mod tests {
             icon: None,
             search_engine: None,
             profile: 1,
+            default_container: None,
         };
         let no_profile = Space {
             profile: 0,

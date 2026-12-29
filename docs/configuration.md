@@ -130,9 +130,21 @@ in. Choose **Default** to open a copy outside a named container. On a focused ta
 Shift+F10 opens the same menu; use the arrow keys and Enter to choose.
 The New Tab menu also lists containers.
 
-The name and colour appear at the end of the address field while the tab is active;
-the tab itself looks like any other. A new tab opened
-from a named tab inherits its container. Choosing a profile explicitly, with
+To use a work login throughout one space:
+
+1. Right-click the space indicator and choose **Edit Space**. For a new space, turn off
+   **Separate Profile** and choose the profile that owns the container.
+2. Set **Default container** to your work container. **Save** affects new tabs only.
+3. To change open tabs too, turn on **Reopen existing tabs** before saving. Web tabs
+   and New Tab pages reopen in place, keeping pins, folders and splits. Save unfinished
+   forms first: the old page history and form contents don't carry over. If a page asks
+   to stay and you agree, the entire edit is cancelled. Favourites, internal tools, files
+   and addresses with sign-in details stay where they are.
+
+**Follow active tab** inherits the active tab's container. **No container** always uses the
+space profile's regular sign-in. Choosing a named container uses that sign-in instead.
+The name and colour appear at the end of the address field while the tab is active.
+Choosing a profile explicitly, with
 **Open in Profile** or from the New Tab menu, starts in that profile’s default
 container. Spaces organise tabs; moving one keeps its sign-in.
 Changing a Space’s profile leaves tabs in a named container open with their own
@@ -145,7 +157,8 @@ Bookmarks, history, settings, site permission decisions and the downloads list b
 to the profile. System credentials and passkeys are shared across profiles. Containers
 provide no network anonymity. Private windows cannot use named containers.
 
-Close the container’s tabs in every window and finish its downloads before deleting
+Change any space defaults that use the container, close its tabs in every window
+and finish its downloads before deleting
 it in Settings. Saved windows can also keep it in use. Deletion erases the container’s
 site data. Shared history and files you downloaded remain. **Clear browsing data**
 includes every container of the selected profile. A page’s cache command targets

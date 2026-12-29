@@ -278,6 +278,9 @@ fn settings_screenshots() {
                 "containers-tabs",
                 "containers-horizontal",
                 "containers-editor",
+                "containers-space",
+                "containers-new-space",
+                "containers-default-profile",
                 "containers-settings",
                 "spaces",
                 "spaces-new",
@@ -376,7 +379,9 @@ fn settings_screenshots() {
                     });
                 }
                 let preview = match key {
-                    "containers-settings" => Some("container-create"),
+                    "containers-settings" | "containers-default-profile" => {
+                        Some("container-create")
+                    }
                     "settings-preview-pinned" => Some("setting-empty-window-address-bar"),
                     "settings-preview-sidebar" => Some("setting-hidden-sidebar"),
                     "settings-preview-split" => Some("setting-split-all-titles"),
@@ -657,10 +662,29 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         state.sync_profile_directory();
         match key {
             "containers-editor" => state.edit_container(profile),
+            "containers-space" | "containers-new-space" => {
+                let space = state.browser.active_space();
+                let work = state.browser.active_tab().unwrap().container_id();
+                let creating = key == "containers-new-space";
+                state.open_space_editor((!creating).then_some(space), &mut tx);
+                if creating {
+                    state.toggle_separate_profile();
+                }
+                state.spaces_ui.editor.as_mut().unwrap().name =
+                    elaris_ui::TextEdit::new("Projects");
+                state.pick_space_container((profile, Some(work)));
+                if !creating {
+                    state.toggle_reopen_space_tabs();
+                }
+            }
             "containers-horizontal" => {
                 state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal)
             }
-            "containers-settings" => {
+            "containers-settings" | "containers-default-profile" => {
+                if key == "containers-default-profile" {
+                    let office = host.create("Office").unwrap();
+                    state.set_default_profile(Some(office));
+                }
                 state
                     .open_tab_in_front_as("elaris://settings", profile)
                     .unwrap();

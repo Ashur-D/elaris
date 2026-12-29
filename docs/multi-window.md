@@ -31,8 +31,10 @@ tabs, the rest of the selection moves too. Otherwise the selection stays. Favour
 split with more panes than that Space allows stays where it is, along with anything selected
 with it, and a message says why.
 
-A named container follows its opener, including into a new tab, a popup, Peek or a mini
-window. **Open in Container** opens a separate copy of the address in the selected
+In **Edit Space**, choose a [default container](configuration.md#site-containers) for new
+tabs. Turn on **Reopen existing tabs** to apply it to regular and pinned web tabs as well.
+Otherwise they keep their sign-ins. Popups, Peek and links opened by a page follow the
+opener's container. **Open in Container** opens a separate copy of the address in the selected
 session of the source profile. **Open in Profile**, in the menu of a tab or a link, opens a
 separate copy in the chosen profile's default container, in this Space or, when Settings sends
 new tabs of a profile to its own Space, there. Only the address goes along, never the sign-in,

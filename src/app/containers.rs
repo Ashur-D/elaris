@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::AppState;
+pub(crate) use crate::browser::opens_in_containers;
 use crate::tab::TabSection;
 use elaris_core::context::{ContainerId, ProfileId};
 use elaris_core::profiles::ContainerInfo;
-use elaris_session::internal::InternalPage;
 use elaris_ui::Tx;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -14,12 +14,6 @@ static REVISION: AtomicU64 = AtomicU64::new(1);
 pub(super) struct Directory {
     revision: u64,
     entries: Vec<(ProfileId, Result<Vec<ContainerInfo>, String>)>,
-}
-
-/// Whether `url` can open in a container of the user's choice: a web address without sign-in
-/// details, which would follow it into the other session, or a New Tab.
-pub(crate) fn opens_in_containers(url: &str) -> bool {
-    url == InternalPage::NewTab.address() || crate::browser::web_address(url).is_some()
 }
 
 impl AppState {
@@ -108,7 +102,7 @@ impl AppState {
         if saved {
             self.offer_skipped_windows(
                 "Saved windows still use this container",
-                "Reopen them to close its tabs",
+                "Reopen them to change their defaults or close tabs",
                 holds,
                 tx,
             );
@@ -132,7 +126,7 @@ impl AppState {
             .any(|session| session.uses_container(profile.raw(), id.raw()))
         {
             return Err(
-                "Close this container’s tabs, including saved windows, before deleting it.".into(),
+                "Choose another default in Edit Space and close this container’s tabs, including in saved windows.".into(),
             );
         }
         // A queued save can still refer to the container if the app exits during deletion.

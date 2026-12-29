@@ -21,7 +21,10 @@ const CLOSE_DECISION_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) enum CloseAction {
     Archive,
     /// Reopen the Space's tabs with fresh identities after all their pages agree.
-    SpaceProfile(Box<elaris_session::spaces::Space>),
+    SpaceProfile(
+        Box<elaris_session::spaces::Space>,
+        crate::browser::SpaceTarget,
+    ),
     Tabs {
         keep: Option<TabId>,
     },
@@ -69,7 +72,7 @@ pub(super) struct ClosingTabs {
 impl ClosingTabs {
     pub(super) fn space_edit(&self) -> Option<&elaris_session::spaces::Space> {
         match &self.action {
-            CloseAction::SpaceProfile(edit) => Some(edit),
+            CloseAction::SpaceProfile(edit, _) => Some(edit),
             _ => None,
         }
     }
@@ -764,7 +767,7 @@ impl super::AppState {
         let (closes, keep) = match action {
             CloseAction::Tabs { keep } => (true, keep),
             CloseAction::Archive
-            | CloseAction::SpaceProfile(_)
+            | CloseAction::SpaceProfile(..)
             | CloseAction::Window { .. }
             | CloseAction::Folder { .. } => (true, None),
             CloseAction::Reset { .. } | CloseAction::Sleep { .. } | CloseAction::Unload { .. } => {
@@ -820,8 +823,8 @@ impl super::AppState {
         }
 
         let keep = match close.action {
-            CloseAction::SpaceProfile(edit) => {
-                self.finish_space_profile(*edit, &close.targets);
+            CloseAction::SpaceProfile(edit, target) => {
+                self.finish_space_profile(*edit, target, &close.targets);
                 return false;
             }
             CloseAction::Archive => {
@@ -991,7 +994,7 @@ impl super::AppState {
                 close_decision_timed_out(&mut self.browser, checking, close.asked, tx).then_some(
                     !matches!(
                         close.action,
-                        CloseAction::Archive | CloseAction::SpaceProfile(_)
+                        CloseAction::Archive | CloseAction::SpaceProfile(..)
                     ),
                 )
             });

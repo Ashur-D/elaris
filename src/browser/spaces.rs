@@ -11,12 +11,59 @@
 
 use std::collections::HashMap;
 
-use elaris_core::context::ProfileId;
+use elaris_core::context::{ContainerId, ProfileId};
+use elaris_session::internal::InternalPage;
 use elaris_session::spaces::{SpaceId, SpaceTheme, Spaces};
 
 use super::folders::Node;
 use super::{Browser, Error};
-use crate::tab::{Tab, TabId, TabSection};
+use crate::tab::{Site, Tab, TabId, TabSection};
+
+pub(crate) fn opens_in_containers(url: &str) -> bool {
+    url == InternalPage::NewTab.address() || super::web_address(url).is_some()
+}
+
+pub(crate) enum SpaceTarget {
+    Profile(ProfileId),
+    Container(Site),
+}
+
+impl From<ProfileId> for SpaceTarget {
+    fn from(profile: ProfileId) -> Self {
+        Self::Profile(profile)
+    }
+}
+
+impl SpaceTarget {
+    pub(crate) fn profile(&self) -> ProfileId {
+        match self {
+            Self::Profile(profile) => *profile,
+            Self::Container(site) => site.profile,
+        }
+    }
+
+    fn replacement(&self, tab: &Tab) -> Option<Site> {
+        match self {
+            Self::Profile(profile) => {
+                (tab.container().is_none() && tab.profile() != *profile).then(|| (*profile).into())
+            }
+            Self::Container(site) => {
+                let id = site
+                    .container
+                    .as_ref()
+                    .map_or(ContainerId::DEFAULT, |lease| lease.container_id());
+                if tab.profile() == site.profile && tab.container_id() == id {
+                    return None;
+                }
+                (opens_in_containers(&tab.url)
+                    && tab
+                        .pinned_page()
+                        .is_none_or(|pin| opens_in_containers(&pin.url)))
+                .then(|| site.clone())
+            }
+        }
+    }
+}
 
 /// What a space keeps while another is on screen.
 #[derive(Default)]
@@ -395,6 +442,19 @@ impl Browser {
         }
     }
 
+    pub(crate) fn set_space_container(&mut self, id: SpaceId, container: Option<u64>) {
+        if !self.private && self.spaces.set_default_container(id, container) {
+            self.mark_session_changed();
+        }
+    }
+
+    pub(crate) fn space_container(&self) -> Option<ContainerId> {
+        self.spaces
+            .get(self.active_space)?
+            .default_container
+            .and_then(ContainerId::from_raw)
+    }
+
     pub(crate) fn set_space_icon(&mut self, id: SpaceId, icon: Option<String>) {
         if self.spaces.set_icon(id, icon) {
             self.mark_session_changed();
@@ -582,38 +642,32 @@ impl Browser {
         tab.section() != TabSection::Favourite && tab.profile() != self.space_profile(tab.space())
     }
 
-    /// The pages a Space's new profile reopens. Favourites stay with their profile, hidden while
-    /// no space has it, and tabs in a named container with their owner: container numbers only
-    /// mean something inside one profile.
-    pub(crate) fn space_profile_targets(
+    pub(crate) fn space_tab_targets(
         &self,
         space: SpaceId,
-        profile: ProfileId,
-    ) -> impl Iterator<Item = (usize, TabId)> {
+        target: &SpaceTarget,
+    ) -> impl Iterator<Item = (usize, TabId, Site)> {
         self.tabs
             .iter()
             .enumerate()
-            .filter(move |(_, tab)| {
-                tab.space() == space
-                    && tab.section() != TabSection::Favourite
-                    && tab.container().is_none()
-                    && tab.profile() != profile
-            })
-            .map(|(index, tab)| (index, tab.id()))
+            .filter(move |(_, tab)| tab.space() == space && tab.section() != TabSection::Favourite)
+            .filter_map(move |(index, tab)| Some((index, tab.id(), target.replacement(tab)?)))
     }
 
     /// Applies an approved profile edit, keeping the layout, including off-screen splits.
     pub(crate) fn reopen_space_tabs(
         &mut self,
         space: SpaceId,
-        profile: ProfileId,
+        target: impl Into<SpaceTarget>,
         approved: &[TabId],
     ) -> Option<HashMap<TabId, TabId>> {
-        let targets: Vec<_> = self.space_profile_targets(space, profile).collect();
+        let target = target.into();
+        let profile = target.profile();
+        let targets: Vec<_> = self.space_tab_targets(space, &target).collect();
         if self.private
             || !self.spaces.contains(space)
             || self.profile_by_raw(profile.raw()).is_none()
-            || !targets.iter().map(|(_, id)| id).eq(approved)
+            || !targets.iter().map(|(_, id, _)| id).eq(approved)
         {
             return None;
         }
@@ -622,8 +676,8 @@ impl Browser {
             self.reset_input();
         }
         let mut copies = HashMap::with_capacity(approved.len());
-        for (index, old) in targets {
-            copies.insert(old, self.reopen_in_profile(index, profile));
+        for (index, old, site) in targets {
+            copies.insert(old, self.reopen_in_site(index, site));
         }
         let rebind = |id: &mut TabId| {
             if let Some(&copy) = copies.get(id) {

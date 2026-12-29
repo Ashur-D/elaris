@@ -259,6 +259,11 @@ impl AppState {
         let represented = &self.represented;
         let keep = |profile: ProfileId| {
             profile == window
+                || self
+                    .spaces_ui
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.profile == profile)
                 || self.closing_tabs.iter().any(|close| {
                     close
                         .space_edit()
@@ -444,7 +449,7 @@ impl AppState {
         if let Some(tab) = self
             .browser
             .active_tab()
-            .filter(|tab| tab.container().is_some())
+            .filter(|tab| tab.container().is_some() && self.browser.space_container().is_none())
         {
             if owner == tab.profile() {
                 return self.browser.open_tab(url);

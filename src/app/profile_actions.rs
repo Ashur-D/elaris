@@ -121,12 +121,15 @@ impl AppState {
             }
         } else if let Some(space) = self.browser.spaces().get(self.browser.active_space()) {
             let mut edit = space.clone();
+            if edit.profile != id.raw() {
+                edit.default_container = None;
+            }
             edit.profile = id.raw();
             edit.search_engine = super::space_actions::offered_engine(
                 edit.search_engine,
                 &self.space_search_settings(id),
             );
-            if let Err(error) = self.reprofile_space(edit) {
+            if let Err(error) = self.reprofile_space(edit, None) {
                 self.profile_switch_failed(error, tx);
             }
             self.retire_unused_profiles();

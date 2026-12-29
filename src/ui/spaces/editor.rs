@@ -10,8 +10,9 @@ use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::theme::{self, Theme};
 
-const PANEL_WIDTH: f32 = 304.0;
-const FIELD_WIDTH: f32 = PANEL_WIDTH - 2.0 * theme::DIALOG_ACTION_INSET;
+const CREATOR_WIDTH: f32 = 304.0;
+const EDITOR_WIDTH: f32 = 344.0;
+const PICKER_WIDTH: f32 = EDITOR_WIDTH - 2.0 * theme::DIALOG_ACTION_INSET - 124.0;
 
 pub(super) fn field_height(state: &AppState) -> f32 {
     if !state.making_space() && crate::ui::window::size(state)[1] < 408.0 {
@@ -168,7 +169,11 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             "space-editor"
         })
         .w_full()
-        .max_w(PANEL_WIDTH)
+        .max_w(if creating {
+            CREATOR_WIDTH
+        } else {
+            EDITOR_WIDTH
+        })
         .shrink()
         .min_h(0.0)
         .pt(theme::DIALOG_ACTION_INSET)
@@ -252,35 +257,114 @@ fn profile_options(
                 )),
             );
     }
-    col().w_full().gap(space::S2).child(well).child(
-        text("When on, this space gets its own profile with separate accounts, cookies, and browsing history.")
-            .key("space-profile-description")
-            .w_full()
-            .px(14.0)
-            .font(TextStyle::new(11.5, 400.0).lh(16.0))
-            .color(theme.text_muted)
-            .wrap(),
+    let mut options = col().w_full().gap(space::S2).child(well);
+    if !separate {
+        options = options.children(container_options(state, theme, kit, menus));
+    }
+    options.child(
+        text(if separate {
+            "This space has its own bookmarks, history and sign-ins. Turn this off to share a profile and choose a container."
+        } else {
+            "Spaces that share a profile share bookmarks and history. Containers keep sign-ins separate."
+        })
+        .key("space-profile-description")
+        .w_full()
+        .px(14.0)
+        .font(TextStyle::new(11.5, 400.0).lh(16.0))
+        .color(theme.text_muted)
+        .wrap(),
     )
 }
 
-fn pickers(state: &AppState, theme: &Theme, menus: &mut Vec<El>) -> El {
+fn field_row(label: &'static str, field: El, theme: &Theme) -> El {
+    row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .pl(space::S2)
+        .child(
+            text(label)
+                .font(type_::BODY)
+                .color(theme.text)
+                .a11y_hidden(),
+        )
+        .child(field)
+}
+
+fn container_options(
+    state: &AppState,
+    theme: &Theme,
+    kit: &Kit,
+    menus: &mut Vec<El>,
+) -> Option<El> {
+    let editor = state.spaces_ui.editor.as_ref()?;
+    state.browser.profile_lease(editor.profile)?;
+    let width = if state.making_space() {
+        PICKER_WIDTH - (EDITOR_WIDTH - CREATOR_WIDTH)
+    } else {
+        PICKER_WIDTH
+    };
+    let mut options = col().w_full().gap(space::S2).child(field_row(
+        "Default container",
+        fields::container_picker(state, theme, editor, width, menus),
+        theme,
+    ));
+    let hint = match state.containers_of(editor.profile) {
+        Err(_) => "Couldn’t load containers for this profile.",
+        Ok(_)
+            if editor
+                .target
+                .is_some_and(|space| state.browser.space_profile(space) != editor.profile) =>
+        {
+            "Changing profile reopens tabs outside named containers. Other containers keep their sign-ins."
+        }
+        Ok([]) => "Create a container in Settings → General → Profiles.",
+        Ok(_) if editor.target.is_none() => return Some(options),
+        Ok(_) if editor.container.is_none() => {
+            "New tabs use the active tab’s container, if it has one."
+        }
+        Ok(_) => "New tabs use this choice. Existing tabs keep their sign-ins.",
+    };
+    let can_reopen = editor.container.is_some()
+        && editor
+            .target
+            .is_some_and(|id| state.browser.space_tab_count(id) > 0);
+    if can_reopen {
+        let switch = elaris_ui_kit::Switch::new(editor.reopen_tabs)
+            .label("Reopen existing tabs")
+            .hide_label()
+            .on_toggle(AppState::toggle_reopen_space_tabs)
+            .build(kit)
+            .key("space-reopen-tabs");
+        options = options.child(field_row("Reopen existing tabs", switch, theme).pr(space::S2));
+    }
+    Some(options.child(
+        text(if editor.reopen_tabs {
+            "Web tabs reload on Save. Pins and folders stay in place. Save any unfinished work first."
+        } else { hint })
+        .font(TextStyle::new(11.5, 400.0).lh(16.0))
+        .color(theme.text_muted)
+        .w_full()
+        .px(space::S2)
+        .wrap(),
+    ))
+}
+
+fn pickers(state: &AppState, theme: &Theme, kit: &Kit, menus: &mut Vec<El>) -> El {
     let native = crate::ui::components::menu::native_menus();
     col()
         .w_full()
         .gap(space::S2)
-        .child(fields::profile_picker(
-            state,
+        .child(field_row(
+            "Profile",
+            fields::profile_picker(state, theme, PICKER_WIDTH, native, menus),
             theme,
-            FIELD_WIDTH,
-            native,
-            menus,
         ))
-        .child(fields::engine_picker(
-            state,
+        .children(container_options(state, theme, kit, menus))
+        .child(field_row(
+            "Search",
+            fields::engine_picker(state, theme, PICKER_WIDTH, native, menus),
             theme,
-            FIELD_WIDTH,
-            native,
-            menus,
         ))
 }
 
@@ -322,7 +406,7 @@ fn edit_options(
             .w_full(),
         );
     }
-    let mut options = pickers(state, theme, menus);
+    let mut options = pickers(state, theme, kit, menus);
     let mut manage = row().w_full().gap(space::S2);
     if state.can_add_space() {
         manage = manage.child(

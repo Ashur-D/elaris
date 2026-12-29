@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use elaris_core::address::SearchEngine;
-use elaris_core::context::ProfileId;
+use elaris_core::context::{ContainerId, ProfileId};
 use elaris_core::settings::Settings;
 use elaris_session::spaces::{MAX_SPACES, Space, SpaceId};
 use elaris_ui::{GesturePhase, TextEdit, Tx, WheelEvent};
@@ -14,6 +14,7 @@ use elaris_ui::{GesturePhase, TextEdit, Tx, WheelEvent};
 use super::AppState;
 use super::space_swipe::{Outcome, SpaceSwipe, Step};
 use super::tabs::CloseAction;
+use crate::browser::SpaceTarget;
 use crate::platform::haptics::{self, Haptic};
 use crate::tab::{Tab, TabSection};
 use crate::ui::theme;
@@ -30,6 +31,8 @@ pub(crate) struct SpaceEditor {
     pub(crate) engine: Option<String>,
     /// The profile to use for the space's tabs.
     pub(crate) profile: ProfileId,
+    pub(crate) container: Option<ContainerId>,
+    pub(crate) reopen_tabs: bool,
     pub(crate) separate_profile: bool,
     /// Re-selecting the current profile also brings mixed-profile tabs into it.
     profile_picked: bool,
@@ -38,6 +41,17 @@ pub(crate) struct SpaceEditor {
     /// Delete was pressed and awaits its confirmation.
     pub(crate) confirm_delete: bool,
     pub(crate) error: Option<String>,
+}
+
+impl SpaceEditor {
+    fn use_profile(&mut self, profile: ProfileId, settings: &Settings) {
+        self.engine = offered_engine(self.engine.take(), settings);
+        if self.profile != profile {
+            self.container = None;
+            self.reopen_tabs = false;
+            self.profile = profile;
+        }
+    }
 }
 
 /// `engine`, a provider's key, unless `settings` have no such provider.
@@ -272,6 +286,7 @@ impl AppState {
 
     pub(crate) const SPACE_SEARCH_ENGINE_PICKER: &str = "space-search-engine";
     pub(crate) const SPACE_PROFILE_PICKER: &str = "space-profile";
+    pub(crate) const SPACE_CONTAINER_PICKER: &str = "space-container";
     pub(crate) const SPACE_ICON_PICKER: &str = "space-icon-picker";
 
     fn dismiss_space_picker(&mut self) -> bool {
@@ -280,6 +295,7 @@ impl AppState {
                 [
                     Self::SPACE_SEARCH_ENGINE_PICKER,
                     Self::SPACE_PROFILE_PICKER,
+                    Self::SPACE_CONTAINER_PICKER,
                     Self::SPACE_ICON_PICKER,
                 ]
                 .contains(key)
@@ -306,9 +322,15 @@ impl AppState {
             .map_or(self.browser.active_profile(), |space| {
                 self.browser.space_profile(space.id)
             });
+        self.sync_containers();
         self.spaces_ui.editor = Some(SpaceEditor {
             settings: self.draft_settings(profile),
             profile,
+            container: existing
+                .as_ref()
+                .and_then(|space| space.default_container)
+                .and_then(ContainerId::from_raw),
+            reopen_tabs: false,
             separate_profile: creating && crate::profiles::opened().is_some(),
             profile_picked: false,
             target: existing.as_ref().map(|space| space.id),
@@ -332,15 +354,42 @@ impl AppState {
 
     /// Picks the profile for the space being made or edited.
     pub(crate) fn pick_space_profile(&mut self, profile: ProfileId) {
+        if self.spaces_ui.editor.is_none() {
+            return;
+        }
+        self.represent_profile(profile.raw());
+        self.sync_containers();
         let settings = self.space_search_settings(profile).into_owned();
         let window = self.window_profile();
         if let Some(editor) = self.spaces_ui.editor.as_mut() {
-            editor.engine = offered_engine(editor.engine.take(), &settings);
-            editor.profile = profile;
+            editor.use_profile(profile, &settings);
             editor.separate_profile = false;
             editor.profile_picked = true;
             editor.error = None;
             editor.settings = (profile != window).then(|| Box::new(settings));
+        }
+    }
+
+    pub(crate) fn pick_space_container(
+        &mut self,
+        (profile, container): (ProfileId, Option<ContainerId>),
+    ) {
+        if let Some(editor) = self.spaces_ui.editor.as_mut()
+            && !editor.separate_profile
+            && editor.profile == profile
+        {
+            editor.container = container;
+            editor.reopen_tabs = false;
+            editor.error = None;
+        }
+    }
+
+    pub(crate) fn toggle_reopen_space_tabs(&mut self) {
+        if let Some(editor) = self.spaces_ui.editor.as_mut()
+            && editor.target.is_some()
+            && editor.container.is_some()
+        {
+            editor.reopen_tabs = !editor.reopen_tabs;
         }
     }
 
@@ -358,8 +407,7 @@ impl AppState {
         // Named outright, since the window's own settings change with the space on screen.
         let settings = self.space_search_settings(profile).into_owned();
         if let Some(editor) = self.spaces_ui.editor.as_mut() {
-            editor.engine = offered_engine(editor.engine.take(), &settings);
-            editor.profile = profile;
+            editor.use_profile(profile, &settings);
             editor.settings = Some(Box::new(settings));
         }
     }
@@ -434,6 +482,13 @@ impl AppState {
             editor.profile_picked,
         );
         let separate = editor.separate_profile;
+        let container = if separate { None } else { editor.container };
+        let reopen = editor.reopen_tabs;
+        let site = container.and_then(|id| self.browser.site(profile, id));
+        if container.is_some() && site.is_none() {
+            editor.error = Some("This container is unavailable. Choose another container.".into());
+            return;
+        }
         let saved = match target {
             Some(id) => {
                 let Some(space) = self.browser.spaces().get(id).cloned() else {
@@ -445,10 +500,11 @@ impl AppState {
                     icon,
                     search_engine: engine,
                     profile: profile.raw(),
+                    default_container: container.map(ContainerId::raw),
                     ..space
                 };
-                let started = if picked || profile != self.browser.space_profile(id) {
-                    self.reprofile_space(edit)
+                let started = if picked || reopen || profile != self.browser.space_profile(id) {
+                    self.reprofile_space(edit, site.filter(|_| reopen))
                 } else if let Some(error) = self.space_edit_refusal(id) {
                     Err(error)
                 } else {
@@ -460,9 +516,14 @@ impl AppState {
                 }
                 started
             }
-            None => {
-                self.create_draft_space(&name, icon, engine, (!separate).then_some(profile), tx)
-            }
+            None => self.create_draft_space(
+                &name,
+                icon,
+                engine,
+                (!separate).then_some(profile),
+                container,
+                tx,
+            ),
         };
         if let Err(error) = saved
             && let Some(editor) = self.spaces_ui.editor.as_mut()
@@ -477,6 +538,7 @@ impl AppState {
         icon: Option<String>,
         engine: Option<String>,
         shared: Option<ProfileId>,
+        container: Option<ContainerId>,
         tx: &mut Tx,
     ) -> Result<(), String> {
         let limit = || format!("A window holds up to {MAX_SPACES} spaces.");
@@ -512,6 +574,8 @@ impl AppState {
             .create_space(name, None, engine, profile)
             .ok_or_else(limit)?;
         self.browser.set_space_icon(id, icon);
+        self.browser
+            .set_space_container(id, container.map(ContainerId::raw));
         self.switch_space(id, tx);
         Ok(())
     }
@@ -519,7 +583,11 @@ impl AppState {
     /// Saves `edit` with its profile, reopening the space's pinned and regular tabs of other
     /// profiles once their pages agree to close. Why it cannot start now otherwise, having
     /// opened no profile.
-    pub(super) fn reprofile_space(&mut self, edit: Space) -> Result<(), String> {
+    pub(super) fn reprofile_space(
+        &mut self,
+        edit: Space,
+        site: Option<crate::tab::Site>,
+    ) -> Result<(), String> {
         if let Some(error) = self.space_edit_refusal(edit.id) {
             return Err(error);
         }
@@ -527,12 +595,13 @@ impl AppState {
             return Err("Wait for the pending tab close to finish.".into());
         }
         let profile = self.represent_profile(edit.profile).ok_or(CANNOT_OPEN)?;
+        let target = site.map_or(SpaceTarget::Profile(profile), SpaceTarget::Container);
         let targets = self
             .browser
-            .space_profile_targets(edit.id, profile)
-            .map(|(_, tab)| tab)
+            .space_tab_targets(edit.id, &target)
+            .map(|(_, tab, _)| tab)
             .collect();
-        self.begin_close(targets, CloseAction::SpaceProfile(Box::new(edit)));
+        self.begin_close(targets, CloseAction::SpaceProfile(Box::new(edit), target));
         Ok(())
     }
 
@@ -540,19 +609,24 @@ impl AppState {
         self.browser.rename_space(edit.id, &edit.name);
         self.browser.set_space_icon(edit.id, edit.icon);
         self.browser
+            .set_space_container(edit.id, edit.default_container);
+        self.browser
             .set_space_search_engine(edit.id, edit.search_engine);
     }
 
     /// A page can refuse to unload or open another tab while the edit is pending.
     /// Apply the whole edit only after every affected page has agreed.
-    pub(super) fn finish_space_profile(&mut self, edit: Space, approved: &[crate::tab::TabId]) {
-        let Some(profile) = self.browser.profile_by_raw(edit.profile) else {
-            return;
-        };
+    pub(super) fn finish_space_profile(
+        &mut self,
+        edit: Space,
+        target: SpaceTarget,
+        approved: &[crate::tab::TabId],
+    ) {
+        let profile = target.profile();
         if self.space_edit_refusal(edit.id).is_some() {
             return;
         }
-        let Some(copies) = self.browser.reopen_space_tabs(edit.id, profile, approved) else {
+        let Some(copies) = self.browser.reopen_space_tabs(edit.id, target, approved) else {
             return;
         };
         self.rebind_closed_tabs(&copies, &[]);

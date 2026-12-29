@@ -85,7 +85,7 @@ impl super::AppState {
             .filter(|tab| {
                 !self.browser.private
                     && (self.omnibox.mode != omnibox::Mode::New
-                        || tab.container().is_some()
+                        || (tab.container().is_some() && self.browser.space_container().is_none())
                         || tab.internal.as_ref().is_some_and(InternalRoute::is_new_tab))
             })
             .map_or_else(|| self.browser.active_profile(), Tab::profile)

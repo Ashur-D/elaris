@@ -106,6 +106,8 @@ pub struct SessionSpace {
     /// session's identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_container: Option<u64>,
     #[serde(
         default,
         deserialize_with = "SpaceTheme::read",
@@ -416,6 +418,7 @@ impl Session {
                     || space.theme.is_some()
                     || space.symbol.is_some()
                     || space.search_engine.is_some()
+                    || space.default_container.is_some()
                     || space
                         .profile
                         .is_some_and(|profile| profile != crate::spaces::DEFAULT_PROFILE)
@@ -483,6 +486,7 @@ impl Session {
                 symbol: space.icon.clone(),
                 search_engine: space.search_engine.clone(),
                 profile: Some(space.profile),
+                default_container: space.default_container,
                 theme: space.theme,
                 tabs: Vec::new(),
             })
@@ -579,6 +583,7 @@ impl Session {
             icon: space.symbol.clone(),
             search_engine: space.search_engine.clone(),
             profile: space.profile.unwrap_or(owner),
+            default_container: space.default_container,
         }))
     }
 
@@ -669,8 +674,13 @@ impl Session {
             || (self.spaces.is_empty() && self.identity().profile == profile)
     }
 
-    /// Whether any tab browses in `container` of `profile`.
+    /// Whether any tab or space uses `container` of `profile`.
     pub fn uses_container(&self, profile: u64, container: u64) -> bool {
+        if self.spaces.iter().any(|space| {
+            space.profile == Some(profile) && space.default_container == Some(container)
+        }) {
+            return true;
+        }
         let owners = self.tab_owners();
         (0..owners.len())
             .any(|index| owners[index] == profile && self.tab_container(index) == Some(container))
@@ -819,6 +829,7 @@ impl Session {
         for space in &mut self.spaces {
             if space.profile == Some(profile) {
                 space.profile = Some(crate::spaces::DEFAULT_PROFILE);
+                space.default_container = None;
                 space.import_source = None;
             }
         }
@@ -866,6 +877,7 @@ impl Session {
                 symbol: None,
                 search_engine: None,
                 profile: None,
+                default_container: None,
                 theme: None,
                 tabs: Vec::new(),
             });
@@ -901,7 +913,12 @@ impl Session {
     /// parked, and this window's selection stays. Changes nothing and returns false when the
     /// spaces would pass [`MAX_SPACES`].
     pub fn absorb(&mut self, other: &Session, profile: u64, name: &str) -> bool {
-        if !other.contexts.is_empty() {
+        if !other.contexts.is_empty()
+            || other
+                .spaces
+                .iter()
+                .any(|space| space.default_container.is_some() && space.profile != Some(profile))
+        {
             // Legacy profile import rewrites ownership; never reassign a named container.
             return false;
         }
