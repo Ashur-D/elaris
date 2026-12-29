@@ -156,7 +156,7 @@ impl super::AppState {
         self.choose_open_tab(tab);
         // The release that opened this tab's name field also presses the tab; keep the field.
         if self.renaming_tab != Some(tab) {
-            tx.focus(focus_key(&self.browser), false);
+            crate::app::focus_opened_tab(self, tx);
         }
     }
 

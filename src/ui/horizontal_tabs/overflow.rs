@@ -13,10 +13,10 @@ use crate::app::AppState;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::components::controls::icon_button_frame;
 use crate::ui::components::menu::{Menu, MenuItem};
+use crate::ui::icons;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{folder_key, spoken_label, tab_icon};
 use crate::ui::theme::{self, Theme};
-use crate::ui::{icons, viewport};
 
 struct Span {
     id: TabId,
@@ -174,7 +174,7 @@ fn populate(mut menu: Menu, state: &AppState, theme: &Theme, entries: Vec<TabId>
                 .on_select_tx(move |state: &mut AppState, tx| {
                     state.sidebar.overflow_menu_open = false;
                     state.activate(id);
-                    tx.focus(viewport::focus_key(&state.browser), false);
+                    crate::app::focus_opened_tab(state, tx);
                 }),
         );
     }

@@ -46,6 +46,8 @@ impl super::AppState {
         };
         self.dismiss_page_menu();
         self.omnibox.close();
+        self.downloads_open = false;
+        self.shortcut_cheatsheet_open = false;
         self.find_open = true;
         self.find_tab = Some(id);
         self.replace_find_input(query, true);

@@ -168,7 +168,7 @@ pub(crate) fn submit_omnibox(state: &mut AppState, tx: &mut Tx) {
         state.choose_suggestion(suggestion, tx);
     } else if !matches!(
         state.omnibox.scope,
-        omnibox::Scope::Commands | omnibox::Scope::Engine
+        omnibox::Scope::Commands | omnibox::Scope::Engine | omnibox::Scope::Bookmarks
     ) {
         state.submit_omnibox();
         if state.address_error.is_none() {
@@ -276,7 +276,7 @@ pub(crate) fn new_tab_as(state: &mut AppState, profile: Option<ProfileId>, tx: &
 
 /// Gives a tab just brought to the front focus. A New Tab carries the omnibox with it, so it shows
 /// in this very call.
-pub(super) fn focus_opened_tab(state: &mut AppState, tx: &mut Tx) {
+pub(crate) fn focus_opened_tab(state: &mut AppState, tx: &mut Tx) {
     state.sync_omnibox_tab();
     if state.omnibox.open {
         tx.focus("omnibox-input", false);

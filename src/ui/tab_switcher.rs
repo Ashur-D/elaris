@@ -127,8 +127,10 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
     }) {
         state.omnibox.close();
         state.dismiss_find();
+        state.shortcut_cheatsheet_open = false;
+        state.downloads_open = false;
         state.choose_open_tab(target);
-        tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+        crate::app::focus_opened_tab(state, tx);
     } else {
         tx.focus(
             switcher.previous_focus.as_deref().unwrap_or(VIEWPORT),
