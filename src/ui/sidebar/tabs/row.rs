@@ -320,8 +320,8 @@ pub(super) fn tab_tile(
         tile.children(border.map(|colors| {
             favicon_border::view(format!("favicon-border-{}", id.raw()), colors, width)
         }));
-    let can_wake = !active && !tab_name::renaming(state, id);
-    tile = hint_if_asleep(tile, tab.asleep, can_wake, Some(tab.label()));
+    let show_hint = tab.asleep && !active && tab_name::allows_tooltip(state, id);
+    tile = hint_if_asleep(tile, tab.asleep, show_hint, Some(tab.label()));
     tile = dim_if_asleep(tile, tab);
     if hidden {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
@@ -409,8 +409,8 @@ pub(super) fn favourite_split_tile(
         } else if item.shown && id == item.focus {
             pane = pane.fill(theme.address_field);
         }
-        let can_wake = Some(id) != active && !tab_name::renaming(state, id);
-        pane = hint_if_asleep(pane, tab.asleep, can_wake, Some(tab.label()));
+        let show_hint = tab.asleep && Some(id) != active && tab_name::allows_tooltip(state, id);
+        pane = hint_if_asleep(pane, tab.asleep, show_hint, Some(tab.label()));
         let members = item.panes.clone();
         pane = tab_drag_handler(dim_if_asleep(pane, tab), id, move |_| members.clone());
         tile = tile.child(hover::attach(pane, id));
@@ -442,6 +442,7 @@ pub(super) struct TabLook<'a> {
     mark: Mark<'a>,
     pub(super) speaker: Option<Speaker>,
     asleep: bool,
+    show_hint: bool,
     /// The title of the pinned page the tab has left, for the button back to it.
     left_page: Option<&'a str>,
     action: Option<EndAction>,
@@ -457,6 +458,7 @@ impl<'a> TabLook<'a> {
     pub(super) fn of(state: &'a AppState, tab: &'a Tab, section: TabSection, active: bool) -> Self {
         let id = tab.id();
         let owner = foreign_owner(state, tab);
+        let asleep = looks_asleep(tab);
         Self {
             id,
             section,
@@ -465,7 +467,8 @@ impl<'a> TabLook<'a> {
             title: tab.sidebar_title(),
             mark: Mark::of(state, tab),
             speaker: Speaker::of(tab),
-            asleep: looks_asleep(tab),
+            asleep,
+            show_hint: asleep && !active && tab_name::allows_tooltip(state, id),
             left_page: left_page(tab, section),
             action: end_action(state, tab, section),
             owner,
@@ -566,7 +569,7 @@ impl<'a> TabLook<'a> {
 
     /// The name field takes presses and drags while renaming. The tab still announces sleep.
     pub(super) fn actions(&self, row: El, renaming: bool, untitled: Option<&str>) -> El {
-        let row = hint_if_asleep(row, self.asleep, !self.active && !renaming, untitled);
+        let row = hint_if_asleep(row, self.asleep, self.show_hint, untitled);
         if renaming {
             return row;
         }

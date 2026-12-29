@@ -72,13 +72,20 @@ pub(in crate::ui) fn inline(state: &AppState, tab: &Tab) -> bool {
     }
 }
 
+fn card_tab(state: &AppState) -> Option<&Tab> {
+    let tab = state.browser.tab(state.renaming_tab?)?;
+    (!inline(state, tab)).then_some(tab)
+}
+
+/// A neighbouring tab's tooltip can cover the card. An inline field affects only its own tab.
+pub(in crate::ui) fn allows_tooltip(state: &AppState, id: TabId) -> bool {
+    !renaming(state, id) && card_tab(state).is_none()
+}
+
 /// The card holding the name field of a tab that shows only its icon, under that tab.
 pub(super) fn card(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Option<El> {
-    let id = state.renaming_tab?;
-    let tab = state.browser.tab(id)?;
-    if inline(state, tab) {
-        return None;
-    }
+    let tab = card_tab(state)?;
+    let id = tab.id();
     let anchor = crate::ui::sidebar::tabs::tab_key(state, id, tab.section());
     let anchor = cx.window_layout(&anchor)?;
     let window: [f32; 2] = cx.window_size().into();

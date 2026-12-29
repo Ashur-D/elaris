@@ -181,14 +181,14 @@ fn hint_title(title: &str) -> String {
 pub(in crate::ui) fn hint_if_asleep(
     element: El,
     asleep: bool,
-    can_wake: bool,
+    show_hint: bool,
     untitled: Option<&str>,
 ) -> El {
     if !asleep {
         return element;
     }
     let element = element.description_static("Hibernated");
-    if !can_wake {
+    if !show_hint {
         element
     } else if let Some(title) = untitled {
         element.help(hint_title(title)).help_row(SLEEP_HINT)
@@ -461,6 +461,21 @@ mod tests {
             assert_eq!(fill(1), awake, "one pane awake, horizontal: {horizontal}");
             assert!(fill(2) < awake, "horizontal: {horizontal}");
             check_rename_hint(&mut window, panes[0]);
+
+            let sibling = super::super::tab_key(&window.state, panes[1], TabSection::Favourite);
+            window.update(|state, tx| state.start_tab_rename(panes[0], tx));
+            window.frame(0.5);
+            assert_eq!(tooltip(&mut window, &sibling), None);
+            assert!(window.find("tab-name-card").is_some());
+            let pane = window
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(&sibling))
+                .unwrap();
+            assert_eq!(pane.description.as_deref(), Some("Hibernated"));
+            window.update(|state, _| state.cancel_tab_rename());
+            let restored = tooltip(&mut window, &sibling);
+            assert!(restored.is_some_and(|hint| hint.ends_with(SLEEP_HINT)));
         }
     }
 

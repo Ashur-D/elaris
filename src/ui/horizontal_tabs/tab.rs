@@ -603,8 +603,8 @@ fn tab_actions(
         .role("tab")
         .checked(active)
         .focusable(true);
-    let can_wake = !active && !renaming;
-    tile = hint_if_asleep(tile, tab.asleep, can_wake, bare.then(|| tab.label()));
+    let show_hint = tab.asleep && !active && tab_name::allows_tooltip(state, id);
+    tile = hint_if_asleep(tile, tab.asleep, show_hint, bare.then(|| tab.label()));
     if !renaming {
         tile = tile.on_press_tx(move |state: &mut AppState, tx| {
             activate_pressed(state, id, tx);
