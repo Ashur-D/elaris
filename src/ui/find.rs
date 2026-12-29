@@ -80,8 +80,8 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
                 .key("find-unavailable")
                 .font(type_::LABEL)
                 .color(theme::FIND_INK)
-                .single_line()
-                .truncate_fade()
+                .wrap()
+                .max_lines(2)
                 .grow(1.0)
                 .min_w(0.0),
         );

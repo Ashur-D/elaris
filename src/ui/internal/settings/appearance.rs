@@ -256,7 +256,7 @@ fn glass_style(cx: &PageContext) -> El {
             .iter()
             .position(|style| *style == cx.state.settings.glass_style),
     )
-    .width(Some(theme::PAGE_CONTROL_WIDTH))
+    .min_width(super::shell::control_width(cx))
     .label(GLASS_STYLE.title)
     .on_pick(|state: &mut AppState, index, _| state.set_glass_style(GlassStyle::ALL[index]))
     .build(&cx.kit)
