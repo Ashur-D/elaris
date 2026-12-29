@@ -157,6 +157,7 @@ impl From<ProfileId> for Site {
 }
 
 pub(crate) struct Tab {
+    pub(crate) reader: super::reader::Reader,
     pub(crate) devtools: Option<Box<super::devtools::State>>,
     id: TabId,
     section: TabSection,
@@ -179,6 +180,9 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
     pub(crate) committed_url: String,
+    /// The shown document's own URL. Unlike `committed_url` it follows fragments and history
+    /// state, and unlike `url` it never names a load that is still pending.
+    pub(crate) document_url: String,
     pub(crate) omnibox_navigation: Option<crate::omnibox::Navigation>,
     /// The page's own title, which history, bookmarks and the session keep.
     pub(crate) title: String,
@@ -480,6 +484,7 @@ impl Tab {
             awaiting_pinned_landing: false,
             url,
             committed_url: String::new(),
+            document_url: String::new(),
             navigated_at: std::time::Instant::now(),
             omnibox_navigation: None,
             title: String::new(),
@@ -497,6 +502,7 @@ impl Tab {
             page_dialog: None,
             authentication: None,
             devtools: None,
+            reader: Default::default(),
             page_covered: false,
             permission_prompt: None,
             private_site_permissions: None,
@@ -852,6 +858,19 @@ impl Tab {
 
     pub(crate) fn update(&mut self, update: TabUpdate) -> bool {
         use crate::omnibox::Navigation;
+        if matches!(
+            update,
+            TabUpdate::Navigation(_)
+                | TabUpdate::NavigationCommitted(_)
+                | TabUpdate::Loading(true)
+                | TabUpdate::Crashed(Some(_))
+                | TabUpdate::LoadError(_)
+                | TabUpdate::Error(_)
+                | TabUpdate::FullscreenAsked(true)
+                | TabUpdate::WebFullscreen(true)
+        ) {
+            self.forget_reader();
+        }
         if self.first_load_finished
             && let TabUpdate::Navigation(url) | TabUpdate::NavigationCommitted(url) = &update
             && url != &self.url
@@ -1043,6 +1062,10 @@ impl Tab {
                 };
                 return std::mem::replace(&mut self.page_cursor, cursor) != cursor;
             }
+            TabUpdate::DocumentUrl(url) => {
+                self.document_url = url;
+                return false;
+            }
             TabUpdate::Navigation(url) => {
                 self.toolbar_fold.reset();
                 self.thumbnail = None;
@@ -1067,6 +1090,7 @@ impl Tab {
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url.clone_from(&url);
+                self.document_url.clone_from(&url);
                 self.committed_url = url;
                 self.load_progress.reach(LoadProgress::COMMITTED);
                 self.private_site_permissions = None;

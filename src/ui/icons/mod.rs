@@ -37,7 +37,7 @@ icon_module!(edit, EDIT);
 icon_module!(folder, FOLDER, FOLDER_MOTION);
 icon_module!(feedback, FEEDBACK);
 icon_module!(filter, FILTER);
-icon_module!(folder_style, folder_icon);
+icon_module!(folder_style, BOOK, folder_icon);
 icon_module!(forward, FORWARD);
 icon_module!(gear, SETTINGS);
 icon_module!(globe, GLOBE);

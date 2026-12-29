@@ -521,7 +521,8 @@ impl Browser {
     fn accepts_pointer(&self, id: TabId) -> bool {
         self.peek.as_ref().map_or_else(
             || {
-                self.visible_tabs().contains(&Some(id))
+                (self.visible_tabs().contains(&Some(id))
+                    && !self.tab(id).is_some_and(|tab| tab.reading()))
                     || self.shown_sidebar().is_some_and(|p| p.page.id() == id)
             },
             |peek| peek.page.id() == id,

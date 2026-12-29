@@ -295,6 +295,14 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         state.close_toolbar_customize(tx);
         return true;
     }
+    if event.key == Key::Escape
+        && !state.omnibox.open
+        && let Some(id) = state.browser.active_tab().map(|tab| tab.id())
+        && state.browser.exit_reader(id)
+    {
+        tx.focus(ui::viewport::focus_key(&state.browser), false);
+        return true;
+    }
     let Some(shortcut) = shortcut(event) else {
         return extension_shortcut(&state.browser, event, tx);
     };

@@ -32,6 +32,7 @@ mod input_routing;
 mod lifecycle;
 mod navigation;
 pub(crate) mod peek;
+pub(crate) mod reader;
 mod selection;
 pub(crate) mod shortcuts;
 pub(crate) mod site_controls;

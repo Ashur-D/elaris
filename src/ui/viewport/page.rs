@@ -294,8 +294,22 @@ pub(super) fn page(
 ) -> El {
     let mut page = el().key(pane_key(side));
     let id = state.browser.visible_tabs()[side];
+    let buttons = [
+        PointerButton::Middle,
+        PointerButton::Back,
+        PointerButton::Forward,
+    ];
+    let focus = move |state: &mut AppState, tx: &mut elaris_ui::Tx| {
+        if let Some(id) = id
+            && state.browser.active_tab().map(crate::tab::Tab::id) != Some(id)
+        {
+            state.activate(id);
+        }
+        tx.focus(pane_key(side), false);
+    };
     let focused = state.browser.focused_side() == side;
     let mut internal = false;
+    let mut reading = false;
     if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
         if !tab.is_internal() && tab.surface.graphics_error() {
             return page
@@ -314,7 +328,7 @@ pub(super) fn page(
             }
         }
         let picking = state.picking_element(tab.id());
-        if !tab.is_internal() {
+        if !tab.is_internal() && !tab.reading() {
             let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
             page = page_gestures(page, tab.id(), side, picking).child(state.swipe_motion.layer(
                 swipe,
@@ -382,7 +396,31 @@ pub(super) fn page(
                 ))
                 .child(element_picker(state, theme));
         }
-        if let Some(route) = &tab.internal {
+        if let crate::browser::reader::Reader::Open(article) = &tab.reader {
+            internal = true;
+            reading = true;
+            let inset = if super::toolbar::overlays_pane(state) {
+                theme::COMPACT_TOOLBAR_HEIGHT
+            } else if state.browser.displayed_split().is_some() {
+                super::arrange::GRIP_BAND
+            } else {
+                0.0
+            };
+            let scroll = format!("reader-scroll-{}", article.request);
+            let id = tab.id();
+            // The pane must have no press handler for Space to scroll. A drag handler
+            // on either element would take selection drags away from the text.
+            let article = crate::ui::reader::view(tab, article, theme.dark, inset, &scroll)
+                .pointer_buttons(buttons)
+                .on_background_press_tx(move |state: &mut AppState, tx| {
+                    focus(state, tx);
+                    if tx.button() == PointerButton::Back {
+                        state.browser.go_back(id);
+                    }
+                })
+                .press_on_down();
+            page = page.child(article).keys_scroll(scroll);
+        } else if let Some(route) = &tab.internal {
             internal = true;
             let (content, region) = crate::ui::internal::view(
                 state,
@@ -425,7 +463,10 @@ pub(super) fn page(
         internal = true;
         page = page.child(crate::ui::internal::blank_page(state, theme));
     }
-    if internal && let Some(mix) = state.space_theme() {
+    if internal
+        && !reading
+        && let Some(mix) = state.space_theme()
+    {
         page = page.child(
             crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
                 .key(format!("pane-grain-{side}"))
@@ -449,41 +490,11 @@ pub(super) fn page(
     if !internal && let Some(tree) = id.and_then(|id| state.browser.accessibility_tree(id)) {
         page = page.accessibility_graft(tree);
     }
-    page = page
-        .on_screen_layout_tx(move |state: &mut AppState, rect, tx| {
-            state.browser.layout_page_origin(Some(side), rect);
-            tx.live_only();
-        })
-        .focusable(true)
-        .no_focus_ring()
-        .label("Web page")
-        .pointer_buttons([
-            PointerButton::Middle,
-            PointerButton::Back,
-            PointerButton::Forward,
-        ])
-        .on_secondary_press_local(move |state: &mut AppState, p, tx| {
-            let Some(id) = id else { return };
-            state.activate(id);
-            state.dismiss_find();
-            tx.focus(pane_key(side), false);
-            state.dismiss_page_menu();
-            if internal {
-                state.page_menu.open_internal(id, p.window());
-                return;
-            }
-            let press = state.browser.press_page_menu(id, [p.x, p.y], tx.mods());
-            state.page_menu.anchor = Some((id, p.window(), press));
-            state.page_menu.point_in_page = [p.x, p.y];
-        })
-        .on_drag(move |state: &mut AppState, drag, tx| {
+    if !reading {
+        page = page.pointer_buttons(buttons);
+        page = page.on_drag(move |state: &mut AppState, drag, tx| {
             if drag.phase == Phase::Down {
-                if let Some(id) = id
-                    && state.browser.active_tab().map(crate::tab::Tab::id) != Some(id)
-                {
-                    state.activate(id);
-                }
-                tx.focus(pane_key(side), false);
+                focus(state, tx);
             }
             // Ladybird paints a selection as it grows. A press can move focus between panes, and
             // a release can open Peek.
@@ -501,6 +512,32 @@ pub(super) fn page(
                     drag.clicks,
                 );
             }
+        });
+    }
+    page = page
+        .on_screen_layout_tx(move |state: &mut AppState, rect, tx| {
+            state.browser.layout_page_origin(Some(side), rect);
+            tx.live_only();
+        })
+        .focusable(true)
+        .no_focus_ring()
+        .label(if reading { "Reader View" } else { "Web page" })
+        .on_secondary_press_local(move |state: &mut AppState, p, tx| {
+            let Some(id) = id else { return };
+            state.activate(id);
+            state.dismiss_find();
+            tx.focus(pane_key(side), false);
+            state.dismiss_page_menu();
+            if reading {
+                return;
+            }
+            if internal {
+                state.page_menu.open_internal(id, p.window());
+                return;
+            }
+            let press = state.browser.press_page_menu(id, [p.x, p.y], tx.mods());
+            state.page_menu.anchor = Some((id, p.window(), press));
+            state.page_menu.point_in_page = [p.x, p.y];
         })
         .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
             let mut changed = super::arrange::track_grip(state, side, Some(pointer.y));

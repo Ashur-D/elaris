@@ -352,6 +352,7 @@ impl Runtime {
                         _ => unreachable!(),
                     }
                 }
+                Event::DocumentUrl(url) => TabUpdate::DocumentUrl(url),
                 Event::SearchHost { request, url } => TabUpdate::SearchHost { request, url },
                 Event::Title(title) => TabUpdate::Title(title),
                 Event::Loading(loading) => {
@@ -401,6 +402,10 @@ impl Runtime {
                 }
                 Event::ElementOverlay(request, json) => {
                     updates.push(Update::ElementOverlay(tab, request, json));
+                    continue;
+                }
+                Event::Reader(request, snapshot) => {
+                    updates.push(Update::Reader(tab, request, snapshot));
                     continue;
                 }
                 Event::PickedElement { request_id, path } => {

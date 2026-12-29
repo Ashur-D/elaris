@@ -117,6 +117,9 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if state.omnibox.open || state.page_menu.open() {
         return false;
     }
+    if key.key == Key::Escape && !datalist && state.browser.exit_reader(id) {
+        return true;
+    }
     if key.edit_command() == Some('z')
         && !key.mods.shift
         && !tx.key_repeat()

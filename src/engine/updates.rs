@@ -26,6 +26,7 @@ pub(crate) enum Update {
     FindSelection(TabId, u64, String),
     DevTools(TabId, u64, Box<elaris::engine_api::devtools::Event>),
     ElementOverlay(TabId, u64, String),
+    Reader(TabId, u64, Option<elaris::ladybird::ReaderSnapshot>),
     PickedElement(TabId, u64, String),
     NewTab(TabId, String, u64, bool),
     Popup(TabId, u64, bool, bool),
@@ -98,6 +99,7 @@ pub(crate) enum TabUpdate {
     },
     Navigation(String),
     NavigationCommitted(String),
+    DocumentUrl(String),
     SearchHost {
         request: u64,
         url: String,
@@ -251,6 +253,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::FindSelection(id, _, _)
         | Update::DevTools(id, _, _)
         | Update::ElementOverlay(id, _, _)
+        | Update::Reader(id, _, _)
         | Update::PickedElement(id, _, _)
         | Update::NewTab(id, _, _, _)
         | Update::Popup(id, _, _, _)

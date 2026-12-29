@@ -81,7 +81,12 @@ impl<'a> Panel<'a> {
             // the sidebar rows closing, must not fade the old pane out and the new one in.
             .transition(elaris_ui::Transition::none());
         let surface = tab
-            .filter(|tab| !tab.is_internal() && !tab.page_covered && !tab.surface.graphics_error())
+            .filter(|tab| {
+                !tab.is_internal()
+                    && !tab.page_covered
+                    && !tab.reading()
+                    && !tab.surface.graphics_error()
+            })
             .map(|tab| &*tab.surface);
         let corners = self.corners;
         let (mut pane, continuous) =

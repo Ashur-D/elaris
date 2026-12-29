@@ -242,6 +242,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     };
     handle->view->on_url_change = [handle](auto const& url) {
         ++*handle->snapshot_generation;
+        if (url.equals(handle->view->url(), URL::ExcludeFragment::Yes))
+            emit(handle, ELARIS_LADYBIRD_DOCUMENT_URL, to_utf8(url));
         emit(handle, ELARIS_LADYBIRD_NAVIGATION, to_utf8(url));
     };
     handle->view->on_theme_color_change = [handle](Gfx::Color color) {
@@ -305,6 +307,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         cancel_element_pick(handle);
         end_element_preview(handle);
         forget_dom_trees(*handle);
+        cancel_reader(handle);
         if (handle->inspector)
             inspect_document(handle);
         forget_media_session(*handle, handle->view->traversable().active_document().id());

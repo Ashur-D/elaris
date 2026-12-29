@@ -100,6 +100,8 @@ pub(super) fn apply_to_view(
         } => web.reply_to_authentication(request_id, credentials.as_ref()),
         ViewCommand::SelectedText { request_id } => web.selected_text(request_id),
         ViewCommand::DevTools(document, command) => web.devtools(document, command),
+        ViewCommand::RequestReader(request) => web.request_reader(request),
+        ViewCommand::CancelReader => web.request_reader(0),
         ViewCommand::RecheckElement { request_id, depth } => web.recheck_element(request_id, depth),
         ViewCommand::PreviewElement {
             request_id,

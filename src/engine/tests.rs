@@ -330,13 +330,16 @@ fn a_graphics_failure_replaces_the_page_and_recovers_without_mounting_pixels() {
     window.frame(1.0);
     assert_eq!(window.surfaces.len(), 1);
     let tab = window.state.browser.tab_mut(id).unwrap();
+    tab.engine.pending_load = None;
     tab.update(TabUpdate::NavigationCommitted(tab.url.clone()));
     tab.update(TabUpdate::Loading(false));
+    assert!(window.state.browser.can_check_reader(id));
     window.update(crate::app::AppState::start_shields_picker);
     window.frame(0.016);
     assert!(window.state.picking_element(id));
     gpu.fail_presentation(1);
     window.frame(0.016);
+    assert!(!window.state.browser.can_check_reader(id));
     assert_eq!(window.presented(&error_key).unwrap().1, 1.0);
     window.update(|state, tx| {
         let survived = state.dismiss_element_picker(tx);

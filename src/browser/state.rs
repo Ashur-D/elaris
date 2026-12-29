@@ -51,6 +51,8 @@ pub(crate) struct Polled {
     pub(crate) download_directory_errors: Vec<(ProfileId, String)>,
     pub(crate) element_overlays: Vec<(TabId, u64, String)>,
     pub(crate) picked_elements: Vec<(TabId, u64, String)>,
+    /// Why Reader View didn't open.
+    pub(crate) reader_unavailable: Option<(TabId, &'static str)>,
     /// User rules rejected by Ladybird's parser.
     pub(crate) content_blocker_rules_errors: Vec<String>,
     /// Links opened in new tabs without switching to them.

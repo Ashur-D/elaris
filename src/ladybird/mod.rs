@@ -274,6 +274,16 @@ impl std::ops::Deref for ClipboardText {
     }
 }
 
+/// The document may contain private text and links. Keep them out of event diagnostics.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReaderSnapshot(pub String);
+
+impl std::fmt::Debug for ReaderSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReaderSnapshot(..)")
+    }
+}
+
 /// What a view raised, delivered with the id it was created with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -284,6 +294,8 @@ pub enum Event {
     Navigation(String),
     /// The active top-level document committed this URL, or a history traversal completed.
     NavigationCommitted(String),
+    /// The shown document's own URL, sent before the `Navigation` that shows it.
+    DocumentUrl(String),
     SearchHost {
         request: u64,
         url: String,
@@ -434,6 +446,8 @@ pub enum Event {
     },
     DevTools(u64, String),
     ElementOverlay(u64, String),
+    /// `None` when the page didn't answer, which says nothing about what it holds.
+    Reader(u64, Option<ReaderSnapshot>),
     PickedElement {
         request_id: u64,
         path: String,

@@ -393,6 +393,8 @@ pub(crate) enum ViewCommand {
         request_id: u64,
     },
     DevTools(u64, elaris::engine_api::devtools::Command),
+    RequestReader(u64),
+    CancelReader,
     RecheckElement {
         request_id: u64,
         depth: u8,

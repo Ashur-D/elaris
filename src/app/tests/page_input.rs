@@ -489,3 +489,353 @@ fn the_link_address_goes_when_the_pointer_leaves_the_page() {
     window.frame(0.016);
     assert!(!shown(&window));
 }
+
+#[test]
+fn reader_follows_the_document_through_same_document_navigation() {
+    use crate::engine::TabUpdate;
+
+    let (mut ui, _fake) = page_window();
+    let id = ui.state.browser.active_tab().unwrap().id();
+    let mut can_read = |updates: Vec<TabUpdate>| {
+        let tab = ui.state.browser.tab_mut(id).unwrap();
+        tab.engine.pending_load = None;
+        for update in updates {
+            tab.update(update);
+        }
+        ui.state.browser.can_check_reader(id)
+    };
+    let same_document = |url: &str| {
+        vec![
+            TabUpdate::DocumentUrl(url.into()),
+            TabUpdate::Navigation(url.into()),
+        ]
+    };
+    assert!(can_read(vec![
+        TabUpdate::NavigationCommitted("https://example.com/".into()),
+        TabUpdate::Loading(false),
+    ]));
+    assert!(can_read(same_document("https://example.com/#history")));
+    assert!(can_read(same_document("https://example.com/story/2")));
+    // A pending load shows its address before its document, even at one this document had.
+    for pending in ["https://example.com/", "https://example.org/"] {
+        assert!(!can_read(vec![TabUpdate::Navigation(pending.into())]));
+    }
+    // Stopping that load shows the document's own address again.
+    assert!(can_read(same_document("https://example.com/story/2")));
+}
+
+#[test]
+fn reader_owns_page_keys_and_size_until_escape() {
+    use crate::browser::reader::Reader;
+    use crate::engine::TabUpdate;
+    use crate::site_controls::SiteControlAction;
+    use elaris::ladybird::ReaderSnapshot;
+    use elaris_ui::PointerButton;
+
+    let (mut ui, fake) = page_window();
+    let id = ui.state.browser.active_tab().unwrap().id();
+    ui.update(|state, _| {
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.engine.pending_load = None;
+        tab.update(TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
+        tab.update(TabUpdate::Loading(false));
+    });
+    settle(&mut ui);
+    let click = |ui: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = ui.find(key).unwrap();
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        settle(ui);
+    };
+    // Only the page's own controls offer Reader View, never the address.
+    assert!(ui.presented("reader-button").is_none());
+    let tile = format!("site-action-{}", SiteControlAction::Reader as usize);
+    let shown = |ui: &mut Runtime<AppState>| {
+        ui.update(|state, _| state.site_permissions_open = true);
+        settle(ui);
+        let elements = ui.elements();
+        let found = elements
+            .iter()
+            .find(|el| el.key.as_deref() == Some(&*tile) && !el.exiting)
+            .unwrap();
+        (found.label.clone().unwrap(), found.focusable)
+    };
+    ui.update(move |state, _| state.browser.tab_mut(id).unwrap().loading = true);
+    assert_eq!(shown(&mut ui), ("Show Reader View".into(), false));
+    click(&mut ui, &tile);
+    assert!(
+        fake.commands
+            .try_iter()
+            .all(|command| !matches!(command, Command::View(_, ViewCommand::RequestReader(_))))
+    );
+    ui.update(move |state, _| {
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.loading = false;
+        tab.reader = Reader::Ready;
+    });
+    assert_eq!(shown(&mut ui), ("Show Reader View".into(), true));
+    click(&mut ui, &tile);
+    assert!(!ui.state.site_permissions_open);
+    let token = fake
+        .commands
+        .try_iter()
+        .find_map(|command| match command {
+            Command::View(tab, ViewCommand::RequestReader(n)) if tab == id => Some(n),
+            _ => None,
+        })
+        .unwrap();
+    let snapshot = serde_json::json!({
+        "base":"https://example.com/",
+        "nodes":[{"tag":"p","children":[{"text":"A long paragraph in a story. ".repeat(200)}, {"tag":"a","href":"/next","children":[{"text":"Next"}]}]}]
+    });
+    fake.updates
+        .send(Update::Reader(
+            id,
+            token,
+            Some(ReaderSnapshot(snapshot.to_string())),
+        ))
+        .unwrap();
+    ui.update(|state, _| {
+        state.browser.poll();
+    });
+    settle(&mut ui);
+    assert!(ui.presented(&format!("reader-{token}-exit")).is_some());
+    assert_eq!(shown(&mut ui), ("Exit Reader View".into(), true));
+    ui.update(|state, _| state.site_permissions_open = false);
+    settle(&mut ui);
+    focus_page(&mut ui);
+    for button in ["exit", "smaller", "larger", "theme"] {
+        press(&mut ui, Key::Tab);
+        settle(&mut ui);
+        let key = format!("reader-{token}-{button}");
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some(key.as_str())));
+    }
+    focus_page(&mut ui);
+    let block = format!("reader-{token}-block-0");
+    let top = ui.presented(&block).unwrap().0[1];
+    press(&mut ui, Key::Text(" ".into()));
+    settle(&mut ui);
+    let spaced = ui.presented(&block).unwrap().0[1];
+    assert!(spaced < top, "Space should scroll the focused Reader pane");
+    press(&mut ui, Key::PageDown);
+    settle(&mut ui);
+    let paged = ui.presented(&block).unwrap().0[1];
+    assert!(paged < spaced);
+    ui.wheel_event(elaris_ui::WheelEvent::new(0.0, -60.0).at(500.0, 400.0));
+    settle(&mut ui);
+    assert!(ui.presented(&block).unwrap().0[1] < paged);
+    click(&mut ui, &format!("reader-{token}-larger"));
+    click(&mut ui, &format!("reader-{token}-theme"));
+    let Reader::Open(article) = &ui.state.browser.tab(id).unwrap().reader else {
+        panic!("reader closed while adjusting the text");
+    };
+    assert_eq!(article.size, 21);
+    assert!(article.dark.is_some());
+    assert!(fake.commands.try_iter().all(|command| !matches!(
+        command,
+        Command::View(
+            _,
+            ViewCommand::Key(_) | ViewCommand::SetZoom(_) | ViewCommand::Load(_)
+        )
+    )));
+    press(&mut ui, Key::Escape);
+    settle(&mut ui);
+    assert!(!ui.state.browser.tab(id).unwrap().reading());
+    assert_eq!(ui.state.browser.input_page(), Some(id));
+
+    // A mouse's Back button leaves Reader View on release, and the page hears none of it.
+    ui.state.browser.request_reader(id);
+    let token = fake.commands.try_iter().find_map(|command| match command {
+        Command::View(_, ViewCommand::RequestReader(n)) => Some(n),
+        _ => None,
+    });
+    let snapshot = ReaderSnapshot(snapshot.to_string());
+    let update = Update::Reader(id, token.unwrap(), Some(snapshot));
+    fake.updates.send(update).unwrap();
+    ui.update(|state, _| {
+        state.browser.poll();
+    });
+    settle(&mut ui);
+    for (button, stays) in [(PointerButton::Forward, true), (PointerButton::Back, false)] {
+        ui.pointer_move(AT.0, AT.1);
+        ui.button_down(AT.0, AT.1, button);
+        settle(&mut ui);
+        assert!(ui.state.browser.tab(id).unwrap().reading());
+        ui.button_up(AT.0, AT.1, button);
+        settle(&mut ui);
+        assert_eq!(ui.state.browser.tab(id).unwrap().reading(), stays);
+    }
+    assert!(fake.commands.try_iter().all(|command| !matches!(
+        command,
+        Command::View(_, ViewCommand::Traverse(_))
+            | Command::View(
+                _,
+                ViewCommand::Mouse(elaris::ladybird::MouseEvent {
+                    kind: MouseKind::Down | MouseKind::Up,
+                    ..
+                })
+            )
+    )));
+    assert_eq!(ui.state.browser.input_page(), Some(id));
+}
+
+fn reader_window() -> Runtime<AppState> {
+    use crate::browser::reader::{Article, Block, Link, Reader};
+    let (mut ui, _fake) = page_window();
+    ui.update(|state, _| {
+        let id = state.browser.active_tab().unwrap().id();
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.reader = Reader::Open(Box::new(Article {
+            request: 7,
+            blocks: vec![
+                Block {
+                    text: "Read the next chapter".into(),
+                    links: vec![Link {
+                        range: 0.."Read the next chapter".len(),
+                        url: "https://example.com/next".into(),
+                    }],
+                    ..Default::default()
+                },
+                Block {
+                    text: "A river bends across the floodplain and runs out to the sea.".into(),
+                    ..Default::default()
+                },
+            ],
+            size: 19,
+            dark: None,
+        }));
+    });
+    settle(&mut ui);
+    ui
+}
+
+#[test]
+fn reader_middle_click_keeps_the_live_page_and_primary_click_follows_the_link() {
+    let mut ui = reader_window();
+    let [x, y, _, _] = ui.presented("reader-7-block-0").unwrap().0;
+    let (x, y) = (x + 20.0, y + 14.0);
+    let tab = ui.state.browser.active_tab().unwrap();
+    let (id, original) = (tab.id(), tab.url.clone());
+    ui.button_down(x, y, elaris_ui::PointerButton::Middle);
+    ui.button_up(x, y, elaris_ui::PointerButton::Middle);
+    settle(&mut ui);
+    let tab = ui.state.browser.tab(id).unwrap();
+    assert_eq!(tab.url, original);
+    assert!(tab.reading());
+    ui.pointer_down(x, y);
+    ui.pointer_up(x, y);
+    settle(&mut ui);
+    let tab = ui.state.browser.tab(id).unwrap();
+    assert_eq!(tab.url, "https://example.com/next");
+    assert!(!tab.reading());
+}
+
+#[test]
+fn reader_link_still_opens_from_the_keyboard() {
+    let mut ui = reader_window();
+    ui.update(|_, tx| tx.focus("reader-7-theme", false));
+    settle(&mut ui);
+    press(&mut ui, Key::Tab);
+    settle(&mut ui);
+    press(&mut ui, Key::Enter);
+    settle(&mut ui);
+    assert_eq!(
+        ui.state.browser.active_tab().unwrap().url,
+        "https://example.com/next"
+    );
+}
+
+#[test]
+fn reader_drag_selects_plain_text_and_focuses_the_pane() {
+    drag_in_inactive_reader("reader-7-block-1", "A river", "sea");
+}
+
+#[test]
+fn reader_drag_from_a_link_focuses_the_pane_without_navigating() {
+    drag_in_inactive_reader("reader-7-block-0", "Read the", "chapter");
+}
+
+fn inactive_reader() -> (Runtime<AppState>, TabId) {
+    let mut ui = reader_window();
+    let reader = ui.state.browser.active_tab().unwrap().id();
+    ui.update(|state, _| {
+        let other = state.browser.open_tab("other.example").unwrap();
+        state.activate(reader);
+        state.place_split_tab(other, 1);
+        state.activate(other);
+    });
+    settle(&mut ui);
+    assert_ne!(ui.state.browser.active_tab().unwrap().id(), reader);
+    (ui, reader)
+}
+
+#[test]
+fn ctrl_wheel_over_an_inactive_reader_keeps_the_other_pane_focused() {
+    let (mut ui, _) = inactive_reader();
+    let other = ui.state.browser.active_tab().unwrap().id();
+    let [x, y, _, _] = ui.presented("reader-7-block-1").unwrap().0;
+    ui.magnify_event(
+        MagnifyEvent::new(0.2)
+            .at(x + 10.0, y + 10.0)
+            .wheel(true)
+            .ticks(1.0),
+    );
+    settle(&mut ui);
+    assert_eq!(ui.state.browser.active_tab().unwrap().id(), other);
+}
+
+fn drag_in_inactive_reader(block: &str, start: &str, end: &str) {
+    let (mut ui, reader) = inactive_reader();
+    let [x, y, _, _] = ui.presented(block).unwrap().0;
+    let y = y + 14.0;
+    ui.pointer_down(x + 3.0, y);
+    settle(&mut ui);
+    assert_eq!(ui.state.browser.active_tab().unwrap().id(), reader);
+    ui.pointer_move(x + 118.0, y);
+    settle(&mut ui);
+    ui.pointer_up(x + 118.0, y);
+    settle(&mut ui);
+    let tab = ui.state.browser.active_tab().unwrap();
+    assert_eq!(tab.id(), reader);
+    assert!(tab.reading());
+    let selected = ui.selected_text().unwrap_or_default();
+    assert!(
+        selected.starts_with(start) && !selected.contains(end),
+        "selected {selected:?}"
+    );
+    ui.update(|state, tx| {
+        assert_eq!(
+            tx.focused(),
+            Some(crate::ui::viewport::page_focus_key(&state.browser))
+        )
+    });
+}
+
+#[test]
+fn reader_wheel_scrolls_the_article_in_wide_and_narrow_panes() {
+    use crate::browser::reader::{Block, Reader};
+    for viewport in [(1600.0, 900.0), (420.0, 800.0)] {
+        let mut ui = reader_window();
+        let id = ui.state.browser.active_tab().unwrap().id();
+        ui.set_viewport(viewport, 1.0);
+        ui.update(|state, _| {
+            let Reader::Open(article) = &mut state.browser.tab_mut(id).unwrap().reader else { unreachable!() };
+            article.blocks.extend((1..=40).map(|n| Block {
+                text: format!("{n}. The river takes a different course each spring. A fresh line of gravel and sand shows where the water crossed the old floodplain."),
+                ..Default::default()
+            }));
+        });
+        settle(&mut ui);
+        let [x, y, width, height] = ui.presented("reader-scroll-7").unwrap().0;
+        let top = |ui: &Runtime<AppState>| ui.presented("reader-7-block-2").unwrap().0[1];
+        let before = top(&ui);
+        ui.wheel_event(
+            elaris_ui::WheelEvent::new(0.0, -160.0).at(x + width * 0.5, y + height * 0.5),
+        );
+        settle(&mut ui);
+        let after = top(&ui);
+        assert!(after < before, "{viewport:?}: {before} -> {after}");
+    }
+}

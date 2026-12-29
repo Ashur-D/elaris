@@ -29,6 +29,12 @@ typedef enum {
     ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DEVTOOLS = 252,
     ELARIS_LADYBIRD_ELEMENT_OVERLAY = 253,
+    /* Echoes request_id. value: 1 when the page answered, with a bounded reader snapshot in text or an empty text for
+     * a page over the limits; 0 when it didn't, which says nothing about the page. */
+    ELARIS_LADYBIRD_READER = 254,
+    /* The shown document's own URL in text, sent before the NAVIGATION that shows it. A pending load sends
+     * NAVIGATION alone. */
+    ELARIS_LADYBIRD_DOCUMENT_URL = 255,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,
@@ -721,6 +727,8 @@ int32_t elaris_ladybird_find_end(ElarisLadybirdView*);
 int32_t elaris_ladybird_selected_text(ElarisLadybirdView*, uint64_t request_id);
 int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, int32_t x, int32_t y);
 int32_t elaris_ladybird_devtools(ElarisLadybirdView*, uint64_t document, char const* command);
+/* Pass zero to release a pending reader request without a reply. */
+int32_t elaris_ladybird_request_reader(ElarisLadybirdView*, uint64_t request_id);
 /* At a picked depth, a nonzero mask of that element's reported classes also outlines the elements sharing them. */
 int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, uint64_t request_id, int32_t depth, uint32_t classes,
                                         int32_t x, int32_t y);

@@ -33,6 +33,7 @@ impl Browser {
             self.decline_pending_install(tab);
         }
         self.invalidate_find(id);
+        self.exit_reader(id);
         let setup = self.view_setup();
         let slot = self.tab_slot(id).ok_or(Error::NoSuchTab(id))?;
         let tab = &mut self.tabs[slot];
@@ -46,6 +47,7 @@ impl Browser {
             tab.surface = Default::default();
             tab.engine = Default::default();
             tab.committed_url.clear();
+            tab.document_url.clear();
             if let Some(engine) = tab.handle(&self.engines) {
                 setup.open(&engine.batch(), tab, None);
             }
@@ -79,6 +81,9 @@ impl Browser {
     }
 
     pub(crate) fn send_navigation(&mut self, id: TabId, command: ViewCommand) {
+        if command.invalidates_preview() {
+            self.exit_reader(id);
+        }
         if let Some(queue) = self.deferred_navigation(id) {
             queue.push(Command::View(id, command));
             return;
@@ -219,6 +224,7 @@ impl Browser {
         fresh.last_seen = tab.last_seen;
         fresh.pending_view_reset = pending_view_reset;
         fresh.committed_url.clear();
+        fresh.document_url.clear();
         fresh.close_view(false);
         if !sleep && let Some(engine) = &engine {
             setup.open(&engine.batch(), &mut fresh, None);
@@ -300,6 +306,11 @@ impl Browser {
         }
     }
 
+    pub(crate) fn page_zoom_target(&self) -> Option<&Tab> {
+        self.active_tab()
+            .filter(|tab| !tab.is_internal() && !tab.reading())
+    }
+
     pub(crate) fn page_zoom(&self, tab: &Tab) -> u16 {
         tab.zoom_override
             .unwrap_or(self.zoom_of(tab.profile()).default)
@@ -349,6 +360,12 @@ impl Browser {
         id: TabId,
         delta: i16,
     ) -> Option<(ProfileId, String, Option<u16>)> {
+        if let Some(tab) = self.tab_mut(id)
+            && let super::reader::Reader::Open(article) = &mut tab.reader
+        {
+            article.resize(delta);
+            return None;
+        }
         let tab = self.tab(id).filter(|tab| !tab.is_internal())?;
         let current = self.page_zoom(tab);
         let profile = tab.profile();
@@ -412,6 +429,7 @@ impl Browser {
     /// Clears this tab's session cache before reloading without cached resources.
     pub(crate) fn reload_clearing_cache(&mut self, id: TabId) {
         if self.tab(id).is_some_and(|tab| !tab.is_internal()) {
+            self.exit_reader(id);
             self.invalidate_find(id);
             let command = Command::ClearCacheAndReload(id);
             if let Some(queue) = self.deferred_navigation(id) {
@@ -449,6 +467,7 @@ impl Browser {
 
     fn reload_page(&mut self, id: TabId, command: ViewCommand) {
         if self.tab(id).is_some_and(|tab| !tab.is_internal()) {
+            self.exit_reader(id);
             self.invalidate_find(id);
             if let Some(queue) = self.deferred_navigation(id) {
                 Self::defer_reload(queue, Command::View(id, command));
@@ -493,7 +512,7 @@ impl Browser {
     }
 
     pub(crate) fn can_go_back(&self, tab: &crate::tab::Tab) -> bool {
-        tab.can_go_back || self.link_source(tab).is_some()
+        tab.reading() || tab.can_go_back || self.link_source(tab).is_some()
     }
 
     pub(crate) fn take_link_back(&mut self) -> Option<(TabId, TabId)> {
@@ -503,6 +522,9 @@ impl Browser {
     }
 
     pub(crate) fn go_back(&mut self, id: TabId) {
+        if self.exit_reader(id) {
+            return;
+        }
         if self.tab(id).and_then(|tab| self.link_source(tab)).is_some() {
             self.pending_link_back = Some(id);
             return;

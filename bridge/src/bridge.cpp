@@ -274,6 +274,13 @@ struct PickedNode {
     Vector<String> classes;
 };
 
+struct ReaderRequest {
+    u64 id;
+    RefPtr<Core::Timer> timeout;
+    // Our entry in the view's resolved-URL handlers, until the page answers it.
+    Optional<u64> answer;
+};
+
 struct ElarisLadybirdView {
     ElarisLadybird* bridge{};
     uint64_t id{};
@@ -292,6 +299,7 @@ struct ElarisLadybirdView {
     size_t dom_trees_superseded{};
     Function<void(JsonObject)> dom_tree_reader{};
     std::unique_ptr<Inspector> inspector{};
+    std::unique_ptr<ReaderRequest> reader{};
     bool hovering_element{};
     uint64_t element_preview{};
     Vector<Web::UniqueNodeID> element_overlay_nodes{};
@@ -570,6 +578,7 @@ void ElarisApplication::open_navigation_in_new_tab(Web::HTML::PreparedNavigation
 #include "bridge/startup.inc"
 #include "bridge/downloads.inc"
 #include "bridge/element_picker.inc"
+#include "bridge/reader.inc"
 #include "bridge/devtools.inc"
 #include "bridge/network.inc"
 #include "bridge/create_view.inc"
@@ -682,6 +691,7 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
     handle->source_after_restore = false;
     end_element_preview(handle);
     cancel_element_pick(handle);
+    cancel_reader(handle);
     detach_inspector(handle);
     if (handle->extension_owner.has_value())
         s_application->close_extension_popup(*handle->extension_owner);
