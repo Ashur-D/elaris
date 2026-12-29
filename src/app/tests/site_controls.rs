@@ -244,6 +244,91 @@ fn blocked_page_buttons_retry_or_pause_only_for_the_session() {
     }
 }
 
+/// Reports `blocked` requests on the active page, as the engine does while the panel is open.
+fn report_blocked(ui: &mut Runtime<AppState>, blocked: u64) {
+    let snapshot = elaris::engine_api::ShieldsSnapshot {
+        blocked,
+        ..Default::default()
+    };
+    ui.update(|state, _| {
+        let id = state.browser.active_tab().unwrap().id();
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.update(TabUpdate::Shields(snapshot));
+    });
+    ui.frame(1.0);
+}
+
+#[test]
+fn a_page_with_blocked_requests_offers_a_session_pause() {
+    for private in [false, true] {
+        let mut ui = open();
+        ui.update(|state, _| state.browser.private = private);
+        ui.frame(1.0);
+        let hinted = |ui: &Runtime<AppState>| ui.presented("site-shields-hint").is_some();
+        assert!(!hinted(&ui), "nothing reported yet");
+        report_blocked(&mut ui, 0);
+        assert!(!hinted(&ui), "nothing blocked");
+        report_blocked(&mut ui, 3);
+        assert!(hinted(&ui));
+        assert_eq!(
+            ui.presented("measured").unwrap().0[3] + 2.0 * crate::ui::site_control_style::PADDING,
+            crate::ui::site_permissions::size(
+                &SiteControlPresentation::from_state(&ui.state),
+                SiteControlsPage::Main
+            )
+            .1
+        );
+
+        press(&mut ui, "site-shields-hint");
+        assert!(ui.state.site_shields().unwrap().paused);
+        assert!(ui.state.settings.content_blocking.disabled_sites.is_empty());
+        assert!(!ui.state.shared.shields.paused(!private, "example.com"));
+        report_blocked(&mut ui, 3);
+        assert!(!hinted(&ui), "already paused");
+        // Windows of one test share the session, so the pause must not reach the next one.
+        ui.update(|state, tx| state.apply_shields(crate::shields::Action::TogglePause, tx));
+    }
+}
+
+#[test]
+fn the_pause_hint_stays_away_when_shields_are_off_or_the_page_failed() {
+    let hinted = |change: &dyn Fn(&mut AppState)| {
+        let mut ui = open();
+        report_blocked(&mut ui, 3);
+        assert!(ui.presented("site-shields-hint").is_some());
+        ui.update(|state, _| change(state));
+        ui.frame(1.0);
+        ui.presented("site-shields-hint").is_some()
+    };
+    let update = |state: &mut AppState, update| {
+        let id = state.browser.active_tab().unwrap().id();
+        state.browser.tab_mut(id).unwrap().update(update);
+    };
+    assert!(!hinted(
+        &|state| state.settings.content_blocking.enabled = false
+    ));
+    assert!(!hinted(&|state| {
+        let sites = &mut state.settings.content_blocking.disabled_sites;
+        sites.insert("example.com".into());
+    }));
+    for reason in [
+        "This page could not be loaded.",
+        "Elaris Shields blocked this page.",
+    ] {
+        assert!(!hinted(&|state| update(
+            state,
+            TabUpdate::LoadError(reason.into())
+        )));
+    }
+    assert!(!hinted(&|state| update(
+        state,
+        TabUpdate::Crashed(Some(elaris::engine_api::Crash {
+            url: ORIGIN.into(),
+            out_of_memory: false,
+        }))
+    )));
+}
+
 #[test]
 fn shields_temporary_pause_is_not_a_saved_exception() {
     use crate::shields::Action;

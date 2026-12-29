@@ -33,6 +33,10 @@ When a space shows a page of another profile, these controls act on the page's
 own profile. **Settings and rules** and a picked element open in a space of that
 profile, so picking needs one in the window.
 
+- When Shields blocked something on a page that loaded, the Site Control Center
+  shows **Page not working? Try disabling Shields**. It pauses Shields for the
+  site in this session and reloads, like **Pause until restart**. It is not shown
+  on error pages: the engine doesn't say why a page failed to load.
 - The count is native blocked requests for the current page, including repeated
   requests to one host. It is not a count of ads, cosmetic matches, URL rewrites
   or unique hosts. A missing snapshot is not a zero. The panel polls while open.

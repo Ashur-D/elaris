@@ -170,8 +170,10 @@ fn memory_status(state: &AppState, tab: &Tab, theme: &Theme) -> Option<El> {
         if reasons.is_empty() {
             return None;
         }
-        let reasons: Vec<_> = reasons.iter().map(|reason| reason.label()).collect();
-        format!("Kept awake: {}", reasons.join(", "))
+        format!(
+            "Kept awake: {}",
+            elaris_memory_saver::AwakeReason::summary(&reasons)
+        )
     };
     Some(
         row()

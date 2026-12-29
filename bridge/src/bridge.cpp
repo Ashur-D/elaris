@@ -382,6 +382,24 @@ struct ElarisLadybirdView {
     std::unique_ptr<Elaris::PasskeyPrompter> passkeys{};
 };
 
+// Rust names these reasons by their bits, in AwakeReason::from_ladybird. When one of these fails after an engine
+// update, correct both lists.
+static_assert(to_underlying(WebView::DiscardBlockers::NotRestorable) == 1u << 1);
+static_assert(to_underlying(WebView::DiscardBlockers::Loading) == 1u << 5);
+static_assert(to_underlying(WebView::DiscardBlockers::Crashed) == 1u << 6);
+static_assert(to_underlying(WebView::DiscardBlockers::PlayingAudio) == 1u << 7);
+static_assert(to_underlying(WebView::DiscardBlockers::RecentlyPlayedAudio) == 1u << 8);
+static_assert(to_underlying(WebView::DiscardBlockers::CapturingAudio) == 1u << 9);
+static_assert(to_underlying(WebView::DiscardBlockers::UsingLocation) == 1u << 10);
+static_assert(to_underlying(WebView::DiscardBlockers::OwnsAView) == 1u << 11);
+static_assert(to_underlying(WebView::DiscardBlockers::DevToolsConnected) == 1u << 12);
+static_assert(to_underlying(WebView::DiscardBlockers::UserEdits) == 1u << 13);
+static_assert(to_underlying(WebView::DiscardBlockers::AwaitingPermissionPrompt) == 1u << 14);
+static_assert(to_underlying(WebView::DiscardBlockers::ChangedTitleWhileHidden) == 1u << 15);
+static_assert(to_underlying(WebView::DiscardBlockers::ChangedFaviconWhileHidden) == 1u << 16);
+static_assert(to_underlying(WebView::DiscardBlockers::MayShowNotifications) == 1u << 17);
+static_assert(to_underlying(WebView::DiscardBlockers::CapturingVideo) == 1u << 18);
+
 // Answers elaris_ladybird_discard; a tab kept loaded carries Ladybird's reasons in request_id.
 static void emit_discard(ElarisLadybirdView& handle, bool kept) {
     if (!handle.bridge->callback)

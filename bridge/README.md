@@ -302,6 +302,11 @@ sampling border. This keeps tiles ready for scrolling without allocating a full 
 each narrow edge. Remove the patch and compositor staging when Ladybird sizes partial tiles
 to their contents and accounts for their actual size in the spare pool.
 
+The [live content frame size patch](patches/live-content-frame-size.patch) is staged with it. A new
+video frame replaced a waiting frame of the page with one at the size presented last, so a page that
+had just been resized could stay at its old size while the video played. The new frame now keeps the
+size of the waiting one. Remove the patch when Ladybird does the same.
+
 `./elaris engine build` applies the [native dependencies patch](patches/native-dependencies.patch)
 to temporary copies of Ladybird's build scripts, manifests and ports. It updates FreeType,
 HarfBuzz, libdwarf, libvpx, D-Bus on Linux and Sparkle on macOS. Running `Meta/ladybird.py deps`

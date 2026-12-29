@@ -18,10 +18,24 @@ pub(crate) struct Site {
     pub paused: bool,
     pub aggressive: bool,
     pub blocked: Option<u64>,
+    /// The page did not load or its process ended, which the engine can't pin on a blocked request.
+    pub failed: bool,
     pub logging: bool,
     pub log: Vec<String>,
     pub picker: bool,
     pub hidden: bool,
+}
+
+impl Site {
+    /// Whether pausing Shields could fix a page that looks broken: it loaded, and Shields blocked
+    /// something on it.
+    pub fn suggests_pause(&self) -> bool {
+        self.enabled
+            && !self.excluded
+            && !self.paused
+            && !self.failed
+            && self.blocked.is_some_and(|count| count > 0)
+    }
 }
 
 impl std::fmt::Debug for Site {
