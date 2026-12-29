@@ -69,13 +69,8 @@ impl AppState {
             _ => {}
         }
         let Some(chord) = shortcuts::chord_of(event) else {
-            let modifier = if cfg!(target_os = "macos") {
-                "⌘ Command or ⌃ Control"
-            } else {
-                "Ctrl"
-            };
             self.shortcut_recorder.pending = None;
-            self.refuse(format!("Hold {modifier} with the key."));
+            self.refuse(unusable_key(event));
             return true;
         };
         let label = shortcuts::chord_label(chord);
@@ -164,5 +159,21 @@ impl AppState {
         self.settings.keybindings = bindings.clone();
         self.claim_keybindings();
         self.save_setting(SettingsChange::KeyBindings(bindings));
+    }
+}
+
+/// Why `event` can't be a shortcut: it needs a modifier, or it has one but isn't a key that
+/// shortcuts can use, such as an arrow.
+fn unusable_key(event: &KeyEvent) -> String {
+    let mods = event.mods;
+    let (modifiers, held) = if cfg!(target_os = "macos") {
+        ("⌘ Command or ⌃ Control", mods.cmd != mods.ctrl)
+    } else {
+        ("Ctrl or Alt", (mods.ctrl || mods.alt) && !mods.logo)
+    };
+    if held {
+        "That key can’t be used. Try a letter, number or symbol.".to_owned()
+    } else {
+        format!("Hold {modifiers} with the key.")
     }
 }

@@ -21,23 +21,28 @@ pub(crate) fn chord_of(event: &KeyEvent) -> Option<Chord> {
     {
         return None;
     }
+    // Off macOS, Alt types nothing of its own: AltGr, which does, never reports as Alt.
+    let alt_only = !cfg!(target_os = "macos") && mods.alt && !mods.cmd && !mods.ctrl;
     let key = match &event.key {
         Key::Function(n @ 1..=19) if !mods.cmd && !mods.ctrl && !mods.alt && !mods.logo => {
             return Some(Chord::function(*n, mods.shift));
         }
         Key::Command(c) => *c,
-        _ if !mods.cmd && !mods.ctrl => return None,
+        _ if !mods.cmd && !mods.ctrl && !alt_only => return None,
         Key::Tab => '\t',
         Key::PageUp => Chord::PAGE_UP,
         Key::PageDown => Chord::PAGE_DOWN,
-        Key::Text(text) if mods.ctrl && text.chars().count() == 1 => text
+        Key::Text(text) if (mods.ctrl || alt_only) && text.chars().count() == 1 => text
             .chars()
             .next()
             .filter(|c| !c.is_control() && !c.is_whitespace())?,
         _ => return None,
     };
-    let mut chord = elaris_commands::typed_chord(key, mods.shift, mods.alt);
+    // Only Option changes the character, so with Alt alone a Turkish ı is that key and not B.
+    let mut chord = elaris_commands::typed_chord(key, mods.shift, mods.alt && !alt_only);
+    chord.option = mods.alt;
     chord.control = cfg!(target_os = "macos") && mods.ctrl;
+    chord.alt_only = alt_only;
     Some(chord)
 }
 

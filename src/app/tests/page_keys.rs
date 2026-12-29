@@ -180,6 +180,53 @@ fn control_page_keys_switch_adjacent_tabs_without_reaching_the_page() {
     assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn alt_keys_stay_with_the_webpage_until_one_is_a_shortcut() {
+    use elaris_core::keybindings::{Chord, KeyBindings};
+    let (mut window, fake) = super::page_undo::window();
+    let first = window.state.browser.active_tab().unwrap().id();
+    let second = window.state.browser.open_tab("second.example").unwrap();
+    window.state.browser.activate_tab(first);
+    settle(&mut window);
+    fake.commands.try_iter().for_each(drop);
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    let keys_sent = |window: &mut Runtime<AppState>, key: Key| {
+        tap(window, key, alt);
+        fake.commands
+            .try_iter()
+            .filter(|c| matches!(c, Command::View(_, ViewCommand::Key(_))))
+            .count()
+    };
+    assert_eq!(keys_sent(&mut window, Key::Text("2".into())), 2);
+
+    let alt_2 = Chord::alt('2', false);
+    window.state.settings.keybindings =
+        KeyBindings::from([("select_tab_2".to_owned(), vec![alt_2])]);
+    for key in [Key::Text("3".into()), Key::Left, Key::Right] {
+        assert_eq!(keys_sent(&mut window, key.clone()), 2, "{key:?}");
+    }
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), first);
+    keys_sent(&mut window, Key::Text("2".into()));
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
+
+    // A focused text field gives the keys up too, and types nothing.
+    window.state.activate(first);
+    window.state.open_omnibox(crate::omnibox::Mode::New);
+    settle(&mut window);
+    focus(&mut window, "omnibox-input");
+    window.key(KeyEvent {
+        key: Key::Text("2".into()),
+        mods: alt,
+    });
+    settle(&mut window);
+    assert_eq!(window.state.omnibox.input.text, "");
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
+}
+
 #[test]
 fn plain_page_keys_and_extra_modifiers_stay_with_the_webpage() {
     let (mut window, fake) = super::page_undo::window();

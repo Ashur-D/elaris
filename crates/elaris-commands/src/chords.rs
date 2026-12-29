@@ -51,6 +51,9 @@ pub fn chord_keycaps(chord: Chord) -> Vec<String> {
         caps.extend(chord.option.then(|| "⌥".to_owned()));
         caps.extend(chord.shift.then(|| "⇧".to_owned()));
         caps.push(if chord.control { "⌃" } else { "⌘" }.to_owned());
+    } else if chord.alt_only {
+        caps.push("Alt".to_owned());
+        caps.extend(chord.shift.then(|| "Shift".to_owned()));
     } else {
         caps.push("Ctrl".to_owned());
         caps.extend(chord.shift.then(|| "Shift".to_owned()));

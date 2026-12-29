@@ -137,6 +137,7 @@ mod tests {
     #[test]
     fn keycaps_list_modifiers_first_then_the_key() {
         let chord = Chord {
+            alt_only: false,
             control: false,
             key: 't',
             shift: true,
@@ -149,6 +150,7 @@ mod tests {
         };
         assert_eq!(chord_keycaps(chord), expected);
         let plain = Chord {
+            alt_only: false,
             control: false,
             key: 'w',
             shift: false,
@@ -290,6 +292,31 @@ mod tests {
             .iter()
             .find(|b| b.shortcut == Shortcut::ToggleSidebar);
         assert_eq!(sidebar.unwrap().chord, Chord::parse("mod+shift+t").unwrap());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn alt_alone_is_its_own_chord_and_leaves_control_alt_alone() {
+        let alt_1 = Chord::alt('1', false);
+        assert_eq!(chord_label(alt_1), "Alt+1");
+        assert_eq!(chord_label(Chord::alt('b', true)), "Alt+Shift+B");
+        // Nothing uses Alt alone until the user says so.
+        assert!(DEFAULTS.iter().all(|binding| !binding.chord.alt_only));
+
+        let (keymap, issues) = resolve(&overrides(&[
+            ("select_tab_1", &["alt+1"]),
+            ("find", &["alt+tab"]),
+        ]));
+        assert_eq!(shortcut_in(&keymap, alt_1), Some(Shortcut::SelectTab(0)));
+        assert_eq!(
+            shortcut_in(&keymap, Chord::new('1', false, true)),
+            Some(Shortcut::SelectSpace(0))
+        );
+        assert_eq!(issues.len(), 1);
+        assert_eq!(
+            issues[0].message,
+            "[keybindings].find: Alt+Tab is reserved for switching windows"
+        );
     }
 
     #[test]

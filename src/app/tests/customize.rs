@@ -129,6 +129,62 @@ fn reserved_and_unmodified_keys_keep_listening() {
     assert!(state.settings.keybindings.is_empty());
 }
 
+#[cfg(not(target_os = "macos"))]
+fn alt(key: Key) -> KeyEvent {
+    KeyEvent {
+        key,
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn alt_chords_record_run_and_leave_typing_alone() {
+    let mut state = AppState::new(None);
+    let press = alt(Key::Text("1".into()));
+    assert_eq!(crate::shortcuts::shortcut(&press), None);
+    state.toggle_recording(Shortcut::SelectTab(0));
+    assert!(state.record_key(&press));
+    assert_eq!(
+        state.settings.keybindings["select_tab_1"],
+        [Chord::alt('1', false)]
+    );
+    assert_eq!(
+        crate::shortcuts::shortcut(&press),
+        Some(Shortcut::SelectTab(0))
+    );
+    // AltGr reports the character it types and no Alt.
+    for typed in ["1", "@", "€", "ł"] {
+        let typed = plain(Key::Text(typed.into()));
+        assert_eq!(crate::shortcuts::chord_of(&typed), None);
+    }
+
+    // A letter from another layout is kept as typed.
+    for (typed, key) in [("ü", 'ü'), ("ı", 'ı'), ("и", 'и')] {
+        state.toggle_recording(Shortcut::Find);
+        assert!(state.record_key(&alt(Key::Text(typed.into()))));
+        assert_eq!(state.settings.keybindings["find"], [Chord::alt(key, false)]);
+    }
+
+    // Back and forward in a page, the window menu and the window switcher stay as they are.
+    state.toggle_recording(Shortcut::NewTab);
+    for (key, reason) in [
+        (Key::Left, "That key can’t be used."),
+        (Key::Right, "That key can’t be used."),
+        (Key::Function(4), "That key can’t be used."),
+        (Key::Text(" ".into()), "That key can’t be used."),
+        (Key::Tab, "Alt+Tab is reserved"),
+    ] {
+        assert!(state.record_key(&alt(key)));
+        let notice = state.shortcut_recorder.notice.clone().unwrap();
+        assert!(notice.starts_with(reason), "{notice}");
+    }
+    assert!(!state.settings.keybindings.contains_key("new_tab"));
+}
+
 #[test]
 fn backspace_removes_the_keys_and_reset_all_restores_them() {
     let mut state = AppState::new(None);

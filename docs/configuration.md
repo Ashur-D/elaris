@@ -545,19 +545,26 @@ key as `plus`. Use `ctrl` for physical Control on either platform. Named keys in
 `pageup` and `pagedown`. Function keys `f1` to `f19` can be used alone or with `shift`.
 Modifier names are case-insensitive.
 
+On Linux a chord can also use `alt` alone, optionally with `shift`, such as `alt+1` or
+`alt+shift+b`. It matches the character your keyboard layout types, so record it again after
+switching to a layout with different letters. A web page or extension that uses the same keys no
+longer gets them, and neither does Elaris if your desktop takes them first. AltGr still types
+characters. macOS reports such a chord and keeps the action's default keys, because Option types
+characters there. Changing any shortcut in Settings on macOS removes it from the file.
+
 Overrides win: a chord you assign is removed from whichever action had it by default. These are
 reported in Settings and skipped:
 
 - an unknown action name;
 - two actions claiming the same chord (the first in alphabetical order keeps it);
 - a chord reserved for editing or the application: `mod` with `z`, `shift+z`, `x`, `c`, `v`, `a`
-  or `q`, and on macOS `h` and `m`.
+  or `q`, on macOS `h` and `m`, and on Linux `alt+tab`.
 
 By default, Control+Page Up and Control+Page Down switch immediately to the previous or
 next tab in the current space. Control+Tab and Control+Shift+Tab preview recently used
 tabs until you release Control. Rebind each direction separately in **Settings → Keyboard shortcuts**.
 With a `mod` binding, release Command on macOS or Control on Linux to select the tab.
-Function keys without a primary modifier switch immediately.
+Function keys and Linux `alt` chords without a primary modifier switch immediately.
 
 Escape remains contextual. Use `mod+k` to search commands by name, including
 ones without a default shortcut. Numbered shortcuts follow the current order of tabs and spaces.
