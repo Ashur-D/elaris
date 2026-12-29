@@ -211,9 +211,8 @@ fn refresh(state: &mut AppState, reset: bool) -> bool {
 
 fn pick(state: &mut AppState, tab: TabId, tx: &mut Tx) {
     close(state, tx, false);
-    state.omnibox.close();
     state.activate(tab);
-    tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
+    crate::app::focus_opened_tab(state, tx);
     tx.animated();
 }
 
@@ -512,6 +511,7 @@ pub(in crate::ui) fn view(
 
 #[cfg(test)]
 mod tests {
+    use elaris_core::settings::AddressBarPosition;
     use elaris_ui::{Env, KeyEvent, Mods, Runtime};
 
     use super::*;
@@ -729,6 +729,26 @@ mod tests {
         assert!(crate::ui::folder_icon_open(&window.runtime, window.folder));
         assert_eq!(shown(state), None);
         assert!(asleep(&window.runtime, gamma));
+    }
+
+    #[test]
+    fn picking_a_new_tab_in_a_collapsed_folder_focuses_its_omnibox() {
+        let mut window = window((1000.0, 640.0));
+        window
+            .runtime
+            .update(|state, _| state.settings.address_bar = AddressBarPosition::Toolbar);
+        let browser = &mut window.runtime.state.browser;
+        let blank = browser.open_tab("elaris://newtab").unwrap();
+        browser.move_into_folder(&[blank], window.folder);
+        search(&mut window);
+        press(&mut window.runtime, Key::Text("newtab".into()));
+        assert_eq!(rows(&window.runtime), [blank]);
+        press(&mut window.runtime, Key::Enter);
+        let state = &window.runtime.state;
+        assert_eq!(state.browser.active_tab().unwrap().id(), blank);
+        assert!(state.browser.folder(window.folder).unwrap().collapsed);
+        assert!(state.omnibox.open);
+        assert_eq!(focused(&window.runtime).as_deref(), Some("omnibox-input"));
     }
 
     #[test]

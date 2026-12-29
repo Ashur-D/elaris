@@ -625,6 +625,7 @@ pub(crate) fn dispatch_with_repeat(
         | Shortcut::SelectLastTab => {
             if let Some(tab) = target(&state.browser, shortcut) {
                 state.activate(tab);
+                app::focus_opened_tab(state, tx);
             }
         }
     }

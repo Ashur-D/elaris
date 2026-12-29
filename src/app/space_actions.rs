@@ -148,7 +148,7 @@ impl AppState {
         self.close_space_editor();
         tx.animated();
         tx.motion(theme::SPACE_SETTLE);
-        tx.focus(crate::ui::viewport::focus_key(&self.browser), false);
+        crate::app::focus_opened_tab(self, tx);
     }
 
     /// Puts the space `offset` places from the one on screen on screen, if there is one.

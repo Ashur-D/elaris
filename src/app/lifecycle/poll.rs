@@ -36,8 +36,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let page_key = crate::ui::viewport::page_focus_key(&state.browser);
     let focused = tx.focused() == Some(page_key);
     let focus_changed = state.browser.set_viewport_focus(focused);
-    // A press on plain chrome clears focus; keys go back to the page unless something else took it.
-    let refocusing = focus_changed && tx.focused().is_none();
+    // A chrome press can blur the page before the new tab's omnibox focus commits.
+    let refocusing = focus_changed && tx.focused().is_none() && !state.omnibox.open;
     if refocusing {
         tx.focus_when_shown(page_key, false);
     }

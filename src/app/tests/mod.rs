@@ -89,6 +89,7 @@ mod memory_saver;
 mod new_tab_profiles;
 mod omnibox;
 mod omnibox_cache;
+mod omnibox_focus_regressions;
 mod omnibox_keywords;
 mod page_input;
 mod page_keys;

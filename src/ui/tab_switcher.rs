@@ -117,19 +117,25 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
     let Some(switcher) = state.tab_switcher.take() else {
         return;
     };
+    let active = state.browser.active_tab();
+    let same_origin = switcher.origin == active.map(Tab::id);
     if let Some(target) = target.filter(|&id| {
-        switcher.origin == state.browser.active_tab().map(Tab::id)
+        same_origin
             && switcher.candidates.contains(&id)
             && state
                 .browser
                 .tab(id)
                 .is_some_and(|tab| state.browser.shows(tab))
     }) {
-        state.omnibox.close();
+        if active.and_then(Tab::display_address).is_some() {
+            state.omnibox.close();
+        }
         state.dismiss_find();
+        state.shortcut_cheatsheet_open = false;
+        state.downloads_open = false;
         state.choose_open_tab(target);
-        tx.focus(crate::ui::viewport::focus_key(&state.browser), false);
-    } else {
+        crate::app::focus_opened_tab(state, tx);
+    } else if same_origin {
         tx.focus(
             switcher.previous_focus.as_deref().unwrap_or(VIEWPORT),
             false,
@@ -370,6 +376,7 @@ fn entry(state: &AppState, tab: &Tab, selected: bool, theme: &Theme) -> El {
 
 #[cfg(test)]
 mod tests {
+    use elaris_core::settings::AddressBarPosition;
     use elaris_ui::{Env, Mods, Runtime};
 
     use super::*;
@@ -584,6 +591,20 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_active_tab_during_a_cycle_keeps_the_new_focus() {
+        let (mut runtime, _) = runtime();
+        runtime.update(|state, _| state.settings.address_bar = AddressBarPosition::Toolbar);
+        cycle(&mut runtime, false);
+        runtime.update(|state, tx| {
+            crate::app::new_tab(state, tx);
+            assert!(reconcile(state, tx));
+        });
+        runtime.frame(0.0);
+        assert!(runtime.state.tab_switcher.is_none());
+        runtime.update(|_, tx| assert_eq!(tx.focused(), Some("omnibox-input")));
+    }
+
+    #[test]
     fn switcher_reconciles_replaced_members_even_when_tab_count_stays_equal() {
         let (mut runtime, ids) = runtime();
         cycle(&mut runtime, false);
@@ -634,6 +655,29 @@ mod tests {
         release(&mut runtime);
         assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[2]);
     }
+
+    #[test]
+    fn switching_away_and_back_restores_a_new_tabs_omnibox() {
+        let (mut runtime, ids) = runtime();
+        runtime.update(|state, _| state.settings.address_bar = AddressBarPosition::Toolbar);
+        runtime.poll = Some(crate::app::poll);
+        runtime.update(crate::app::new_tab);
+        runtime.frame(0.0);
+        let blank = runtime.state.browser.active_tab().unwrap().id();
+        assert!(runtime.state.omnibox.open);
+
+        cycle(&mut runtime, false);
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[0]);
+        assert!(!runtime.state.omnibox.open);
+
+        cycle(&mut runtime, false);
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), blank);
+        assert!(runtime.state.omnibox.open);
+        runtime.update(|_, tx| assert_eq!(tx.focused(), Some("omnibox-input")));
+    }
+
     #[test]
     fn omnibox_focus_is_restored_on_cancel_and_closed_on_pointer_commit() {
         let (mut runtime, ids) = runtime();
