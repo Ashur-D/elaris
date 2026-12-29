@@ -6,6 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::super::{Completion, GpuSurface, RuneFrame};
 
 #[test]
+fn unit_tests_do_not_require_gpu_presentation() {
+    assert_eq!(super::frame_mode(), super::FrameMode::Bitmap);
+}
+
+#[test]
 fn desktop_frame_failures_are_not_software_opt_ins() {
     use super::{FrameMode, select_frames};
     let unused = || panic!("unexpected GPU probe");
