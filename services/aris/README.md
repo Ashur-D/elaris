@@ -190,6 +190,7 @@ Ask in a listed channel or reply to Aris:
 - **Aris, give me all feedback from this channel and send it to #contributors.** Aris sends the report there and replies here with a link.
 - **Aris, collect feedback from #bug-reports.** This includes active and archived public forum posts.
 - **Aris, send a message to #general: The new build is ready.** Aris delivers the text after the colon without notifying mentions.
+- **Aris, ping me in #contributors.** Aris mentions the server owner there and replies here with a link. The owner can also say **Aris, ping me here** or add a note after a colon. Only the owner can request a ping, and only their account can be notified.
 
 Only the server owner can send anything to another channel. Name one listed
 text channel or select it with Discord's `#` picker. Only a new, direct command
