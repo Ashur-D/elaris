@@ -482,6 +482,38 @@ fn already_open_settings_do_not_block_reopening_an_older_tab() {
 }
 
 #[test]
+fn a_partial_reopen_keeps_the_split_for_a_later_shortcut() {
+    for via_toast in [true, false] {
+        let mut state = AppState::new(Some("keep.test"));
+        let keep = state.browser.active_tab().unwrap().id();
+        let page = state.browser.open_tab("plain.test").unwrap();
+        let settings = state.browser.open_tab("elaris://settings").unwrap();
+        state.browser.split = Split::of(&[page, settings], 0.4);
+        state.activate(page);
+        state.close_others(keep);
+        let replacement = state.browser.open_tab("elaris://settings").unwrap();
+        if via_toast {
+            undo(&mut state);
+        } else {
+            rescue(&mut state);
+        }
+        assert_eq!(closed_urls(&state), ["elaris://settings"]);
+        state.browser.navigate(replacement, "new.test").unwrap();
+        state.close(replacement);
+        rescue(&mut state);
+        assert_eq!(active_url(&state), "https://new.test");
+        rescue(&mut state);
+        assert_eq!(active_url(&state), "https://plain.test");
+        let split = state.browser.displayed_split().unwrap();
+        let panes: Vec<_> = split
+            .tabs()
+            .map(|id| state.browser.tab(id).unwrap().url.as_str())
+            .collect();
+        assert_eq!(panes, ["https://plain.test", "elaris://settings"]);
+    }
+}
+
+#[test]
 fn a_tab_of_a_deleted_container_does_not_block_older_closes() {
     let (_root, mut state, id) = window_with_container();
     let docs = state.browser.open_tab("docs.test").unwrap();
@@ -809,6 +841,34 @@ fn the_toast_and_the_shortcut_never_reopen_a_tab_twice() {
     crate::toast::Toasts::run_action(&mut state, toast, &mut Tx::default());
     assert_eq!(state.browser.tabs().len(), 3);
     assert!(state.recently_closed().is_empty());
+}
+
+#[test]
+fn a_group_in_overflow_tracks_individually_reopened_panes() {
+    let (mut state, [_, b, c]) = window();
+    let keep = state.browser.open_tab("keep.test").unwrap();
+    state.browser.split = Split::of(&[b, c], 0.4);
+    state.activate(b);
+    state.close_others(keep);
+    let (toast, _) = close_toast(&mut state).unwrap();
+    state.reopen_recently_closed(0).unwrap();
+
+    // Displace both remaining panes, then bring just the first one back into history.
+    for _ in 0..RECENTLY_CLOSED_LIMIT {
+        let newer = state.browser.open_tab("new.test").unwrap();
+        state.close(newer);
+    }
+    rescue(&mut state);
+    let index = RECENTLY_CLOSED_LIMIT - 1;
+    assert_eq!(state.recently_closed()[index].id, b);
+    let middle = state.reopen_recently_closed(index).unwrap();
+    state.activate(keep);
+    crate::toast::Toasts::run_action(&mut state, toast, &mut Tx::default());
+    assert_eq!(state.browser.active_tab().unwrap().id(), middle);
+    let split = state.browser.displayed_split().unwrap();
+    let last = split.tabs().nth(1).unwrap();
+    assert_eq!(state.browser.tab(last).unwrap().url, "https://last.test");
+    assert!(Some(split) == Split::of(&[middle, last], 0.4));
 }
 
 #[test]

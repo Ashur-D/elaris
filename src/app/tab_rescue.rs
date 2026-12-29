@@ -51,6 +51,7 @@ impl Drop for HistoryReservation {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum ClosedLayout {
     Folder(Rc<ClosedFolder>),
     Tabs(Rc<ClosedTabs>),
@@ -64,16 +65,21 @@ pub(super) struct ClosedTabs {
 }
 
 impl ClosedLayout {
-    fn entries(&self) -> impl Iterator<Item = &RecentlyClosedTab> {
+    fn entries(&self) -> &[RecentlyClosedTab] {
         match self {
             Self::Folder(folder) => &folder.remembered,
             Self::Tabs(tabs) => &tabs.entries,
         }
-        .iter()
     }
 
-    fn first(&self) -> Option<&RecentlyClosedTab> {
-        self.entries().next()
+    // close_approved assigns consecutive orders and returns the newest first.
+    fn contains(&self, entry: &RecentlyClosedTab) -> bool {
+        let entries = self.entries();
+        entries
+            .first()
+            .and_then(|first| first.order.checked_sub(entry.order))
+            .and_then(|offset| entries.get(usize::try_from(offset).ok()?))
+            .is_some_and(|closed| closed.is(entry))
     }
 }
 
@@ -86,17 +92,16 @@ fn rebind_node(node: Option<Node>, copies: &HashMap<TabId, TabId>) -> Option<Nod
 
 impl AppState {
     pub(super) fn remember_layout(&mut self, layout: ClosedLayout) {
-        // Match the existing history's lifetime; the toast may temporarily
-        // hold older entries in overflow and restore them later.
+        // Each retained layout owns at least one distinct pending entry in
+        // the bounded history or the overflow reserved by live Undo actions.
         let overflow = self.closed_overflow.borrow();
         self.closed_layouts.retain(|old| {
-            old.first().is_some_and(|first| {
-                self.recently_closed.iter().any(|entry| entry.is(first))
-                    || overflow.entries.iter().any(|entry| entry.is(first))
-            })
+            self.recently_closed
+                .iter()
+                .chain(&overflow.entries)
+                .any(|entry| !entry.reopened.get() && old.contains(entry))
         });
         self.closed_layouts.insert(0, layout);
-        self.closed_layouts.truncate(RECENTLY_CLOSED_LIMIT);
     }
 
     /// What the Undo toast says once `targets` close, or None when it would only get in the way.
@@ -294,7 +299,7 @@ impl AppState {
             };
             self.recently_closed.retain(stays);
             self.closed_layouts
-                .retain(|layout| layout.first().is_some_and(stays));
+                .retain(|layout| layout.entries().first().is_some_and(stays));
             return false;
         }
         if self.browser.active_space() != space {
@@ -327,25 +332,28 @@ impl AppState {
     /// The newest close that can reopen: where it is in the closed list, its layout, and the space
     /// it reopens in. One that cannot reopen stays in the list without blocking older ones. A page
     /// whose space was deleted counts, so that the user is told.
-    fn next_close(&mut self) -> Option<(usize, Option<usize>, SpaceId)> {
+    fn next_close(&mut self) -> Option<(usize, Option<ClosedLayout>, SpaceId)> {
         for (at, entry) in self.recently_closed.clone().iter().enumerate() {
             let layout = self
                 .closed_layouts
                 .iter()
-                .position(|layout| layout.entries().any(|closed| closed.is(entry)));
+                .find(|layout| layout.contains(entry))
+                .cloned();
             if entry.section != TabSection::Favourite && self.reopen_space(entry).is_none() {
                 return Some((at, layout, entry.space));
             }
-            let group: Vec<_> = match layout {
-                Some(index) => self.closed_layouts[index].entries().cloned().collect(),
-                None => vec![entry.clone()],
-            };
-            for closed in group.iter().filter(|closed| !closed.reopened.get()) {
-                if let Some(space) = self.reopen_space(closed)
-                    && self.can_reopen_in(closed, space)
-                {
-                    return Some((at, layout, space));
-                }
+            let group = layout
+                .as_ref()
+                .map_or(std::slice::from_ref(entry), ClosedLayout::entries);
+            let space = group
+                .iter()
+                .filter(|closed| !closed.reopened.get())
+                .find_map(|closed| {
+                    let space = self.reopen_space(closed)?;
+                    self.can_reopen_in(closed, space).then_some(space)
+                });
+            if let Some(space) = space {
+                return Some((at, layout, space));
             }
         }
         None
@@ -361,7 +369,7 @@ impl AppState {
                 .show(tx, "Finish choosing a split pane before reopening tabs");
             return false;
         }
-        let Some((at, index, space)) = self.next_close() else {
+        let Some((at, layout, space)) = self.next_close() else {
             let latest = &self.recently_closed[0];
             let message = self.cannot_reopen_message(latest);
             self.toasts.show(tx, message);
@@ -370,12 +378,11 @@ impl AppState {
         if !self.enter_reopen_space(space, tx) {
             return false;
         }
-        let Some(index) = index else {
-            return self.reopen_recently_closed(at).is_some();
-        };
-        match self.closed_layouts.remove(index) {
-            ClosedLayout::Folder(closed) => self.undo_folder_close(&closed, true, tx),
-            ClosedLayout::Tabs(closed) => self.undo_tabs_close(&closed, None, tx),
+        // Undo removes the layout on success. A partial reopen still needs it.
+        match layout {
+            Some(ClosedLayout::Folder(closed)) => self.undo_folder_close(&closed, true, tx),
+            Some(ClosedLayout::Tabs(closed)) => self.undo_tabs_close(&closed, None, tx),
+            None => self.reopen_recently_closed(at).is_some(),
         }
     }
 
