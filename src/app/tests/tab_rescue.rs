@@ -514,6 +514,31 @@ fn a_partial_reopen_keeps_the_split_for_a_later_shortcut() {
 }
 
 #[test]
+fn retrying_a_partial_reopen_respects_exit_split_view() {
+    let mut state = AppState::new(Some("first.test"));
+    let first = state.browser.active_tab().unwrap().id();
+    let keep = state.browser.open_tab("keep.test").unwrap();
+    state.browser.open_tab("elaris://settings").unwrap();
+    state.browser.split = Split::of(&[first, keep], 0.4);
+    state.activate(keep);
+    state.close_others(keep);
+    let replacement = state.browser.open_tab("elaris://settings").unwrap();
+
+    rescue(&mut state);
+    assert_eq!(closed_urls(&state), ["elaris://settings"]);
+    let reopened = state.browser.tabs()[0].id();
+    assert!(state.browser.displayed_split() == Split::of(&[reopened, keep], 0.4));
+    state.exit_split_of(keep, &mut Tx::default());
+    assert!(state.browser.splits().next().is_none());
+
+    state.browser.navigate(replacement, "new.test").unwrap();
+    rescue(&mut state);
+    assert_eq!(active_url(&state), "elaris://settings");
+    assert_eq!(state.browser.tabs().len(), 4);
+    assert!(state.browser.splits().next().is_none());
+}
+
+#[test]
 fn a_tab_of_a_deleted_container_does_not_block_older_closes() {
     let (_root, mut state, id) = window_with_container();
     let docs = state.browser.open_tab("docs.test").unwrap();

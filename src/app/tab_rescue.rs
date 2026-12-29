@@ -446,10 +446,11 @@ impl AppState {
         // Rebinding also changes this close's own IDs when it stays in the history.
         let active = closed.active.get();
         self.rebind_closed_tabs(&copies, &closed.entries);
-        for undo in closed.splits.borrow_mut().iter_mut() {
+        // A retry may supply a missing pane, but must leave rebuilt splits alone.
+        closed.splits.borrow_mut().retain_mut(|undo| {
             undo.rebind(&copies);
-            self.browser.undo_split_change(*undo);
-        }
+            !self.browser.undo_split_change(*undo)
+        });
         // Keep focus on a surviving pane only when its original split
         // was actually rebuilt. Unrelated tabs are not part of this undo.
         let was_active = active.and_then(|id| {
