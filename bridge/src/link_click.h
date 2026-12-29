@@ -6,8 +6,8 @@
 // click it sends rather than the engine from the keys held. The page still sees the keys that were really held.
 namespace Elaris {
 
-// Bits that Ladybird's KeyModifier leaves free, set on the mouse event next to the real modifiers. The compositor rejects
-// a mouse event with bits it does not know and restarts, so peek-compositor.patch names these two as well.
+// Bits that Ladybird's KeyModifier leaves free, set on the mouse event next to the real modifiers. The compositor
+// rejects a mouse event with bits it does not know and restarts, so peek-compositor.patch names these two as well.
 inline constexpr unsigned open_link_in_peek = 1 << 5;
 inline constexpr unsigned open_link_in_window = 1 << 6;
 
