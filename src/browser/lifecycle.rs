@@ -13,6 +13,11 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_session::spaces::SpaceId;
 use elaris_session::{PinnedPage, Restore, Session, SessionTab};
 
+pub(crate) enum RestoreTarget {
+    Internal(InternalRoute),
+    Web(String),
+}
+
 /// The pinned page a saved tab in `section` opens on in place of the page it last showed, when
 /// its profile's settings ask for that.
 fn restored_home(tab: &SessionTab, section: TabSection, restore_home: bool) -> Option<&PinnedPage> {
@@ -252,6 +257,27 @@ impl Browser {
         Some(page)
     }
 
+    pub(crate) fn restore_target(
+        &self,
+        address: &str,
+        space: SpaceId,
+        profile: ProfileId,
+    ) -> Result<RestoreTarget, &'static str> {
+        if let Some(route) = InternalRoute::parse(address) {
+            if route.page() == Some(InternalPage::Settings)
+                && self.tabs.iter().any(|tab| {
+                    tab.internal.as_ref().and_then(InternalRoute::page)
+                        == Some(InternalPage::Settings)
+                        && self.tab_in_space(tab, space, profile)
+                })
+            {
+                return Err("Settings is already open");
+            }
+            return Ok(RestoreTarget::Internal(route));
+        }
+        url_for_address(address).map(RestoreTarget::Web)
+    }
+
     /// A page for `owner`'s space and profile, with its view opening unless the load is deferred.
     fn prepare_page(
         &self,
@@ -261,24 +287,20 @@ impl Browser {
         owner: (SpaceId, Site),
     ) -> Result<Tab, Error> {
         let (space, site) = owner;
-        let profile = site.profile;
-        if let Some(route) = InternalRoute::parse(address) {
-            if route.page() == Some(InternalPage::Settings)
-                && self.tabs.iter().any(|tab| {
-                    tab.internal.as_ref().and_then(InternalRoute::page)
-                        == Some(InternalPage::Settings)
-                        && self.tab_in_space(tab, space, profile)
-                })
-            {
-                return Err(Error::Address("Settings is already open"));
+        match self
+            .restore_target(address, space, site.profile)
+            .map_err(Error::Address)?
+        {
+            RestoreTarget::Internal(route) => {
+                let mut tab = Tab::new_internal(TabId::next(), route);
+                tab.set_site(site);
+                tab.set_space(space);
+                Ok(tab)
             }
-            let mut tab = Tab::new_internal(TabId::next(), route);
-            tab.set_site(site);
-            tab.set_space(space);
-            return Ok(tab);
+            RestoreTarget::Web(url) => {
+                Ok(self.web_tab(url, title.to_owned(), deferred_load, (space, site), None))
+            }
         }
-        let url = url_for_address(address).map_err(Error::Address)?;
-        Ok(self.web_tab(url, title.to_owned(), deferred_load, (space, site), None))
     }
 
     /// Restores a saved tab straight into `space`, browsing with `profile`, which for a favourite

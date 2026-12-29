@@ -380,7 +380,7 @@ impl Default for Toolbar {
                 ToolbarItem::Spacer,
                 ToolbarItem::Spaces,
                 ToolbarItem::Spacer,
-                ToolbarItem::Settings,
+                ToolbarItem::Menu,
             ],
         }
     }

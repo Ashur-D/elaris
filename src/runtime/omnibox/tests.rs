@@ -230,6 +230,24 @@ fn titles_match_whatever_case_non_ascii_letters_are_typed_in() {
 }
 
 #[test]
+fn bookmark_search_matches_unicode_paths_without_changing_the_destination() {
+    let url = "https://docs.example/НОВОСТИ";
+    let bookmarks = [hint("Index", url, "")];
+    for query in ["новости", "НОВОСТИ"] {
+        let expected = Action::VisitRecent(url.into());
+        assert!(
+            find(query, &bookmarks, &[])
+                .iter()
+                .any(|row| row.action == expected)
+        );
+        assert_eq!(
+            bookmark_suggestions(query, &[], &bookmarks, &[])[0].action,
+            expected
+        );
+    }
+}
+
+#[test]
 fn bookmarks_match_displayed_hosts_but_explicit_punycode_uses_the_stored_url() {
     let bookmarks = [
         hint("Encoded", "https://www.xn--bcher-kva.de/Guide", ""),
@@ -358,6 +376,53 @@ fn bookmarks_and_local_ports_complete_too() {
     let completion = site_completion("local", &[], &[], &history).unwrap();
     assert_eq!(completion.rest, "host:8080/");
     assert_eq!(completion.url, "http://localhost:8080/");
+}
+
+#[test]
+fn bookmarked_sites_keep_the_first_origin_and_the_first_home_title() {
+    let bookmarks = [
+        hint("Guide", "https://www.example.org:8080/guide", ""),
+        hint("Not home", "https://example.org:8080?account", ""),
+        hint("Example", "http://example.org:8080/", ""),
+        hint("Another title", "https://www.example.org:8080", ""),
+    ];
+    let bare = site_completion("Exa", &[], &bookmarks, []).unwrap();
+    assert_eq!(bare.url, "https://www.example.org:8080/");
+    assert_eq!(bare.title, "Example");
+    assert_eq!(bare.rest, "mple.org:8080/");
+    let www = site_completion("www.ex", &[], &bookmarks, []).unwrap();
+    assert_eq!(www.title, "Another title");
+    let history = [visit("Deep", "http://example.org:8080/other", 1)];
+    let visited = site_completion("exa", &[], &bookmarks, &history).unwrap();
+    assert_eq!(visited.url, "http://example.org:8080/");
+    assert_eq!(visited.title, "Example");
+}
+
+#[test]
+fn bookmark_completion_checks_authorities_and_respects_explicit_punycode() {
+    for url in [
+        "file://example.com/",
+        "https://example.com@other.org/",
+        "https://example.com\\other.org/",
+        "https://example.com%20/",
+        "https://example.com\u{a0}/",
+        "https://example.com\n/",
+    ] {
+        assert_eq!(
+            site_completion("exa", &[], &[hint("", url, "")], []),
+            None,
+            "{url}"
+        );
+    }
+    let bookmarks = [hint("Bücher", "https://www.xn--bcher-kva.de/a", "")];
+    let raw = site_completion("xn--b", &[], &bookmarks, []).unwrap();
+    assert_eq!(raw.rest, "cher-kva.de/");
+    assert_eq!(raw.url, "https://www.xn--bcher-kva.de/");
+    #[cfg(feature = "ladybird-bridge")]
+    assert_eq!(
+        site_completion("bü", &[], &bookmarks, []).unwrap().rest,
+        "cher.de/"
+    );
 }
 
 #[test]

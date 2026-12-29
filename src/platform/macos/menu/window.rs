@@ -146,6 +146,7 @@ fn menu_command(action: Action) -> Option<MenuCommand> {
         Action::Shortcut(
             Shortcut::ReloadBypassingCache
             | Shortcut::ViewSource
+            | Shortcut::ZapElement
             | Shortcut::ToggleDevTools
             | Shortcut::ZoomIn
             | Shortcut::ZoomOut

@@ -58,7 +58,8 @@ fn extension_commands_target_the_current_view_and_leave_browser_chords_alone() {
             ..Default::default()
         },
     };
-    assert!(!on_key(&mut state, &key('x', true), &mut tx));
+    assert!(!on_key(&mut state, &key('x', false), &mut tx));
+    assert!(on_key(&mut state, &key('x', true), &mut tx));
     assert!(on_key(&mut state, &key('y', true), &mut tx));
     assert!(on_key(&mut state, &key('t', false), &mut tx));
     let shortcuts: Vec<_> = fake

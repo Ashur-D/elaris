@@ -4,6 +4,39 @@ use super::*;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
+fn saved_after_navigation(navigate: impl FnOnce(&mut AppState, TabId)) -> Vec<String> {
+    let _registry = super::session_registry_guard();
+    let (root, paths, storage) = closed_window_storage("navigation");
+    let mut state = window_with_tabs(&storage, "navigation");
+    let tab = state.browser.active_tab().unwrap().id();
+    navigate(&mut state, tab);
+    state.persist_session_if_changed();
+    storage.flush_on_close().unwrap();
+    let saved = restored_urls(&paths).1;
+    forget_registered(state.window_id);
+    drop(state);
+    drop(storage);
+    std::fs::remove_dir_all(root).unwrap();
+    saved
+}
+
+#[test]
+fn navigating_to_an_internal_page_saves_it_without_another_tab_change() {
+    let address = "elaris://settings/privacy";
+    let route = elaris_session::internal::InternalRoute::parse(address).unwrap();
+    let saved = saved_after_navigation(|state, tab| {
+        state.browser.navigate_internal(tab, route).unwrap();
+    });
+    assert_eq!(saved, [address, "https://navigation-b.example/"]);
+}
+
+#[test]
+fn navigating_without_an_engine_saves_the_address_without_waiting_for_a_load() {
+    let address = "https://next.example/";
+    let saved = saved_after_navigation(|state, tab| state.browser.navigate(tab, address).unwrap());
+    assert_eq!(saved, [address, "https://navigation-b.example/"]);
+}
+
 #[test]
 fn selection_reuses_saved_tabs_only_while_the_snapshot_is_current() {
     let _registry = super::session_registry_guard();

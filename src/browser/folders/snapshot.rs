@@ -104,8 +104,11 @@ impl Browser {
     pub(crate) fn snapshot_folder(&self, folder: FolderId) -> Option<FolderSnapshot> {
         let section = self.folder_section(folder)?;
         let parent = self.parent_of(Node::Folder(folder));
-        let slot = self
-            .container(section, parent)
+        let siblings = match parent {
+            Some(id) => self.folder(id)?.children.as_slice(),
+            None => self.space_root(section, self.folder_space(folder)),
+        };
+        let slot = siblings
             .iter()
             .position(|node| *node == Node::Folder(folder))?;
         let within = self.subtree(folder);

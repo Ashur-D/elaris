@@ -32,6 +32,7 @@ pub(crate) const SETUP_TILE_WIDTH: f32 = 304.0;
 pub(crate) const SETUP_TILE_HEIGHT: f32 = 64.0;
 pub(crate) const SETUP_TILE_LOGO: f32 = 34.0;
 pub(crate) const SETUP_TRANSFER_LOGO: f32 = 84.0;
+pub(crate) const SETUP_RESULT_LOGO: f32 = 48.0;
 pub(crate) const SETUP_TRANSFER_GAP: f32 = 150.0;
 pub(crate) const SETUP_TRANSFER_DOTS: usize = 7;
 /// A new browser window's size.
@@ -524,6 +525,7 @@ pub(crate) const CUSTOMIZE_ANCHOR_GAP: f32 = space::S2;
 
 /// The compact floating Find in Page bar.
 pub(crate) const FIND_WIDTH: f32 = 376.0;
+pub(crate) const ELEMENT_PICKER_WIDTH: f32 = 264.0;
 pub(crate) fn find_surface() -> Color {
     elaris_ui::oklch(0.465, 0.008, 95.0)
 }
@@ -644,6 +646,7 @@ pub(crate) const MENU_RADIUS: f32 = radius::LG;
 pub(crate) const MENU_INSET: f32 = PAGE_NAV_INSET;
 pub(crate) const MENU_ITEM_RADIUS: f32 = MENU_RADIUS - MENU_INSET;
 pub(crate) const MENU_MIN_WIDTH: f32 = 160.0;
+pub(crate) const BROWSER_MENU_WIDTH: f32 = 304.0;
 /// The gap between a menu and its trigger, and the rows' height and inner padding.
 pub(crate) const MENU_GAP: f32 = 6.0;
 /// Keep point-anchored menus inside Rune's anchored-overlay window margin when choosing a side.
@@ -776,6 +779,8 @@ pub(crate) const SPACE_CELL_MAX: f32 = 24.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
 pub(crate) const SPACE_DOT_SQUEEZED: f32 = 6.0;
+/// The dot of the space on screen, where its cell has room.
+pub(crate) const SPACE_DOT_OPEN: f32 = 8.0;
 pub(crate) const SPACE_DOT_PITCH: f32 = 14.0;
 pub(crate) const SPACE_PILL_HEIGHT: f32 = 24.0;
 /// How faint the mark of a space that is not on screen is drawn.

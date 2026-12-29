@@ -100,11 +100,23 @@ pub(super) fn profile_picker(
         options.insert(0, (current, name.to_owned()));
     }
     let picker = Dropdown::new(AppState::SPACE_PROFILE_PICKER, "Profile")
-        .pill(super::editor::field_height(state))
         .width(width)
         .options(options)
         .current(current)
         .on_choose(AppState::pick_space_profile);
+    let picker = if state.making_space() {
+        let token = state
+            .profile_list()
+            .iter()
+            .find(|profile| profile.id == current)
+            .and_then(|profile| profile.icon.as_deref());
+        let glyph = crate::ui::components::identity::resolve(token)
+            .icon
+            .unwrap_or(&crate::ui::icons::PERSON);
+        picker.badge(glyph)
+    } else {
+        picker.pill(super::editor::field_height(state))
+    };
     if platform_popup {
         picker.build_platform_popup(state, theme)
     } else {

@@ -1194,6 +1194,7 @@ fn a_profile_made_in_settings_is_set_on_the_space_on_screen() {
 
         ui.update(|state, tx| state.open_space_editor(None, tx));
         settle(&mut ui);
+        click(&mut ui, "space-separate-profile");
         click(&mut ui, "space-name");
         ui.paste("Reading");
         ui.frame(0.016);

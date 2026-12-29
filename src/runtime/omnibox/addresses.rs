@@ -90,6 +90,73 @@ pub(crate) fn compact_address(url: &str) -> Cow<'_, str> {
     display(url, true)
 }
 
+fn needs_display(authority: &str) -> bool {
+    !authority.is_ascii()
+        || (authority.contains("--")
+            && authority
+                .as_bytes()
+                .windows(4)
+                .any(|s| s.eq_ignore_ascii_case(b"xn--")))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CompletionOrigin {
+    authority: std::ops::Range<usize>,
+    shown: Option<Box<str>>,
+}
+
+impl CompletionOrigin {
+    pub(super) fn parse(url: &str) -> Option<Self> {
+        let rest = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))?;
+        let start = url.len() - rest.len();
+        let mut end = url.len();
+        for (index, c) in rest.char_indices() {
+            match c {
+                '/' | '?' | '#' => {
+                    end = start + index;
+                    break;
+                }
+                '@' | '\\' | '%' => return None,
+                _ if c.is_control() || c.is_whitespace() => return None,
+                _ => {}
+            }
+        }
+        let shown = if needs_display(&url[start..end]) {
+            let display = editing_address(&url[..end]);
+            Some(
+                display
+                    .split_once("://")
+                    .map_or("", |(_, host)| host.trim_end_matches('/'))
+                    .into(),
+            )
+        } else {
+            None
+        };
+        Some(Self {
+            authority: start..end,
+            shown,
+        })
+    }
+
+    pub(super) fn plain(&self) -> bool {
+        self.shown.is_none()
+    }
+
+    pub(super) fn host<'a>(&'a self, url: &'a str, raw: bool) -> &'a str {
+        if !raw && let Some(shown) = &self.shown {
+            return shown;
+        }
+        &url[self.authority.clone()]
+    }
+
+    pub(super) fn page<'a>(&self, url: &'a str) -> (&'a str, bool) {
+        let (origin, path) = url.split_at(self.authority.end);
+        (origin, matches!(path, "" | "/"))
+    }
+}
+
 fn display(url: &str, compact: bool) -> Cow<'_, str> {
     let fallback = if compact {
         address::compact_address(url)
@@ -103,12 +170,7 @@ fn display(url: &str, compact: bool) -> Cow<'_, str> {
         return Cow::Borrowed(fallback);
     }
     let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
-    if authority.is_ascii()
-        && !authority
-            .as_bytes()
-            .windows(4)
-            .any(|s| s.eq_ignore_ascii_case(b"xn--"))
-    {
+    if !needs_display(authority) {
         return Cow::Borrowed(fallback);
     }
     #[cfg(feature = "ladybird-bridge")]

@@ -136,6 +136,37 @@ pub(super) fn summary<S: 'static>(
         .child(protection_switch(cx, theme, presentation, site, apply))
 }
 
+/// A way to try a page that looks broken without Shields, for this session only.
+pub(super) fn pause_hint<S: 'static>(theme: &Theme, apply: Edit<'_, S>) -> El {
+    let (title, detail) = ("Page not working?", "Try disabling Shields");
+    press(
+        row()
+            .key("site-shields-hint")
+            .w_full()
+            .h(design::FOOTER_HEIGHT)
+            .mt(design::ROW_GAP)
+            .px(design::INSET)
+            .gap(design::ICON_GAP)
+            .center_y()
+            .radius(design::INNER_RADIUS)
+            .hover(theme.hover)
+            .press(theme.press)
+            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+            .role("button")
+            .focusable(true)
+            .label(format!("{title} {detail}"))
+            .help("Reloads this site with Shields paused until restart")
+            .child(row_icon(&icons::PAUSE, theme.icon, theme.overlay_control))
+            .child(title_stack(title, detail, theme)),
+        apply,
+        SiteControlEvent::Shields(Action::TogglePause),
+    )
+}
+
+/// The height [`pause_hint`] adds to the main page.
+#[cfg(any(elaris_ui = "macos", test))]
+pub(super) const HINT_HEIGHT: f32 = design::ROW_GAP + design::FOOTER_HEIGHT;
+
 fn actions(private: bool, hidden: bool) -> impl Iterator<Item = Action> {
     [
         Action::Pick,
@@ -145,8 +176,8 @@ fn actions(private: bool, hidden: bool) -> impl Iterator<Item = Action> {
     ]
     .into_iter()
     .filter(move |a| match a {
-        Action::Restore => !private && hidden,
-        Action::ToggleLog | Action::Pick => !private,
+        Action::Restore => hidden,
+        Action::ToggleLog => !private,
         _ => true,
     })
 }
@@ -173,7 +204,7 @@ fn action_row<S: 'static>(
                 "Pause until restart"
             },
         ),
-        Action::Pick => ("site-shields-pick", &icons::SEARCH, "Block an element…"),
+        Action::Pick => ("site-shields-pick", &icons::SEARCH, "Hide an element…"),
         Action::Restore => (
             "site-shields-restore",
             &icons::HISTORY,

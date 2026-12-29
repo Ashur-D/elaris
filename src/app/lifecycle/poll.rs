@@ -141,8 +141,19 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     }
     state.browser.switch_to_link_tabs = state.settings.switch_to_link_tabs;
     state.browser.peek_click = state.settings.peek_click;
+    let loading = state
+        .browser
+        .active_tab()
+        .filter(|tab| tab.loading)
+        .map(Tab::id);
     let mut polled = state.browser.poll_noticed();
     if let Some(id) = state.browser.active_tab().map(|tab| tab.id()) {
+        if loading == Some(id)
+            && state.browser.tab(id).is_some_and(|tab| !tab.loading)
+            && (state.site_permissions_open || state.page_menu.has_page_actions())
+        {
+            state.browser.check_reader(id);
+        }
         if polled.committed.iter().any(|(tab, ..)| *tab == id) {
             state.browser.reset_wheel_zoom();
         } else {
@@ -164,6 +175,14 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     }
     polled.changed |= state.return_to_link_source();
     polled.changed |= state.poll_shields_picker(&polled, tx);
+    if let Some((id, reason)) = polled.reader_unavailable
+        && state.browser.input_page() == Some(id)
+    {
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("Reader View unavailable").detail(reason),
+        );
+    }
     polled
 }
 
@@ -213,7 +232,7 @@ fn poll_page_controls(
     state.poll_download_prompts(polled, tx);
     let mut changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, polled);
-    let page_menu_closed = close_page_menu_after_navigation(state, polled, tx);
+    let page_menu_closed = close_page_menu_of_left_page(state, polled, tx);
     let page_ui_closed = state.sync_page_ui() || page_menu_closed;
     if page_ui_closed {
         // The native site controls popover was polled above, and closes on the next poll.
@@ -221,8 +240,17 @@ fn poll_page_controls(
     }
 
     changed |= crate::ui::components::menu::poll_highlight(state, tx);
-    let context_menu_open =
-        state.context_menu().is_some() || state.page_menu.open() || state.reload_menu.is_some();
+    if let Some(deadline) = state.page_menu.reader_deadline
+        && (clock >= deadline || !state.browser.active_tab().is_some_and(Tab::checking_reader))
+    {
+        state.page_menu.reader_deadline = None;
+        changed = true;
+        // The view queues the popup after this poll. Present it without waiting for more input.
+        tx.wake_after(std::time::Duration::ZERO);
+    }
+    let context_menu_open = state.context_menu().is_some()
+        || (state.page_menu.open() && state.page_menu.reader_deadline.is_none())
+        || state.reload_menu.is_some();
     crate::ui::components::menu::present_native(state, tx, context_menu_open);
     changed |= crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
@@ -512,12 +540,18 @@ fn close_site_controls_after_navigation(state: &mut AppState, polled: &Polled) {
 }
 
 /// Closes the page menu of a tab that loaded another document, a reload of the same address
-/// included, and forgets a press the page has yet to answer. Whether there was one.
-fn close_page_menu_after_navigation(state: &mut AppState, polled: &Polled, tx: &mut Tx) -> bool {
-    let left = polled
-        .committed
+/// included, or that now shows Reader View, and forgets a press the page has yet to answer.
+/// Whether there was one.
+fn close_page_menu_of_left_page(state: &mut AppState, polled: &Polled, tx: &mut Tx) -> bool {
+    let mut committed = polled.committed.iter().map(|(tab, ..)| *tab);
+    let mut reading = state
+        .browser
+        .tabs()
         .iter()
-        .any(|(tab, ..)| state.page_menu.belongs_to(*tab));
+        .filter(|tab| tab.reading())
+        .map(Tab::id);
+    let left = committed.any(|tab| state.page_menu.belongs_to(tab))
+        || reading.any(|tab| state.page_menu.belongs_to(tab));
     if left {
         state.dismiss_page_menu();
         tx.animated();
@@ -693,6 +727,16 @@ fn apply_page_updates(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     copy_ready_image(state, tx);
     for (id, menu) in std::mem::take(&mut polled.menus) {
         if !state.omnibox.open && state.page_menu.receive(id, menu) {
+            if state.page_menu.has_page_actions() {
+                state.browser.check_reader(id);
+                if crate::ui::components::menu::native_menus()
+                    && state.browser.tab(id).is_some_and(Tab::checking_reader)
+                {
+                    let deadline = tx.clock() + 0.100;
+                    state.page_menu.reader_deadline = Some(deadline);
+                    tx.wake_at(deadline);
+                }
+            }
             // The menu arrives from the engine rather than from input, so ask Rune to animate it.
             tx.animated();
             // `present_native` already ran this poll without this menu, so the poll that shows it

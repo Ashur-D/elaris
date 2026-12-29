@@ -33,7 +33,7 @@ static CODE: Icon = icon(
     r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8L3 12L7 16"/><path d="M17 8L21 12L17 16"/><path d="M13.5 5L10.5 19"/></g>"#,
 );
 
-static BOOK: Icon = icon(
+pub(crate) static BOOK: Icon = icon(
     "folder-book",
     r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C10.5 4.7 8.4 4 6 4H5A2 2 0 0 0 3 6V16A2 2 0 0 0 5 18H6C8.4 18 10.5 18.7 12 20"/><path d="M12 6C13.5 4.7 15.6 4 18 4H19A2 2 0 0 1 21 6V16A2 2 0 0 1 19 18H18C15.6 18 13.5 18.7 12 20"/><path d="M12 6V20"/></g>"#,
 );
