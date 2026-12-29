@@ -11,11 +11,12 @@ const BUTTON: &str = "space-icon-button";
 const COLUMNS: usize = 7;
 const CELL: f32 = 44.0;
 const GAP: f32 = space::S2;
+pub(crate) const INSET: f32 = 20.0;
 const COUNT: usize = super::SYMBOLS.len() + 1;
 
 #[cfg(elaris_ui = "macos")]
 pub(crate) fn size() -> (f32, f32) {
-    let span = |n: usize| (CELL + GAP) * n as f32 - GAP + 2.0 * space::S3;
+    let span = |n: usize| (CELL + GAP) * n as f32 - GAP + 2.0 * INSET;
     (span(COLUMNS), span(COUNT.div_ceil(COLUMNS)))
 }
 
@@ -99,10 +100,12 @@ pub(super) fn button(
         .open(showing)
         .on_close_anywhere(close);
     let picker = if showing {
-        picker.child(panel(selected, theme, |state: &mut AppState, choice| {
+        let grid = panel(selected, theme, |state: &mut AppState, choice| {
             state.pick_space_icon(choice);
             close(state);
-        }))
+        });
+        let padding = INSET - theme::MENU_INSET;
+        picker.child(grid.px(padding - theme::MENU_ROW_PADDING).py(padding))
     } else {
         picker
     };

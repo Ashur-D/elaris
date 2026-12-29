@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use elaris_ui::{
     App, Cx, El, NativePopover, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
-    PopoverEdge, el, tok::space,
+    PopoverEdge, el,
 };
 
 use super::Appearance;
@@ -62,7 +62,7 @@ fn view(picker: &Option<Picker>, cx: &mut Cx<Option<Picker>>) -> El {
     let owner = picker.owner;
     el().w_full()
         .h_full()
-        .padding(space::S3)
+        .padding(icon_picker::INSET)
         .role("dialog")
         .label("Space icon")
         .on_escape(move |_: &mut Option<Picker>, _| answer(owner, Answer::Dismiss))

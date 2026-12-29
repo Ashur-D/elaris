@@ -1038,6 +1038,23 @@ fn separate_space_profiles_are_created_only_on_save_and_can_be_shared() {
 }
 
 #[test]
+fn space_icon_popover_has_even_padding_around_the_grid() {
+    let mut window = window();
+    window.update(|state, tx| {
+        state.open_space_editor(None, tx);
+        state.open_keyed_dropdown(AppState::SPACE_ICON_PICKER);
+    });
+    window.frame(1.0);
+    let rect = |key: &str| window.presented(key).unwrap().0;
+    let [x, y, w, h] = rect("space-icon-picker-menu");
+    let [left, top, _, _] = rect("space-icon-none");
+    let [last_x, last_y, cell_w, cell_h] = rect("space-icon-grid");
+    let right = x + w - last_x - cell_w;
+    let bottom = y + h - last_y - cell_h;
+    assert_eq!([left - x, top - y, right, bottom], [20.0; 4]);
+}
+
+#[test]
 fn space_icons_can_be_chosen_discarded_and_cleared() {
     let mut window = window();
     let click = |window: &mut Runtime<AppState>, key: &str| {
