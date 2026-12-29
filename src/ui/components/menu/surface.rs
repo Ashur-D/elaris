@@ -8,6 +8,8 @@ use elaris_ui::{
 };
 
 use super::Apply;
+use crate::app::AppState;
+use crate::ui::components::frosted::Frosted;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, MENU_SCALE_FROM, Theme};
 
@@ -104,25 +106,48 @@ pub(crate) fn dismissal<S: 'static>(
     (scrim, escape)
 }
 
+/// Corner radius of a menu or popover panel, matching the window's chrome layout.
+pub(super) fn menu_radius(state: &AppState) -> f32 {
+    state.chrome_radius()
+}
+
 /// The rounded container every menu, popover and dropdown panel draws.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn surface(
     key: &str,
     role: &'static str,
     min_width: f32,
+    radius: f32,
     reveal: Transition,
     fill: Color,
+    state: &AppState,
     theme: &Theme,
     content: El,
 ) -> El {
-    crate::ui::components::surface::popover(block_pointer(col()), theme::MENU_RADIUS, fill, theme)
+    let glass = theme::menu_panel_glass(state);
+    let tint = theme.menu_glass(fill);
+    let panel = crate::ui::components::surface::popover(block_pointer(col()), radius, fill, theme)
+        .glass_surface(glass, tint, theme::MENU_BACKDROP_BLUR, radius)
         .key(format!("{key}-menu"))
         .role(role)
         .focus_group()
         .min_w(min_width)
         .items_stretch()
         .padding(theme::MENU_INSET)
-        .transition(reveal)
-        .child(content)
+        .transition(reveal);
+    let panel = if cfg!(elaris_ui = "macos") && glass {
+        panel.child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(tint)
+                .inert()
+                .a11y_hidden(),
+        )
+    } else {
+        panel
+    };
+    panel.child(content)
 }
 
 /// Where a panel grows from: the edge that touches its trigger, and the side of that edge it
@@ -155,4 +180,34 @@ pub(crate) fn reveal(reduced: bool, origin: Vec2) -> Transition {
         Spring::new(0.2, 0.0),
         Spring::new(0.15, 0.0),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::menu_radius;
+    use crate::app::AppState;
+    use crate::ui::theme;
+    use elaris_core::settings::TabLayout;
+
+    #[test]
+    fn menu_corners_follow_chrome_radius_and_stay_concentric() {
+        let mut state = AppState::new(None);
+        let theme = theme::for_window(&state, true);
+
+        state.settings.tab_layout = TabLayout::Vertical;
+        let vertical = theme.menu_style(false).with_radius(menu_radius(&state));
+        assert_eq!(vertical.radius, theme::VIEWPORT_RADIUS);
+        assert_eq!(
+            vertical.row_radius(),
+            (theme::VIEWPORT_RADIUS - theme::MENU_INSET).max(0.0)
+        );
+
+        state.settings.tab_layout = TabLayout::Horizontal;
+        let horizontal = theme.menu_style(false).with_radius(menu_radius(&state));
+        assert_eq!(horizontal.radius, theme::HORIZONTAL_VIEWPORT_RADIUS);
+        assert_eq!(
+            horizontal.row_radius(),
+            (theme::HORIZONTAL_VIEWPORT_RADIUS - theme::MENU_INSET).max(0.0)
+        );
+    }
 }

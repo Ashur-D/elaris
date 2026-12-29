@@ -239,15 +239,14 @@ impl MenuItem {
                 .size(theme::MENU_ICON, theme::MENU_ICON)
                 .center()
                 .a11y_hidden()
-                .child(
-                    icon(&crate::ui::icons::CHECK, theme::MENU_ICON)
-                        .color(if self.leading_check {
-                            theme.text_muted
-                        } else {
-                            theme.text
-                        })
-                        .opacity(if on { 1.0 } else { 0.0 }),
-                )
+                .children(on.then(|| {
+                    let color = if self.leading_check {
+                        theme.text_muted
+                    } else {
+                        style.accent_ink()
+                    };
+                    icon(&crate::ui::icons::CHECK, theme::MENU_ICON).color(color)
+                }))
         };
         if self.leading_check {
             entry = entry.child(tick(self.checked == Some(true)));

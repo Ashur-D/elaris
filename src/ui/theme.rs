@@ -350,6 +350,16 @@ impl Theme {
             .mix(self.text, if self.dark { 0.012 } else { 0.075 })
     }
 
+    /// Translucent tint for a frosted menu or popover surface, keeping a higher floor in dark
+    /// mode so copy stays legible over bright pages.
+    pub(crate) fn menu_glass(&self, fill: Color) -> Color {
+        fill.alpha(if self.dark {
+            MENU_GLASS_DARK_ALPHA
+        } else {
+            MENU_GLASS_LIGHT_ALPHA
+        })
+    }
+
     pub(crate) fn dialog_kit(&self) -> Kit {
         let mut kit = self.kit(self.overlay_panel);
         kit.metrics.dialog_header_gap = Some(elaris_ui::tok::space::S3);
@@ -456,6 +466,12 @@ pub(super) fn window_panel_glass(state: &crate::app::AppState) -> bool {
     } else {
         panel_glass(&state.settings)
     }
+}
+
+/// Whether in-window menus and popovers frost over the window, honoring the user's glass setting
+/// on macOS as well as Linux.
+pub(crate) fn menu_panel_glass(state: &crate::app::AppState) -> bool {
+    window_glass(state) && (state.color_mix().is_none() || state.browser.fullscreen_tab().is_none())
 }
 
 pub(crate) fn panel_glass(look: &Settings) -> bool {

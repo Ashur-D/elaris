@@ -604,6 +604,78 @@ fn accent_choices_update_focus_and_selection_without_changing_the_window() {
     assert_eq!(dark & 0x00ffffff, 0x003b82f6);
 }
 
+fn assert_menu_contrast(theme: &Theme) {
+    let backdrop = if theme.dark {
+        Color::WHITE
+    } else {
+        Color::BLACK
+    };
+    for style in [theme.menu_style(false), theme.context_menu_style()] {
+        assert_eq!(style.hover, theme.accent.alpha(style.hover.a));
+        assert!(style.press.a > style.hover.a);
+        let tick = style.accent_ink();
+        let check = |bg| {
+            for (name, ink, minimum) in [
+                ("text", style.text, 4.5),
+                ("icon", theme.icon, 3.0),
+                ("leading tick or chevron", theme.text_muted, 3.0),
+                ("accent tick", tick, 3.0),
+            ] {
+                let ratio = contrast(ink, bg);
+                assert!(
+                    ratio >= minimum,
+                    "menu {name} on {} with accent {}: {ratio}",
+                    bg.hex(),
+                    theme.accent.hex()
+                );
+            }
+        };
+        for over in [paint as fn(Color, Color) -> Color, srgb_over] {
+            let frosted = over(theme.menu_glass(style.panel), backdrop);
+            for surface in [style.panel, frosted] {
+                // Submenu triggers keep their fill while the child panel is open.
+                for base in [surface, over(style.hover, surface)] {
+                    let focused = over(style.focus, base);
+                    for bg in [
+                        base,
+                        focused,
+                        over(style.hover, base),
+                        over(style.hover, focused),
+                    ] {
+                        check(bg);
+                        check(over(style.press, bg));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
+    let mut settings = Settings::default();
+    for dark in [false, true] {
+        for accent in AccentColor::ALL {
+            settings.set_accent_color(accent);
+            assert_menu_contrast(&for_settings(&settings, dark));
+        }
+        for (hue, saturation, intensity) in [(220, 80, 80), (60, 100, 0), (207, 100, 100)] {
+            let mix = SpaceTheme {
+                colors: [ThemePoint { hue, saturation }; 3],
+                count: 1,
+                intensity,
+                mode: if dark {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                },
+                ..Default::default()
+            };
+            assert_menu_contrast(&for_mix(&settings, mix, dark));
+        }
+    }
+}
+
 #[test]
 fn a_digest_tells_themes_apart_by_every_part() {
     let theme = palette(false, true, 50);

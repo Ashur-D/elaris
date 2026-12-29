@@ -4,7 +4,7 @@ use elaris_ui::tok::type_;
 use elaris_ui::{Align, El, Side, col, row, text};
 
 use super::Apply;
-use super::surface::{Anchored, dismissal, reveal, surface};
+use super::surface::{Anchored, dismissal, menu_radius, reveal, surface};
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
 
@@ -186,8 +186,10 @@ impl Popover {
                 &key,
                 "dialog",
                 theme::MENU_MIN_WIDTH,
+                menu_radius(state),
                 reveal(reduced, origin),
                 theme.overlay_panel,
+                state,
                 theme,
                 content,
             );
