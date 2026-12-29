@@ -859,6 +859,23 @@ fn jumping_to_a_section_taller_than_the_pane_reveals_its_heading() {
 }
 
 #[test]
+fn bookmark_import_returns_an_adjacent_settings_pane_to_the_top() {
+    let mut state = settings_state("settings-bookmarks");
+    let settings = state.browser.active_tab().unwrap().id();
+    let bookmarks = state.browser.open_tab("elaris://bookmarks").unwrap();
+    state.place_split_tab(bookmarks, 1);
+    let mut ui = runtime_sized(state, (1440.0, 600.0));
+    let top = rect(&ui, SCROLL).unwrap()[1];
+    ui.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 1.0e6));
+    ui.frame(0.016);
+    assert!(rect(&ui, "settings-bookmarks").unwrap()[1] < top);
+
+    click(&mut ui, "bookmarks-import");
+    assert_eq!(ui.state.browser.active_tab().unwrap().id(), settings);
+    assert!(rect(&ui, "settings-bookmarks").unwrap()[1] >= top);
+}
+
+#[test]
 fn main_page_links_open_the_destination_and_keep_browser_history() {
     for width in [640.0, 1280.0] {
         let mut ui = runtime_sized(settings_state("settings-general"), (width, 860.0));

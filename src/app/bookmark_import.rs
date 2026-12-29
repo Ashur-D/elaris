@@ -270,12 +270,6 @@ impl AppState {
         }
     }
 
-    /// Opens Settings where bookmarks are imported.
-    pub(crate) fn open_bookmark_import(&mut self, tx: &mut Tx) {
-        super::open_settings(self, tx);
-        self.select_settings_category("settings-bookmarks", tx);
-    }
-
     pub(crate) fn import_bookmarks_from(&mut self, source: Source) {
         if self.bookmark_import.running.is_none() {
             let history = std::mem::take(&mut self.bookmark_import.include_history);

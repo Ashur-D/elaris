@@ -154,7 +154,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 import.then(|| {
                     Button::new("Import Bookmarks")
                         .variant(ButtonVariant::Submit)
-                        .on_press_tx(AppState::open_bookmark_import)
+                        .on_press_tx(super::settings::open_bookmark_import)
                         .build(kit)
                         .key("bookmarks-import")
                 }),
