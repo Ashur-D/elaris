@@ -311,6 +311,43 @@ fn escape_preserves_another_windows_grain_edits() {
 }
 
 #[test]
+fn noise_drag_previews_each_step_and_saves_on_release() {
+    let root = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path())).unwrap();
+    let profile = host
+        .services(elaris_core::context::ProfileId::DEFAULT)
+        .unwrap();
+    let storage = profile.storage();
+    let mut ui = runtime(true);
+    let (x, y) = ui.find("customize-noise").unwrap();
+    ui.pointer_move(x, y - 18.);
+    ui.pointer_down(x, y - 18.);
+    for (dx, dy, percent) in [(0., -18., 50), (18., -18., 67), (18., 0., 83)] {
+        ui.pointer_move(x + dx, y + dy);
+        ui.frame(0.016);
+        assert_eq!(dial_percent(&ui), percent);
+    }
+    assert!(!storage.config_changed_since(0));
+    // Releasing in the centre keeps the last valid angle.
+    ui.pointer_up(x, y);
+    ui.frame(0.016);
+    assert!(!storage.config_changed_since(2));
+    storage.flush_on_close().unwrap();
+    let saved = elaris_core::config::load_or_create(&profile.paths().config_file).unwrap();
+    assert_eq!(profile_grain(&saved.settings), 83);
+
+    ui.pointer_down(x, y - 18.);
+    ui.frame(0.016);
+    assert_eq!(dial_percent(&ui), 50);
+    escape(&mut ui);
+    storage.flush_on_close().unwrap();
+    let saved = elaris_core::config::load_or_create(&profile.paths().config_file).unwrap();
+    assert!(!saved.settings.grain_enabled);
+    assert_eq!(saved.settings.grain, 40);
+}
+
+#[test]
 fn noise_dial_syncs_with_profile_grain_settings_and_cancels_cleanly() {
     use elaris_ui::{Key, KeyEvent};
     let mut ui = runtime(true);

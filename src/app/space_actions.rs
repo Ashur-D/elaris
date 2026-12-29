@@ -134,7 +134,7 @@ impl AppState {
             return;
         }
         if left != id {
-            self.customize = None;
+            self.close_customize();
         }
         self.refresh_active_page();
         // The list being left keeps its place while it slides away; folders show flat there.

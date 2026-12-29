@@ -908,6 +908,7 @@ impl super::AppState {
             self.show_settings_category("settings-experimental");
             return;
         }
+        self.close_customize();
         self.customize = Some(Customize::new(self));
         #[cfg(elaris_ui = "macos")]
         crate::platform::macos::customize::claim(self.window_id);
@@ -915,18 +916,21 @@ impl super::AppState {
 
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
-        if matches!(change, Change::Cancel | Change::Noise(_)) {
+        if matches!(
+            change,
+            Change::Cancel | Change::Noise(_) | Change::FinishNoise
+        ) {
             self.sync_shared_settings();
         }
         let Some(open) = &mut self.customize else {
             return;
         };
         if open.space != self.browser.active_space() {
-            self.customize = None;
+            self.close_customize();
             return;
         }
         match change {
-            Change::Close => self.customize = None,
+            Change::Close => self.close_customize(),
             Change::Cancel => {
                 let previous = open.previous;
                 let previous_grain = open.previous_grain;
@@ -937,25 +941,25 @@ impl super::AppState {
                     self.set_grain(grain);
                 }
             }
-            Change::Noise(value) if open.mixer.theme.is_none_or(|mix| mix.noise_only) => {
-                let value = value.min(100);
-                if open.mixer.theme.is_some() {
-                    open.mixer.theme = None;
-                    self.set_space_theme(None);
-                }
-                let grain = if value == 0 {
-                    self.settings.grain
-                } else {
-                    value
-                };
-                self.set_grain_from_dial(value != 0, grain);
-            }
             _ => {
-                let profile_grain = self.settings.grain_enabled.then_some(self.settings.grain);
-                open.mixer.apply(change, profile_grain);
+                let grain = open.mixer.apply(change, &self.settings);
                 let next = open.mixer.theme;
                 self.set_space_theme(next);
+                if let Some((enabled, grain)) = grain {
+                    self.set_grain_from_dial(enabled, grain);
+                }
             }
+        }
+    }
+
+    pub(crate) fn close_customize(&mut self) {
+        if let Some((enabled, grain)) = self
+            .customize
+            .take()
+            .and_then(|open| open.mixer.grain_preview)
+        {
+            self.sync_shared_settings();
+            self.set_grain_from_dial(enabled, grain);
         }
     }
 

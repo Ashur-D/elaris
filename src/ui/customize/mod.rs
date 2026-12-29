@@ -192,7 +192,11 @@ pub(crate) fn panel<S: 'static>(
     apply: fn(&mut S, Change, &mut Tx),
 ) -> El {
     let mix = mixer.theme.unwrap_or_default();
-    let noise = mixer.theme.map_or(profile_grain, |theme| theme.noise);
+    let noise = match mixer.grain_preview {
+        Some((true, value)) => value,
+        Some((false, _)) => 0,
+        None => mixer.theme.map_or(profile_grain, |theme| theme.noise),
+    };
     let inset = (theme::CUSTOMIZE_PADDING - padding) * 2.0;
     el().key("customize")
         .on_escape(move |state, tx| apply(state, Change::Cancel, tx))

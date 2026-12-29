@@ -407,7 +407,13 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
     };
     let grain = match state.space_theme() {
         Some(mix) => components::grain::layer(true, mix.noise, scale),
-        None => components::grain::layer(look.grain_enabled, look.grain, scale),
+        None => {
+            let (enabled, intensity) = state
+                .customize
+                .and_then(|open| open.mixer.grain_preview)
+                .unwrap_or((look.grain_enabled, look.grain));
+            components::grain::layer(enabled, intensity, scale)
+        }
     };
     window.child(tint).child(grain)
 }
