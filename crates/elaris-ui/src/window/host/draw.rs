@@ -309,7 +309,7 @@ pub(in crate::window) fn display_hz(l: &Win) -> Option<f64> {
     if let Some(refresh_hz) = l.native.pacing.as_ref().and_then(|pacing| pacing.refresh_hz()) {
         return Some(refresh_hz);
     }
-    l.window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|hz| hz as f64 / 1000.0)
+    l.window.current_monitor().and_then(|m| crate::window::displays::refresh_millihertz(&l.window, &m)).map(|hz| f64::from(hz) / 1000.0)
 }
 
 /// The associated display's frame interval, when the platform reports one.

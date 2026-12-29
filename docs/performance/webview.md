@@ -168,6 +168,10 @@ texture of its own and calls back when it has read it; until then the bridge hol
 since the Compositor would otherwise paint into it (`ElarisWebView::release_backing_store`). A
 frame Rune replaced before drawing it is covered by the next one it read.
 
+On X11 the output ID is the RandR CRTC, so windows on different monitors do not compete
+for a single Ladybird timer. Elaris caches the active mode per CRTC and rereads it on RandR
+changes, including a refresh-only switch with no resize or move.
+
 The native Linux build requires `USE_VULKAN_DMABUF_IMAGES` (see [setup](../../SETUP.md#already-have-the-system-packages)).
 Unlike the Qt browser, Elaris does not switch desktop tabs to CPU bitmaps. If Vulkan can't
 start on hardware or the driver has no safe sharing path, the page shows a graphics error

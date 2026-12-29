@@ -23,6 +23,8 @@ fn sample_state(
         #[cfg(target_os = "linux")]
         wayland_output: None,
         #[cfg(target_os = "linux")]
+        x11_crtc: None,
+        #[cfg(target_os = "linux")]
         refresh_millihertz: None,
     }
 }
@@ -50,6 +52,24 @@ fn idle_geometry_tracks_equal_rate_screen_moves_and_mode_changes_without_a_frame
         assert!(!queue_idle_geometry(&mut host, &mut watch, || window));
     }
     assert_eq!(host.rt.state.len(), 5);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn x11_crtc_and_refresh_only_changes_invalidate_the_output_timing_at_idle() {
+    let mut watch = GeometryWatch::default();
+    let mut window = sample((800, 600), 1.0, true);
+    window.x11_crtc = Some(62);
+    window.refresh_millihertz = Some(60_316);
+    watch.observe(window, true);
+    for (crtc, rate) in [(62, 144_759), (63, 144_759), (63, 120_633)] {
+        let before = window.output_timing();
+        window.x11_crtc = Some(crtc);
+        window.refresh_millihertz = Some(rate);
+        assert_ne!(window.output_timing(), before);
+        assert_eq!(watch.observe(window, false), Some(window));
+        assert_eq!(watch.observe(window, false), None);
+    }
 }
 
 #[cfg(target_os = "linux")]

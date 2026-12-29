@@ -42,6 +42,9 @@ pub struct WindowGeometry {
     /// The current Wayland `wl_output` registry name. Absent on X11 or before output entry.
     #[cfg(target_os = "linux")]
     pub wayland_output: Option<u32>,
+    /// The current X11 RandR CRTC. Absent on Wayland or without a known output.
+    #[cfg(target_os = "linux")]
+    pub x11_crtc: Option<u32>,
     /// The current monitor's nominal refresh rate, when known.
     #[cfg(target_os = "linux")]
     pub refresh_millihertz: Option<u32>,
@@ -58,29 +61,46 @@ impl WindowGeometry {
     pub(in crate::window) fn sample(w: &mut Win) -> Self {
         let size = w.window.inner_size();
         let monitor = w.window.current_monitor();
+        let has_output = monitor.is_some();
         #[cfg(target_os = "macos")]
         let (display_id, refresh_hz) = crate::platform::display_link::monitor_timing(
             monitor.as_ref(), w.native.pacing.as_mut(),
         );
+        #[cfg(target_os = "linux")]
+        let refresh_millihertz = monitor.as_ref().and_then(|m| super::displays::refresh_millihertz(&w.window, m));
+        #[cfg(target_os = "linux")]
+        let output = monitor.and_then(|m| {
+            use super::displays::Monitors;
+            crate::DisplayId::from_monitor(m, w.window.wayland()).native_id()
+        });
         WindowGeometry {
             physical_size: (size.width, size.height),
             scale_factor: w.window.scale_factor(),
-            has_output: monitor.is_some(),
+            has_output,
             #[cfg(target_os = "macos")]
             display_id,
             #[cfg(target_os = "macos")]
             refresh_hz,
             #[cfg(target_os = "linux")]
-            wayland_output: monitor.as_ref().and_then(|m| {
-                use super::displays::Monitors;
-                use winit::platform::wayland::MonitorHandleExtWayland;
-                w.window.wayland().then(|| m.native_id()).filter(|&id| id != 0)
-            }),
+            wayland_output: match output {
+                Some(crate::NativeDisplayId::Wayland(id)) if id != 0 => Some(id),
+                _ => None,
+            },
             #[cfg(target_os = "linux")]
-            refresh_millihertz: monitor.and_then(|m| m.refresh_rate_millihertz()).filter(|&hz| hz > 0),
+            x11_crtc: match output {
+                Some(crate::NativeDisplayId::X11Crtc(id)) if id != 0 => Some(id),
+                _ => None,
+            },
+            #[cfg(target_os = "linux")]
+            refresh_millihertz,
             maximized: w.is_maximized(),
             full_screen: w.is_full_screen(),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn output_timing(self) -> (Option<u32>, Option<u32>, Option<u32>) {
+        (self.wayland_output, self.x11_crtc, self.refresh_millihertz)
     }
 }
 
@@ -93,7 +113,7 @@ impl<S: 'static> crate::App<S> {
     /// maximized/full-screen state. Runs when each native window is created (again after a
     /// Wayland close or a GPU release), after host chrome/window state sync and before its
     /// first focus and frame, then at idle whenever any of them changed, including a window
-    /// moving between macOS or Wayland outputs at the same scale, a monitor's refresh rate changing,
+    /// moving between macOS or Linux outputs at the same scale, a monitor's refresh rate changing,
     /// or a maximize/full-screen state change that keeps the same size. A sample equal to
     /// the last runs nothing and asks for no frame. Return whether state the view reads changed.
     ///
@@ -345,12 +365,18 @@ impl Host {
     pub(in crate::window) fn idle_geometry(&mut self, event_loop: &ActiveEventLoop) -> bool {
         if !self.started || self.life.finished() { return false; }
         let Some(w) = &mut self.win else { return false };
+        #[cfg(target_os = "linux")]
+        let previous = self.geometry_watch.last.map(WindowGeometry::output_timing);
         if !queue_idle_geometry(
             self.app.as_mut(),
             &mut self.geometry_watch,
             || WindowGeometry::sample(w),
         ) {
             return false;
+        }
+        #[cfg(target_os = "linux")]
+        if previous != self.geometry_watch.last.map(WindowGeometry::output_timing) {
+            let _ = w.native.poll_pace.step(super::poll_pace::PollPaceEvent::DisplayChanged);
         }
         self.drain(event_loop, false);
         self.publish();

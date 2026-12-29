@@ -367,8 +367,8 @@ pub(crate) fn pick_refresh_mhz(
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn window_refresh_mhz(window: &winit::window::Window) -> Option<u32> {
     match window.current_monitor() {
-        Some(monitor) => monitor.refresh_rate_millihertz(),
-        None => pick_refresh_mhz(None, window.available_monitors().map(|m| m.refresh_rate_millihertz())),
+        Some(monitor) => crate::window::displays::refresh_millihertz(window, &monitor),
+        None => pick_refresh_mhz(None, window.available_monitors().map(|m| crate::window::displays::refresh_millihertz(window, &m))),
     }
 }
 
