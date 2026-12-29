@@ -51,7 +51,7 @@ pub(crate) struct SidebarState {
     pub(crate) peeking: bool,
     /// The floating sidebar is sliding out and still owns its native glass surface.
     peek_closing: bool,
-    /// Distinguishes each close so the settled observer can rearm after reopening.
+    /// Rearms the settled observer for each close or promotion.
     close_revision: u64,
     /// A hovered panel being pinned into the expanded sidebar.
     pub(in crate::ui) promoting_peek: bool,
@@ -180,7 +180,7 @@ pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-/// Shows or hides the sidebar for now, snapping hover promotions and springing other changes.
+/// Shows or hides the sidebar for now, springing the page to its new width.
 pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.site_permissions_open = false;
     #[cfg(elaris_ui = "macos")]
@@ -204,11 +204,11 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
         state.omnibox.close();
         tx.focus(super::viewport::focus_key(&state.browser), false);
     }
+    tx.animated();
+    tx.motion(theme::SIDEBAR_TOGGLE);
     if promoting_peek {
-        tx.instant();
-    } else {
-        tx.animated();
-        tx.motion(theme::SIDEBAR_TOGGLE);
+        // The dock starts at zero width, but the floating panel is already fully visible.
+        tx.unclipped_flights();
     }
 }
 
@@ -240,7 +240,9 @@ pub(crate) fn view(
                 native_address_glass,
             ));
         if state.sidebar.promoting_peek {
+            // A live fill skips interpolation from the translucent native glass tint.
             surface = surface
+                .live_fill(&elaris_ui::Live::new(theme.window.alpha(1.0)))
                 .matched("sidebar-surface")
                 .matched_motion(theme::SIDEBAR_TOGGLE);
         }
@@ -272,11 +274,12 @@ pub(crate) fn view(
         })
         // While it peeks, the floating panel holds the body.
         .children(surface);
-    let sidebar = if state.sidebar.collapsing {
+    let sidebar = if state.sidebar.collapsing || state.sidebar.promoting_peek {
         let revision = state.sidebar.close_revision;
         sidebar.on_motion_settled_tx(revision, move |state: &mut AppState, _, tx| {
-            if state.sidebar.collapsing && state.sidebar.close_revision == revision {
+            if state.sidebar.close_revision == revision {
                 state.sidebar.collapsing = false;
+                state.sidebar.promoting_peek = false;
                 tx.instant();
             }
         })
@@ -800,6 +803,12 @@ fn body(
             state.tab_drag.set_sidebar_rect(rect);
             tx.live_only();
         });
+    if state.sidebar.peeking || state.sidebar.promoting_peek {
+        // Only the floating panel includes the header, so the rows have their own origin.
+        body = body
+            .matched("sidebar-body")
+            .matched_motion(theme::SIDEBAR_TOGGLE);
+    }
     body = body.children(spaces::edge(state, theme));
     if !state.toolbar_address_bar() {
         body = body.child(search_launcher(
