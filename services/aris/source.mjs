@@ -91,8 +91,15 @@ export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/
   // What's on main but not in a release yet, newest first. Many fixes are pushed without a pull request.
   async function commits(version) {
     if (ref !== "refs/aris/main") return "";
-    const list = (await git("log", "--no-merges", "--format=%cs %an: %s", `refs/aris/tags/v${version}..${ref}`)).trim().split("\n").filter(Boolean);
-    return [`${list.length} commits${list.length > 80 ? ", newest 80 listed" : ""}`, ...list.slice(0, 80).map(line => line.slice(0, 200))].join("\n");
+    const midnight = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+    const [log, total] = await Promise.all([
+      git("log", "--no-merges", "--format=%cs %an: %s", `refs/aris/tags/v${version}..${ref}`),
+      git("rev-list", "--count", `--since=${midnight}`, ref),
+    ]);
+    const list = log.trim().split("\n").filter(Boolean);
+    return [`${total.trim()} commits on main since midnight UTC today (including merges, across releases).`,
+      `${list.length} non-merge commits since ${version}${list.length > 80 ? ", newest 80 listed" : ""}`,
+      ...list.slice(0, 80).map(line => line.slice(0, 200))].join("\n");
   }
 
   // The project's own instructions for contributors.

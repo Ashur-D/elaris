@@ -48,7 +48,7 @@ if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Bo
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
-const scope = { guildId, channels, forums, open };
+const scope = { guildId, channels, forums, open, community: channels.difference(open) };
 const tellStaff = async (content, ping) => {
   if (!logChannel) return;
   const channel = await client.channels.fetch(logChannel);

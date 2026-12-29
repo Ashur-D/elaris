@@ -11,6 +11,23 @@ const names = ["install", "configuration", "browser-import", "arc-migration", "c
 export const guideVersion = () =>
   readFileSync(new URL("guide.md", import.meta.url), "utf8").match(/released version, (\d+(?:\.\d+)+)/)[1];
 
+export function guide(query) {
+  const text = readFileSync(new URL("guide.md", import.meta.url), "utf8");
+  const [intro, ...sections] = text.split(/(?=^#{2,3} )/m);
+  const wanted = terms(query).filter(word => !/^(why|where|which|when|should|would|could|please|its|just|about|that|now|need|want|tell|there|work)$/.test(word));
+  const rank = part => {
+    const found = words(part);
+    return wanted.reduce((score, term) => score + Number(found.has(term) || found.has(`${term}s`)), 0);
+  };
+  const selected = sections.flatMap(section => {
+    const [title, ...lines] = section.trim().split("\n");
+    const score = rank(title);
+    const matches = score ? lines : lines.filter(rank);
+    return matches.length ? [{ text: [title, ...matches].join("\n"), score: 3 * score + rank(section) }] : [];
+  }).sort((a, b) => b.score - a.score);
+  return [intro, ...selected.slice(0, 5).map(section => section.text)].join("\n").slice(0, 5500);
+}
+
 function split(version, pages) {
   return pages.flatMap(({ name, text }) => text.split(/(?=^#{1,3} )/m).flatMap(section => {
     const heading = section.split("\n")[0];

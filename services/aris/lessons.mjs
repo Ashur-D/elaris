@@ -26,13 +26,12 @@ export function lessons(file) {
     writeFileSync(file, [intro, "", ...sections].join("\n"), { mode: 0o600 });
   }
 
-  // The answers that best match a question, or all of them while there are only a few.
   function search(query) {
     const wanted = terms(query);
     return [...load()].map(([question, answer]) => {
-      const found = words(`${question} ${answer}`);
+      const found = words(question);
       return { text: `Q: ${question}\nA: ${answer}`, score: wanted.filter(term => found.has(term)).length };
-    }).sort((a, b) => b.score - a.score).slice(0, 15).map(({ text }) => text).join("\n");
+    }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 4).map(({ text }) => text).join("\n");
   }
 
   // Follows a chain of replies back to the logged question.

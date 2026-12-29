@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MessageType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
+import { chat } from "./chat.mjs";
+import { luna } from "./luna.mjs";
+import { tracker } from "./tracker.mjs";
+
+const bot = { id: "123", bot: true };
+const channels = new Set(["general", "off-topic", "staff", "restricted"]);
+const open = new Set(["staff"]);
+const scope = { guildId: "g", channels, open, community: channels.difference(open) };
+
+function room(ask, options = {}) {
+  const sent = [];
+  const drafts = [];
+  let id = 0;
+  const send = chat(scope, ask, async (_, draft) => {
+    drafts.push(draft);
+    return { id: `draft-${id}` };
+  }, Date.now, options);
+  const say = (content, extra) => send({
+    id: `${++id}`, type: MessageType.Default, content, guildId: "g", channelId: "general",
+    author: { id: "sam", displayName: "Sam" }, guild: { ownerId: "theo" },
+    client: { user: bot }, mentions: { users: new Map() },
+    reply: async data => { sent.push(data.content ?? data); return { id: `r-${id}` }; },
+    react: async emoji => sent.push(emoji), ...extra,
+  });
+  return { say, sent, drafts };
+}
+
+test("ordinary members have long answers and follow-ups without sharing the passive or small-talk quota", async () => {
+  const asked = [];
+  const answer = "Here’s how: ".repeat(65);
+  const { say, sent } = room(async request => {
+    asked.push(request);
+    return request.member ? { chat: true, text: answer } : null;
+  });
+  for (let i = 0; i < 9; i++) await say(`A tab problem ${i}`);
+  assert.equal(asked.length, 3);
+  for (let i = 0; i < 10; i++) await say(`Aris tell me a joke ${i}`);
+  assert.deepEqual(sent, Array(10).fill(answer));
+  assert.equal(asked.at(-1).history.length, 12);
+  assert.equal(asked.at(-1).history[0].content, "Aris tell me a joke 3");
+  await say("and tell another");
+  assert.equal(sent.at(-1), answer);
+  assert.ok(asked.at(-1).engaged);
+  await say("Aris what were we discussing?", { channelId: "off-topic" });
+  assert.deepEqual(asked.at(-1).history, []);
+  await say("Aris what were we discussing?", { author: { id: "another" } });
+  assert.deepEqual(asked.at(-1).history, []);
+});
+
+test("addressed public requests get code and diffs, but greetings skip source, full tracker lists and Discord paging", async () => {
+  const calls = [];
+  const github = tracker(async () => Response.json([{ number: 22, title: "Something unrelated", state: "open" }]));
+  await github.sync();
+  const ask = luna(async request => { calls.push(request); return "ok"; }, github.search, {
+    code: async () => "fn real_example() {}", project: async () => "Public conventions",
+    diffs: async () => "Diff for #22",
+  });
+  const { say } = room(ask, { account: () => "PRIVATE USAGE" });
+  const channel = { sendTyping: async () => {}, messages: { fetch: async () => assert.fail("unnecessary history") } };
+  await say("Aris hello", { channel });
+  assert.ok(calls[0].notes.length < 6000);
+  assert.doesNotMatch(calls[0].notes, /unrelated|Public conventions|real_example|Diff for|PRIVATE USAGE/);
+  assert.equal(calls[0].effort, "low");
+  await say("Aris review PR #22 and check the source code", { channel });
+  assert.match(calls[1].notes, /Public conventions[^]*Diff for #22[^]*fn real_example/);
+  assert.doesNotMatch(calls[1].notes, /PRIVATE USAGE/);
+  assert.doesNotMatch(calls[1].rules, /private contributors|350 characters|BLOCK/);
+});
+
+test("a typed bare Aris picks up the unanswered question, without cancelling a different channel", async () => {
+  const first = Promise.withResolvers();
+  const { say, sent } = room(async ({ question, member }) => {
+    if (!member) return null;
+    return question === "Aris help with this" ? first.promise : question;
+  });
+  const other = say("Aris help with this", { channelId: "off-topic" });
+  await say("can i run linux workflows too?");
+  await say("aris");
+  first.resolve("Elsewhere");
+  await other;
+  assert.deepEqual(sent, ["can i run linux workflows too?", "Elsewhere"]);
+});
+
+test("a multi-message report supersedes incomplete replies instead of dropping the OS and build", async () => {
+  const pending = Promise.withResolvers();
+  const { say, sent, drafts } = room(luna(() => pending.promise));
+  const calls = [say("Aris make an issue in GitHub pls"), say("macOS"), say("v0.5.0 (dev)")];
+  await say("Everything stutters on 120 Hz displays");
+  pending.resolve("What OS?");
+  await Promise.all(calls);
+  assert.deepEqual(sent, []);
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].version, "0.5.0-dev");
+  assert.equal(drafts[0].os, "macos");
+  assert.match(drafts[0].description, /120 Hz/);
+  await say("😭");
+  assert.equal(drafts.length, 1);
+});
+
+test("members can read deep history on request, never another private channel, webhook or bot", async () => {
+  const fetched = [];
+  const channel = (id, visible = true) => ({
+    id, name: id, sendTyping: async () => {},
+    permissionsFor: () => new PermissionsBitField(visible ? [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory] : []),
+    messages: { fetch: async ({ before }) => {
+      fetched.push(id);
+      const end = Number(before) > 1 ? Number(before) : 410;
+      return Array.from({ length: Math.min(100, end) }, (_, i) => {
+        const n = end - i - 1;
+        return { id: String(n), author: { id: "sam", bot: n === 23 }, webhookId: n === 24 ? "hook" : undefined,
+          content: `${id} event ${n}.`, createdTimestamp: n * 1000 };
+      });
+    } },
+  });
+  const general = channel("general");
+  const guild = { roles: { everyone: {} }, channels: { cache: new Map([general, channel("off-topic"), channel("staff"), channel("restricted", false)]
+    .map(c => [c.id, c])) } };
+  const inputs = [];
+  const { say } = room(async request => { inputs.push(request); return "ok"; });
+  await say("Aris summarize this chat since midnight", { guild, channel: general });
+  assert.match(inputs[0].past, /general event 0\.[^]*general event 409\./);
+  assert.doesNotMatch(inputs[0].past, /general event 2[34]\./);
+  await say("Aris check off-topic, staff and restricted too", { guild, channel: general });
+  assert.match(inputs[1].past, /## #off-topic/);
+  assert.deepEqual([...new Set(fetched)], ["general", "off-topic"]);
+});

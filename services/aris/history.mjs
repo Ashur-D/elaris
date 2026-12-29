@@ -1,6 +1,6 @@
 import { pictures } from "./images.mjs";
 
-const time = date => new Date(date).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const time = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format;
 
 // Reads back through a channel, newest messages first, until it has enough of them. Returns them oldest first.
 export async function readBack(channel, nameOf, { before, most = 300, room = 40_000, bot } = {}) {

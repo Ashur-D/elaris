@@ -1,9 +1,9 @@
 const minute = 60_000;
 const hour = 60 * minute;
 
-// Caps how much of the ChatGPT account the server can use, with a much lower cap on small talk than on support.
 export function limits(now = Date.now, random = Math.random) {
   let answers = [];
+  let requests = [];
   let chats = [];
   let drawings = [];
   const blocked = new Map();
@@ -15,11 +15,12 @@ export function limits(now = Date.now, random = Math.random) {
   const within = (times, user, span) => now() - (times.get(user) ?? -Infinity) < span;
 
   return {
-    // Every message sent to Luna counts, even when Aris stays quiet.
-    busy: user => used(answers, minute, user) >= 3 || used(answers, hour, user) >= 15 ||
+    busy: (user, member) => member ? used(requests, minute, user) >= 15 || used(requests, minute) >= 60 :
+      used(answers, minute, user) >= 3 || used(answers, hour, user) >= 15 ||
       used(answers, minute) >= 8 || used(answers, hour) >= 60 || used(answers, 24 * hour) >= 400,
-    asked(user) {
-      answers = [...answers.filter(({ time }) => now() - time < 24 * hour), { user, time: now() }];
+    asked(user, member) {
+      if (member) requests = [...requests.filter(({ time }) => now() - time < minute), { user, time: now() }];
+      else answers = [...answers.filter(({ time }) => now() - time < 24 * hour), { user, time: now() }];
     },
     chattedOut: user => within(blocked, user, hour) || used(chats, hour, user) >= 3 || used(chats, hour) >= 10,
     chatted(user) {
