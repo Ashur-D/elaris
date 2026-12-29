@@ -29,6 +29,38 @@ fn the_settings_shortcut_reuses_its_existing_native_tab() {
     assert_eq!(state.browser.tabs().len(), 2);
     assert_eq!(state.browser.active_tab().unwrap().id(), settings);
 }
+
+#[test]
+fn switching_to_keyboard_settings_builds_its_section_index_in_one_view() {
+    use elaris_ui::{Cx, El, Env, Runtime};
+    use std::cell::Cell;
+
+    thread_local! {
+        static BUILDS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn counted(state: &AppState, cx: &mut Cx<AppState>) -> El {
+        BUILDS.set(BUILDS.get() + 1);
+        crate::ui::view(state, cx)
+    }
+
+    let state = super::screen_costs::screen("pages-switch");
+    let mut ui = Runtime::new(state, counted, (1280.0, 860.0), Env::new(true, 2.0));
+    ui.poll = Some(crate::app::poll);
+    ui.frame(0.0);
+    ui.frame(1.0);
+    BUILDS.set(0);
+    ui.update(|state, _| super::screen_costs::act("pages-switch", state, 0));
+    ui.frame(1.0 / 120.0);
+    assert_eq!(BUILDS.get(), 1);
+    let selected = ui
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.fill.a > 0.0)
+        .filter_map(|e| Some(e.key?.strip_prefix("jump-settings-section-")?.to_owned()))
+        .collect::<Vec<_>>();
+    assert_eq!(selected, ["Windows and tabs"]);
+}
+
 #[test]
 fn settings_navigation_shows_one_category_in_narrow_and_wide_windows() {
     // The narrow window folds the navigation under the title; the wide one keeps it beside.
