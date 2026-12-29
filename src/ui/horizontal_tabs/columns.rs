@@ -69,6 +69,14 @@ impl Columns {
         Some([start + slot as f32 * (width + theme::TAB_GAP), width])
     }
 
+    pub(super) fn hidden(&self, left: f32, right: f32) -> usize {
+        let width = theme::HORIZONTAL_COMPACT_TAB;
+        let pitch = width + theme::TAB_GAP;
+        let first = (left / pitch).ceil() as usize;
+        let end = (((right - width) / pitch).floor() + 1.0) as usize;
+        self.ids.len() - end.min(self.ids.len()).saturating_sub(first)
+    }
+
     pub(super) fn mount(self: &Rc<Self>, group: El, theme: &Theme, motion: Spring) -> El {
         let keys = self.clone();
         let tiles = self.clone();

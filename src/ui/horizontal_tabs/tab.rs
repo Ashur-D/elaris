@@ -2,11 +2,10 @@
 
 //! The tabs of the strip: its sections, the dividers between them, and each tab.
 
-use std::rc::Rc;
-
-use super::columns::{Columns, REGULAR};
+use super::columns::REGULAR;
 use super::folders::{self, Entry, Strip, chip, folder_slot, holder};
 use super::key;
+use super::overflow::Tracker;
 use super::widths::{CAPSULE_GAP, CAPSULE_INSET, Joined, Widths, unit_width};
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
@@ -48,7 +47,7 @@ pub(super) fn section_view(
     index: usize,
     strip: &Strip,
     widths: &Widths,
-    columns: Option<&Rc<Columns>>,
+    tracker: &mut Tracker,
     theme: &Theme,
 ) -> El {
     let (section, items) = &sections[index];
@@ -91,7 +90,7 @@ pub(super) fn section_view(
 
     let motion = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);
     if section == TabSection::Regular
-        && let Some(columns) = columns
+        && let Some(columns) = tracker.columns(&mut group)
     {
         return columns.mount(group, theme, motion);
     }
@@ -124,7 +123,7 @@ pub(super) fn section_view(
                 Entry::Chip(folder) => state
                     .browser
                     .folder(folder)
-                    .map(|folder| chip(state, folder, theme)),
+                    .map(|folder| tracker.chip(folder.id, chip(state, folder, theme))),
                 Entry::Unit(at) => {
                     let unit = &strip.units[at];
                     let width = unit_width(state, section, unit, &widths.tabs);
@@ -137,10 +136,10 @@ pub(super) fn section_view(
                             Some(folder_slot(state, folder, true, theme))
                         }
                         (Unit::Split(item), _) => {
-                            split_view(state, section, item, widths, theme).map(size)
+                            split_view(state, section, item, widths, tracker, theme).map(size)
                         }
                         (Unit::Item(item), _) => {
-                            item_view(state, section, *item, width, theme).map(size)
+                            item_view(state, section, *item, width, tracker, theme).map(size)
                         }
                     }
                 }
@@ -178,8 +177,8 @@ pub(super) fn section_view(
     for (index, unit) in units.iter().enumerate() {
         let width = unit_width(state, section, unit, &widths.tabs);
         let element = match unit {
-            Unit::Split(item) => split_view(state, section, item, widths, theme),
-            Unit::Item(item) => item_view(state, section, *item, width, theme),
+            Unit::Split(item) => split_view(state, section, item, widths, tracker, theme),
+            Unit::Item(item) => item_view(state, section, *item, width, tracker, theme),
         };
         let Some(element) = element else {
             continue;
@@ -222,9 +221,10 @@ fn item_view(
     section: TabSection,
     item: PreviewItem,
     width: f32,
+    tracker: &mut Tracker,
     theme: &Theme,
 ) -> Option<El> {
-    Some(match item {
+    let mut element = match item {
         PreviewItem::Tab(id) => tab_view(state, state.browser.tab(id)?, width, theme),
         PreviewItem::PeerSlot(id) => clear_at_once(state, el().key(key(id)).a11y_hidden()),
         PreviewItem::SourceSlot(id) => held_slot(state, el().key(key(id)), id),
@@ -255,7 +255,11 @@ fn item_view(
                 },
             )
         }
-    })
+    };
+    if !matches!(item, PreviewItem::DropSlot(_, false)) {
+        tracker.tab(&mut element);
+    }
+    Some(element)
 }
 
 /// The slot of the dragged tab, which keeps holding the press. A dragged split's slot stays under
@@ -276,6 +280,7 @@ fn split_view(
     section: TabSection,
     item: &SplitItem,
     widths: &Widths,
+    tracker: &mut Tracker,
     theme: &Theme,
 ) -> Option<El> {
     let panes = item.panes.clone();
@@ -407,6 +412,7 @@ fn split_view(
             ));
         }
         previous = Some(id);
+        tracker.tab(&mut pane);
         group = group.child(tab_actions(
             dim_if_asleep(pane, tab),
             state,

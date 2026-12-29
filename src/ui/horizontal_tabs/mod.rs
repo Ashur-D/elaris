@@ -426,6 +426,7 @@ pub(super) fn view(
         .label("Tabs")
         .h(theme::HORIZONTAL_TAB_HEIGHT)
         .center_y();
+    let mut tracker = overflow::Tracker::new(overflow, columns, &hidden);
     let mut follows_tabs = false;
     for (index, entry) in sections.iter().enumerate() {
         let (section, _) = entry;
@@ -441,13 +442,13 @@ pub(super) fn view(
             index,
             strip_for(*section),
             &widths,
-            columns.as_ref(),
+            &mut tracker,
             theme,
         ));
     }
     let scroll = state.tab_drag.scroll_live();
     let (overflow_button, update_badge) = overflow
-        .then(|| overflow::view(state, cx, theme, overlays, &hidden, columns.as_deref()))
+        .then(|| overflow::view(state, cx, theme, overlays, &hidden, tracker, &mut content))
         .unzip();
     let mut new_tab = new_tab_button(theme);
     if state.connected_tabs() && !overflow {

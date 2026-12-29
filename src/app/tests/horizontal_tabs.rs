@@ -332,6 +332,104 @@ fn overflowing_split_groups_keep_the_audio_pane_and_focus_widths() {
     assert_eq!(width(&window, fourth), theme::SPLIT_FOLDED_PANE);
 }
 
+fn check_overflow_badge(window: &Runtime<AppState>) {
+    let [left, _, width, _] = rect(window, horizontal_tabs::SCROLL);
+    let hidden = window
+        .state
+        .browser
+        .shown_tabs()
+        .iter()
+        .filter(|tab| {
+            let key = tab
+                .folder()
+                .filter(|&id| window.state.browser.folder(id).unwrap().collapsed)
+                .map_or_else(
+                    || horizontal_tabs::key(tab.id()),
+                    |id| format!("folder-{}", id.raw()),
+                );
+            let [x, _, w, _] = window.presented(&key).unwrap().0;
+            x < left - 0.5 || x + w > left + width + 0.5
+        })
+        .count();
+    let badge = window
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tab-overflow-count"))
+        .unwrap();
+    assert_eq!(badge.text, Some(format!("+{hidden}")));
+}
+
+#[test]
+fn the_overflow_badge_tracks_a_split_switch_without_rebuilding_the_view_twice() {
+    use elaris_ui::{Cx, El};
+    use std::cell::Cell;
+
+    thread_local! {
+        static BUILDS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn counted(state: &AppState, cx: &mut Cx<AppState>) -> El {
+        BUILDS.set(BUILDS.get() + 1);
+        crate::ui::view(state, cx)
+    }
+
+    let mut state = super::screen_costs::screen("tabs-switch-40");
+    state.set_tab_layout(TabLayout::Horizontal);
+    let ids: Vec<_> = state.browser.shown_tabs().iter().map(Tab::id).collect();
+    for &[left, right] in ids.as_chunks::<2>().0 {
+        state.browser.activate_tab(left);
+        state.browser.place_split(right, 1);
+    }
+    state.activate(ids[0]);
+    let mut window = Runtime::new(state, counted, (820.0, 640.0), Env::new(false, 1.25));
+    window.poll = Some(crate::app::poll);
+    window.check_live_only(false);
+    settle(&mut window);
+    for next in [ids[7], ids[34], ids[0]] {
+        BUILDS.set(0);
+        window.update(|state, tx| {
+            state.activate(next);
+            tx.instant();
+        });
+        window.frame(1.0 / 144.0);
+        assert_eq!(BUILDS.get(), 1);
+        check_overflow_badge(&window);
+        settle(&mut window);
+    }
+}
+
+#[test]
+fn the_overflow_count_and_menu_follow_a_collapsed_folder_during_scroll() {
+    let mut state = super::screen_costs::screen("tabs-switch-40");
+    state.set_tab_layout(TabLayout::Horizontal);
+    let tabs: Vec<_> = state.browser.shown_tabs().iter().map(Tab::id).collect();
+    let folder = state.browser.create_folder(&tabs[1..5], "Work").unwrap();
+    state.toggle_folder(folder);
+    state.activate(tabs[0]);
+    let mut window = runtime(state, 760.0);
+    window.check_live_only(false);
+    settle(&mut window);
+    let [x, y] = center(rect(&window, horizontal_tabs::SCROLL));
+    let before = window.stats.rebuilds;
+    for step in 0..=10 {
+        if step != 0 {
+            window.wheel_event(
+                elaris_ui::WheelEvent::new(-35.0, 0.0)
+                    .at(x, y)
+                    .precise(true),
+            );
+            window.frame(1.0 / 120.0);
+        }
+        check_overflow_badge(&window);
+    }
+    assert_eq!(window.stats.rebuilds, before);
+    click(&mut window, "tab-overflow");
+    click(&mut window, "tab-overflow-item2");
+    assert_eq!(
+        window.state.browser.active_tab().map(Tab::id),
+        Some(tabs[1])
+    );
+}
+
 #[test]
 fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
     let mut state = AppState::new(Some("first.example"));
