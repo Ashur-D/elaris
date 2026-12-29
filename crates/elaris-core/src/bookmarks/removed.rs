@@ -88,12 +88,13 @@ fn restore_into(folder: &mut Bookmark, batches: &mut HashMap<BookmarkId, Batch<'
     let capacity = children.len() + batch.len();
     let mut after = HashMap::<BookmarkId, Vec<Bookmark>>::new();
     let mut leading = Vec::new();
+    let mut fallback = Vec::new();
     let mut at = 0;
     let mut previous = None;
     let mut cursor = 0;
     for (place, item) in batch {
         let Some(place) = place else {
-            children.push(item);
+            fallback.push(item);
             continue;
         };
         for sibling in &place.siblings[cursor..place.index] {
@@ -131,6 +132,7 @@ fn restore_into(folder: &mut Bookmark, batches: &mut HashMap<BookmarkId, Batch<'
             }
         }
     }
+    children.extend(fallback);
 }
 
 impl Bookmarks {
@@ -270,6 +272,19 @@ mod tests {
         list.move_to(ids[3], bar, 0).unwrap();
         assert_eq!(list.restore(&removed, false), 3);
         assert_eq!(titles(&list, bar), ["d", "e", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn missing_folder_contents_follow_siblings_without_surviving_neighbours() {
+        let mut list = Bookmarks::default();
+        let bar = BookmarkId::BAR;
+        let folder = list.add_folder(bar, "folder", 0).unwrap();
+        let inside = links(&mut list, folder, &["x"])[0];
+        let beside = links(&mut list, bar, &["a"])[0];
+        let removed = list.remove_many(&HashSet::from([inside, beside])).unwrap();
+        list.remove(folder).unwrap();
+        assert_eq!(list.restore(&removed, false), 2);
+        assert_eq!(titles(&list, bar), ["a", "x"]);
     }
 
     #[test]
