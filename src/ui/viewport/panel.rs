@@ -79,7 +79,8 @@ impl<'a> Panel<'a> {
             })
             // A page replaces another at once, as in a tab switch. An animated update, such as
             // the sidebar rows closing, must not fade the old pane out and the new one in.
-            .transition(elaris_ui::Transition::none());
+            .transition(elaris_ui::Transition::none())
+            .mount_together();
         let surface = tab
             .filter(|tab| {
                 !tab.is_internal()
