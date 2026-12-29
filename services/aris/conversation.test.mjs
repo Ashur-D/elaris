@@ -135,6 +135,74 @@ test("replying to an older answer selects its original photo, not a more recent 
   assert.doesNotMatch(calls[4].recent, /error|toolbar|button/);
 });
 
+test("short zoom requests and quoted errors keep the same member's screenshot until a real denial", async () => {
+  const calls = [];
+  const { say, sent } = room(async ({ images }) => {
+    calls.push(images.length);
+    return "The screenshot shows a warning.";
+  }, { request: async () => new Response("pixels", { headers: { "content-type": "image/webp" } }) });
+  const attachments = new Map([["a", { proxyURL: "https://media.discordapp.net/one", contentType: "image/png", width: 4, height: 4 }]]);
+  await say("Aris, what does this screenshot show?", { attachments });
+  await say("Aris can you zoom in?", { author: { id: "someone-else" } });
+  await say("Aris can you zoom in?");
+  await say('Aris, why does it say "no image found"?');
+  assert.deepEqual(calls, [1, 0, 1, 1]);
+  await say("Aris, there's no image attached.");
+  assert.match(sent.at(-1), /no image attached to this message/);
+  await say("Aris, what does this screenshot show?", { attachments });
+  await say("Aris, there's no image attached to this message.");
+  assert.match(sent.at(-1), /no image attached to this message/);
+  await say("Aris zoom in");
+  assert.equal(calls.at(-1), 0);
+  await say("Aris, what does this screenshot show?", { attachments });
+  await say("Aris, no screenshot this time, the error says disk full");
+  assert.deepEqual(calls.slice(-2), [1, 0]);
+  await say("Aris, what does this screenshot show?", { attachments });
+  await say("Aris how do I zoom in on a page?");
+  assert.deepEqual(calls.slice(-2), [1, 0]);
+});
+
+test("a different member can request a feature from the discussion above a reply to Aris", async () => {
+  const proposal = "Let me bind extension commands like opening a vault to keyboard shortcuts.";
+  const request = "whatever Alex told above bro\nits a feature request why do you need version just make the request";
+  const suggestion = { kind: "suggestion", title: "Extension shortcuts", description: proposal };
+  const previous = { id: "prompt", author: bot, content: "Which feature? What version and OS?", channelId: "general" };
+  let allowed = true;
+  let reads = 0;
+  const channel = {
+    id: "general", sendTyping: async () => {}, permissionsFor: () => ({ has: () => allowed }),
+    messages: { fetch: async ({ limit, before }) => {
+      reads++;
+      assert.equal(limit, 30);
+      assert.equal(before, "1");
+      return [{ author: { id: "alex", displayName: "Alex" }, content: `${proposal} Linux 0.4.0`, createdTimestamp: Date.now() }];
+    } },
+  };
+  const flags = [];
+  const { say, drafts, sent } = room(luna(async ({ notes, history }) => {
+    if (!allowed) {
+      assert.ok(!notes.includes(proposal));
+      assert.ok(!notes.includes(suggestion.title));
+      assert.ok(!JSON.stringify(history).includes(suggestion.title));
+      return "Which idea?";
+    }
+    assert.ok(notes.includes(`Alex: ${proposal}`));
+    return `BAD ISSUE ${JSON.stringify({ ...suggestion, os: "linux", version: "0.4.0" })}`;
+  }), { bad: async () => flags.push("bad") });
+  const reply = { channel, type: MessageType.Reply, mentions: { users: new Map(), repliedUser: bot },
+    reference: { messageId: "prompt" }, fetchReference: async () => previous };
+  await say(request, reply);
+  assert.deepEqual(drafts, [suggestion]);
+  assert.deepEqual(flags, ["bad"]);
+  allowed = false;
+  await say("Aris draft that suggestion again", { channel });
+  await say(request, { ...reply, author: { id: "someone-else" } });
+  assert.equal(reads, 1);
+  assert.match(sent[0], /can’t reuse that history/);
+  assert.equal(sent[1], "Which idea?");
+  assert.deepEqual(drafts, [suggestion]);
+});
+
 test("a multi-message report supersedes incomplete replies instead of dropping the OS and build", async () => {
   const pending = Promise.withResolvers();
   const { say, sent, drafts } = room(luna(() => pending.promise));
