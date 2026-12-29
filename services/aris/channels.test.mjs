@@ -14,7 +14,7 @@ function server(answer = async () => '{"points":[{"row":1,"text":"Bookmarks disa
     id, name, visible, type: ChannelType.GuildText,
     permissionsFor(who) {
       const rights = [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.AttachFiles];
-      return new PermissionsBitField(who === me ? this.rights ?? rights : who === everyone && this.visible ? rights : []);
+      return new PermissionsBitField(who === me ? this.rights ?? rights : this.visible && (who === everyone || typeof who === "string" && who !== this.denied) ? rights : []);
     },
     sendTyping: async () => {},
     send: async data => { sent.push({ id, ...data }); return { url: `https://discord.com/channels/g/${id}/1` }; },
@@ -220,5 +220,33 @@ test("the owner can summarize private chat in place or ask there for all other p
   await say("Aris, give me all feedback from other channels in this server.", staff);
   assert.deepEqual(fetched.slice(1).sort(), ["Active", "Archived", "general", "off-topic"]);
   assert.doesNotMatch(replies[1].content, /contributors|secret|logs/);
+  assert.deepEqual(sent, []);
+});
+
+test("feedback cannot disclose history denied to a member or role", async () => {
+  const { say, other, fetched, sent, replies } = server();
+  other.denied = "member";
+  await say("Aris give me all feedback from <#200>", undefined, "member");
+  assert.deepEqual(fetched, []);
+  assert.doesNotMatch(replies[0].content, /Elaris feedback/);
+});
+
+test("feedback cannot export a channel with a restricted audience", async () => {
+  const { say, other, fetched, sent } = server();
+  other.permissionOverwrites = { cache: new Map([["role", { deny: new PermissionsBitField(P.ReadMessageHistory) }]]) };
+  await say("Aris give me feedback from #off-topic and send it to #general");
+  assert.deepEqual(fetched, []);
+  assert.deepEqual(sent, []);
+});
+
+test("permission revoked while reading feedback prevents delivery", async () => {
+  const started = Promise.withResolvers(), done = Promise.withResolvers();
+  const { say, other, sent, replies } = server(() => { started.resolve(); return done.promise; });
+  const pending = say("Aris give me feedback from <#200>", undefined, "member");
+  await started.promise;
+  other.denied = "member";
+  done.resolve('{"points":[{"row":1,"text":"Feedback."}]}');
+  await pending;
+  assert.match(replies[0].content, /permissions changed/i);
   assert.deepEqual(sent, []);
 });

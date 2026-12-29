@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { place, readPost } from "./forum.mjs";
-import { readBack } from "./history.mjs";
+import { memberHistory, publicHistory, readBack } from "./history.mjs";
 import { load, pictures } from "./images.mjs";
 import { limits } from "./limits.mjs";
 import { quietCommand, quietMode } from "./quiet.mjs";
@@ -138,9 +138,13 @@ export function chat(scope, ask, offer, now = Date.now, {
       id !== message.channelId && scope.channels.has(id) &&
       (message.content.includes(`<#${id}>`) || /#|check|read|look|summar|recap|in |from /i.test(text) &&
         new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text)));
-    const requested = others.filter(channel => !scope.open?.has(channel.id) && everyone && channel.messages?.fetch &&
-      channel.permissionsFor?.(everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])).slice(0, 2);
-    if (!others.length && recall.test(text)) requested.push(message.channel);
+    const readable = channel => {
+      const current = channel.id === message.channelId;
+      const live = message.guild?.channels?.cache?.get(channel.id) ?? (current ? message.channel : undefined);
+      return memberHistory(live, message) && (current || !scope.open?.has(channel.id) && publicHistory(live, everyone));
+    };
+    const requested = others.filter(channel => channel.messages?.fetch && readable(channel)).slice(0, 2);
+    if (!others.length && recall.test(text) && readable(message.channel)) requested.push(message.channel);
     const deep = /since|midnight|last night|yesterday|summar|recap|catch me up/i.test(text);
     const parts = await Promise.all(requested.map(async channel => {
       const found = await readBack(channel, nameOf, {
@@ -150,9 +154,10 @@ export function chat(scope, ask, offer, now = Date.now, {
         console.warn(`Couldn't read back. ${error.message}`);
         return "";
       });
-      return found && `## ${channel === message.channel ? "This channel" : `#${channel.name}`}\n${found}`;
+      return found && readable(channel) ? { channel, text: `## ${channel === message.channel ? "This channel" : `#${channel.name}`}\n${found}` } : null;
     }));
-    return parts.filter(Boolean).join("\n");
+    const used = parts.filter(Boolean);
+    return { text: used.map(part => part.text).join("\n"), readable: () => used.every(part => readable(part.channel)) };
   }
 
   // While Codex is down, one member an hour in each channel hears why, rather than everyone who asks.
@@ -315,17 +320,19 @@ export function chat(scope, ask, offer, now = Date.now, {
       const mode = !catchingUp && !post ? voice?.mode(question) : undefined;
       const voiceMode = turn.direct && !open || mode === "requested" ? mode : undefined;
       let answer;
+      let canShareHistory = () => true;
       let images = [];
       try {
         const lookup = !post && (open || member) && !others && message.channel?.messages?.fetch &&
           (recall.test(question) && !/commits?|merged?|github/i.test(question) || /#|check|read|look|\bin |\bfrom /i.test(question));
-        const past = lookup ? lookBack(message, question) : "";
+        const past = lookup ? lookBack(message, question) : null;
         if (shown.length) images = await load(shown, request);
-        const earlier = lookup ? await past : "";
-        if (turn.replaced || hush()) return;
+        const earlier = lookup ? await past : null;
+        if (earlier) canShareHistory = earlier.readable;
+        if (turn.replaced || hush() || !canShareHistory()) return;
         answer = await ask({
           // What they told Aris before makes a message to someone else look like it carries on from that.
-          direct, named: called, name, recent, history: others && !answering ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, member, others, engaged, past: earlier,
+          direct, named: called, name, recent, history: others && !answering ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, member, others, engaged, past: earlier?.text ?? "",
           own: lines.filter(line => line.user === user && !line.aimed).slice(-12).map(line => line.text),
           speaks: !!voice, lastVoice: spoke.get(message.channelId),
           learned: silence.memory(channelId),
@@ -348,7 +355,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         return;
       }
       health.answered();
-      if (!answer || turn.replaced || hush() || (!turn.direct && !post && pending.get(key) !== turn)) return;
+      if (!answer || turn.replaced || hush() || !canShareHistory() || (!turn.direct && !post && pending.get(key) !== turn)) return;
       turn.sending = true;
       const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat || answer.speaker)));
       const { speaker, language } = answer;
@@ -374,7 +381,7 @@ export function chat(scope, ask, offer, now = Date.now, {
           problem = error.message === "Already drawing" ? "I’m already making two pictures. Ask me again in a minute." :
             "Something went wrong while I was making that. Please try again shortly.";
         }
-        if (hush()) return;
+        if (hush() || !canShareHistory()) return;
         const sent = await message.reply(made ? { files: [{ attachment: made, name: "aris.png" }] } : { content: problem });
         const content = made ? `(You sent a picture you made: ${answer.draw})` : "(You couldn't make the picture they asked for.)";
         remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: pictures(sent), shownAt: now(), id: sent.id });
@@ -420,8 +427,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       let sent;
       if (answer.report) sent = await offer(message, answer.report);
       else {
-        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language, hush);
-        if (hush()) return;
+        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language, () => hush() || !canShareHistory());
+        if (hush() || !canShareHistory()) return;
         if (sent) spoke.set(message.channelId, speaker ?? spoke.get(message.channelId) ?? "Amelia");
         sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }

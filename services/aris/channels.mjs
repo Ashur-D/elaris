@@ -1,5 +1,6 @@
 import { MessageFlags, PermissionFlagsBits as P } from "discord.js";
 import { feedback } from "./feedback.mjs";
+import { memberHistory, publicHistory } from "./history.mjs";
 
 const safe = { allowedMentions: { parse: [], repliedUser: false }, flags: MessageFlags.SuppressEmbeds };
 const help = "Name one enabled channel, e.g. `Aris, send a message to #general: Hello`.";
@@ -65,14 +66,17 @@ export function channelRequests(scope, run, silence) {
       return deliver({ content });
     }
     const publicRooms = [...listed(guild, scope.channels), ...listed(guild, scope.forums)].filter(room =>
-      !scope.open?.has(room.id) && can(room, guild.roles.everyone, P.ReadMessageHistory));
+      !scope.open?.has(room.id) && publicHistory(room, guild.roles.everyone) && memberHistory(room, message));
     const current = /^(?:(?:this|thsi) (?:channel|chat)|here)$/.test(from);
     const broad = /^(?:(?:all )?(?:other |public |server )?channels(?: in (?:this|the) server)?|(?:this |the )?server|everywhere)$/.test(from);
     const sources = current ? [channel] : broad ? publicRooms.filter(room =>
       !from.includes("other") || room.id !== channel.id && room.id !== channel.parentId) : [resolve(publicRooms, from)].filter(Boolean);
     if (!sources.length) return reply(sourceHelp);
-    const readable = () => sources.every(room => can(room, guild.members.me, P.ReadMessageHistory) &&
-      (current && !elsewhere || !scope.open?.has(room.id) && can(room, guild.roles.everyone, P.ReadMessageHistory)));
+    const readable = () => sources.every(room => {
+      const live = guild.channels.cache.get(room.id);
+      return can(room, guild.members.me, P.ReadMessageHistory) && memberHistory(live, message) &&
+        (current && !elsewhere || !scope.open?.has(room.id) && publicHistory(live, guild.roles.everyone));
+    });
     if (!readable()) return reply("I can’t share private channel history or read a channel without permission.");
     if (collecting) return reply("I’m already collecting feedback. Please try again when that report is done.");
     collecting = true;
@@ -80,10 +84,10 @@ export function channelRequests(scope, run, silence) {
     const typing = setInterval(type, 8000).unref();
     try {
       type();
-      const report = await feedback(run, message, sources, stopped).catch(() => null);
+      const report = await feedback(run, message, sources, () => stopped() || !readable()).catch(() => null);
       if (stopped()) return reply("Quiet time interrupted the report. I haven’t sent it.");
-      if (!report) return reply("I couldn’t finish checking the channel history. Nothing was sent.");
       if (!readable()) return reply("Channel permissions changed. I haven’t shared the report.");
+      if (!report) return reply("I couldn’t finish checking the channel history. Nothing was sent.");
       return await deliver(report);
     } finally {
       clearInterval(typing);

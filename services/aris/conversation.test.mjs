@@ -182,3 +182,49 @@ test("release questions use the versioned guide and docs, not the development RE
   assert.match(notes, /# Using Elaris[^]*# Release documentation for 4\.2\.1[^]*Tagged documentation/);
   assert.doesNotMatch(notes, /## What Elaris does|## Quick start from source/);
 });
+
+test("history lookup excludes channels with member-specific denials or restricted audiences", async () => {
+  const fetched = [];
+  const everyone = {};
+  const channel = (id, denied = false) => ({
+    id, name: id, sendTyping: async () => {},
+    permissionsFor: who => new PermissionsBitField(denied && who === "sam" ? [] : [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]),
+    messages: { fetch: async () => {
+      fetched.push(id);
+      return [{ id: "1", author: { id: "other" }, content: "Restricted feedback", createdTimestamp: 1000 }];
+    } },
+  });
+  const general = channel("general"), other = channel("off-topic", true), restricted = channel("restricted");
+  restricted.permissionOverwrites = { cache: new Map([["role", { deny: new PermissionsBitField(PermissionFlagsBits.ViewChannel) }]]) };
+  const guild = { roles: { everyone }, channels: { cache: new Map([general, other, restricted].map(c => [c.id, c])) } };
+  const inputs = [];
+  const { say } = room(async request => { inputs.push(request); return "ok"; });
+  await say("Aris check off-topic and restricted too", { guild, channel: general });
+  assert.deepEqual(fetched, []);
+  assert.equal(inputs[0].past, "");
+});
+
+test("history permissions are rechecked before a model answer is sent", async () => {
+  const started = Promise.withResolvers(), done = Promise.withResolvers();
+  let revoked = false;
+  const everyone = {};
+  const other = {
+    id: "off-topic", name: "off-topic",
+    permissionsFor: who => new PermissionsBitField(revoked && who === "sam" ? [] : [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]),
+    messages: { fetch: async () => [{ id: "1", author: { id: "other" }, content: "Feedback", createdTimestamp: 1000 }] },
+  };
+  const general = { id: "general", name: "general", sendTyping: async () => {},
+    messages: { fetch: async () => [] } };
+  const guild = { roles: { everyone }, channels: { cache: new Map([general, other].map(c => [c.id, c])) } };
+  const { say, sent } = room(async request => {
+    assert.match(request.past, /Feedback/);
+    started.resolve();
+    return done.promise;
+  });
+  const pending = say("Aris check off-topic", { guild, channel: general });
+  await started.promise;
+  revoked = true;
+  done.resolve("Feedback");
+  await pending;
+  assert.deepEqual(sent, []);
+});

@@ -1,4 +1,19 @@
+import { PermissionFlagsBits as P } from "discord.js";
 import { pictures } from "./images.mjs";
+
+const historyRights = [P.ViewChannel, P.ReadMessageHistory];
+
+// The role called @everyone is not the whole audience: member and role overwrites can
+// still deny access. Do not export history from such a channel into another room.
+export function publicHistory(channel, everyone) {
+  return !!everyone && !!channel?.permissionsFor?.(everyone)?.has(historyRights) &&
+    ![...(channel.permissionOverwrites?.cache?.values() ?? [])].some(({ deny }) => deny.any(historyRights));
+}
+
+export function memberHistory(channel, message) {
+  return !!channel && (message.author.id === message.guild?.ownerId ||
+    !!channel.permissionsFor?.(message.member ?? message.author.id)?.has(historyRights));
+}
 
 const time = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format;
 

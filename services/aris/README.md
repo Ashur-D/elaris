@@ -197,8 +197,9 @@ can send a message. History, model output and commands missed during downtime
 can't trigger a delivery. Quiet time in either channel stops it.
 
 Server-wide reports use the public channels and forums in `DISCORD_CHANNEL_IDS`
-and `DISCORD_FORUM_IDS`, not private rooms, contributor chat or staff logs. A
-private channel can summarize its own feedback in place, never export it.
+and `DISCORD_FORUM_IDS`, not private rooms, contributor chat or staff logs. Channels with role or member
+history/view denials are not exported; the requester must also have history access.
+A private channel can summarize its own feedback in place, never export it.
 Ask for “all channels” instead of “other channels” to include the current public
 channel. Aris needs **Read Message History** in each source and **Send Messages**
 and **Attach Files** in the destination.
