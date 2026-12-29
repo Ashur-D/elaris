@@ -20,6 +20,7 @@ import { review } from "./review.mjs";
 import { source } from "./source.mjs";
 import { tracker } from "./tracker.mjs";
 import { vote, voteCommand } from "./vote.mjs";
+import { webSearch } from "./web.mjs";
 import { welcome } from "./welcome.mjs";
 
 try {
@@ -129,7 +130,7 @@ const answers = review(scope, async data => {
   if (logChannel) await (await client.channels.fetch(logChannel)).send(data);
 });
 const onCommand = issues(scope, fetch, filed.add);
-const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github),
+const onMessage = chat(scope, luna(run, github.search, { web: webSearch(), taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github),
   refresh: () => Promise.all([github.refresh(), code.refresh()]), commits: code.commits }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), draw: drawing(), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
   notes: memory(new URL("memory.md", import.meta.url)), silence,

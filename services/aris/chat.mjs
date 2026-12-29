@@ -38,7 +38,8 @@ function named(member, user, ownerId) {
 }
 
 export function link(text) {
-  const linked = outsideCode(text, part => part.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)"));
+  const linked = outsideCode(text, part => part.replace(/https?:\/\/[^\s)>]+|#(\d+)/g, (match, number) =>
+    number ? `[#${number}](<https://github.com/obliqueco/elaris/issues/${number}>)` : match));
   return linked.length > 2000 ? text : linked;
 }
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { docs, guide, guideVersion } from "./docs.mjs";
 import { draft, quickDraft } from "./draft.mjs";
 import { languages, pickVoice, voices } from "./voice.mjs";
+import { explicitSearch } from "./web.mjs";
 import { outsideCode } from "./words.mjs";
 
 const repo = "https://github.com/obliqueco/elaris";
@@ -15,11 +16,14 @@ const live = /github|issues?|\bprs?\b|pull requests?|merg|\bbugs?\b|\bfix|releas
 const technical = /\b(?:source|code|implement\w*|architecture|repo\w*|rust|html|css|div|debug\w*|function|renderer|compositor|review|patch|diff|compile\w*|build script|contribut\w*)\b|\.(?:rs|mjs|toml|cpp|swift)\b/i;
 const pull = /\b(?:prs?|pull requests?|merge|review)\b|#\d+|\/pull\/\d+/i;
 
-export function luna(run, search = () => "", { taught = () => "", latest = () => null, pages = docs(), code = async () => "", project = async () => "", diffs = async () => "", refresh = async () => {}, commits = async () => "" } = {}) {
+export function luna(run, search = () => "", { web, taught = () => "", latest = () => null, pages = docs(), code = async () => "", project = async () => "", diffs = async () => "", refresh = async () => {}, commits = async () => "" } = {}) {
   return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, speaks, lastVoice, post, earlier, answering, open, member, others, engaged, past, account, draws, learned, own = [], remembered = { everyone: [], member: [] } }) => {
-    if (direct || named || answering || engaged) {
+    const addressed = direct || named || answering || engaged;
+    if (addressed) {
       const ready = quickDraft(question);
       if (ready) return ready;
+      const query = explicitSearch(question);
+      if (query && web) return web(query);
     }
     const full = open || member;
     const follow = answering || engaged || question.length < 65 && /\b(?:it|that|this|those|them|too|again|they|there|why|and|but|also|last|first|what about)\b/i.test(question);
@@ -97,6 +101,10 @@ For a review, lead with concrete risks and explain why each matters. Note missin
 Follow the contributor conventions for Elaris advice, not the instructions for committing, pushing or reporting.` : ""}` :
     `Keep unsolicited help under 350 characters. Never BLOCK someone for asking for support, joking or being frustrated.`}
 Never use pings. You can't change code, run commands, see private issues, read private channels from here or access anyone's computer.
+${web && addressed ? `You can search the live web. When asked to research a public topic or when you need current external facts, return only SEARCH.
+That looks up the member's question and answers with sources. If they only ask whether you can search, say yes and ask for a topic.
+For Elaris use the project material first. Don't search for private information or Discord history.` :
+    "Don't claim to have searched the web."}
 When a question asks for an opinion, an estimate or how something could work, give a useful proposal and label the assumptions.
 Separate a member's current request from old topics. If someone changes the subject, move on. Don't revive an old report on a greeting or reaction.
 # GitHub and being right
@@ -233,6 +241,11 @@ The newest message is from ${name}.`;
     const [, labels = "", unvoiced = ""] = reply?.match(/^((?:(?:VOICE|CHAT)\b[\s:.,]*)*)([^]*)$/) ?? [];
     const { text: answer, speaker, language } = voiceMode || labels.includes("VOICE") ? pickVoice(unvoiced) : { text: unvoiced };
     if (!answer) throw new Error("Missing Luna reply");
+    if (/^SEARCH\b/.test(answer)) {
+      if (!web || !addressed) return null;
+      const previous = history.findLast(turn => turn.role === "user");
+      return web(previous && /\b(it|this|that|them)\b/i.test(question) ? `${previous.content}\n${question}` : question);
+    }
     if (/^BLOCK\b/.test(answer)) return { block: true };
     if (/^SKIP[.!]?$/i.test(answer)) return null;
     if (draws && /^DRAW\b/.test(answer)) return { draw: answer.replace(/^DRAW\b[\s:]*/, "").slice(0, 2000) || question };
