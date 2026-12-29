@@ -117,15 +117,18 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
     let Some(switcher) = state.tab_switcher.take() else {
         return;
     };
+    let active = state.browser.active_tab();
     if let Some(target) = target.filter(|&id| {
-        switcher.origin == state.browser.active_tab().map(Tab::id)
+        switcher.origin == active.map(Tab::id)
             && switcher.candidates.contains(&id)
             && state
                 .browser
                 .tab(id)
                 .is_some_and(|tab| state.browser.shows(tab))
     }) {
-        state.omnibox.close();
+        if active.and_then(Tab::display_address).is_some() {
+            state.omnibox.close();
+        }
         state.dismiss_find();
         state.shortcut_cheatsheet_open = false;
         state.downloads_open = false;
@@ -636,6 +639,27 @@ mod tests {
         release(&mut runtime);
         assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[2]);
     }
+    #[test]
+    fn switching_away_and_back_restores_a_new_tabs_omnibox() {
+        let (mut runtime, ids) = runtime();
+        runtime.poll = Some(crate::app::poll);
+        runtime.update(crate::app::new_tab);
+        runtime.frame(0.0);
+        let blank = runtime.state.browser.active_tab().unwrap().id();
+        assert!(runtime.state.omnibox.open);
+
+        cycle(&mut runtime, false);
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[0]);
+        assert!(!runtime.state.omnibox.open);
+
+        cycle(&mut runtime, false);
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), blank);
+        assert!(runtime.state.omnibox.open);
+        runtime.update(|_, tx| assert_eq!(tx.focused(), Some("omnibox-input")));
+    }
+
     #[test]
     fn omnibox_focus_is_restored_on_cancel_and_closed_on_pointer_commit() {
         let (mut runtime, ids) = runtime();
