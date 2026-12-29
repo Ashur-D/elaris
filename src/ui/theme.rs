@@ -356,59 +356,6 @@ impl Theme {
         })
     }
 
-    /// Accent-tinted row highlight for menus, context menus and dropdowns.
-    pub(crate) fn menu_hover(&self) -> Color {
-        self.accent.alpha(if self.dark { 0.09 } else { 0.12 })
-    }
-
-    /// Pressed row fill for menus, context menus and dropdowns.
-    pub(crate) fn menu_press(&self) -> Color {
-        self.accent.alpha(if self.dark { 0.12 } else { 0.18 })
-    }
-
-    /// Accent ink for menu checkmarks that stays legible over resting, frosted and highlighted
-    /// menu row backgrounds, including the lighter dark context menu surface.
-    pub(crate) fn menu_accent_ink(&self) -> Color {
-        let backdrop = if self.dark {
-            Color::WHITE
-        } else {
-            Color::BLACK
-        };
-        let resting = self.overlay_panel;
-        let context_panel = if self.dark {
-            self.overlay_panel.mix(Color::WHITE, 0.032)
-        } else {
-            self.overlay_panel
-        };
-        let frosted = paint(self.menu_glass(resting), backdrop);
-        let frosted_srgb = srgb_over(self.menu_glass(resting), backdrop);
-        let frosted_context = paint(self.menu_glass(context_panel), backdrop);
-        let frosted_context_srgb = srgb_over(self.menu_glass(context_panel), backdrop);
-        let hover = self.menu_hover();
-        let press = self.menu_press();
-        let surfaces = [
-            resting,
-            context_panel,
-            frosted,
-            frosted_srgb,
-            frosted_context,
-            frosted_context_srgb,
-            paint(hover, resting),
-            srgb_over(hover, resting),
-            paint(hover, frosted),
-            srgb_over(hover, frosted_srgb),
-            paint(hover, paint(hover, frosted)),
-            srgb_over(hover, srgb_over(hover, frosted_srgb)),
-            paint(press, paint(hover, frosted)),
-            srgb_over(press, srgb_over(hover, frosted_srgb)),
-            paint(hover, paint(hover, frosted_context)),
-            srgb_over(hover, srgb_over(hover, frosted_context_srgb)),
-            paint(press, paint(hover, frosted_context)),
-            srgb_over(press, srgb_over(hover, frosted_context_srgb)),
-        ];
-        ink_on(self.accent, &surfaces, 3.0)
-    }
-
     pub(crate) fn dialog_kit(&self) -> Kit {
         let mut kit = self.kit(self.overlay_panel);
         kit.metrics.dialog_header_gap = Some(elaris_ui::tok::space::S3);

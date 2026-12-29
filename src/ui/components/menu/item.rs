@@ -244,7 +244,7 @@ impl MenuItem {
                         .color(if self.leading_check {
                             theme.text_muted
                         } else {
-                            theme.menu_accent_ink()
+                            style.accent_ink()
                         })
                         .opacity(if on { 1.0 } else { 0.0 }),
                 )
