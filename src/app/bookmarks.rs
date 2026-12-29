@@ -13,13 +13,14 @@ use elaris_ui::{TextEdit, Tx};
 use super::AppState;
 use crate::browser::Polled;
 use crate::tab::{Tab, TabId, TabSection};
-use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks, Error, Favicon};
+use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks, Error, Favicon, Removed};
 use elaris_core::context::ProfileId;
 use elaris_session::internal::InternalPage;
 
 mod import;
 mod page;
 mod selection;
+mod undo;
 pub(crate) use page::Rows;
 pub(crate) use selection::{DropPosition, SelectionDialog};
 
@@ -597,13 +598,16 @@ impl AppState {
                 let list = owner.shared().bookmarks(true);
                 list.change(Some(owner.storage()), |bookmarks| {
                     let id = bookmarks.find_url(url).ok_or(Error::NotFound)?.id;
-                    bookmarks.remove(id)
+                    bookmarks.remove_many(&[id].into())
                 })
-                .map(|_| list.changed())
+                .map(|removed| {
+                    list.changed();
+                    (removed, list)
+                })
             }
         };
         match removed {
-            Ok(_) => self.toasts.show(tx, "Bookmark removed"),
+            Ok((removed, list)) => self.show_bookmarks_removed(removed, profile, &list, tx),
             Err(message) => self.toasts.show(tx, message),
         }
     }
@@ -953,8 +957,8 @@ impl AppState {
         let _ = self.remove_bookmark_change(id);
     }
 
-    fn remove_bookmark_change(&mut self, id: BookmarkId) -> Result<(), String> {
-        self.change_bookmarks(|bookmarks| bookmarks.remove(id))?;
+    fn remove_bookmark_change(&mut self, id: BookmarkId) -> Result<Removed, String> {
+        let removed = self.change_bookmarks(|bookmarks| bookmarks.remove_many(&[id].into()))?;
         if self
             .bookmarks
             .editor
@@ -963,13 +967,16 @@ impl AppState {
         {
             self.bookmarks.editor = None;
         }
-        Ok(())
+        Ok(removed)
     }
 
-    /// Removes a bookmark and confirms the change.
+    /// Removes a bookmark or folder and offers Undo.
     pub(crate) fn remove_bookmark_with_toast(&mut self, id: BookmarkId, tx: &mut Tx) {
         match self.remove_bookmark_change(id) {
-            Ok(()) => self.toasts.show(tx, "Bookmark removed"),
+            Ok(removed) => {
+                let list = self.bookmarks.shared_list();
+                self.show_bookmarks_removed(removed, self.bookmark_owner(), &list, tx);
+            }
             Err(error) => self.toasts.show(tx, error),
         }
     }
