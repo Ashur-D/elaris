@@ -313,7 +313,16 @@ pub(super) fn page(
                 return crate::ui::devtools::picker(page, tab.id(), side, tools, zoom, theme);
             }
         }
-        if state.picking_element(tab.id()) {
+        let picking = state.picking_element(tab.id());
+        if !tab.is_internal() {
+            let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
+            page = page_gestures(page, tab.id(), side, picking).child(state.swipe_motion.layer(
+                swipe,
+                theme,
+                reduced_motion,
+            ));
+        }
+        if picking {
             let id = tab.id();
             return page
                 .w_full()
@@ -343,14 +352,6 @@ pub(super) fn page(
                     if !inside {
                         state.preview_element(id, None);
                     }
-                })
-                .on_wheel(move |state: &mut AppState, wheel, _| {
-                    if state.element_review().is_none() && !state.element_pending() {
-                        let point = [wheel.x, wheel.y];
-                        state.browser.wheel_page(id, wheel);
-                        state.refresh_element_preview(id, point);
-                    }
-                    true
                 })
                 .label(
                     "Pick an element to hide. Up and Down resize. Enter confirms. Escape cancels.",
@@ -419,10 +420,6 @@ pub(super) fn page(
         }
         if let Some(crash) = super::crash::crash_page(tab, theme) {
             page = page.child(crash);
-        }
-        if !internal {
-            let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
-            page = page.child(state.swipe_motion.layer(swipe, theme, reduced_motion));
         }
     } else {
         internal = true;
@@ -532,45 +529,6 @@ pub(super) fn page(
                 tx.live_only();
             }
         })
-        .on_wheel(move |state: &mut AppState, wheel, tx| {
-            if let Some(id) = id.filter(|_| !internal) {
-                // Ladybird paints the scroll. Only an existing history swipe can move
-                // or dismiss the arrow here, and a floating toolbar changing shape.
-                // Starting a swipe happens on the engine reply.
-                let folded = wheel.dy.abs() > wheel.dx.abs()
-                    && super::toolbar::scrolled(state, id, wheel.dy, tx);
-                if !folded && state.browser.swipe().is_none() {
-                    tx.live_only();
-                }
-                if state.browser.wheel_page(id, wheel) {
-                    haptics::play(Haptic::Snap);
-                }
-                true
-            } else {
-                false
-            }
-        })
-        .on_magnify(move |state: &mut AppState, magnify, tx| {
-            if let Some(id) = id.filter(|_| !internal) {
-                if magnify.wheel {
-                    // It focuses its pane, as a press does: the zoom shows only for the focused
-                    // tab, and notches turned over another pane don't count toward this one.
-                    if state.browser.active_tab().map(crate::tab::Tab::id) != Some(id) {
-                        state.activate(id);
-                        tx.focus(pane_key(side), false);
-                    }
-                    if let Some(step) = state.browser.ctrl_wheel(id, magnify, tx.mods()) {
-                        state.change_page_zoom(id, step);
-                    }
-                } else {
-                    tx.live_only();
-                    state.browser.pinch_page(id, magnify, tx.mods());
-                }
-                true
-            } else {
-                false
-            }
-        })
         // Files dragged in from another app reach the page as Ladybird's drag events.
         .on_drop_hover(move |state: &mut AppState, over, tx| {
             let Some(id) = id.filter(|_| !internal) else {
@@ -630,6 +588,52 @@ pub(super) fn page(
     let page = page.children((!internal).then(|| ui_only_badge(theme)));
 
     page
+}
+
+fn page_gestures(page: El, id: crate::tab::TabId, side: usize, picking: bool) -> El {
+    let blocked = move |state: &AppState| {
+        picking && (state.element_review().is_some() || state.element_pending())
+    };
+    page.on_wheel(move |state: &mut AppState, wheel, tx| {
+        if blocked(state) {
+            return true;
+        }
+        if !picking {
+            // Ladybird paints the scroll. A swipe starts on the engine reply.
+            let folded = wheel.dy.abs() > wheel.dx.abs()
+                && super::toolbar::scrolled(state, id, wheel.dy, tx);
+            if !folded && state.browser.swipe().is_none() {
+                tx.live_only();
+            }
+        }
+        if state.browser.wheel_page(id, wheel) {
+            haptics::play(Haptic::Snap);
+        }
+        if picking {
+            state.refresh_element_preview(id, Some([wheel.x, wheel.y]));
+        }
+        true
+    })
+    .on_magnify(move |state: &mut AppState, magnify, tx| {
+        // Ladybird's client rectangles omit the visual viewport transform of a pinch.
+        if blocked(state) || (picking && !magnify.wheel) {
+            return true;
+        }
+        if magnify.wheel {
+            // Zoom follows the focused pane, and each pane counts its own notches.
+            if state.browser.active_tab().map(crate::tab::Tab::id) != Some(id) {
+                state.activate(id);
+                tx.focus(pane_key(side), false);
+            }
+            if let Some(step) = state.browser.ctrl_wheel(id, magnify, tx.mods()) {
+                state.change_page_zoom(id, step);
+            }
+        } else {
+            tx.live_only();
+            state.browser.pinch_page(id, magnify, tx.mods());
+        }
+        true
+    })
 }
 
 #[cfg(not(feature = "ladybird-bridge"))]

@@ -381,17 +381,19 @@ impl AppState {
         );
     }
 
-    /// Outlines what is under `point` again after the page scrolled there.
-    pub(crate) fn refresh_element_preview(&mut self, id: TabId, point: [f32; 2]) {
+    /// A zoom reply can arrive after the pointer has moved or left the page.
+    pub(crate) fn refresh_element_preview(&mut self, id: TabId, point: Option<[f32; 2]>) {
         if let Some(picker) = &mut self.shields_picker
+            && picker.tab == id
             && picker.request.is_none()
             && picker.review.is_none()
+            && let Some(point) = point.or(picker.pointer)
         {
             // The outlines of the last request are where the elements used to be.
             picker.preview = 0;
             picker.bounds.clear();
+            self.preview_element(id, Some(point));
         }
-        self.preview_element(id, Some(point));
     }
 
     /// The outlined elements, clipped to the page.

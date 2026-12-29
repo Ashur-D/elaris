@@ -23,6 +23,21 @@ pub(super) fn active_url(state: &AppState) -> &str {
     &state.browser.active_tab().unwrap().url
 }
 
+fn start_element_picker(window: &mut elaris_ui::Runtime<AppState>) -> crate::tab::TabId {
+    use crate::engine::TabUpdate;
+
+    let id = window.state.browser.active_tab().unwrap().id();
+    window.update(|state, tx| {
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.update(TabUpdate::NavigationCommitted(tab.url.clone()));
+        tab.update(TabUpdate::Loading(false));
+        state.start_shields_picker(tx);
+    });
+    window.frame(0.016);
+    assert!(window.state.picking_element(id));
+    id
+}
+
 fn settle(runtime: &mut elaris_ui::Runtime<AppState>) {
     runtime.frame(0.0);
     runtime.frame(1.0);

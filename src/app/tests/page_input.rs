@@ -329,8 +329,44 @@ fn a_key_that_unfolds_the_floating_toolbar_rebuilds_it() {
 }
 
 #[test]
+fn native_pinch_reaches_the_page_only_outside_the_element_picker() {
+    let (mut window, fake) = page_window();
+    let pinch_count = |window: &mut Runtime<AppState>| {
+        Input::Pinch.begin(window);
+        pinch(window, GesturePhase::Moved, 1.0);
+        window.frame(0.016);
+        Input::Pinch.end(window);
+        Input::Pinch.reached(&fake)
+    };
+    let before = pinch_count(&mut window);
+    let id = start_element_picker(&mut window);
+    let picking = pinch_count(&mut window);
+    assert!(window.state.picking_element(id));
+    press(&mut window, Key::Escape);
+    settle(&mut window);
+    assert!(!window.state.picking_element(id));
+    assert_eq!([before, picking, pinch_count(&mut window)], [1, 0, 1]);
+}
+
+#[test]
 fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
     let (mut window, fake) = page_window();
+    check_ctrl_wheel(&mut window, &fake);
+}
+
+#[test]
+fn picker_ctrl_wheel_remeasures_the_hover_after_site_zoom() {
+    let (mut window, fake) = page_window();
+    let id = start_element_picker(&mut window);
+    check_ctrl_wheel(&mut window, &fake);
+    let mut commands = fake.commands.try_iter();
+    assert!(commands.any(|c| c == Command::View(id, ViewCommand::SetZoom(110))));
+    assert!(commands.any(|c| matches!(
+        c, Command::View(tab, ViewCommand::PreviewElement { point: Some(_), .. }) if tab == id
+    )));
+}
+
+fn check_ctrl_wheel(window: &mut Runtime<AppState>, fake: &FakeEngine) {
     let id = window.state.browser.active_tab().unwrap().id();
     let zoom = |window: &Runtime<AppState>| {
         window
@@ -343,7 +379,7 @@ fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
         event.ticks = ticks;
         window.magnify_event(event);
         window.frame(0.016);
-        assert_eq!(zoom(&window), 100);
+        assert_eq!(zoom(window), 100);
         assert!(fake.commands.try_iter().any(|command| matches!(command,
             Command::View(tab, ViewCommand::Mouse(mouse)) if tab == id
                 && mouse.kind == MouseKind::Wheel
@@ -361,7 +397,7 @@ fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
             ))
             .unwrap();
         window.update_if(|state, tx| crate::app::poll(state, 1.0, tx));
-        assert_eq!(zoom(&window), expected);
+        assert_eq!(zoom(window), expected);
     }
 }
 

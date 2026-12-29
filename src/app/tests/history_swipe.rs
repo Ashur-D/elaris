@@ -61,6 +61,25 @@ fn begin(window: &mut Runtime<AppState>, fake: &FakeEngine, sign: f32) {
 }
 
 #[test]
+fn the_element_picker_shows_the_swipe_before_navigating_back() {
+    use crate::engine::{Command, ViewCommand};
+
+    let (mut window, fake) = window();
+    let id = start_element_picker(&mut window);
+    begin(&mut window, &fake, 1.0);
+    wheel(&mut window, 200.0, GesturePhase::Moved);
+    assert!(window.state.browser.swipe().unwrap().armed);
+    let visible = element(&window, "swipe-indicator").is_some();
+    wheel(&mut window, 0.0, GesturePhase::Ended);
+    assert!(
+        fake.commands
+            .try_iter()
+            .any(|c| c == Command::View(id, ViewCommand::Traverse(-1)))
+    );
+    assert!(visible, "the picker navigated without showing the swipe");
+}
+
+#[test]
 fn history_swipes_release_the_pages_elastic_scroll() {
     use crate::engine::{Command, ViewCommand};
     use elaris::engine_api::{MouseKind, WheelPhase};
@@ -170,8 +189,11 @@ fn liquid_swipe_pinches_off_and_rejoins_on_both_edges() {
     let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let (width, height) = (SIZE.0 as u32, SIZE.1 as u32);
     let target = Offscreen::new(&gpu.device, width, height);
-    for sign in [1.0, -1.0] {
+    for (sign, picking) in [(1.0, false), (-1.0, false), (1.0, true)] {
         let (mut window, fake) = window();
+        if picking {
+            start_element_picker(&mut window);
+        }
         begin(&mut window, &fake, sign);
         let [x, y, w, h] = element(&window, "swipe-layer").unwrap().rect;
         let edge = if sign > 0.0 { x } else { x + w };
@@ -211,7 +233,13 @@ fn liquid_swipe_pinches_off_and_rejoins_on_both_edges() {
             let glass = frame(80.0, 0.0);
             let arrow = frame(61.0, 0.0);
             if let Some(dir) = std::env::var_os("ELARIS_SETTINGS_SHOTS") {
-                let direction = if sign > 0.0 { "back" } else { "forward" };
+                let direction = if picking {
+                    "picker-back"
+                } else if sign > 0.0 {
+                    "back"
+                } else {
+                    "forward"
+                };
                 let appearance = if dark { "dark" } else { "light" };
                 let path = std::path::PathBuf::from(dir)
                     .join(format!("swipe-{direction}-{appearance}.png"));
