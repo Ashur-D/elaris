@@ -265,6 +265,7 @@ pub(crate) fn ime(state: &mut AppState, event: &Ime, tx: &mut Tx) -> bool {
         _ => return false,
     };
     if matches!(event, Ime::Commit(_) | Ime::Preedit(..)) {
+        state.cancel_pending_bookmark_focus();
         state.forget_filter_undo();
     }
     state.browser.send(id, ViewCommand::Edit(edit));

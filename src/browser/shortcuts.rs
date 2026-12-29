@@ -198,6 +198,7 @@ pub(crate) fn follow_keybindings(window: u64, focused: bool, overrides: &KeyBind
 }
 
 pub(crate) fn capture(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    state.cancel_pending_bookmark_focus();
     if state.shortcut_recorder.recording.is_none()
         && event.mods.cmd
         && chord_of(event) == Some(Chord::new('q', false, false))

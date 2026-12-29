@@ -494,7 +494,11 @@ The filter removes ad metadata from `ytInitialPlayerResponse` and from direct or
 
 ### Filter snapshots
 
-The browser process compiles a session's rules once. Each page process then reads the compiled filters from one read-only file instead of parsing the lists and keeping its own engine. Sessions with the same rules share one snapshot.
+The profile worker calls `elaris_ladybird_prepare_shields` to compile text or copy authenticated compiled bytes into an immutable file. This call needs no application or session. On the owner thread, `elaris_ladybird_set_prepared_shields` borrows the file for the matching source rules and installs the matcher before navigation. The worker also prepares private additions in memory. The text path handles failed preparation. Sessions with identical rules can share the same snapshot.
+
+The worker atomically replaces `Shields/compiled` for an ordinary profile. A profile-local `Shields.key` authenticates the format, Ladybird revision, exact combined rules and compiled bytes with HMAC-SHA256. Only the private profile directory and its owner are trusted. Never pass bytes from a writable file directly to the matcher. The pinned adblock-rust skips FlatBuffer verification for same-version data. Missing, oversized, stale or unauthenticated entries are cache misses. Private-only workers never write either file.
+
+With the Rust boundary environment above, run `cargo test --locked --features ladybird-bridge --bin elaris shields_first_load -- --ignored --nocapture` to check the first blocked navigation in two fresh processes and a rule change in the second.
 
 - The `session-policies` patch uses Ladybird's `ContentBlocker::compile_rules`, read-only file helper and `set_content_blockers` IPC for each session. An empty snapshot clears the rules without creating a file.
 - The [shields-repaint patch](patches/shields-repaint.patch) requests a frame for each page when the renderer invalidates its user styles. Without it, an idle page can keep showing the old filters until the next input. Remove the patch when Ladybird schedules that frame itself.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::AppState;
+#[cfg(any(test, feature = "ladybird-bridge"))]
 use super::space_profiles::preferences;
 use crate::engine::{Command, Engine};
 use crate::shields::{Action, Job, Service, Site};
@@ -12,10 +13,10 @@ use elaris_ui::Tx;
 use std::time::{Duration, Instant};
 
 /// Gives the session `engine` reaches the policy of its profile, whose filter service is `shields`.
-pub(super) fn send_policy(engine: &Engine, shields: &Service, config: &ContentBlocking) {
+pub(super) fn send_policy(engine: &Engine, shields: &Service, config: &ContentBlocking) -> bool {
     let key = engine.context();
     let private = matches!(key, ContextKey::Private(_));
-    engine.send(Command::Shields(key, shields.policy(config, private)));
+    engine.try_send(Command::Shields(key, shields.policy(config, private)))
 }
 
 /// Starts the filter service of a profile a window browses with besides its own.
@@ -42,24 +43,21 @@ impl AppState {
 
     /// Sends `profile`, whose pages this window shows, the policy its saved settings ask for.
     /// The window's own copy of them can be a frame behind another window's change.
-    pub(super) fn send_shields_policy_of(&self, profile: ProfileId) {
+    pub(super) fn send_shields_policy_of(&self, profile: ProfileId) -> bool {
         let Ok(services) = self.other_services(profile) else {
-            return;
+            return false;
         };
-        let Some(services) = services else {
-            if let Some(engine) = self.browser.profile_engine(self.window_profile()) {
-                let config = self
-                    .shared
-                    .read_settings(|settings| settings.content_blocking.clone())
-                    .unwrap_or_else(|| self.settings.content_blocking.clone());
-                send_policy(engine, &self.shared.shields, &config);
-            }
-            return;
+        let Some(engine) = self.browser.profile_engine(profile) else {
+            return false;
         };
-        if let Some(engine) = self.browser.profile_engine(profile) {
-            let config = preferences(&services).0.content_blocking;
-            send_policy(engine, &services.shared().shields, &config);
-        }
+        let shared = services.as_ref().map_or(&self.shared, |s| s.shared());
+        let config = shared.read_settings(|settings| settings.content_blocking.clone());
+        let config = match config.as_ref() {
+            Some(config) => config,
+            None if services.is_none() => &self.settings.content_blocking,
+            None => return false,
+        };
+        send_policy(engine, &shared.shields, config)
     }
 
     pub(super) fn poll_shields(&mut self, tx: &mut Tx) -> bool {
@@ -79,32 +77,57 @@ impl AppState {
         } else {
             self.shields.next_poll = None;
         }
+        // Binding a space can already have read its worker's revision. A deferred
+        // view still needs its policy even when there is no new revision to show.
+        let should_send = |profile, shared: &crate::profiles::ProfileShared, changed| {
+            if self
+                .browser
+                .profile_engine(profile)
+                .is_some_and(|engine| engine.waiting_for_shields)
+            {
+                shared.apply_filter_writes();
+                let enabled = shared
+                    .read_settings(|settings| settings.content_blocking.enabled)
+                    .unwrap_or(self.settings.content_blocking.enabled);
+                shared.shields.can_open(enabled)
+            } else {
+                changed
+            }
+        };
         let window = self.window_profile();
         let mut changed = Vec::new();
-        if self
+        let updated = self
             .shared
             .shields
-            .poll(&mut self.shields, &mut self.custom_content_blocker_lists)
-        {
+            .poll(&mut self.shields, &mut self.custom_content_blocker_lists);
+        if should_send(window, &self.shared, updated) {
             changed.push(window);
         }
         for (&profile, services) in &self.represented {
             let seen = self.represented_shields.entry(profile).or_default();
-            if profile != window && services.shared().shields.poll(seen, &mut Vec::new()) {
+            if profile != window
+                && should_send(
+                    profile,
+                    services.shared(),
+                    services.shared().shields.poll(seen, &mut Vec::new()),
+                )
+            {
                 changed.push(profile);
             }
         }
         #[cfg(feature = "ladybird-bridge")]
-        if self.shields.starting {
+        if self.shields.starting.is_some() {
             if !self.shields_ready() {
                 return !changed.is_empty();
             }
-            self.shields.starting = false;
-            super::lifecycle::start_engine(self);
+            let engine = self.shields.starting.take().unwrap();
+            super::lifecycle::connect_engine(self, engine);
             return true;
         }
         for &profile in &changed {
-            self.send_shields_policy_of(profile);
+            if self.send_shields_policy_of(profile) {
+                self.browser.defer_profile_views(profile, false);
+            }
         }
         !changed.is_empty()
     }
@@ -113,11 +136,11 @@ impl AppState {
     /// need before the first of them opens.
     #[cfg(feature = "ladybird-bridge")]
     fn shields_ready(&self) -> bool {
-        self.shared.shields.ready()
-            && self
-                .represented
-                .values()
-                .all(|services| services.shared().shields.ready())
+        let ready = |shared: &crate::profiles::ProfileShared| {
+            shared.apply_filter_writes();
+            shared.shields.ready()
+        };
+        ready(&self.shared) && self.represented.values().all(|s| ready(s.shared()))
     }
 
     fn shields_host(&self) -> Option<String> {

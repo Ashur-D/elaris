@@ -18,7 +18,7 @@ use elaris_session::Session;
 
 use super::AppState;
 use crate::engine::Command;
-#[cfg(feature = "ladybird-bridge")]
+#[cfg(any(test, feature = "ladybird-bridge"))]
 use crate::engine::Engine;
 use crate::profiles::{PermissionAnswer, ProfileServices, ProfileShared};
 use crate::storage::Storage;
@@ -216,13 +216,20 @@ impl AppState {
                 elaris_core::log::warn!("storage", "cannot open profile {raw}: {error}");
             })
             .ok()?;
+        #[cfg(feature = "ladybird-bridge")]
+        if self.workers_started {
+            super::shields::configure(&services);
+        }
         #[cfg_attr(not(feature = "ladybird-bridge"), allow(unused_variables))]
         let (settings, permissions) = preferences(&services);
         #[cfg_attr(not(feature = "ladybird-bridge"), allow(unused_variables))]
         if let Some(engine) = self.browser.add_profile(id, Some(services.lease())) {
+            let shields = &services.shared().shields;
+            self.browser
+                .defer_profile_views(id, !shields.can_open(settings.content_blocking.enabled));
             #[cfg(feature = "ladybird-bridge")]
             {
-                send_preferences(&engine, &settings, &permissions, &services.shared().shields);
+                send_preferences(&engine, &settings, &permissions, shields);
                 engine.send(Command::SetDownloadDirectory(
                     self.download_directory_with(&settings),
                 ));
@@ -234,10 +241,6 @@ impl AppState {
             .set_other_split_limit(id, settings.split_view_limit);
         self.browser
             .share_profile_downloads(id, services.shared().downloads());
-        #[cfg(feature = "ladybird-bridge")]
-        if self.workers_started {
-            super::shields::configure(&services);
-        }
         self.represented.insert(id, services);
         if self.workers_started {
             self.wake_on_storage_results();
@@ -275,9 +278,19 @@ impl AppState {
     /// Gives the engine session of every profile this window browses with its settings, through
     /// `engine`, the window's own handle. The session of a profile whose saved pages this window
     /// restored also gets back its session cookies, which those need before any view opens.
-    #[cfg(feature = "ladybird-bridge")]
-    pub(super) fn send_all_preferences(&self, engine: &Engine) {
+    /// Return the profiles that still need filters. Reading settings can finish a
+    /// pending write and enqueue a new compilation just before a restart.
+    #[cfg(any(test, feature = "ladybird-bridge"))]
+    pub(super) fn send_all_preferences(&self, engine: &Engine) -> Vec<ProfileId> {
         let engine = engine.in_mode(self.browser.private);
+        let mut pending = Vec::new();
+        if !self
+            .shared
+            .shields
+            .can_open(self.settings.content_blocking.enabled)
+        {
+            pending.push(self.window_profile());
+        }
         if self.browser.private {
             send_preferences(
                 &engine,
@@ -296,7 +309,7 @@ impl AppState {
                 ordinary.send(Command::SetPermissionDefault(kind, blocked));
             }
             ordinary.send(Command::SetPermissions(self.permission_store.clone()));
-            return;
+            return pending;
         }
         let set_up = |engine: &Engine,
                       settings: &Settings,
@@ -340,15 +353,19 @@ impl AppState {
                 let (settings, permissions) = preferences(services);
                 let handle = engine.for_profile(profile, Some(services.lease()));
                 let shields = &services.shared().shields;
+                if !shields.can_open(settings.content_blocking.enabled) {
+                    pending.push(profile);
+                }
                 set_up(&handle, &settings, &permissions, shields);
             }
         }
+        pending
     }
 
     /// Runs `send` with the settings and permissions the window's profile has now. What another
     /// window changed reaches this one's own copy later in the frame, with the redraw it needs,
     /// so a window that hands the engine its preferences before then reads them here.
-    #[cfg(feature = "ladybird-bridge")]
+    #[cfg(any(test, feature = "ladybird-bridge"))]
     pub(super) fn with_shared_preferences(&mut self, send: impl FnOnce(&mut Self)) {
         let (settings, _) = self.shared.settings(self.settings.clone());
         let (permissions, _) = self.shared.permissions(self.permission_store.clone());
@@ -362,12 +379,14 @@ impl AppState {
     /// Gives an engine that restarted everything [`Self::send_all_preferences`] and the start
     /// gave the one before it. Its pages open again after this. The engine itself remembers which
     /// sessions were open, so only the cookies that restored tabs still wait for are asked again.
-    #[cfg(feature = "ladybird-bridge")]
+    #[cfg(any(test, feature = "ladybird-bridge"))]
     pub(super) fn set_up_restarted_engine(&mut self) {
         self.follow_space_profile();
         self.with_shared_preferences(|state| {
             if let Some(engine) = state.browser.engine() {
-                state.send_all_preferences(engine);
+                for profile in state.send_all_preferences(engine) {
+                    state.browser.defer_profile_views(profile, true);
+                }
             }
             state.sync_engine_spare_renderer();
         });
@@ -759,8 +778,8 @@ impl AppState {
         self.browser
             .set_download_directory(self.engine_download_directory());
         let has_storage = self.storage.is_some();
-        self.bookmarks =
-            super::bookmarks::BookmarksState::with_list(self.shared.bookmarks(has_storage));
+        self.bookmarks
+            .switch_list(self.shared.bookmarks(has_storage));
         self.passport =
             super::passport::PassportState::with_shared(self.shared.passport(has_storage));
         self.browser
@@ -967,7 +986,7 @@ impl ProfileUsers {
 
 /// Gives the engine session `engine` reaches the profile's download prompt, site permissions,
 /// autoplay, content blocking and forced dark mode.
-#[cfg(feature = "ladybird-bridge")]
+#[cfg(any(test, feature = "ladybird-bridge"))]
 pub(super) fn send_preferences(
     engine: &Engine,
     settings: &Settings,

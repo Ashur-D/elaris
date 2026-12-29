@@ -266,23 +266,38 @@ impl ProfileShared {
 
     /// Makes `settings`, as the configuration file has them, this profile's own, the ones shared
     /// settings cover included.
-    pub(crate) fn load_settings(&self, settings: &Settings) {
-        self.set_own_settings(settings, |_| settings.clone());
+    pub(crate) fn load_settings(&self, settings: &Settings) -> Option<&'static str> {
+        self.set_own_settings(settings, |_| settings.clone())
     }
 
-    fn set_own_settings(&self, initial: &Settings, next: impl FnOnce(&Settings) -> Settings) {
+    fn set_own_settings(
+        &self,
+        initial: &Settings,
+        next: impl FnOnce(&Settings) -> Settings,
+    ) -> Option<&'static str> {
         let mut own = self
             .settings
             .get_or_init(|| RwLock::new(initial.clone()))
             .write()
             .expect("shared settings poisoned");
-        let next = next(&own);
+        let mut next = next(&own);
+        // A window replaying a reload or saving an unrelated setting may still
+        // think Shields are on after another window turned them off.
+        let mut rejected = None;
+        if !own.content_blocking.enabled
+            && next.content_blocking.enabled
+            && let Some(error) = self.shields.failure()
+        {
+            next.content_blocking.enabled = false;
+            rejected = Some(error);
+        }
         if *own != next {
             *own = next;
             self.settings_revision.fetch_add(1, Ordering::Release);
             drop(own);
             crate::engine::wake_all_windows();
         }
+        rejected
     }
 
     /// Publishes and saves `change`, which `settings` already holds: for every profile when they

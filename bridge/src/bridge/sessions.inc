@@ -426,7 +426,23 @@ static WebView::BrowsingSession* shields_session(ElarisLadybird* bridge, uint64_
     return it == bridge->sessions.end() ? nullptr : it->second.ptr();
 }
 
-static ErrorOr<bool> install_filter_snapshot(WebView::BrowsingSession& session, char const* rules) {
+extern "C" int32_t elaris_ladybird_prepare_shields(uint8_t const* data, size_t size, int32_t compiled) {
+    if (!data || !size || size > 256 * MiB)
+        return -1;
+    ReadonlyBytes bytes{data, size};
+    ByteBuffer buffer;
+    if (!compiled) {
+        auto result = Web::ContentBlocker::compile_rules(bytes);
+        if (result.is_error())
+            return -1;
+        buffer = result.release_value();
+        bytes = buffer.bytes();
+    }
+    auto file = WebView::BrowsingSession::FilterSnapshot::share(bytes);
+    return file.is_error() ? -1 : file.value().take_fd();
+}
+
+static ErrorOr<bool> install_filter_snapshot(WebView::BrowsingSession& session, char const* rules, int fd = -1) {
     if (!rules)
         return false;
     auto bytes = AK::StringView{rules, strlen(rules)}.bytes();
@@ -443,13 +459,21 @@ static ErrorOr<bool> install_filter_snapshot(WebView::BrowsingSession& session, 
     }
     auto snapshot = adopt_ref(*new WebView::BrowsingSession::FilterSnapshot);
     snapshot->rules_digest = digest;
-    TRY(snapshot->compile(bytes));
+    if (fd >= 0) {
+        struct stat info{};
+        if (fstat(fd, &info) || info.st_size <= 0)
+            return Error::from_string_literal("invalid compiled filters");
+        TRY(snapshot->install(TRY(IPC::File::clone_fd(fd)), info.st_size));
+    } else {
+        TRY(snapshot->compile(bytes));
+    }
     s_latest = snapshot->make_weak_ptr();
     session.filter_snapshot = AK::move(snapshot);
     return true;
 }
 
-static int32_t set_shields(WebView::BrowsingSession* session, int32_t enabled, char const* json, char const* rules) {
+static int32_t set_shields(WebView::BrowsingSession* session, int32_t enabled, char const* json, char const* rules,
+                           int fd = -1) {
     if (!session || session->retired() || !json)
         return fail("invalid content blocking session or sites");
     auto rows = JsonValue::from_string(AK::StringView{json, strlen(json)});
@@ -462,7 +486,7 @@ static int32_t set_shields(WebView::BrowsingSession* session, int32_t enabled, c
             return fail("invalid content blocking site");
         policy.disabled_sites.set(host.release_value());
     }
-    auto changed = install_filter_snapshot(*session, rules);
+    auto changed = install_filter_snapshot(*session, rules, fd);
     if (changed.is_error())
         return fail("could not install content blocking rules");
     session->content_blocking_policy = AK::move(policy);
@@ -489,9 +513,14 @@ extern "C" int32_t elaris_ladybird_set_session_shields_rules(ElarisLadybird* bri
 
 extern "C" int32_t elaris_ladybird_set_view_shields(ElarisLadybirdView* handle, int32_t enabled, char const* json,
                                                     char const* rules) {
+    return elaris_ladybird_set_prepared_shields(handle, enabled, json, rules, -1);
+}
+
+extern "C" int32_t elaris_ladybird_set_prepared_shields(ElarisLadybirdView* handle, int32_t enabled, char const* json,
+                                                        char const* rules, int32_t fd) {
     if (!handle || !on_owner_thread(handle->bridge))
         return fail("invalid shields view");
-    return set_shields(&handle->view->session(), enabled, json, rules);
+    return set_shields(&handle->view->session(), enabled, json, rules, fd);
 }
 
 // Clears a native session's data while its views stay open. Other sessions are untouched.

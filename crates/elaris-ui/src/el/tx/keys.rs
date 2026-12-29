@@ -78,6 +78,11 @@ impl Tx {
     /// `poll` after handlers) comes without it. False everywhere else.
     pub fn input_waiting(&self) -> bool { self.input_waiting }
 
+    /// A window-local counter of edits routed to a text field, including input method
+    /// composition and caret commands. Compare across callbacks before moving focus
+    /// after asynchronous work. No field contents are retained.
+    pub fn field_edit_revision(&self) -> u32 { self.field_edit_revision }
+
     /// The key of the element that had focus when the event arrived, `None` when nothing had:
     /// in a key handler, when the key arrived; in a press handler, after the press moved focus (a
     /// menu opened there remembers it to hand focus back). Timers, polls and updates read the focus

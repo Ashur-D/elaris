@@ -99,7 +99,7 @@ pub(crate) enum Command {
         Vec<(Option<SessionScope>, elaris::engine_api::BrowsingData)>,
         QuitCleanupReply,
     ),
-    #[cfg(feature = "ladybird-bridge")]
+    #[cfg(any(test, feature = "ladybird-bridge"))]
     SetPermissions(elaris_core::permissions::PermissionStore),
     SetPermissionDefault(elaris_core::permissions::PermissionKind, bool),
     SetPermission(
@@ -191,7 +191,7 @@ impl PartialEq for SessionScope {
 /// engine's own session. A setting is kept by the engine and applied whenever the session opens.
 #[derive(Debug, PartialEq)]
 pub(crate) enum SessionCommand {
-    #[cfg(feature = "ladybird-bridge")]
+    #[cfg(any(test, feature = "ladybird-bridge"))]
     RestoreSessionCookies,
     Start(DownloadId, DownloadRequest),
     Action(DownloadId, DownloadAction),
