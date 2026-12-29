@@ -73,7 +73,6 @@ impl RuntimeCore {
             && self.paint.native_glass_capture == Some(n.id);
         #[cfg(not(target_os = "macos"))]
         let native_glass_content = false;
-        let root_fill = if native_glass_content { Color::TRANSPARENT } else { n.vis.fill };
         let material = if native_glass_content { None } else { n.material };
         let root_border = if native_glass_content { Color::TRANSPARENT } else { n.vis.border() };
         let root_border_width = if native_glass_content { 0.0 } else { n.vis.border_width() };
@@ -143,7 +142,7 @@ impl RuntimeCore {
         let (resolved_fill, fill_replace_w) = if native_material.is_some() {
             (Color::TRANSPARENT, 0.0)
         } else if let Some((radius, hole_r, material_opacity)) = wayland_candidate {
-            let rest_fill = self.color(n.id, P_FILL, root_fill);
+            let rest_fill = self.color(n.id, P_FILL, n.vis.fill);
             let (resolved, w_rep) = paint_tracks::replace_color(
                 rest_fill, if focus_flat { None } else { n.vis.hover_fill }, hov_v, n.vis.press_fill, prs_v,
             );
@@ -163,7 +162,7 @@ impl RuntimeCore {
         } else if let Some((draw, hole_r)) = windows_candidate {
             #[cfg(not(any(test, all(target_os = "windows", feature = "windows-system-material"))))]
             let _ = draw;
-            let rest_fill = self.color(n.id, P_FILL, root_fill);
+            let rest_fill = self.color(n.id, P_FILL, n.vis.fill);
             let (resolved, w_rep) = paint_tracks::replace_color(
                 rest_fill, if focus_flat { None } else { n.vis.hover_fill }, hov_v, n.vis.press_fill, prs_v,
             );
@@ -182,7 +181,7 @@ impl RuntimeCore {
                 // Even before Windows Acrylic activates (Frame 1 or while effects are off), record
                 // non-opaque material elements so opaque-only windows stay Idle with zero DWM/WinRT
                 // calls while non-opaque materials can activate on Frame 1 or when effects return.
-                let authored = self.color(n.id, P_FILL, root_fill);
+                let authored = self.color(n.id, P_FILL, n.vis.fill);
                 let (authored_resolved, _) = paint_tracks::replace_color(
                     authored, if focus_flat { None } else { n.vis.hover_fill }, hov_v, n.vis.press_fill, prs_v,
                 );
@@ -191,8 +190,9 @@ impl RuntimeCore {
                 }
             }
             let rest_fill = match material {
-                Some(_) => self.color(n.id, P_FILL, crate::system_material::fallback_fill(root_fill, self.env.system_dark)),
-                None => self.color(n.id, P_FILL, root_fill),
+                Some(_) => self.color(n.id, P_FILL, crate::system_material::fallback_fill(n.vis.fill, self.env.system_dark)),
+                None if native_glass_content => Color::TRANSPARENT,
+                None => self.color(n.id, P_FILL, n.vis.fill),
             };
             paint_tracks::replace_color(rest_fill, if focus_flat { None } else { n.vis.hover_fill }, hov_v, n.vis.press_fill, prs_v)
         };

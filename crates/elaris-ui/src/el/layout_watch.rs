@@ -302,6 +302,13 @@ impl El {
         self.handlers.drawn_rect = Some(rect.clone());
         self
     }
+    /// The unscrolled layout `[x, y, w, h]` in window points, for reading from handlers
+    /// without requesting another view pass. Zero until the first commit, then updated
+    /// on each commit before [`El::on_scroll_offset`]. Unlike [`El::drawn_rect_into`],
+    /// this does not follow animation or scrolling, or wake the window.
+    pub fn track_layout(&mut self) -> Rc<std::cell::Cell<[f32; 4]>> {
+        self.handlers.layout_rect.get_or_insert_with(Rc::default).clone()
+    }
     /// On a scroll viewport: called with where it's scrolled to once it's first laid out, in
     /// the frame that draws a commit giving it a new handler, and in every frame that scrolling
     /// moves it, or it or its content resizes, before that frame draws. A [`Live`](crate::Live) it

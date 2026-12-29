@@ -100,6 +100,7 @@ pub(crate) struct Handlers {
     pub on_mount: Option<PressFn>,
     /// `El::drawn_rect_into`: where each frame draws the element.
     pub drawn_rect: Option<crate::Live<[f32; 4]>>,
+    pub layout_rect: Option<std::rc::Rc<std::cell::Cell<[f32; 4]>>>,
     pub on_scroll_offset: Option<ScrollOffsetFn>,
     pub selection_copy: Option<SelectionCopy>,
     pub selection_copy_html: Option<SelectionCopy>,
@@ -238,6 +239,7 @@ impl Empty for Handlers {
         on_visible: None,
         on_mount: None,
         drawn_rect: None,
+        layout_rect: None,
         on_scroll_offset: None,
         selection_copy: None,
         selection_copy_html: None,

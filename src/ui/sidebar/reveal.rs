@@ -15,7 +15,7 @@ use super::drag::{PreviewItem, RowKind};
 use super::tabs::{covering_folder, reveal_folder, reveal_tab};
 use crate::app::AppState;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
-use crate::ui::{split_tabs, theme};
+use crate::ui::{horizontal_tabs, split_tabs, theme};
 
 /// Which row stands for the active tab, and in which list.
 #[derive(Clone, Copy, PartialEq)]
@@ -271,6 +271,14 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     let at = Place::new(state, space, tab);
     let covering = covering_folder(state, tab);
     let last = &state.sidebar.reveal.view;
+    if horizontal && last.active == Some(at) && tx.viewport_changed() {
+        let key = covering.map_or_else(
+            || horizontal_tabs::reveal_key(state, tab),
+            super::tabs::folder_key,
+        );
+        keep_visible_on_resize(at, key, tx);
+        return false;
+    }
     let height = state.tab_drag.list_height() - list_shift(state, space, last.start);
     // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
     // either.
@@ -325,10 +333,9 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         tx.scroll_key_to(key, top);
     } else if asks {
         match covering {
-            Some(folder) if state.horizontal_tabs() => tx.scroll_into_view_in(
-                crate::ui::horizontal_tabs::SCROLL,
-                super::tabs::folder_key(folder),
-            ),
+            Some(folder) if horizontal => {
+                tx.scroll_into_view_in(horizontal_tabs::SCROLL, super::tabs::folder_key(folder))
+            }
             Some(folder) => reveal_folder(folder, tx),
             None => reveal_tab(state, tab, tx),
         }
@@ -370,4 +377,29 @@ fn moving_tabs_between_activations_keeps_only_their_latest_positions() {
     assert_eq!(back.len(), 2);
     assert_eq!((back[0].0.tab, back[0].1), (a, 30.0));
     assert_eq!((back[1].0.tab, back[1].1), (b, 40.0));
+}
+
+fn keep_visible_on_resize(at: Place, key: String, tx: &mut Tx) {
+    let viewport = Rc::new(Cell::new(None));
+    let read = viewport.clone();
+    tx.read_layout_if(horizontal_tabs::SCROLL, move |_: &mut AppState, rect, _| {
+        read.set(rect);
+        false
+    });
+    tx.read_layout_if(key.clone(), move |state: &mut AppState, rect, tx| {
+        let Some([left, _, width, _]) = viewport.get() else {
+            return false;
+        };
+        let view = &mut state.sidebar.reveal.view;
+        if !state.tab_drag.drag_over() && view.active == Some(at) {
+            view.height = width;
+            view.offset = state.tab_drag.scroll_live().get()[0];
+            view.shown =
+                rect.is_some_and(|[x, _, w, _]| x >= left - 0.5 && x + w <= left + width + 0.5);
+            if view.shown {
+                tx.scroll_into_view_in(horizontal_tabs::SCROLL, key);
+            }
+        }
+        false
+    });
 }

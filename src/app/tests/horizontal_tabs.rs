@@ -179,6 +179,160 @@ fn overflow_menu_lists_clipped_tabs_and_reveals_the_selection() {
 }
 
 #[test]
+fn the_strip_fits_the_current_window_on_each_resize_frame() {
+    for (compact, reduced) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut state = AppState::new(Some("first.example"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.set_compact_tabs(compact);
+        state.set_reduce_motion(reduced);
+        for i in 1..24 {
+            state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+        }
+        let mut window = runtime(state, 1800.0);
+        assert!(window.presented("tab-overflow").is_none());
+        for (width, overflow) in [(680.0, true), (1800.0, false), (720.0, true)] {
+            window.set_viewport((width, 640.0), 1.0);
+            window.frame(1.0 / 120.0);
+            assert_eq!(
+                window.presented("tab-overflow").map(|(_, opacity)| opacity),
+                overflow.then_some(1.0),
+                "compact={compact}, reduced={reduced}, width={width}"
+            );
+            let [left, _, w, _] = rect(&window, horizontal_tabs::SCROLL);
+            assert!(
+                w > 0.0 && left + w <= width,
+                "compact={compact}, reduced={reduced}, width={width}, strip={left}+{w}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pinned_extensions_give_the_compact_strip_room_on_the_first_resize_frame() {
+    let mut state = AppState::new(Some("example.com"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_compact_tabs(true);
+    for i in 0..18 {
+        state
+            .settings
+            .pinned_extensions
+            .set_pinned(&format!("pin-{i}"), "Extension", true);
+    }
+    state.shared.publish_settings(&state.settings);
+    let mut window = runtime(state, 1800.0);
+    let wide = rect(&window, "horizontal-extension-pins")[2];
+    window.set_viewport((680.0, 640.0), 1.25);
+    window.frame(1.0 / 120.0);
+    let [left, _, pins, _] = rect(&window, "horizontal-extension-pins");
+    assert!(pins < wide, "{pins} was {wide}");
+    assert!(left >= 0.0 && left + pins <= 680.0);
+    assert!(rect(&window, "toolbar-address-bar")[2] >= theme::TOOLBAR_ADDRESS_MIN);
+    window.set_viewport((1800.0, 640.0), 1.25);
+    window.frame(1.0 / 120.0);
+    assert_eq!(rect(&window, "horizontal-extension-pins")[2], wide);
+}
+
+#[test]
+fn resizing_past_extension_pin_breakpoints_keeps_the_last_tab_visible() {
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_compact_tabs(true);
+    for i in 0..18 {
+        state
+            .settings
+            .pinned_extensions
+            .set_pinned(&format!("pin-{i}"), "Extension", true);
+    }
+    state.shared.publish_settings(&state.settings);
+    for i in 1..24 {
+        state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+    }
+    let last = state.browser.tabs().last().unwrap().id();
+    state.activate(last);
+    let mut window = runtime(state, 1800.0);
+    settle(&mut window);
+    for step in 0..=120 {
+        let width = 1700.0 - step.min(120 - step) as f32 * 10.0;
+        window.set_viewport((width, 640.0), 2.0);
+        window.frame(1.0 / 120.0);
+        let [left, _, w, _] = rect(&window, horizontal_tabs::SCROLL);
+        let [x, _, tab, _] = rect(&window, &horizontal_tabs::key(last));
+        assert!(
+            x >= left - 0.5 && x + tab <= left + w + 0.5,
+            "step {step}, width {width}: {x}+{tab} in {left}+{w}"
+        );
+    }
+}
+
+#[test]
+fn a_loading_tab_keeps_the_title_width_it_learned_while_overflowing() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let first = state.browser.active_tab().unwrap().id();
+    for i in 1..24 {
+        state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+    }
+    let mut window = runtime(state, 720.0);
+    let key = horizontal_tabs::key(first);
+    assert!(window.presented("tab-overflow").is_some());
+    window.update(|state, _| {
+        let tab = state.browser.tab_mut(first).unwrap();
+        tab.loading = false;
+        tab.title = "A very long page title that fills the whole tab".into();
+    });
+    settle(&mut window);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_COMPACT_TAB);
+
+    window.update(|state, _| {
+        let tab = state.browser.tab_mut(first).unwrap();
+        tab.loading = true;
+        tab.title = "New".into();
+    });
+    window.set_viewport((5200.0, 640.0), 1.0);
+    settle(&mut window);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_MAX);
+    window.update(|state, _| state.browser.tab_mut(first).unwrap().loading = false);
+    settle(&mut window);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_MIN);
+}
+
+#[test]
+fn overflowing_split_groups_keep_the_audio_pane_and_focus_widths() {
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_split_all_titles(false);
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("second.example").unwrap();
+    let third = state.browser.open_tab("third.example").unwrap();
+    let fourth = state.browser.open_tab("fourth.example").unwrap();
+    for i in 4..32 {
+        state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+    }
+    for [left, right] in [[first, second], [third, fourth]] {
+        state.browser.activate_tab(left);
+        state.browser.place_split(right, 1);
+    }
+    state.browser.tab_mut(first).unwrap().muted = true;
+    let mut window = runtime(state, 720.0);
+    assert!(!window.state.settings.split_all_titles);
+    assert_eq!(window.state.browser.splits().count(), 2);
+    assert_eq!(window.state.browser.active_tab().map(Tab::id), Some(fourth));
+    assert!(window.presented("tab-overflow").is_some());
+    let width = |window: &Runtime<AppState>, id| rect(window, &horizontal_tabs::key(id))[2];
+    assert_eq!(
+        width(&window, first),
+        crate::ui::split_tabs::folded_width(window.state.browser.tab(first).unwrap())
+    );
+    assert_eq!(width(&window, second), theme::HORIZONTAL_COMPACT_TAB);
+    assert_eq!(width(&window, third), theme::SPLIT_FOLDED_PANE);
+    assert_eq!(width(&window, fourth), theme::HORIZONTAL_COMPACT_TAB);
+    window.update(|state, _| state.activate(third));
+    settle(&mut window);
+    assert_eq!(width(&window, third), theme::HORIZONTAL_COMPACT_TAB);
+    assert_eq!(width(&window, fourth), theme::SPLIT_FOLDED_PANE);
+}
+
+#[test]
 fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
     let mut state = AppState::new(Some("first.example"));
     state.set_tab_layout(TabLayout::Horizontal);

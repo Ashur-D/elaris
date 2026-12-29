@@ -24,7 +24,7 @@ pub(super) const SEARCH_FIELD: &str = "settings-search-field";
 
 pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     let query = cx.state.settings_search.text.trim();
-    let sections = if query.is_empty() {
+    let mut sections = if query.is_empty() {
         (current.sections)(cx)
     } else {
         Vec::new()
@@ -34,7 +34,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
             .iter()
             .any(|section| section.key_ref() == Some(key))
     });
-    let (index, follow) = section_index(cx, current.nav.key, &sections, selected).unzip();
+    let (index, follow) = section_index(cx, current.nav.key, &mut sections, selected).unzip();
     let nav = nav(CATEGORIES, current.nav.key, index, cx);
     let body = if query.is_empty() {
         page(cx, current, sections)
@@ -107,7 +107,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
 fn content(
     body: El,
     inset: f32,
-    follow: Option<impl Fn(ScrollPos) + 'static>,
+    follow: Option<impl Fn(ScrollPos, f32) + 'static>,
     clicked: bool,
 ) -> El {
     let mut scroll = col().key(SCROLL).scroll(ScrollSpec::default());
@@ -119,6 +119,7 @@ fn content(
         .pb(theme::PAGE_CATEGORY_GAP)
         .child(body);
     if let Some(follow) = follow {
+        let viewport = scroll.track_layout();
         let moved = Rc::new(Cell::new(false));
         let manual = moved.clone();
         scroll = scroll.on_scroll_offset(move |pos| {
@@ -126,7 +127,7 @@ fn content(
                 manual.set(true);
             }
             if !clicked || manual.get() {
-                follow(pos);
+                follow(pos, viewport.get()[1]);
             }
         });
         if clicked {

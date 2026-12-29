@@ -661,6 +661,9 @@ impl RuntimeCore {
 
         // Scroll viewports: a new sticky viewport opens at the end.
         for (i, n) in nodes.iter().enumerate() {
+            if let Some(rect) = n.handlers.get().and_then(|h| h.layout_rect.as_ref()) {
+                rect.set(self.placed(&nodes, i, false));
+            }
             if let Some(sp) = n.cold.get().and_then(|c| c.scroll) {
                 let e = self.scroll.scrolls.entry(n.id).or_insert(ScrollState { mode: if sp.stick_bottom { ScrollMode::following() } else { ScrollMode::rest() }, ..ScrollState::default() });
                 e.x.flow = n.flow;

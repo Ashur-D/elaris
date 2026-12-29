@@ -3,8 +3,9 @@
 //! Keyboard shortcuts: every rebindable action with its keys. Clicking the keys listens for new
 //! ones; the changes are saved to `[keybindings]` in `config.toml`.
 
+use elaris_core::keybindings::Chord;
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, col, row, text};
+use elaris_ui::{El, col, memo, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::AppState;
@@ -23,6 +24,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let conflicts = shortcuts::conflicts(&cx.state.settings.keybindings);
     let mut sections = vec![overview(cx, &conflicts)];
     let query = cx.state.shortcut_filter.text.trim().to_lowercase();
+    let colours = cx.theme.digest();
     for group in shortcuts::settings_list().chunk_by(|a, b| a.0 == b.0) {
         let heading = group[0].0;
         let show_all = query.is_empty() || heading.to_lowercase().contains(&query);
@@ -34,10 +36,14 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             continue;
         }
         let rows = matches.map(|(_, shortcut, title)| {
-            let conflict = conflicts
-                .iter()
-                .find(|conflict| conflict.shortcut == Some(*shortcut));
-            action(cx, *shortcut, title, conflict)
+            let name = shortcut.name().unwrap_or_default();
+            let keys = Keys::new(cx.state, *shortcut, &conflicts);
+            let row = memo(
+                format!("shortcut-row-{}-{name}", cx.tab.raw()),
+                (colours, cx.compact, &keys),
+                || action(cx, *shortcut, name, title, &keys),
+            );
+            marked(cx, format!("shortcut-{name}"), row)
         });
         sections.push(section(heading, "", cx.theme, rows));
     }
@@ -119,16 +125,47 @@ fn problem(message: &str, cx: &PageContext) -> El {
         .role("alert")
 }
 
+#[derive(Hash)]
+struct Keys<'a> {
+    chord: Option<Chord>,
+    recording: bool,
+    pending: bool,
+    customized: bool,
+    conflict: Option<&'a str>,
+}
+
+impl<'a> Keys<'a> {
+    fn new(state: &AppState, shortcut: Shortcut, conflicts: &'a [Conflict]) -> Self {
+        let recorder = &state.shortcut_recorder;
+        let recording = recorder.recording == Some(shortcut);
+        let pending = recorder
+            .pending
+            .filter(|(_, other)| recording || *other == shortcut);
+        Self {
+            chord: if recording {
+                pending.map(|(chord, _)| chord)
+            } else {
+                shortcut.binding().map(|binding| binding.chord)
+            },
+            recording,
+            pending: pending.is_some(),
+            customized: state.shortcut_customized(shortcut),
+            conflict: conflicts
+                .iter()
+                .find(|conflict| conflict.shortcut == Some(shortcut))
+                .map(|conflict| conflict.message.as_str()),
+        }
+    }
+}
+
 /// One action: its title, any conflict its `config.toml` keys have, a reset button while it has
 /// its own keys, and its keys.
-fn action(cx: &PageContext, shortcut: Shortcut, title: &str, conflict: Option<&Conflict>) -> El {
-    let name = shortcut.name().unwrap_or_default();
+fn action(cx: &PageContext, shortcut: Shortcut, name: &str, title: &str, keys: &Keys) -> El {
     let mut copy = row_title(title, cx.theme).wrap();
-    if let Some(conflict) = conflict {
+    if let Some(conflict) = keys.conflict {
         let reason = conflict
-            .message
             .split_once(": ")
-            .map_or(conflict.message.as_str(), |(_, reason)| reason);
+            .map_or(conflict, |(_, reason)| reason);
         copy = col()
             .gap(theme::PAGE_ROW_COPY_GAP)
             .child(copy)
@@ -137,8 +174,8 @@ fn action(cx: &PageContext, shortcut: Shortcut, title: &str, conflict: Option<&C
                 cx,
             ));
     }
-    let mut keys = recorder(cx, shortcut, title, name, conflict.is_some());
-    if cx.state.shortcut_customized(shortcut) {
+    let mut field = recorder(cx, shortcut, title, name, keys);
+    if keys.customized {
         let reset = controls::icon_button(
             &format!("shortcut-reset-{name}"),
             &format!("Reset {title} to its default keys"),
@@ -148,13 +185,9 @@ fn action(cx: &PageContext, shortcut: Shortcut, title: &str, conflict: Option<&C
         )
         .focusable(true)
         .on_press(move |state: &mut AppState| state.reset_shortcut(shortcut));
-        keys = row().gap(space::S2).center_y().child(reset).child(keys);
+        field = row().gap(space::S2).center_y().child(reset).child(field);
     }
-    marked(
-        cx,
-        format!("shortcut-{name}"),
-        inline_setting(cx, copy.grow(1.0).min_w(0.0), keys),
-    )
+    inline_setting(cx, copy.grow(1.0).min_w(0.0), field)
 }
 
 /// The action's keys as a field. Pressing it listens for new ones: the field holds focus as a
@@ -162,31 +195,20 @@ fn action(cx: &PageContext, shortcut: Shortcut, title: &str, conflict: Option<&C
 ///
 /// Its border turns red while its keys conflict: in `config.toml`, or with a chord just pressed
 /// for another action, which marks both.
-fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, conflicted: bool) -> El {
+fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, keys: &Keys) -> El {
     let theme = cx.theme;
-    let recorder = &cx.state.shortcut_recorder;
-    let recording = recorder.recording == Some(shortcut);
-    let pending = recorder
-        .pending
-        .filter(|(_, other)| recording || *other == shortcut);
-    let shown: String;
-    let content = match (recording, pending, shortcut.keycaps()) {
-        (true, Some((chord, _)), _) => {
-            shown = shortcuts::chord_label(chord);
-            keycaps(theme, &shortcuts::chord_keycaps(chord))
-        }
-        (true, None, _) => {
-            shown = "Press keys…".to_owned();
-            hint_text(&shown, theme.text_muted)
-        }
-        (false, _, Some(caps)) => {
-            shown = shortcut.hint().unwrap_or_default();
-            keycaps(theme, &caps)
-        }
-        (false, _, None) => {
-            shown = "None".to_owned();
-            hint_text(&shown, theme.text_muted)
-        }
+    let (shown, content) = if let Some(chord) = keys.chord {
+        (
+            shortcuts::chord_label(chord),
+            keycaps(theme, &shortcuts::chord_keycaps(chord)),
+        )
+    } else {
+        let hint = if keys.recording {
+            "Press keys…"
+        } else {
+            "None"
+        };
+        (hint.to_owned(), hint_text(hint, theme.text_muted))
     };
     let field = row()
         .key(format!("shortcut-keys-{name}"))
@@ -200,9 +222,9 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, confl
         // listening, or that its keys conflict.
         .border(
             1.0,
-            if pending.is_some() || conflicted {
+            if keys.pending || keys.conflict.is_some() {
                 theme.danger
-            } else if recording {
+            } else if keys.recording {
                 theme.focus
             } else {
                 elaris_ui::Color::TRANSPARENT
@@ -217,7 +239,7 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, confl
         .help("Click, then press the new keys")
         .on_press(move |state: &mut AppState| state.toggle_recording(shortcut))
         .child(content);
-    if recording {
+    if keys.recording {
         field
             .on_key(|state: &mut AppState, event, tx| tx.key_repeat() || state.record_key(event))
             .modal(true, |state: &mut AppState| state.stop_recording())

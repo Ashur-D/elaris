@@ -120,36 +120,27 @@ fn utility_category(key: &str) -> bool {
 pub(super) fn section_index(
     cx: &PageContext,
     category: &str,
-    sections: &[El],
+    sections: &mut [El],
     selected: Option<&str>,
-) -> Option<(El, impl Fn(ScrollPos) + use<>)> {
+) -> Option<(El, impl Fn(ScrollPos, f32) + use<>)> {
     if !cx.side_nav || sections.len() < 2 || utility_category(category) {
         return None;
     }
-    let links = sections
-        .iter()
-        .filter_map(El::key_ref)
-        .filter_map(|key| Some((key, key.strip_prefix(SECTION_PREFIX)?)))
-        .collect::<Vec<_>>();
-    links.first()?;
-    let selected = links.iter().position(|&(key, _)| selected == Some(key));
-    let top = cx.rune.layout_with(SCROLL, |r| r[1]).unwrap_or_default();
-    let mut fills = Vec::with_capacity(links.len());
+    let mut active = None;
+    let mut fills = Vec::with_capacity(sections.len());
     let theme = cx.theme;
     let tint = theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA * 0.65);
-    let items = links.into_iter().enumerate().map(|(i, (key, title))| {
+    let items = sections.iter_mut().filter_map(|section| {
+        let key = section.key_ref()?;
+        let title = key.strip_prefix(SECTION_PREFIX)?;
         let target = key.to_owned();
-        let start = cx
-            .rune
-            .layout_in_with(SCROLL, key, |r| r[1])
-            .unwrap_or_default()
-            - top;
-        let fill = Live::new(if selected == Some(i) {
+        let current = selected == Some(key);
+        let fill = Live::new(if current {
+            active = Some(fills.len());
             tint
         } else {
             Color::TRANSPARENT
         });
-        fills.push((start, fill.clone()));
         let link = row()
             .key(format!("jump-{key}"))
             .motion(Spring::NONE)
@@ -190,11 +181,12 @@ pub(super) fn section_index(
                     .wrap()
                     .a11y_hidden(),
             );
-        if selected == Some(i) {
+        fills.push((section.track_layout(), fill));
+        Some(if current {
             link.current(Current::Location)
         } else {
             link
-        }
+        })
     });
     let index = col()
         .key("settings-section-index")
@@ -203,11 +195,14 @@ pub(super) fn section_index(
         .pl(theme::PAGE_NAV_ROW_PADDING + theme::ICON / 2.0)
         .py(space::S1)
         .children(items);
-    let active = Cell::new(selected);
-    let follow = move |pos: ScrollPos| {
+    fills.first()?;
+    let active = Cell::new(active);
+    let follow = move |pos: ScrollPos, top: f32| {
         let progress = (pos.offset[1] / pos.max[1].max(1.0)).clamp(0.0, 1.0);
         let at = progress * (pos.max[1] + pos.viewport[1]) + style::SECTION_GAP / 2.0;
-        let next = fills.partition_point(|(y, _)| *y <= at).saturating_sub(1);
+        let next = fills
+            .partition_point(|(rect, _)| rect.get()[1] - top <= at)
+            .saturating_sub(1);
         let previous = active.replace(Some(next));
         if previous != Some(next) {
             if let Some(old) = previous {

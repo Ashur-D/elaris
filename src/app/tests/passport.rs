@@ -297,6 +297,26 @@ fn the_alpha_settings_offer_only_edit_and_share_with_a_stamp_tooltip() {
 }
 
 #[test]
+fn passport_loading_pulse_follows_the_display_unless_motion_is_reduced() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.show_settings_category(crate::ui::internal::SETTINGS_ABOUT);
+    state.set_passport_loading();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 860.0),
+        elaris_ui::Env::new(false, 2.0),
+    );
+    runtime.frame(1.0);
+    for _ in 0..12 {
+        assert!(runtime.frame(1.0 / 120.0));
+    }
+    runtime.set_system_reduced_motion(true);
+    runtime.frame(1.0);
+    assert!(!runtime.frame(1.0 / 120.0));
+}
+
+#[test]
 fn about_shows_its_version_while_passport_is_loading() {
     let mut state = AppState::new(Some("elaris://settings"));
     state.show_settings_category(crate::ui::internal::SETTINGS_ABOUT);

@@ -671,6 +671,26 @@ fn native_glass_capture_uses_native_material_and_parent_pass_keeps_fallback_deco
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn native_glass_keeps_animated_fallback_fill_out_of_the_hosted_content() {
+    let mut rt = Runtime::new(Color::BLACK, |&color, cx| {
+        let pill = el().size(48.0, 24.0).radius(12.0).fill(color.alpha(0.8))
+            .center().child(el().size(8.0, 8.0).fill(color));
+        el().key("parent").size(48.0, 24.0).child(cx.native_glass("pill", 12, pill))
+    }, (48.0, 24.0), Env::default());
+    rt.frame(0.0);
+    rt.update(|color, tx| { *color = Color::WHITE; tx.animated(); });
+    rt.frame(0.05);
+
+    let fallback = rt.capture_subtree_pixels("parent").unwrap().rgba();
+    let hosted = rt.capture_subtree_pixels("pill").unwrap().rgba();
+    let tint = pixel_at(&fallback, 48, 8, 12);
+    assert!(tint[0] > 0 && tint[0] < 255 && tint[3] > 0, "expected an animating fallback: {tint:?}");
+    assert_eq!(pixel_at(&hosted, 48, 8, 12)[3], 0);
+    assert_eq!(pixel_at(&hosted, 48, 24, 12), pixel_at(&fallback, 48, 24, 12));
+}
+
 #[test]
 fn captured_focused_field_paints_its_caret() {
     use crate::{TextEdit, TextStyle, col, text_input};

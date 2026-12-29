@@ -454,7 +454,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             ELEMENT_OVERLAY => Event::ElementOverlay(raw.request_id, text),
             READER => Event::Reader(
                 raw.request_id,
-                (raw.value != 0).then(|| crate::ladybird::ReaderSnapshot(text)),
+                (raw.value != 0).then_some(crate::ladybird::ReaderSnapshot(text)),
             ),
             PICKED_ELEMENT => Event::PickedElement {
                 request_id: raw.request_id,

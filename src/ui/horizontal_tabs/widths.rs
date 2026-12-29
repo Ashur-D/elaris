@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::app::AppState;
-use crate::tab::{FolderId, Tab, TabId, TabSection};
+use crate::tab::{FolderId, TabId, TabSection};
 use crate::ui::sidebar::drag::PreviewItem;
 use crate::ui::split_tabs::{self, SplitItem, Unit};
 use crate::ui::theme;
@@ -18,8 +18,11 @@ pub(super) enum Joined {
     Segment { folded: bool },
 }
 
-pub(super) fn joined(state: &AppState) -> HashMap<TabId, Joined> {
+fn joined(state: &AppState) -> HashMap<TabId, Joined> {
     let mut joined = HashMap::new();
+    if state.browser.splits().next().is_none() && state.tab_drag.landing_rows().is_none() {
+        return joined;
+    }
     for section in TabSection::ORDER {
         let items: Vec<_> = state
             .browser
@@ -68,68 +71,87 @@ fn strip_fold(state: &AppState, item: &SplitItem) -> split_tabs::Fold {
     )
 }
 
-/// The width a joined tab keeps however wide the strip is.
-pub(super) fn fixed_width(joined: Option<&Joined>, tab: &Tab) -> Option<f32> {
-    matches!(joined?, Joined::Segment { folded: true }).then(|| split_tabs::folded_width(tab))
+pub(super) struct Widths {
+    pub(super) tabs: HashMap<TabId, f32>,
+    pub(super) joined: HashMap<TabId, Joined>,
 }
 
-/// Each tab's width. Tabs `hidden` in closed folders take no share of the `spare` room, and a
-/// dragged selection takes its share where it lands.
-pub(super) fn regular_widths(
-    state: &AppState,
-    joined: &HashMap<TabId, Joined>,
-    hidden: &HashMap<TabId, FolderId>,
-    spare: f32,
-) -> HashMap<TabId, f32> {
-    let tabs = state.browser.shown_tabs();
-    let mut preferred = state.sidebar.preferred_tab_widths.borrow_mut();
-    let freeze = state.tab_drag.has_preview();
-    let (landing, moving) = match state.tab_drag.landing_rows() {
-        Some((section, rows)) => (Some(section), rows.concat()),
-        None => (None, Vec::new()),
-    };
-    let mut widths = HashMap::with_capacity(tabs.len());
-    let mut extra = 0.0;
-    let mut flexible = 0;
-    for tab in tabs {
-        let id = tab.id();
-        let measure = || preferred_width(tab.label());
-        let width = if freeze || tab.loading {
-            preferred.get(&id).copied().unwrap_or_else(measure)
-        } else {
-            measure()
+impl Widths {
+    pub(super) fn minimum(state: &AppState) -> Self {
+        let joined = joined(state);
+        let mut tabs = HashMap::new();
+        for (&id, layout) in &joined {
+            if matches!(layout, Joined::Segment { folded: true })
+                && let Some(tab) = state.browser.tab(id)
+                && state.browser.shows(tab)
+            {
+                tabs.insert(id, split_tabs::folded_width(tab));
+            }
+        }
+        Self { tabs, joined }
+    }
+
+    /// Tabs `hidden` in closed folders take no share of the `spare` room, and a dragged
+    /// selection takes its share where it lands.
+    pub(super) fn fit(&mut self, state: &AppState, hidden: &HashMap<TabId, FolderId>, spare: f32) {
+        let tabs = state.browser.shown_tabs();
+        let mut preferred = state.sidebar.preferred_tab_widths.borrow_mut();
+        let freeze = state.tab_drag.has_preview();
+        for tab in tabs {
+            if freeze || tab.loading {
+                preferred
+                    .entry(tab.id())
+                    .or_insert_with(|| preferred_width(tab.label()));
+            } else {
+                preferred.insert(tab.id(), preferred_width(tab.label()));
+            }
+        }
+        if preferred.len() > tabs.len() {
+            preferred.retain(|id, _| {
+                state
+                    .browser
+                    .tab(*id)
+                    .is_some_and(|tab| state.browser.shows(tab))
+            });
+        }
+        if spare <= 0.0 {
+            return;
+        }
+        let (landing, moving) = match state.tab_drag.landing_rows() {
+            Some((section, rows)) => (Some(section), rows.concat()),
+            None => (None, Vec::new()),
         };
-        preferred.insert(id, width);
-        widths.insert(id, width);
-        let shown_in = if moving.contains(&id) {
-            landing
+        let mut extra = 0.0;
+        let mut flexible = 0;
+        for tab in tabs {
+            let id = tab.id();
+            let shown_in = if moving.contains(&id) {
+                landing
+            } else {
+                (!hidden.contains_key(&id)).then(|| tab.section())
+            };
+            if shown_in.is_some_and(|section| full_tab(state, section))
+                && !self.tabs.contains_key(&id)
+            {
+                flexible += 1;
+                extra += preferred[&id] - theme::HORIZONTAL_TAB_MIN;
+            }
+        }
+        let square = theme::HORIZONTAL_COMPACT_TAB;
+        let title_room = (theme::HORIZONTAL_TAB_MIN - square) * flexible as f32;
+        let shared = (square + spare / flexible.max(1) as f32).min(theme::HORIZONTAL_TAB_MIN);
+        let fraction = if extra > 0.0 {
+            ((spare - title_room) / extra).clamp(0.0, 1.0)
         } else {
-            (!hidden.contains_key(&id)).then(|| tab.section())
+            0.0
         };
-        if shown_in.is_some_and(|section| full_tab(state, section))
-            && fixed_width(joined.get(&id), tab).is_none()
-        {
-            flexible += 1;
-            extra += width - theme::HORIZONTAL_TAB_MIN;
+        self.tabs.reserve(tabs.len() - self.tabs.len());
+        for (&id, &width) in preferred.iter() {
+            self.tabs
+                .entry(id)
+                .or_insert(shared + (width - theme::HORIZONTAL_TAB_MIN) * fraction);
         }
     }
-    preferred.retain(|id, _| widths.contains_key(id));
-    let square = theme::HORIZONTAL_COMPACT_TAB;
-    let title_room = (theme::HORIZONTAL_TAB_MIN - square) * flexible as f32;
-    let shared = (square + spare.max(0.0) / flexible.max(1) as f32).min(theme::HORIZONTAL_TAB_MIN);
-    let fraction = if extra > 0.0 {
-        ((spare - title_room) / extra).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    for tab in tabs {
-        let id = tab.id();
-        if let Some(width) = widths.get_mut(&id) {
-            *width = fixed_width(joined.get(&id), tab)
-                .unwrap_or(shared + (*width - theme::HORIZONTAL_TAB_MIN) * fraction);
-        }
-    }
-    widths
 }
 
 /// About how wide `title` draws on one line, up to its first 32 characters. The real text is
