@@ -31,15 +31,15 @@ source-over on stable backgrounds and include the surfaces Elaris UI Kit derives
 
 ## Tab layout
 
-Tabs live in the sidebar. Settings → Tabs & sidebar → Browser layout chooses where the address bar
-sits. Older `config.toml` files may still hold `[appearance].tab_layout`, `compact_tabs` and the
-other keys of the removed horizontal tab strip; they are ignored.
+Tabs start in the sidebar. **Settings → Tabs & sidebar → Tabs and toolbar layout** offers
+vertical and horizontal layouts. Each preset sets the tab and address bar positions.
+The [configuration guide](configuration.md#horizontal-tabs) lists the corresponding keys.
 
-In the sidebar, Settings → Tabs & sidebar → New Tab button places New Tab above the tabs (the
-default) or below them. The preference is stored as `[appearance].new_tab_position` in `config.toml`
-as `"top"` or `"bottom"`. It sits at the start or end of the scrollable tab list, below any
-favourites. With New Tab at the top, a tab opened from the omnibox lands directly below the button and
-the tabs under it move down.
+With vertical tabs, **Settings → Tabs & sidebar → New Tab button** places the button at the
+top (the default) or bottom of the scrollable tab list, below any favourites. Choose **None**
+to hide it. The preference is stored as `[appearance].new_tab_position` in `config.toml`
+as `"top"`, `"bottom"` or `"none"`. With New Tab at the top, a tab opened from the omnibox
+lands directly below the button and the tabs under it move down.
 
 Dragging the sidebar's edge and hiding or showing the sidebar are saved as
 `[appearance].sidebar_width` and `[appearance].sidebar_collapsed` in `config.toml`. New windows and
@@ -64,9 +64,10 @@ Move to and Sort Tabs (by Site or Title); Copy Links (plain or as Markdown, fold
 address); Unload Tabs; then Ungroup Folder, which keeps every tab and subfolder in place one level
 up, and Delete Folder, which shows how many tabs it will close. An empty folder goes at once.
 One with tabs first asks in a dialog naming the folder and how many tabs and subfolders it holds,
-with a Don't ask again box. Settings > Tabs > Ask before deleting a folder with tabs turns the
-dialog back on. Delete then closes the folder, its subfolders and its tabs, and shows a toast
-whose Undo brings the whole folder back in its place. Reopen Closed Tab (Cmd/Ctrl+Shift+T)
+with a Don't ask again box. **Settings → Tabs & sidebar → Tabs → Ask before deleting a
+folder with tabs** turns the dialog back on. Delete then closes the folder, its subfolders
+and its tabs, and shows a toast whose Undo brings the whole folder back in its place.
+Reopen Closed Tab (Cmd/Ctrl+Shift+T)
 also restores a folder, Close Other Tabs or Clear Tabs as one action in its original Space.
 Closing several tabs at once, a pinned tab or a favourite shows a toast with Undo. Closing one
 ordinary tab does not: it is too common for a toast each time, and Reopen Closed Tab covers it.
@@ -139,8 +140,9 @@ overlays were not reached in this pass.
 
 ## Split view grid
 
-Split View opens with two panes. Settings → Split View sets the maximum between two and four;
-`[split_view].max_panes` in `config.toml` accepts values through 64. With three or more panes,
+Split view opens with two panes. **Settings → Tabs & sidebar → Split view → Maximum panes**
+sets the limit between two and four. `[split_view].max_panes` in `config.toml` accepts
+values through 64. With three or more panes,
 panes share the width of their row.
 
 The focused pane shows a small handle at its top edge. It fades after two idle seconds so it
@@ -267,6 +269,12 @@ Use the category summary for both the heading’s accessible description and lin
 page from related settings. `row::page_link` opens another category in the same tab, so
 Back returns to the original page. Give a section a short hint about what its controls
 affect, or pass an empty hint if a caption or the controls already explain it.
+
+Put common choices first, followed by their dependent options and exceptions. Keep
+related links and resets at the end. Use sentence case for rows and short verb-led
+button labels such as **Choose Folder…**. Describe what happens when a switch is on,
+including its scope or any restart it needs. Keep `ENTRIES` in reading order and retain
+familiar search terms in `keywords` when a label changes.
 
 On wide screens the selected primary category lists its visible `settings-section-` groups
 directly beneath it. A section link scrolls only as far as needed to reveal the group.

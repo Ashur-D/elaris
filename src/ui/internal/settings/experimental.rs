@@ -13,10 +13,10 @@ struct Experiment {
 const EXPERIMENTS: &[Experiment] = &[Experiment {
     entry: Entry::new(
         "webpage-themes",
-        "Webpage themes",
-        "Use the active tab’s theme colour or page background instead of your space theme. Turn this off to restore your theme.",
+        "Use webpage themes",
+        "Match the window to the active page’s colour. Turn this off to use your space theme again.",
     )
-    .keywords(&["experimental", "website", "theme-color", "tint", "custom"]),
+    .keywords(&["experimental", "labs", "website", "theme-color", "tint", "custom"]),
     enabled: |s| s.settings.webpage_themes,
     set: AppState::set_webpage_themes,
 }];

@@ -55,7 +55,8 @@ fn group(cx: &PageContext, hits: Vec<Hit>) -> El {
     let collapsed = more > 0 && !cx.state.expanded_search_groups.contains(&category);
     let reveal = collapsed.then(|| {
         let first = format!("result-{}", hits[PREVIEW_COUNT].target);
-        Button::new(format!("Show {more} more"))
+        let noun = if more == 1 { "result" } else { "results" };
+        Button::new(format!("Show {more} More"))
             .variant(ButtonVariant::GhostMuted)
             .on_press_tx(move |state: &mut AppState, tx| {
                 state.expanded_search_groups.push(category);
@@ -63,7 +64,7 @@ fn group(cx: &PageContext, hits: Vec<Hit>) -> El {
             })
             .build(&cx.kit)
             .key(format!("more-{category}"))
-            .label(format!("Show {more} more results in {title}"))
+            .label(format!("Show {more} more {noun} in {title}"))
     });
     let limit = if collapsed { PREVIEW_COUNT } else { hits.len() };
     section(
@@ -78,7 +79,7 @@ fn group(cx: &PageContext, hits: Vec<Hit>) -> El {
 }
 
 fn empty(cx: &PageContext) -> El {
-    let clear = Button::new("Clear search")
+    let clear = Button::new("Clear Search")
         .on_press_tx(|state: &mut AppState, tx| {
             shell::clear_search(state, tx);
             tx.focus(shell::SEARCH_FIELD, true);
@@ -88,7 +89,7 @@ fn empty(cx: &PageContext) -> El {
     widgets::list_message(
         &icons::SEARCH,
         "No matching settings",
-        "Try “zoom”, “tabs” or “cookies”, or search for a keyboard shortcut.",
+        "Try a shorter term like “zoom”, or search for a keyboard shortcut.",
         cx,
     )
     .key("settings-search-empty")

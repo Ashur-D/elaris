@@ -83,18 +83,18 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
             .role(if recorder.problem { "alert" } else { "status" }),
         (None, 1, Some(conflict)) => problem(&conflict.message, cx),
         (None, 0, _) => {
-            text("Click a shortcut, then press the new keys. Press Backspace to remove it or Escape to cancel.")
+            text("Select a shortcut and press the new keys. Use Backspace to remove it or Escape to cancel.")
                 .font(type_::BODY)
                 .color(theme.text_muted)
                 .wrap()
         }
         (None, 1, None) => problem(
-            "1 shortcut in config.toml can’t be used. It’s outlined in red below.",
+            "One shortcut in config.toml can’t be used. Choose new keys or reset it.",
             cx,
         ),
         (None, count, _) => problem(
             &format!(
-                "{count} shortcuts in config.toml can’t be used. They’re outlined in red below."
+                "{count} shortcuts in config.toml can’t be used. Choose new keys or reset them."
             ),
             cx,
         ),
@@ -238,7 +238,7 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, keys:
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .role("button")
         .label(format!("{title}: {shown}"))
-        .help("Click, then press the new keys")
+        .help("Select this shortcut and press the new keys")
         .on_press(move |state: &mut AppState| state.toggle_recording(shortcut))
         .child(content);
     if keys.recording {

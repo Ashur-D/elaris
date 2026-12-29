@@ -20,11 +20,16 @@ use super::section;
 
 const STARTUP: Entry = Entry::new(
     "startup",
-    "When Elaris opens",
-    "Reopen your last set of tabs or start with a blank window.",
+    "On startup",
+    "Restore your previous session or open a blank window.",
 )
 .keywords(&[
-    "launch", "restore", "session", "startup", "continue", "previous",
+    "launch",
+    "restore tabs",
+    "session",
+    "continue",
+    "previous",
+    "when Elaris opens",
 ]);
 const QUIT: Entry = Entry::new(
     "confirm-quit",
@@ -34,80 +39,77 @@ const QUIT: Entry = Entry::new(
 .keywords(&["exit", "close", "warn", "quit confirmation"]);
 const DEFAULT_BROWSER: Entry = Entry::new(
     "default-browser",
-    "Default web browser",
-    "Open links from other apps in Elaris.",
+    "Default browser",
+    "Use Elaris to open web links from other apps.",
 )
-.keywords(&["links", "make default"]);
+.keywords(&["links", "make default", "web browser"]);
 const DOWNLOADS: Entry = Entry::new(
     "download-location",
-    "Download location",
-    "The folder your downloads are saved to.",
+    "Downloads folder",
+    "Choose the folder where Elaris saves downloads.",
 )
-.keywords(&["folder", "directory", "save"]);
+.keywords(&["download location", "directory", "save"]);
 const PROFILE_SWITCH: Entry = Entry::new(
     "profile-switch",
-    "Switching profiles",
-    "Use the new profile in this space or open it in a separate window.",
+    "When switching profiles",
+    "Apply the profile to this space or open it in a new window.",
 )
 .keywords(&["profiles", "window", "personal", "work"]);
 const CLOSE_PREVIOUS: Entry = Entry::new(
     "close-previous-window",
     "Close previous window",
-    "Close this window once the new profile window is ready.",
+    "Close this window when the new profile opens.",
 )
 .when(|state| state.settings.profile_switch_mode == ProfileSwitchMode::NewWindow);
 
 const FEEDBACK_BAR: Entry = Entry::new(
     "feedback-button",
-    "Show the Send feedback button",
-    "Closing it in the sidebar hides it until you restart. Turn it off here to keep it hidden.",
+    "Show the feedback button in the sidebar",
+    "Closing “Send feedback” hides it until you restart Elaris. Turn this off to keep it hidden.",
 )
-.keywords(&["feedback", "report", "bug", "suggestion", "sidebar", "hide"]);
+.keywords(&["hide", "dismiss"]);
 const ASK_DOWNLOAD_LOCATION: Entry = Entry::new(
     "ask-download-location",
     "Ask where to save each file",
-    "Choose a name and folder for each download. When off, files go straight to your download folder.",
+    "Choose a name and folder for each download.",
 )
-.keywords(&["downloads", "folder", "prompt", "save as"]);
+.keywords(&["downloads", "folder", "location", "prompt", "save as"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
     "Hide the Downloads button at startup",
-    "It appears after your first download and stays until you quit.",
+    "The button appears after your first download and stays until you quit.",
 )
 .keywords(&["toolbar", "sidebar", "history", "hide", "downloads"]);
 pub(super) const ENTRIES: &[&Entry] = &[
+    &DEFAULT_BROWSER,
     &STARTUP,
     &QUIT,
-    &DEFAULT_BROWSER,
     &DOWNLOADS,
     &ASK_DOWNLOAD_LOCATION,
-    &FEEDBACK_BAR,
     &HIDE_IDLE_DOWNLOADS,
+    &super::profiles::PROFILES,
     &PROFILE_SWITCH,
     &CLOSE_PREVIOUS,
-    &super::profiles::PROFILES,
-    &super::profiles::SHARE_SETTINGS,
     &super::profiles::ASK_NEW_TAB_PROFILE,
     &super::profiles::PROFILE_TABS_IN_OWN_SPACE,
+    &super::profiles::SHARE_SETTINGS,
+    &super::profiles::SITE_CONTAINERS,
+    &FEEDBACK_BAR,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let browser = section(
         "Browser",
-        "Your default browser and imports",
+        "Links and imports",
         cx.theme,
         [
             default_browser(cx),
-            page_link(
-                cx,
-                "settings-bookmarks",
-                Some("Import from another browser"),
-            ),
+            page_link(cx, "settings-bookmarks", Some("Import or export data")),
         ],
     );
     let launch = section(
         "Startup & quitting",
-        "What happens to open tabs",
+        "Open tabs",
         cx.theme,
         [
             startup(cx),
@@ -126,10 +128,10 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         super::profiles::profiles(cx),
         section(
             "Help & feedback",
-            "Check for updates or report a problem",
+            "Updates and support",
             cx.theme,
             [
-                page_link(cx, super::ABOUT_CATEGORY, Some("Version and updates")),
+                page_link(cx, super::ABOUT_CATEGORY, Some("About Elaris")),
                 preference(
                     cx,
                     &FEEDBACK_BAR,
@@ -148,7 +150,7 @@ fn startup(cx: &mut PageContext) -> El {
         StartupMode::RestoreSession => "Reopen the tabs you had open when you quit.",
         StartupMode::BlankWindow => "Start with no page open. Pinned tabs stay available.",
     };
-    let select = Dropdown::setting("settings-startup", "Startup behavior")
+    let select = Dropdown::setting("settings-startup", STARTUP.title)
         .width(super::shell::control_width(cx))
         .options(OPTIONS.map(|option| (option, option.label())))
         .current(startup)
@@ -158,7 +160,7 @@ fn startup(cx: &mut PageContext) -> El {
 }
 
 pub(super) fn profile_switch(cx: &mut PageContext) -> Vec<El> {
-    let select = Dropdown::setting("settings-profile-switch", "Profile switching")
+    let select = Dropdown::setting("settings-profile-switch", PROFILE_SWITCH.title)
         .width(super::shell::control_width(cx))
         .options(ProfileSwitchMode::ALL.map(|mode| (mode, mode.label())))
         .current(cx.state.settings.profile_switch_mode)
@@ -203,7 +205,7 @@ fn downloads(cx: &mut PageContext) -> El {
         .color(cx.theme.text_muted)
         .truncate()
         .help_when_truncated(full_path);
-    let change = Button::new("Change…")
+    let change = Button::new("Choose Folder…")
         .variant(ButtonVariant::Neutral)
         .on_press_tx(AppState::choose_download_directory)
         .build(&cx.kit);
@@ -214,7 +216,7 @@ fn downloads(cx: &mut PageContext) -> El {
         .build(&cx.kit);
     section(
         "Downloads",
-        "Where files are saved",
+        "Save location and prompts",
         cx.theme,
         [
             with_detail(cx, &DOWNLOADS, path, actions([change, restore]).flex_wrap()),

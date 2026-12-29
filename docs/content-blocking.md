@@ -61,8 +61,8 @@ profile, so picking needs one in the window.
 - **Undo** reverses the saved change. While the notice is in front and the
   page has focus, Ctrl+Z or Command+Z also works until you edit the page,
   including while the picker waits for the next element.
-  Later, choose **Restore hidden elements…** or remove the rule in Advanced
-  rules. If filters changed in another window or on disk, Elaris refuses
+  Later, choose **Restore hidden elements…** or remove the rule under
+  **Custom filter rules → Edit Rules…**. If filters changed in another window or on disk, Elaris refuses
   the stale edit. Reload the configuration before trying again.
 
 ## Lists and rules
@@ -92,7 +92,7 @@ for the network, CSS and redirect subset, limitations and offline benchmark.
   migration or network updates.
 - A worker per profile in `src/shields` loads saved rules before engine startup,
   then checks enabled subscriptions on startup and hourly, refreshing copies
-  at least 24 hours old. **Update now** bypasses the age check. Fetching and
+  at least 24 hours old. **Update Now** bypasses the age check. Fetching and
   validation do not run on the UI thread. A failed download or unusable response
   leaves the last good copy intact. Each source is replaced atomically in
   `Shields/` under the profile application directory. Limits: 64 MiB per list,

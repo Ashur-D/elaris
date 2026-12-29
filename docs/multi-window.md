@@ -100,9 +100,9 @@ marks the collection for normal startup restoration. Private and mini windows ne
 "several": closing the last normal window takes the final-window path even while a private window
 stays open (see [Private browsing](private-browsing.md)).
 
-Favourites and pinned tabs come back whichever way **When Elaris opens** is set. With **Open a
+Favourites and pinned tabs come back with either **On startup** option. With **Open a
 blank window**, the first saved window opens with only those tabs, and each other window that has
-any does the same. **Return pinned tabs to their original page on launch** decides whether they open on their pinned page
+any does the same. **Open pinned pages at startup** decides whether they open on their pinned page
 or on the page they were last on.
 
 ## Mini windows
@@ -140,7 +140,7 @@ window.
   window stays on its own page.
 - Open the site controls popover and native File menu in each window; close one window and repeat
   in the remaining window.
-- For the relaunch checks below, set Settings → General → **When Elaris opens** to **Restore
+- For the relaunch checks below, set Settings → General → **On startup** to **Restore
   previous session** (the default).
 - Close the final window while it still has tabs, then quit and launch again: that window's tabs
   should restore. On macOS also activate Elaris from the Dock, open a new window with a page, then

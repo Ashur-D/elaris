@@ -19,11 +19,13 @@ pub(crate) fn source_control(cx: &PageContext, source: Source) -> El {
         Button::new("Importing…")
             .variant(ButtonVariant::Loading)
             .build(&cx.kit)
+            .label(format!("Importing from {}", source.label()))
     } else if import.is_available(source) {
         Button::new("Import")
             .variant(ButtonVariant::Neutral)
             .on_press(move |state: &mut AppState| state.import_bookmarks_from(source))
             .build(&cx.kit)
+            .label(format!("Import from {}", source.label()))
             .key(format!("bookmark-import-{}", source.label()))
     } else {
         el()

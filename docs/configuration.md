@@ -1,10 +1,11 @@
 # Configuration
 
-Most preferences are in Settings. A few advanced ones are set only in `config.toml`. The file's location is listed in
-[the architecture notes](architecture.md#storage-and-privacy). Settings → Advanced has **Open File** and **Reveal** for `config.toml`, **Reload** to apply
-most changes without restarting, and **Reset…** to restore every setting to its default after a confirmation.
-Invalid entries are reported on the Settings
-page and skipped; the rest of the file still applies.
+Most preferences are in Settings. A few advanced ones are set only in `config.toml`.
+In **Settings → Advanced**, choose **Open File** to edit it or **Open Folder** to see
+[where it’s stored](architecture.md#storage-and-privacy). **Reload** applies most changes
+without restarting. Settings reports invalid entries and skips them. The rest of the file still applies.
+**Reset…** asks for confirmation before restoring default settings and shortcuts. It keeps
+site permissions, custom search engines and custom filters.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
 The window follows the system light or dark appearance by default. Adjust the accent colour, glass and transparency in Settings → Appearance.
@@ -75,7 +76,7 @@ keep_spare_renderer = false
 In **Settings → General → Profiles**, **Same window** gives the current space the selected
 profile and reopens its pinned and regular tabs there, except those in a named container.
 Other spaces do not change. The space's favourites stay with their profile and return when
-a space uses it again. **Open a new window** always creates a fresh window. Turn on
+a space uses it again. **New window** always creates a fresh window. Turn on
 **Close previous window** to request closing the original once the new one is ready. Pages
 can still ask about unsaved work. These preferences belong to the profile you switch from.
 
@@ -104,7 +105,7 @@ its profile has. Spaces set to **Default** use the shared engine.
 
 History, bookmarks, downloads, sign-ins, site data, containers, permissions, accent colours and a
 space's own search engine are never shared. Neither are per-site exceptions, link rules, page zoom,
-content blocking, Clear on quit, the sites Memory Saver keeps awake or how long before inactive tabs
+content blocking, Clear data on quit, the sites Memory Saver keeps awake or how long before inactive tabs
 are archived.
 
 Shared values are kept in `shared-settings.toml` beside the default profile's `config.toml`, and
@@ -182,8 +183,8 @@ news.example##.sponsor
 
 Global Privacy Control (GPC) asks websites not to sell or share your personal information.
 It is on by default. In a regular window of the default profile, go to **Settings → Privacy
-& security → Website privacy** and switch **Ask websites not to sell or share your personal
-information** on or off. You can also set it in the default profile's `config.toml`:
+& security → Website privacy** and switch **Ask sites not to sell or share your personal
+data** on or off. You can also set it in the default profile's `config.toml`:
 
 ```toml
 [privacy]
@@ -205,8 +206,8 @@ choice. The signal is independent of Elaris Shields and does not itself block tr
 
 ## Clear browsing data on quit
 
-Under **Settings → Privacy & security → Clear on quit**, select the categories Elaris
-should clear at the end of a normal quit. Nothing is selected by default. Each profile used
+Under **Settings → Privacy & security → Clear data on quit**, choose **Show Options**.
+Select what Elaris should clear on a normal quit. Nothing is selected by default. Each profile used
 during the session has its own selection. Closing a window doesn't trigger cleanup, but a
 profile whose windows were all closed earlier is still cleared on quit if you opted in.
 Clearing cookies and site data signs you out. Clearing history or finished download records
@@ -224,8 +225,8 @@ The available categories are `history`, `site_data`, `cache` and `download_histo
 ## Feedback button
 
 The **Send feedback** button appears in the sidebar on every launch. Closing it hides it until
-you relaunch Elaris. To remove it for good, turn off **Show the Send feedback button** in
-**Settings → General**.
+you relaunch Elaris. To keep it hidden, turn off **Show the feedback button in the sidebar**
+in **Settings → General → Help & feedback**. You can still send feedback from **Settings → About**.
 
 ```toml
 [appearance]
@@ -234,8 +235,8 @@ show_feedback_bar = false
 
 ## Downloads
 
-In **Settings → General → Downloads**, **Download location** sets this profile’s folder.
-**Ask where to save each file before downloading** is off by default. Turn it on to choose
+In **Settings → General → Downloads**, select **Choose Folder…** next to **Downloads folder**.
+**Ask where to save each file** is off by default. Turn it on to choose
 a name and folder for each download. The dialog starts in the profile’s folder each time.
 
 **Hide the Downloads button at startup** keeps the button hidden until the first download
@@ -304,7 +305,8 @@ Private windows start from the browser default and keep their own changes until 
 
 ## Pinned tabs in the sidebar
 
-With vertical tabs, set **Settings → Tabs & sidebar → Pinned tabs** to **Grid** to show pinned
+With vertical tabs, go to **Settings → Tabs & sidebar → Pinned tabs**.
+Set **Layout for pinned tabs** to **Grid** to show pinned
 tabs as icons, up to four in a row. Folders and splits keep a full row, and the tabs in an open
 folder show as icons under it. Hover an icon to see its page. The default is **List**.
 
@@ -315,7 +317,7 @@ pinned_tabs_grid = true
 
 ## Horizontal tabs
 
-Choose **Horizontal** under **Settings → Tabs & sidebar → Browser layout** for tabs above
+Choose **Horizontal** under **Settings → Tabs & sidebar → Tabs and toolbar layout** for tabs above
 the address bar. **Compact** puts both on one row. The vertical layout remains the default.
 Switching layouts keeps your tabs, favourites, pins and folders.
 
@@ -356,7 +358,8 @@ toggle the bar. Vertical tabs keep their existing bookmarks menu.
 Choose **Connected** under **Tab style** (`horizontal_connected_tabs`) to curve the
 active tab into the toolbar in Horizontal and Dynamic layouts. This uses edge-to-edge
 pages without changing the saved page style. Compact uses one row,
-so it keeps the flat tabs. Set `horizontal_full_pinned_tabs` to show titles on pinned tabs. If the strip hides when
+so it keeps the flat tabs. Under **Pinned tabs**, set **Layout for pinned tabs** to **Full tabs**
+(`horizontal_full_pinned_tabs = true`) to show titles. If the strip hides when
 empty, `horizontal_address_bar_full_width` controls whether the idle address bar fills
 the available space. The horizontal toolbar keeps its own button order on either side
 of the address bar. `extensions` groups all pinned actions, including address-bar pins,
@@ -524,7 +527,7 @@ reported in Settings and skipped:
 
 By default, Control+Page Up and Control+Page Down switch immediately to the previous or
 next tab in the current space. Control+Tab and Control+Shift+Tab preview recently used
-tabs until you release Control. Rebind each direction separately in Settings → Keyboard.
+tabs until you release Control. Rebind each direction separately in **Settings → Keyboard shortcuts**.
 With a `mod` binding, release Command on macOS or Control on Linux to select the tab.
 Function keys without a primary modifier switch immediately.
 

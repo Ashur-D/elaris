@@ -227,6 +227,35 @@ fn every_visible_entry_has_its_row_and_every_row_its_entry() {
 }
 
 #[test]
+fn settings_search_entries_follow_reading_order() {
+    let mut state = settings_state("settings-general");
+    state.settings.profile_switch_mode = elaris_core::settings::ProfileSwitchMode::NewWindow;
+    state.settings.grain_enabled = true;
+    state
+        .settings
+        .content_blocking
+        .disabled_sites
+        .insert("example.org".into());
+    state.set_space_theme(Some(Default::default()));
+    let mut ui = runtime(state);
+    for category in CATEGORIES {
+        ui.update(|state, tx| state.select_settings_category(category.nav.key, tx));
+        ui.frame(0.016);
+        let expected: Vec<_> = category
+            .entries
+            .iter()
+            .filter(|entry| (entry.visible)(&ui.state))
+            .map(|entry| entry.key())
+            .collect();
+        let rows: Vec<_> = keys(&ui)
+            .into_iter()
+            .filter(|key| expected.contains(key))
+            .collect();
+        assert_eq!(rows, expected, "{}", category.nav.title);
+    }
+}
+
+#[test]
 fn navigation_lists_every_category() {
     for width in [640.0, 1280.0] {
         let shown = keys(&runtime_sized(
@@ -400,6 +429,71 @@ fn search_finds_titles_keywords_and_shortcuts_and_skips_hidden_rows() {
 }
 
 #[test]
+fn settings_search_distinguishes_actions_from_related_preferences() {
+    let mut state = settings_state("settings-general");
+    for (query, id) in [
+        ("feedback", "send-feedback"),
+        ("send feedback", "send-feedback"),
+        ("show the send feedback button", "feedback-button"),
+        ("updates", "software-updates"),
+        ("filter updates", "filter-updates"),
+        ("default web browser", "default-browser"),
+        ("startup", "startup"),
+        ("restore session", "startup"),
+        ("restore tabs", "startup"),
+        ("downloads", "download-location"),
+        ("content blocking", "content-blocking"),
+        ("import from a file", "import-bookmarks-file"),
+        ("tab", "browser-layout"),
+        ("tabs", "browser-layout"),
+        ("new tab button", "new-tab-button"),
+        (
+            "ask which profile to use for each new tab",
+            "ask-new-tab-profile",
+        ),
+        ("address bar", "address-bar"),
+        ("write your own rules", "custom-filter-rules"),
+        ("privacy notice", "privacy-notice"),
+        ("saved sites", "site-exceptions"),
+        ("import a browser export", "import-bookmarks-file"),
+        ("open pinned pages on launch", "pinned-restore-home"),
+        ("clear on quit", "clear-on-quit"),
+        ("reset all settings", "reset-settings"),
+        ("reset settings", "reset-settings"),
+        (
+            "open tabs of another profile in that profile's space",
+            "profile-tabs-in-own-space",
+        ),
+    ] {
+        let hit = search(query, &state, CATEGORIES)
+            .into_iter()
+            .next()
+            .expect(query);
+        assert_eq!(hit.target, format!("setting-{id}"), "{query}");
+    }
+    state
+        .settings
+        .content_blocking
+        .disabled_sites
+        .insert("example.org".into());
+    for (private, blocking) in [(false, false), (true, true)] {
+        state.browser.private = private;
+        state.settings.content_blocking.enabled = blocking;
+        let found = |query, id| {
+            search(query, &state, CATEGORIES)
+                .iter()
+                .any(|hit| hit.target == id)
+        };
+        assert!(!found("filter updates", "setting-filter-updates"));
+        assert_eq!(
+            found("shields exceptions", "setting-shields-exceptions"),
+            !private
+        );
+        assert_eq!(found("send feedback", "setting-send-feedback"), !private);
+    }
+}
+
+#[test]
 fn choosing_a_result_opens_its_page_highlights_the_row_and_the_highlight_ends() {
     let mut runtime = runtime(settings_state("settings-general"));
     runtime.update(|state: &mut AppState, _| {
@@ -565,6 +659,67 @@ fn custom_engine_fields_reflow_without_losing_the_address_column() {
             assert!((ky - y).abs() < 1.0 && kx > x + w && (kw - w).abs() < 1.0);
             assert!((kx + kw - ax - aw).abs() < 1.0);
         }
+    }
+}
+
+#[test]
+fn the_engine_picker_and_keyword_rows_list_the_same_engines_in_order() {
+    use elaris_core::address::SearchEngine;
+
+    let mut state = settings_state("settings-search");
+    state
+        .settings
+        .add_custom_search_engine("Example", "https://example.org/?q=%s", "@ex")
+        .unwrap();
+    let mut ui = runtime(state);
+    click(&mut ui, "settings-search-engine-field");
+    let menu: Vec<_> = ui
+        .elements()
+        .into_iter()
+        .filter(|row| !row.exiting && row.role == "menuitem")
+        .filter_map(|row| row.label)
+        .collect();
+    let custom = &ui.state.settings.custom_search_engines;
+    let mut keywords = Vec::new();
+    for engine in SearchEngine::all(custom) {
+        let key = format!("search-keyword-{}", engine.config_key(custom));
+        keywords.push((rect(&ui, &key).unwrap()[1], engine.label(custom)));
+    }
+    keywords.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        menu.iter()
+            .map(String::as_str)
+            .eq(keywords.iter().map(|(_, name)| *name))
+    );
+    let example = menu_row(&ui, "settings-search-engine", "Example");
+    click(&mut ui, &example);
+    assert_eq!(ui.state.settings.search_engine, SearchEngine::Custom(0));
+}
+
+#[test]
+fn each_layout_keeps_pinned_tab_appearance_with_its_behaviour() {
+    for preset in elaris_core::settings::LAYOUT_PRESETS {
+        let mut state = settings_state("settings-layout");
+        state.set_layout_preset(preset.id);
+        let layout = if state.horizontal_tabs() {
+            "setting-horizontal-pinned-tabs"
+        } else {
+            "setting-sidebar-pinned-tabs"
+        };
+        let mut ui = runtime(state);
+        click(&mut ui, "jump-settings-section-Pinned tabs");
+        let [_, top, _, height] = rect(&ui, "settings-section-Pinned tabs").unwrap();
+        let [_, y, _, h] = rect(&ui, layout).unwrap();
+        let [_, close, _, _] = rect(&ui, "setting-pinned-close").unwrap();
+        assert!(
+            top < y && y + h <= close && close < top + height,
+            "{}",
+            preset.label
+        );
+        assert_eq!(
+            search("pinned tabs", &ui.state, CATEGORIES)[0].target,
+            layout
+        );
     }
 }
 

@@ -19,21 +19,22 @@ use super::section;
 const ZOOM: Entry = Entry::new(
     "page-zoom",
     "Default page zoom",
-    "Make text and images larger or smaller. Sites you’ve zoomed individually keep their own size.",
+    "Set the size of text and images. Sites with a saved zoom level keep it.",
 )
 .keywords(&["scale", "size", "magnify"]);
 const AUTOPLAY: Entry = Entry::new(
     "autoplay",
     "Autoplay",
-    "Choose whether a site can play video or sound before you press play.",
+    "Choose what can play automatically. “Block audio” still allows muted video.",
 )
 .keywords(&["video", "audio", "media", "sound"]);
 const EXCEPTIONS: Entry = Entry::new(
     "site-exceptions",
     "Saved site settings",
-    "Permissions, autoplay, zoom and dark mode saved for individual sites.",
+    "Review or reset permissions, zoom, autoplay and dark mode for individual sites.",
 )
 .keywords(&[
+    "saved sites",
     "exceptions",
     "camera",
     "microphone",
@@ -57,7 +58,7 @@ fn defaults(cx: &mut PageContext) -> El {
     let selected = ZOOM_OPTIONS.iter().position(|&zoom| zoom == current);
     let zoom = SegmentedControl::new(&["75%", "90%", "100%", "125%", "150%"], selected)
         .fit()
-        .label("Default page zoom")
+        .label(ZOOM.title)
         .on_pick(|state: &mut AppState, index, _| state.set_page_zoom(ZOOM_OPTIONS[index]))
         .build(&cx.kit);
     let autoplay = SegmentedControl::new(
@@ -67,14 +68,14 @@ fn defaults(cx: &mut PageContext) -> El {
             .position(|policy| *policy == cx.state.settings.autoplay),
     )
     .fit()
-    .label("Autoplay")
+    .label(AUTOPLAY.title)
     .on_pick(|state: &mut AppState, index, _| {
         state.set_autoplay_default(AutoplayPolicy::ALL[index]);
     })
     .build(&cx.kit);
     section(
         "Defaults",
-        "How pages open unless you’ve chosen otherwise",
+        "Zoom and media playback",
         cx.theme,
         [
             if selected.is_some() {
@@ -94,29 +95,27 @@ fn defaults(cx: &mut PageContext) -> El {
 
 /// The sites with saved settings, filtered by host, each with a reset.
 fn saved(cx: &mut PageContext) -> El {
-    const SUMMARY: &str = "Permissions and exceptions for individual websites";
+    const SUMMARY: &str = "Exceptions";
     // A private window keeps no site settings of its own, and leaves the saved ones alone.
     if cx.state.browser.private {
         return section(
-            "Saved sites",
+            EXCEPTIONS.title,
             SUMMARY,
             cx.theme,
-            [
-                text("Saved site settings aren\u{2019}t shown in private windows.")
-                    .font(type_::BODY)
-                    .color(cx.theme.text_muted)
-                    .wrap(),
-            ],
+            [text("Open a regular window to review saved site settings.")
+                .font(type_::BODY)
+                .color(cx.theme.text_muted)
+                .wrap()],
         );
     }
     let all = cx.state.site_exceptions();
     if all.is_empty() {
-        let hint = text("No saved sites yet. Changes you make to a site’s permissions, zoom, autoplay or dark mode will appear here.")
+        let hint = text("No saved settings yet. Changes to a site’s permissions, zoom, autoplay or dark mode will appear here.")
             .font(type_::BODY)
             .color(cx.theme.text_muted)
             .wrap();
         return section(
-            "Saved sites",
+            EXCEPTIONS.title,
             SUMMARY,
             cx.theme,
             [marked(cx, EXCEPTIONS.key(), hint)],
@@ -156,7 +155,8 @@ fn saved(cx: &mut PageContext) -> El {
                         tx.focus(target, true);
                     }
                 })
-                .build(&cx.kit);
+                .build(&cx.kit)
+                .label(format!("Reset settings for {}", site.host));
             setting_with(cx, &site.host, detail, reset).key(format!("site-{}", site.host))
         });
     rows.extend(shown);
@@ -168,5 +168,5 @@ fn saved(cx: &mut PageContext) -> El {
             |state, _| state.site_filter.clear(),
         ));
     }
-    section("Saved sites", SUMMARY, cx.theme, rows)
+    section(EXCEPTIONS.title, SUMMARY, cx.theme, rows)
 }

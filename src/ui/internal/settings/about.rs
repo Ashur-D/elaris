@@ -23,36 +23,45 @@ const BUILD_BADGE_BOTTOM_OVERHANG: f32 = 8.0;
 const VERSION: Entry = Entry::new(
     "version",
     "Elaris version",
-    "See the browser and Ladybird versions.",
+    "See the installed versions of Elaris and the Ladybird web engine.",
 )
 .keywords(&["build", "release", "engine"]);
 const UPDATES: Entry = Entry::new(
     "software-updates",
     "Software updates",
-    "Check the update status of this build.",
+    "Check whether a newer version of Elaris is available.",
 )
 .keywords(&["upgrade", "automatic", "download"]);
-const PASSPORT: Entry = Entry::new("passport", "Your Passport", "View your Elaris Passport.");
-pub(super) const ENTRIES: &[&Entry] = &[&VERSION, &UPDATES, &PASSPORT];
+const FEEDBACK: Entry = Entry::new(
+    "send-feedback",
+    "Feedback",
+    "Send a bug report or suggest an improvement to Elaris.",
+)
+.keywords(&["send feedback", "suggestion", "report a problem"])
+.when(crate::app::feedback::available);
+const PASSPORT: Entry = Entry::new(
+    "passport",
+    "Your Passport",
+    "View your Elaris Passport and stamps.",
+);
+pub(super) const ENTRIES: &[&Entry] = &[&VERSION, &UPDATES, &FEEDBACK, &PASSPORT];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let updates = crate::ui::updates::section(cx);
-    let passport = crate::ui::passport::section(cx);
     let mut sections = vec![
         marked(cx, VERSION.key(), identity(cx.theme)),
         marked(cx, UPDATES.key(), updates),
-        marked(cx, PASSPORT.key(), passport),
-        acknowledgements(cx.theme),
     ];
-    if crate::app::feedback::available(cx.state) {
-        sections.insert(
-            1,
-            elaris_ui_kit::Button::new("Send feedback")
-                .on_press(crate::app::feedback::open)
-                .build(&cx.kit)
-                .key("about-feedback"),
-        );
+    if (FEEDBACK.visible)(cx.state) {
+        let button = elaris_ui_kit::Button::new("Send Feedback")
+            .on_press(crate::app::feedback::open)
+            .build(&cx.kit)
+            .key("about-feedback");
+        sections.push(marked(cx, FEEDBACK.key(), button));
     }
+    let passport = crate::ui::passport::section(cx);
+    sections.push(marked(cx, PASSPORT.key(), passport));
+    sections.push(acknowledgements(cx.theme));
     sections
 }
 
@@ -126,7 +135,7 @@ fn brand_mark(channel: BuildChannel, theme: &Theme) -> El {
 }
 
 fn acknowledgements(theme: &Theme) -> El {
-    let copy = "Elaris is made possible by the Ladybird open source project and other open source software.";
+    let copy = "Elaris is built on Ladybird and other open source software.";
     let start = copy.find("Ladybird").expect("credit contains Ladybird");
     let end = start + "Ladybird".len();
     let credit = rich(

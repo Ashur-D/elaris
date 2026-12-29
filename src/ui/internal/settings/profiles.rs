@@ -25,36 +25,50 @@ pub(super) static PROFILES: Entry = Entry::new(
     "Profiles",
     "Profiles keep history, bookmarks and site data separate. They share passkeys and system credentials.",
 )
-.keywords(&["accounts", "people", "users", "switch", "work", "personal", "containers", "sign-ins"]);
+.keywords(&["accounts", "people", "users", "switch", "work", "personal", "sign-ins", "new profile", "edit", "delete"]);
 
 pub(super) static SHARE_SETTINGS: Entry = Entry::new(
     "share-settings",
     "Share settings across profiles",
-    "Choose which settings to use everywhere. Turn sharing off to bring back each profile’s own settings.",
+    "Choose which settings apply to all profiles. Turn off sharing to restore each profile’s own settings.",
 )
 .keywords(&["sync", "same", "all profiles", "appearance", "tabs", "search", "shortcuts"])
 .when(AppState::can_share_settings);
 
 pub(super) static ASK_NEW_TAB_PROFILE: Entry = Entry::new(
     "ask-new-tab-profile",
-    "Ask which profile to use for new tabs",
-    "Choose a profile when you click New Tab. The keyboard shortcut doesn’t ask.",
+    "Ask which profile to use",
+    "If you have more than one profile, clicking New Tab shows a menu. The keyboard shortcut skips it.",
 )
-.keywords(&["each new tab", "container", "profile", "menu"]);
+.keywords(&["for each new tab", "profile", "new tabs", "container", "menu"]);
 
 pub(super) static PROFILE_TABS_IN_OWN_SPACE: Entry = Entry::new(
     "profile-tabs-in-own-space",
-    "Open other profiles’ tabs in their own space",
-    "New tabs go to the space that profile last used. If it has none, they open in the current space.",
+    "Use the selected profile’s space",
+    "When you choose another profile, open the tab in that profile’s last active space if available.",
 )
 .keywords(&[
     "new tab",
-    "container",
-    "another profile",
-    "profile's space",
-    "profile’s space",
     "move",
+    "tabs of another profile",
+    "that profile's space",
+    "that profile’s space",
+    "own space",
 ]);
+
+pub(super) static SITE_CONTAINERS: Entry = Entry::new(
+    "site-containers",
+    "Site containers",
+    "Separate sign-ins within a profile. Right-click a tab or link and choose Open in Container.",
+)
+.keywords(&["accounts", "site data", "logins", "new container"])
+.when(|state| {
+    !state.browser.private
+        && state
+            .browser
+            .profile_lease(state.window_profile())
+            .is_some()
+});
 
 pub(super) fn profiles(cx: &mut PageContext) -> El {
     let create = Button::new("New Profile")
@@ -77,33 +91,48 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
     for profile in cx.state.profile_list() {
         rows.push(profile_row(cx, profile));
     }
+    rows.extend(super::general::profile_switch(cx));
+    rows.push(super::row::preference(
+        cx,
+        &ASK_NEW_TAB_PROFILE,
+        |state| state.app_setting(|settings| settings.ask_new_tab_profile),
+        AppState::set_ask_new_tab_profile,
+    ));
+    rows.push(super::row::preference(
+        cx,
+        &PROFILE_TABS_IN_OWN_SPACE,
+        |state| state.app_setting(|settings| settings.profile_tabs_in_own_space),
+        AppState::set_profile_tabs_in_own_space,
+    ));
     if (SHARE_SETTINGS.visible)(cx.state) {
         rows.push(super::sharing::row(cx));
     }
-    let profile = cx.state.window_profile();
-    if !cx.state.browser.private && cx.state.browser.profile_lease(profile).is_some() {
+    if (SITE_CONTAINERS.visible)(cx.state) {
+        let profile = cx.state.window_profile();
+        let create = Button::new("New Container")
+            .icon(&icons::PLUS)
+            .on_press(move |state: &mut AppState| state.edit_container(profile))
+            .build(&cx.kit)
+            .key("container-create");
+        let heading = row()
+            .w_full()
+            .center_y()
+            .gap(space::S2)
+            .flex_wrap()
+            .child(
+                text(SITE_CONTAINERS.title)
+                    .font(type_::TITLE)
+                    .color(cx.theme.text)
+                    .grow(1.0),
+            )
+            .child(create);
+        rows.push(super::row::marked(cx, SITE_CONTAINERS.key(), heading));
         rows.push(
-            row()
-                .w_full()
-                .center_y()
-                .gap(space::S2)
-                .flex_wrap()
-                .child(
-                    text("Site containers")
-                        .font(type_::TITLE)
-                        .color(cx.theme.text)
-                        .grow(1.0),
-                )
-                .child(
-                    Button::new("New Container")
-                        .icon(&icons::PLUS)
-                        .on_press(move |state: &mut AppState| state.edit_container(profile))
-                        .build(&cx.kit)
-                        .key("container-create"),
-                ),
+            text(SITE_CONTAINERS.description)
+                .font(type_::BODY)
+                .color(cx.theme.text_muted)
+                .wrap(),
         );
-        rows.push(text("Use separate sign-ins and site data in this profile. Right-click a tab or link and choose Open in Container to open a copy.")
-            .font(type_::BODY).color(cx.theme.text_muted).wrap());
         match cx.state.containers_of(profile) {
             Err(error) => rows.push(
                 text(format!("Could not read containers: {error}"))
@@ -164,20 +193,7 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
             }
         }
     }
-    rows.extend(super::general::profile_switch(cx));
-    rows.push(super::row::preference(
-        cx,
-        &ASK_NEW_TAB_PROFILE,
-        |state| state.app_setting(|settings| settings.ask_new_tab_profile),
-        AppState::set_ask_new_tab_profile,
-    ));
-    rows.push(super::row::preference(
-        cx,
-        &PROFILE_TABS_IN_OWN_SPACE,
-        |state| state.app_setting(|settings| settings.profile_tabs_in_own_space),
-        AppState::set_profile_tabs_in_own_space,
-    ));
-    captioned_section(cx, "Profiles", &PROFILES, None, Some(create), rows)
+    captioned_section(cx, PROFILES.title, &PROFILES, None, Some(create), rows)
 }
 
 fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
@@ -247,6 +263,7 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
             .variant(ButtonVariant::GhostMuted)
             .on_press_tx(move |state: &mut AppState, tx| state.switch_to_profile(id, tx))
             .build(&cx.kit)
+            .label(format!("Switch to {}", profile.name))
     });
     let line = row()
         .w_full()

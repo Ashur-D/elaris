@@ -6,11 +6,11 @@ When the import ends, setup lists what was added, what was already in Elaris and
 
 **Open tabs can come over, but being signed in can’t.** Sign in to your sites again in Elaris. Passwords, extensions and browser settings also stay in the original browser. Elaris has no password import, so keep that browser or your password manager to look them up.
 
-For individual options or file imports, open **Settings → Bookmarks**:
+For individual options or file imports, open **Settings → Bookmarks & import**:
 
 1. Leave **Include open tabs** on to restore saved spaces and windows alongside your existing spaces. Turn it off to skip the session.
 2. Turn on **Include browsing history** for the next browser import only. This doesn’t apply to file imports.
-3. Choose the browser. Switch to an imported space to see its profile’s bookmarks bar, other bookmarks and history. Profiles without saved tabs are available in **Settings → Profiles**. Pages load when selected.
+3. Choose the browser. Switch to an imported space to see its profile’s bookmarks bar, other bookmarks and history. Profiles without saved tabs are available in **Settings → General → Profiles**. Pages load when selected.
 
 Importing the same source again reuses the imported profiles and, in the same window, the matching spaces. An existing profile or space with the same display name is not a match. Elaris adds missing items rather than overwriting edits or removing tabs. A bookmarks file, unlike a browser import, goes into **Imported from …** under **Other bookmarks** in your current profile.
 
@@ -18,7 +18,7 @@ Importing the same source again reuses the imported profiles and, in the same wi
 
 Choose **Dia** to import bookmarks, optional history and saved tabs. If the saved tabs aren’t readable on macOS, Elaris can ask Dia for open tabs directly. **Close private Dia windows before confirming.** Dia doesn’t distinguish private windows in its scripting interface. The live import reads tabs from all open windows and profiles. macOS may ask for Automation permission. Choose **Skip Tabs** to keep the rest of the import without giving access.
 
-If the direct transfer isn’t available, export your tabs, profile or group **as Markdown** in Dia. Choose **Settings → Bookmarks → Import from a file → Choose File**. Select the `.md` file, not the database. The **Choose Dia tab export** recovery action also accepts a backup of `StorableProfileContainers.json` from older versions.
+If the direct transfer isn’t available, export your tabs, profile or group **as Markdown** in Dia. Choose **Settings → Bookmarks & import → Import from a file → Choose File**. Select the `.md` file, not the database. The **Choose Dia tab export** recovery action also accepts a backup of `StorableProfileContainers.json` from older versions.
 
 Markdown links become tabs. Named sections can become folders, and headings such as **Favorites** and **Pinned Tabs** identify those sections. If the export omits that information, the tabs come over as regular tabs. Check each profile you want to keep. Exports can contain private links; don’t post them in issue reports.
 

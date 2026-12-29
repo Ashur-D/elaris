@@ -62,11 +62,11 @@ impl MemorySaver {
         match self {
             Self::Off => "Background tabs stay awake.",
             Self::Balanced => {
-                "Tabs unused for 30 minutes sleep, and sooner when your computer runs low on memory. \
-                 Favourites stay awake unless memory runs critically low."
+                "Tabs sleep after 30 minutes of inactivity, or sooner if memory is low. \
+                 Favourites stay awake unless memory is critically low."
             }
             Self::Maximum => {
-                "Tabs unused for 10 minutes sleep, and within a minute when memory runs low."
+                "Tabs sleep after 10 minutes of inactivity, or within a minute if memory is low."
             }
         }
     }

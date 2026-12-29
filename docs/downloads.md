@@ -7,13 +7,13 @@ profile; closing the last private window of a profile forgets that list, but doe
 already saved to disk.
 
 To choose a filename and folder each time, turn on **Settings → General → Downloads →
-Ask where to save each file before downloading**. The native Save dialog starts with
+Ask where to save each file**. The native Save dialog starts with
 the suggested filename in the profile’s download folder, including in private windows.
 This applies to page downloads, the PDF viewer’s **Save** button and **Retry**.
 Each window shows one Save dialog at a time. If you move a tab to another window,
 any requests still waiting for a dialog follow the tab.
 Cancelling creates no file and leaves a failed or cancelled entry available to retry.
-Picking a different folder for one file keeps the profile’s **Download location** unchanged.
+Picking a different folder for one file keeps the profile’s **Downloads folder** unchanged.
 **Save Link As…** and **Save Image As…** still ask once. If the chosen filename is
 already taken when the download finishes, Elaris saves a numbered copy and keeps
 the existing file, even if the system dialog offered to replace it.

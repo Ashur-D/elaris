@@ -10,7 +10,7 @@ Elaris can bring over Arc profiles, Spaces, bookmarks, open web tabs and, if sel
 
 ## Import links
 
-Open **Settings → Bookmarks** in Elaris. These actions are separate:
+Open **Settings → Bookmarks & import** in Elaris. These actions are separate:
 
 - **Switch from Arc:** use **Import** beside Arc. With **Include open tabs** on, Elaris restores Spaces in the current window, keeping favorites with their profiles and pins, nested folders and unpinned web tabs in their Spaces. Pages load when selected. **Include browsing history** applies only to the next browser import and brings up to 50,000 recent addresses per Chromium profile.
 - **Bookmarks only:** switch off both options before importing, or use **Import from a file → Choose File** and select the saved `StorableSidebar.json`. This brings over favorites, pinned tabs and folders. A standard bookmarks HTML file also works with **Choose File**. Do not select an entire export archive.

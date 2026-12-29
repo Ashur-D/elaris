@@ -81,7 +81,7 @@ impl ProfileSwitchMode {
     pub fn label(self) -> &'static str {
         match self {
             Self::SameWindow => "Same window",
-            Self::NewWindow => "Open a new window",
+            Self::NewWindow => "New window",
         }
     }
 
@@ -589,8 +589,8 @@ impl PinnedClose {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ResetSleepSwitch => "Reset, hibernate and switch",
-            Self::SleepSwitch => "Hibernate and switch",
+            Self::ResetSleepSwitch => "Reset, sleep and switch",
+            Self::SleepSwitch => "Sleep and switch",
             Self::ResetSwitch => "Reset and switch",
             Self::Switch => "Switch only",
             Self::Reset => "Reset only",
@@ -807,15 +807,15 @@ impl ContentBlockList {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::EasyList => "Blocks ads with EasyList, uBlock Origin, Brave and URLhaus.",
+            Self::EasyList => "Block ads with EasyList, uBlock Origin, Brave and URLhaus.",
             Self::EasyPrivacy => {
-                "Blocks known third-party trackers and fingerprinting scripts, even before lists download."
+                "Block known third-party trackers and fingerprinting scripts, even before lists download."
             }
-            Self::CookieNotices => "Hides requests to accept cookies.",
-            Self::Annoyances => "Hides newsletter prompts, social widgets and other clutter.",
-            Self::German => "Adds filters for German-language websites.",
-            Self::French => "Adds filters for French-language websites.",
-            Self::Spanish => "Adds filters for Spanish-language websites.",
+            Self::CookieNotices => "Hide requests to accept cookies.",
+            Self::Annoyances => "Hide newsletter prompts, social widgets and other distractions.",
+            Self::German => "Add filters for German-language sites.",
+            Self::French => "Add filters for French-language sites.",
+            Self::Spanish => "Add filters for Spanish-language sites.",
         }
     }
 }
