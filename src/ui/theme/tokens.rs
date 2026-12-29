@@ -525,6 +525,7 @@ pub(crate) const CUSTOMIZE_ANCHOR_GAP: f32 = space::S2;
 
 /// The compact floating Find in Page bar.
 pub(crate) const FIND_WIDTH: f32 = 376.0;
+pub(crate) const ELEMENT_PICKER_WIDTH: f32 = 264.0;
 pub(crate) fn find_surface() -> Color {
     elaris_ui::oklch(0.465, 0.008, 95.0)
 }

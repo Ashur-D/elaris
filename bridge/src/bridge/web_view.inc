@@ -313,6 +313,13 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             m_menu_inputs.pop_back();
     }
 
+    // Returns the ID the page finishes the event under, or none if the view took the event for itself.
+    Optional<u64> enqueue_wheel(Web::MouseEvent event) {
+        auto event_id = m_next_input_event_id;
+        enqueue_input_event(AK::move(event));
+        return m_next_input_event_id == event_id ? Optional<u64>{} : event_id;
+    }
+
     // Takes every mouse event. A press can leave the queue unfinished when its page closes or the compositor dies, and
     // may still open a menu if it had reached the page. It stops counting once the page finishes a later event.
     void did_finish_mouse_event(u64 event_id) {

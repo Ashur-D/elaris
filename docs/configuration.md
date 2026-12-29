@@ -574,6 +574,7 @@ in Peek. Escape closes the preview without replacing the original tab.
 | `reload` | `mod+r` |
 | `reload_bypassing_cache` | `mod+shift+r` |
 | `view_source` | `mod+alt+u` |
+| `zap_element` | `mod+shift+x` |
 | `back` | `mod+[` |
 | `forward` | `mod+]` |
 | `zoom_in` | `mod+=`, `mod+shift+=` |
