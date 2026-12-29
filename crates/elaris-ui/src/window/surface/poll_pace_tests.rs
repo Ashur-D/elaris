@@ -281,6 +281,40 @@ fn hidden_covered_and_unknown_timing_use_bounded_fallback_and_long_timers_keep_t
 }
 
 #[test]
+fn explicit_high_refresh_deadlines_survive_repeated_turns_and_cached_grids() {
+    const INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 120);
+    fn poll(n: &mut u32, _: f64, tx: &mut Tx) -> bool {
+        *n += 1;
+        tx.wake_after(INTERVAL);
+        false
+    }
+    for hz in [120, 144, 165, 240] {
+        let mut host = SteppedHost::new(poll);
+        for frame in 1..=144 {
+            let due = host.wall_start + INTERVAL * frame;
+            host.sync_monitor_mhz(Some(hz * 1000));
+            assert_eq!(host.wake_deadline(), Some(due), "{hz} Hz, frame {frame}");
+            host.seek_to(due - Duration::from_millis(3));
+            host.sync_monitor_mhz(Some(hz * 1000));
+            assert_eq!(host.wake_deadline(), Some(due), "{hz} Hz, frame {frame}, before wake");
+            host.seek_to(due);
+            host.rt.frame(0.0);
+        }
+        assert_eq!(host.rt.state, 145);
+        assert_eq!(host.samples, 2);
+
+        let mut resting = SteppedHost::new(poll);
+        let grid = monitor_grid(Some(hz * 1000), None, resting.wall_start);
+        let ticks = resting.run_for(INTERVAL * 144, grid, Duration::ZERO);
+        assert_eq!(ticks.len(), 144);
+        for (i, tick) in ticks.into_iter().enumerate() {
+            assert_eq!(tick, resting.wall_start + INTERVAL * (i as u32 + 1));
+        }
+        assert_eq!(resting.frames, 0);
+    }
+}
+
+#[test]
 fn armed_deadline_stays_fixed_across_turns_and_wake_after_idle_fires_immediately() {
     let mut host = SteppedHost::new(keep_asking);
     let period = Duration::from_nanos(1_000_000_000 / 165);

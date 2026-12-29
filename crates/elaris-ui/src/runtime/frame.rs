@@ -425,7 +425,7 @@ impl RuntimeCore {
         // built once.
         if catch_up > 0.0 { self.catch_up_motion(catch_up); }
         self.motion.keep_loops_on_clock(&self.scene, self.t, self.clock, self.time_scale, dt);
-        let (polled, due) = self.frame.begin_frame_poll(self.clock);
+        let (polled, due) = self.frame.begin_frame_poll(self.clock, self.wall_start.is_some());
         let due_touch = self.pointer.touch_hold_deadline().is_some_and(|d| d <= self.clock);
         let due_help = self.pointer.help_wait_due(self.clock);
         self.frame.idle_frame_begins(self.animating, polled || due > 0 || due_touch || due_help, live_woke);
