@@ -292,7 +292,7 @@ impl Browser {
             .map_err(Error::Address)?
         {
             RestoreTarget::Internal(route) => {
-                let mut tab = Tab::new_internal(TabId::next(), route);
+                let mut tab = Tab::new_internal(TabId::next_in(self.window.id), route);
                 tab.set_site(site);
                 tab.set_space(space);
                 Ok(tab)
@@ -423,7 +423,7 @@ impl Browser {
         (space, site): (SpaceId, Site),
         popup: Option<(TabId, u64)>,
     ) -> Tab {
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let mut tab = Tab::new(id, url);
         tab.set_site(site);
         tab.set_space(space);
@@ -520,7 +520,7 @@ impl Browser {
         let old = &self.tabs[index];
         self.decline_pending_install(old);
         let mut page = if let Some(route) = &old.internal {
-            let mut page = Tab::new_internal(TabId::next(), route.clone());
+            let mut page = Tab::new_internal(TabId::next_in(self.window.id), route.clone());
             page.set_space(old.space());
             page.set_profile(profile);
             page.omnibox_open = old.omnibox_open;
@@ -643,6 +643,11 @@ impl Browser {
         tab.accessibility = None;
         destination.download_prompts_pending |= !tab.engine.download_prompts.is_empty();
         destination.insert_in_order(insertion, tab);
+        id.set_window(destination.window.id);
+        // A reply already queued may have woken only the previous window.
+        if destination.window.id.is_some() {
+            crate::engine::wake_for_tab(Some(id));
+        }
         if sync_accessibility {
             destination.send(id, ViewCommand::SetAccessibility(destination.accessibility));
         }

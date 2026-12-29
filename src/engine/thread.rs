@@ -138,7 +138,7 @@ pub(super) fn start<B: Backend>(
         let updates = Arc::clone(&updates);
         std::thread::Builder::new()
             .name("elaris-engine".to_owned())
-            .spawn(move || run::<B>(&received, &sender, &updates, &wake, &*notify, startup))
+            .spawn(move || run::<B>(&received, &sender, &updates, &wake, notify, startup))
             .map_err(|e| format!("cannot start the engine thread: {e}"))?
     };
     *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Running {
@@ -172,14 +172,15 @@ fn run<B: Backend>(
     updates: &Sender<Update>,
     shared: &SharedUpdates,
     wake: &Wake,
-    notify: &(dyn Fn() + Send + Sync),
+    notify: Notify,
     mut startup: super::backend::Startup,
 ) {
     let transfers = Transfers::default();
     let report = |update| {
         transfers.reported(&update);
+        let tab = super::update_tab(&update);
         if updates.send(update).is_ok() {
-            notify();
+            notify(tab);
         }
     };
     let slot = WakerSlot::<B>::default();
@@ -588,7 +589,7 @@ mod tests {
             &updates,
             &engine.updates,
             &Wake::default(),
-            &|| {},
+            |_| {},
             startup,
         );
 

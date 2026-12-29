@@ -210,7 +210,7 @@ impl Browser {
             .take()
             .filter(|(owner, _)| *owner == source)
             .map_or([width / 2.0, height / 2.0], |(_, point)| point);
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let mut page = Box::new(Tab::new(id, url));
         page.set_site(site);
         page.set_space(self.active_space);
@@ -274,7 +274,7 @@ impl Browser {
             self.dismiss_peek();
             self.reset_input();
         }
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let mut page = Box::new(Tab::new(id, "about:blank".into()));
         page.engine.pending_load = None;
         page.surface.extension_popup = true;

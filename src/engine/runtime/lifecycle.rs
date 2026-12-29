@@ -194,7 +194,8 @@ impl Runtime {
         &mut self,
         tab: TabId,
         #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))] mut view: WebView,
-        surface: Surface,
+        #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))]
+        mut surface: Surface,
         preview_revision: u64,
     ) -> Result<(), String> {
         view.set_download_prompt(
@@ -207,7 +208,8 @@ impl Runtime {
                 .set_private_force_dark(self.force_dark && self.dark, &sites)?;
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if let Some(gpu) = &surface.gpu {
+        if let Some(gpu) = &mut surface.gpu {
+            gpu.tab = Some(tab);
             #[cfg(target_os = "linux")]
             gpu.begin_view();
             view.set_gpu_frames(true)?;

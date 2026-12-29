@@ -201,6 +201,7 @@ pub(crate) struct Browser {
 
 /// Display state and the available area for all visible panes.
 pub(super) struct Window {
+    pub(super) id: Option<u64>,
     /// The display scale, as the view last saw it.
     pub(super) scale: Cell<f32>,
     /// Whether the interface is dark, as the view last drew it, and what the engine was told.
@@ -279,6 +280,7 @@ impl Default for Browser {
             download_revision: (false, 0),
             download_prompts_pending: false,
             window: Window {
+                id: None,
                 scale: Cell::new(1.0),
                 dark: Cell::new(None),
                 applied_dark: Cell::new(None),
@@ -301,6 +303,12 @@ impl Default for Browser {
 }
 
 impl Browser {
+    pub(crate) fn in_window(id: u64) -> Self {
+        let mut browser = Self::default();
+        browser.window.id = Some(id);
+        browser
+    }
+
     pub(crate) fn mark_session_changed(&mut self) {
         self.snapshot_tabs_revision = None;
         self.advance_session_revision();

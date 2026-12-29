@@ -5,6 +5,92 @@ use std::sync::mpsc::channel;
 use super::*;
 
 #[test]
+fn tab_wakes_follow_the_page_but_shared_and_unknown_wakes_reach_every_window() {
+    struct Registered(u64);
+    impl Drop for Registered {
+        fn drop(&mut self) {
+            unregister_window_waker(self.0);
+        }
+    }
+
+    let mut source = crate::app::AppState::new(None);
+    let mut target = crate::app::AppState::new(None);
+    let (from, to) = (source.window_id, target.window_id);
+    let (source, target) = (&mut source.browser, &mut target.browser);
+    let (engine, fake) = Engine::fake();
+    source.connect(engine.clone());
+    target.connect(engine);
+    let left = source.open_tab("left.example").unwrap();
+    let right = source.open_tab("right.example").unwrap();
+    source.begin_split(left, 0);
+    source.place_split(right, 1);
+    assert_eq!(source.visible_tabs(), [Some(left), Some(right)]);
+
+    // Dispatch is synchronous. Ignore broadcasts from tests running on other threads.
+    let caller = std::thread::current().id();
+    let (sender, receiver) = channel();
+    let wakers = [from, to].map(|id| {
+        let sender = sender.clone();
+        let wake: elaris_ui::Waker = Arc::new(move || {
+            if std::thread::current().id() == caller {
+                sender.send(id).unwrap();
+            }
+        });
+        (id, wake)
+    });
+    let wakers = HashMap::from(wakers);
+    let received = || {
+        let mut ids: Vec<_> = receiver.try_iter().collect();
+        ids.sort_unstable();
+        ids
+    };
+    let recipients = |update| {
+        notify_windows(&wakers, update_tab(&update));
+        received()
+    };
+    let wheel = |id| {
+        Update::Tab(
+            id,
+            TabUpdate::WheelResult {
+                cancelled: true,
+                scrolled_horizontally: false,
+            },
+        )
+    };
+    assert_eq!(recipients(wheel(left)), [from]);
+    assert_eq!(recipients(wheel(right)), [from]);
+    assert_eq!(recipients(Update::Restarted(1)), [from, to]);
+
+    let mut transit = source.transfer_buffer();
+    let section = crate::tab::TabSection::Regular;
+    fake.updates
+        .send(Update::Tab(right, TabUpdate::Title("Queued".into())))
+        .unwrap();
+    source
+        .hand_over_tab(&mut transit, right, section, 0)
+        .unwrap();
+    assert_eq!(recipients(wheel(right)), [from, to]);
+    source.poll();
+    target.poll();
+    {
+        // Only the handoff uses the global dispatcher. Keep test broadcasts local.
+        let _registered = [from, to].map(|id| {
+            register_window_waker(id, Arc::clone(&wakers[&id]));
+            Registered(id)
+        });
+        transit.hand_over_tab(target, right, section, 0).unwrap();
+        assert_eq!(received(), [to]);
+    }
+    assert_eq!(recipients(wheel(right)), [to]);
+    assert_eq!(recipients(wheel(left)), [from]);
+    target.poll();
+    assert_eq!(target.tab(right).unwrap().title, "Queued");
+    target.close_tab(right);
+    assert_eq!(recipients(wheel(right)), [from, to]);
+    source.close_tab(left);
+}
+
+#[test]
 fn an_idle_engine_does_not_collect_window_tab_ids() {
     let (engine, fake) = Engine::fake();
     assert!(

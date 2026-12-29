@@ -152,6 +152,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 /// Where the engine shows a tab's GPU frames, shared with the window that draws them.
 #[derive(Clone)]
 pub(crate) struct GpuSurface {
+    pub(super) tab: Option<crate::tab::TabId>,
     native: NativeSurface,
     /// Which of the current view's frames the host renderer has finished with.
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
@@ -474,6 +475,7 @@ impl GpuSurface {
 
     pub(super) fn new() -> Self {
         Self {
+            tab: None,
             native: NativeSurface::new(),
             #[cfg(target_os = "macos")]
             frames: Arc::default(),
@@ -503,7 +505,7 @@ impl GpuSurface {
             self.set_hosted(false);
             self.trim_buffers();
         } else {
-            super::wake_all_windows();
+            super::wake_for_tab(self.tab);
         }
     }
 
@@ -711,7 +713,7 @@ impl GpuSurface {
         }
         // `Pixels::set` wakes the window for a new frame; pushing a surface frame does not, and
         // without it the page only redraws when something else, such as the pointer, does.
-        super::wake_all_windows();
+        super::wake_for_tab(self.tab);
         Ok(Shown::Rune)
     }
 
@@ -773,7 +775,7 @@ impl GpuSurface {
                     if !attached && let Some(handle) = page.handle() {
                         linux.attached.store(true, Ordering::Release);
                         self.native.set_wayland_surface(Some(handle));
-                        super::wake_all_windows();
+                        super::wake_for_tab(self.tab);
                     }
                     return Ok(Shown::Subsurface);
                 }

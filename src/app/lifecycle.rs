@@ -123,7 +123,7 @@ pub(super) fn start_engine(state: &mut AppState) {
     };
     crate::startup_perf::mark_once("ladybird_connection_requested");
     match Engine::start_shared(
-        std::sync::Arc::new(crate::engine::wake_all_windows),
+        crate::engine::wake_for_tab,
         profile_dir,
         state.engine_download_directory(),
         elaris::ladybird::StartupOptions {
