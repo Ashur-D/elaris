@@ -11,9 +11,8 @@ Four rules, driven by the tables below:
    `cfg(target_os)` is deliberately not checked: a conditional that selects a facade or a field is fine,
    and counting them rewards hiding them.
 4. No new `allow` or `expect` that hides dead code or a deprecated API. Clippy already denies both warnings, so these
-   attributes are the only way in. `tools/lint_allow_baseline.json` holds how many each file still has: delete some and
-   run this with `--update` to lower it. A `cfg_attr(.., allow(dead_code))` for a platform or feature is fine, but not one
-   that depends only on `test`: code that only tests use is dead.
+   attributes are the only way in. Only `dead_code` under a platform or feature predicate is exempt. After deleting
+   allowances, run this with `--update` to lower the per-file counts in `tools/lint_allow_baseline.json`.
 
 Dependencies come from `cargo metadata --no-deps`, so this needs no network and runs in a second.
 """
@@ -52,18 +51,21 @@ OS_CODE_HOMES = ("src/platform/", "src/engine/gpu.rs", "src/engine/wayland.rs", 
 SCANNED_ROOTS = ("src", *(f"crates/{name}/src" for name in DOMAIN_CRATES))
 
 ALLOW_BASELINE = ROOT / "tools" / "lint_allow_baseline.json"
-RUST_ROOTS = ("build.rs", "src", "crates", "tests", "examples", "benchmarks", "tools")
+RUST_ROOTS = ("build.rs", "src", "crates", "tests", "examples", "benches", "benchmarks", "tools")
 # `unused` and `warnings` are groups that contain the two lints.
 HIDING_LINTS = ("dead_code", "deprecated", "unused", "warnings")
 # Comments, strings and character literals, where text that looks like an attribute or a bracket means nothing.
 RUST_NON_CODE = re.compile(
-    r'//[^\n]*|/\*.*?\*/|\b[bc]?r(?P<hashes>#*)".*?"(?P=hashes)|"(?:\\.|[^"\\])*"|\'(?:\\[^\n]+?|[^\\\'\n])\'',
+    r'//[^\n]*|/\*|\b[bc]?r(?P<hashes>#*)".*?"(?P=hashes)|"(?:\\.|[^"\\])*"|\'(?:\\[^\n]+?|[^\\\'\n])\'',
     re.DOTALL,
 )
+BLOCK_DELIMITER = re.compile(r"/\*|\*/")
 ATTRIBUTE = re.compile(r"#\s*!?\s*\[")
-# What a `cfg_attr` condition can say without naming a platform, feature or build setting.
-UNCONDITIONAL = {"cfg_attr", "all", "any", "not", "test"}
-LINT_LEVEL = re.compile(r"\b(?:allow|expect)\s*\(([^()]*)\)")
+# The build scripts also define elaris_ui, x11 and wayland_only for platform selection.
+PLATFORM_OR_FEATURE = re.compile(
+    r"\b(?:unix|windows|x11|wayland_only)\b|"
+    r"\b(?:feature|elaris_ui|target_(?:arch|os|family|vendor|env|abi|endian|pointer_width|feature|has_atomic))\s*="
+)
 
 
 def workspace_packages() -> dict:
@@ -123,22 +125,68 @@ def os_framework_violations(users: list) -> list:
     ]
 
 
+def rust_code(source: str) -> str:
+    """Strip literals and comments. Inside a block comment only nested delimiters matter."""
+    parts = []
+    pos = 0
+    while match := RUST_NON_CODE.search(source, pos):
+        parts.extend((source[pos:match.start()], " "))
+        pos = match.end()
+        if match[0] == "/*":
+            depth = 1
+            for delimiter in BLOCK_DELIMITER.finditer(source, pos):
+                depth += 1 if delimiter[0] == "/*" else -1
+                if not depth:
+                    pos = delimiter.end()
+                    break
+            else:
+                return "".join(parts)
+    parts.append(source[pos:])
+    return "".join(parts)
+
+
+def attribute_args(body: str) -> list[str]:
+    """Split a cfg_attr predicate and its attributes at top-level commas."""
+    args = []
+    start = depth = 0
+    for i, char in enumerate(body):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and not depth:
+            args.append(body[start:i].strip())
+            start = i + 1
+    args.append(body[start:].strip())
+    return args
+
+
+def count_attribute(body: str, counts: Counter, conditional: bool = False) -> None:
+    match = re.fullmatch(r"(cfg_attr|allow|expect)\s*\((.*)\)", body.strip(), re.DOTALL)
+    if not match:
+        return
+    if match[1] == "cfg_attr":
+        predicate, *attributes = attribute_args(match[2])
+        conditional = conditional or bool(PLATFORM_OR_FEATURE.search(predicate))
+        for attribute in attributes:
+            count_attribute(attribute, counts, conditional)
+        return
+    for name in match[2].split(","):
+        lint = name.strip()
+        if lint in HIDING_LINTS and not (conditional and lint == "dead_code"):
+            counts[lint] += 1
+
+
 def hidden_lints(source: str) -> Counter:
     """How often `source` allows or expects each of HIDING_LINTS."""
-    code = RUST_NON_CODE.sub(" ", source)
+    code = rust_code(source)
     counts = Counter()
     for start in ATTRIBUTE.finditer(code):
         depth, end = 1, start.end()
         while depth and end < len(code):
             depth += {"[": 1, "]": -1}.get(code[end], 0)
             end += 1
-        body = code[start.end():end - 1]
-        for level in LINT_LEVEL.finditer(body):
-            before = body[:level.start()]
-            conditional = "cfg_attr" in before and not set(re.findall(r"\w+", before)) <= UNCONDITIONAL
-            for lint in re.findall(r"[\w:]+", level[1]):
-                if lint in HIDING_LINTS and not (conditional and lint != "deprecated"):
-                    counts[lint] += 1
+        count_attribute(code[start.end():end - 1], counts)
     return counts
 
 
@@ -183,12 +231,11 @@ def main() -> int:
     args = parser.parse_args()
     try:
         baseline, allowances = json.loads(ALLOW_BASELINE.read_text(encoding="utf-8")), lint_allowances()
-        if args.update:
-            lowered = lowered_baseline(baseline, allowances)
-            ALLOW_BASELINE.write_text(json.dumps(lowered, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            baseline = lowered
         problems = dependency_violations(workspace_packages()) + os_framework_violations(os_framework_users())
         problems += allowance_violations(baseline, allowances)
+        if args.update and not problems:
+            lowered = lowered_baseline(baseline, allowances)
+            ALLOW_BASELINE.write_text(json.dumps(lowered, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"architecture check could not run: {error}", file=sys.stderr)
         return 1

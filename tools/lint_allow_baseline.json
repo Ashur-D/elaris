@@ -17,18 +17,6 @@
   "crates/elaris-ui-kit/examples/markdown_large_bench/fixture.rs": {
     "dead_code": 1
   },
-  "crates/elaris-ui-kit/src/controls/actions.rs": {
-    "deprecated": 6
-  },
-  "crates/elaris-ui-kit/src/image_zoom/mod.rs": {
-    "deprecated": 1
-  },
-  "crates/elaris-ui-kit/src/lib.rs": {
-    "deprecated": 1
-  },
-  "crates/elaris-ui-kit/tests/integration/main.rs": {
-    "deprecated": 1
-  },
   "crates/elaris-ui-kit/tests/labels.rs": {
     "dead_code": 1
   },
@@ -65,9 +53,6 @@
   "crates/elaris-ui-mermaid/src/sequence/mod.rs": {
     "dead_code": 1
   },
-  "crates/elaris-ui-motion/src/clock.rs": {
-    "deprecated": 3
-  },
   "crates/elaris-ui-text/src/fonts/fallback.rs": {
     "dead_code": 1
   },
@@ -85,6 +70,9 @@
     "deprecated": 1
   },
   "crates/elaris-ui/src/a11y/mod.rs": {
+    "dead_code": 1
+  },
+  "crates/elaris-ui/src/a11y/roles.rs": {
     "dead_code": 1
   },
   "crates/elaris-ui/src/app/requests.rs": {
@@ -225,6 +213,9 @@
   "crates/elaris-ui/src/window/color_scheme.rs": {
     "dead_code": 1
   },
+  "crates/elaris-ui/src/window/dev_state.rs": {
+    "dead_code": 3
+  },
   "crates/elaris-ui/src/window/handle.rs": {
     "dead_code": 3
   },
@@ -283,6 +274,6 @@
     "deprecated": 2
   },
   "src/runtime/profiles/mod.rs": {
-    "dead_code": 7
+    "dead_code": 2
   }
 }

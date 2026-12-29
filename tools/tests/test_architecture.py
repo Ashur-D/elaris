@@ -3,14 +3,17 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from check_architecture import (
+    DOMAIN_CRATES,
     SCANNED_ROOTS,
     allowance_violations,
     dependency_violations,
     hidden_lints,
     lint_allowances,
     lowered_baseline,
+    main,
     os_framework_users,
     os_framework_violations,
     workspace_closure,
@@ -86,6 +89,11 @@ class LintAllowanceTests(unittest.TestCase):
             ('#[allow(dead_code, reason = "kept [for] (now)")]\nfn f() {}', "dead_code"),
             ("#[expect(deprecated)]\nfn f() {}", "deprecated"),
             ("#[cfg_attr(unix, allow(deprecated))]\nfn f() {}", "deprecated"),
+            ("#[cfg_attr(unix, allow(warnings))]", "warnings"),
+            ("#[cfg_attr(unix, expect(unused))]", "unused"),
+            ("#[cfg_attr(not(test), inline, allow(dead_code))]", "dead_code"),
+            ("#[cfg_attr(not(debug_assertions), allow(dead_code))]", "dead_code"),
+            ('#[cfg_attr(target_label = "unix", allow(dead_code))]', "dead_code"),
             ("#[allow(unused)]\nfn f() {}", "unused"),
             ("#[cfg_attr(not(test), allow(dead_code))]\nfn f() {}", "dead_code"),
             ("#[cfg_attr(all(), allow(dead_code))]\nfn f() {}", "dead_code"),
@@ -94,9 +102,22 @@ class LintAllowanceTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(hidden_lints(source), {lint: 1})
 
+    def test_nested_predicates_apply_only_to_their_own_attributes(self) -> None:
+        source = """
+            #[cfg_attr(not(test), cfg_attr(unix, allow(dead_code)), allow(dead_code))]
+            #[cfg_attr(any(test, feature = "svg"), cfg_attr(not(test), expect(dead_code, deprecated)))]
+        """
+        self.assertEqual(hidden_lints(source), {"dead_code": 1, "deprecated": 1})
+
+    def test_nested_comments_end_at_the_outer_delimiter(self) -> None:
+        source = '/* outer /* inner */ #[allow(deprecated)] " */ #[allow(dead_code)]'
+        self.assertEqual(hidden_lints(source), {"dead_code": 1})
+
     def test_conditions_comments_and_strings_are_not_counted(self):
         for source in (
             '#[cfg_attr(not(target_os = "linux"), allow(dead_code))]\nfn f() {}',
+            '#[cfg_attr(any(x11, wayland_only), allow(dead_code))]',
+            '#[cfg_attr(elaris_ui = "linux", allow(dead_code))]',
             '#[cfg_attr(not(any(test, feature = "svg")), allow(dead_code))]\nfn f() {}',
             "// #[allow(dead_code)]\n/* #[allow(deprecated)] */",
             'let s = "#[allow(dead_code)]";',
@@ -113,10 +134,10 @@ class LintAllowanceTests(unittest.TestCase):
     def test_files_are_scanned_without_build_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("src/a.rs", "tools/guard/target/b.rs", "vendor/c.rs"):
+            for name in ("src/a.rs", "tools/guard/target/b.rs", "vendor/c.rs", "benches/d.rs"):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text("#[allow(dead_code)]\nfn f() {}")
-            self.assertEqual(lint_allowances(root), {"src/a.rs": {"dead_code": 1}})
+            self.assertEqual(lint_allowances(root), {"src/a.rs": {"dead_code": 1}, "benches/d.rs": {"dead_code": 1}})
 
     def test_only_a_rise_fails(self):
         baseline = {"src/a.rs": {"dead_code": 2}}
@@ -129,6 +150,28 @@ class LintAllowanceTests(unittest.TestCase):
         baseline = {"src/a.rs": {"dead_code": 2}, "src/gone.rs": {"deprecated": 1}}
         current = {"src/a.rs": {"dead_code": 1, "deprecated": 1}, "src/new.rs": {"dead_code": 1}}
         self.assertEqual(lowered_baseline(baseline, current), {"src/a.rs": {"dead_code": 1}})
+
+    def test_update_preserves_the_baseline_on_rename_or_metadata_failure(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("sys.argv", ["check_architecture.py", "--update"]),
+            patch("check_architecture.ALLOW_BASELINE", Path(tmp) / "baseline.json") as baseline,
+            patch("check_architecture.lint_allowances") as scan,
+            patch("check_architecture.workspace_packages") as metadata,
+            patch("check_architecture.os_framework_users", return_value=[]),
+            patch("sys.stderr"),
+        ):
+            original = '{"src/old.rs": {"dead_code": 1}}'
+            baseline.write_text(original)
+            metadata.return_value = {name: package() for name in DOMAIN_CRATES}
+            scan.return_value = {"src/new.rs": {"dead_code": 1}}
+            self.assertEqual(main(), 1)
+            self.assertEqual(baseline.read_text(), original)
+
+            scan.return_value = {}
+            metadata.side_effect = OSError("cargo unavailable")
+            self.assertEqual(main(), 1)
+            self.assertEqual(baseline.read_text(), original)
 
 
 if __name__ == "__main__":
