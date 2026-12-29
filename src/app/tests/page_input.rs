@@ -229,6 +229,130 @@ fn page_input_leaves_no_stale_view() {
     );
 }
 
+fn caret_reply(fake: &FakeEngine, id: TabId, rect: Option<[i32; 4]>) {
+    fake.updates
+        .send(Update::Tab(id, crate::engine::TabUpdate::ImeCaret(rect)))
+        .unwrap();
+}
+
+#[test]
+fn moving_caret_reply_updates_the_input_method_without_rebuilding_chrome() {
+    let (mut window, fake) = page_window();
+    window.check_live_only(false);
+    window.poll = Some(crate::app::poll);
+    let id = window.state.browser.input_page().unwrap();
+    caret_reply(&fake, id, Some([10, 20, 1, 16]));
+    settle(&mut window);
+    let [left, top, ..] = window.ime_area.unwrap();
+    let before = elaris_ui::commit_generation();
+    for n in 1..=32 {
+        window.key(text("a"));
+        window.key_up(text("a"));
+        window.frame(0.016);
+        caret_reply(&fake, id, Some([10 + n * 8, 20, 1, 16]));
+        window.frame(0.016);
+        assert_eq!(
+            window.ime_area,
+            Some([left + (n * 8) as f32, top, 1.0, 16.0])
+        );
+    }
+    let commits = elaris_ui::commit_generation() - before;
+    assert_eq!(Input::KeyDown.reached(&fake), 32);
+    caret_reply(&fake, id, None);
+    window.frame(0.016);
+    assert_eq!(window.ime_area, None);
+    assert_eq!(commits, 0);
+}
+
+#[test]
+fn caret_reply_follows_the_focused_page_at_display_scale() {
+    let mut state = AppState::new(Some("one.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("two.example").unwrap();
+    state.activate(first);
+    state.place_split_tab(second, 1);
+    state.activate(second);
+    let _ = state.browser.change_zoom(second, 25);
+    assert_eq!(
+        state.browser.page_zoom(state.browser.tab(second).unwrap()),
+        125
+    );
+    let peek = peek_window();
+    let source = peek.0.state.browser.active_tab().unwrap().id();
+    check_focused_caret(window(state), first);
+    check_focused_caret(peek, source);
+}
+
+#[test]
+fn sidebar_caret_reply_takes_over_from_the_page() {
+    let (mut ui, fake) = page_window();
+    ui.poll = Some(crate::app::poll);
+    let source = ui.state.browser.input_page().unwrap();
+    fake.updates
+        .send(Update::ExtensionSidebarOpen(source, 1, "Notes".into()))
+        .unwrap();
+    caret_reply(&fake, source, Some([10, 20, 1, 16]));
+    settle(&mut ui);
+    assert!(ui.ime_area.is_some());
+    let [x, y, ..] = ui.presented("extension-sidebar-page").unwrap().0;
+    ui.pointer_down(x + 20.0, y + 20.0);
+    ui.pointer_up(x + 20.0, y + 20.0);
+    settle(&mut ui);
+    assert!(ui.ime_area.is_none());
+    check_focused_caret((ui, fake), source);
+}
+
+#[test]
+fn popup_caret_reply_takes_over_from_the_page() {
+    let (mut ui, fake) = page_window();
+    ui.poll = Some(crate::app::poll);
+    let source = ui.state.browser.input_page().unwrap();
+    caret_reply(&fake, source, Some([10, 20, 1, 16]));
+    settle(&mut ui);
+    assert!(ui.ime_area.is_some());
+    fake.updates
+        .send(Update::ExtensionPopup(source, 1, "Notes".into()))
+        .unwrap();
+    ui.frame(0.016);
+    let popup = ui.state.browser.input_page().unwrap();
+    fake.updates
+        .send(Update::ExtensionSize(popup, [320, 240]))
+        .unwrap();
+    settle(&mut ui);
+    assert!(ui.ime_area.is_none());
+    check_focused_caret((ui, fake), source);
+}
+
+fn check_focused_caret((mut ui, fake): (Runtime<AppState>, FakeEngine), other: TabId) {
+    ui.poll = Some(crate::app::poll);
+    ui.check_live_only(false);
+    let id = ui.state.browser.input_page().unwrap();
+    assert_ne!(id, other);
+    ui.state.browser.page_mut(id).unwrap().loading = false;
+    let pixels = |ui: &Runtime<AppState>| {
+        let key = crate::ui::viewport::page_focus_key(&ui.state.browser);
+        let [x, y, ..] = ui.presented(key).unwrap().0;
+        let [left, top, w, h] = ui.ime_area.expect("focused page has no IME area");
+        let scale = ui.env.scale;
+        [(left - x) * scale, (top - y) * scale, w * scale, h * scale].map(f32::round)
+    };
+    caret_reply(&fake, id, Some([40, 60, 2, 24]));
+    settle(&mut ui);
+    assert_eq!(pixels(&ui), [40.0, 60.0, 2.0, 24.0]);
+    ui.set_viewport((1280.0, 800.0), 2.0);
+    settle(&mut ui);
+    assert_eq!(pixels(&ui), [40.0, 60.0, 2.0, 24.0]);
+    caret_reply(&fake, other, Some([120, 140, 2, 18]));
+    settle(&mut ui);
+    assert_eq!(pixels(&ui), [40.0, 60.0, 2.0, 24.0]);
+    let before = elaris_ui::commit_generation();
+    caret_reply(&fake, other, Some([180, 160, 2, 18]));
+    caret_reply(&fake, id, Some([56, 90, 0, 32]));
+    ui.frame(0.016);
+    assert_eq!(pixels(&ui), [56.0, 90.0, 2.0, 32.0]);
+    assert_eq!(elaris_ui::commit_generation(), before);
+}
+
 fn peek_window() -> (Runtime<AppState>, FakeEngine) {
     let (mut window, fake) = page_window();
     let source = window.state.browser.active_tab().unwrap().id();

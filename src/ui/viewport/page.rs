@@ -438,20 +438,8 @@ pub(super) fn page(
                 page = page.keys_scroll(region);
             }
         }
-        if focused
-            && !internal
-            && !state.omnibox.open
-            && !state.page_menu.open()
-            && state.browser.page_focused()
-            && let Some(rect) = tab.ime_caret
-        {
-            let [x, y, w, h] = rect.map(|v| v as f32 / state.browser.scale());
-            page = page.child(
-                el().key("page-ime-caret")
-                    .absolute(x, y)
-                    .size(w.max(1.0), h.max(1.0))
-                    .ime_cursor(),
-            );
+        if focused && !internal && !state.omnibox.open && !state.page_menu.open() {
+            page = page.children(super::ime_cursor(state, tab, "page-ime-caret"));
         }
         if !internal {
             page = page_hover(page, tab, theme);

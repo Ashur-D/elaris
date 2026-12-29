@@ -15,7 +15,7 @@ pub(crate) use elaris_session::find::FindState;
 use elaris_session::internal::InternalRoute;
 use elaris_session::spaces::SpaceId;
 pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
-use elaris_ui::Pixels;
+use elaris_ui::{Live, Pixels};
 use std::cell::Cell;
 use std::sync::OnceLock;
 
@@ -156,6 +156,23 @@ impl From<ProfileId> for Site {
     }
 }
 
+/// Ladybird reports device pixels including page zoom. The window supplies the display
+/// scale when it binds the caret, including after a move to another display.
+pub(crate) struct ImeCaret {
+    pixels: [i32; 4],
+    scale: Cell<f32>,
+    area: Live<[f32; 4]>,
+}
+
+impl ImeCaret {
+    pub(crate) fn sync_area(&self, scale: f32) -> &Live<[f32; 4]> {
+        self.scale.set(scale);
+        let [x, y, w, h] = self.pixels.map(|v| v as f32 / scale);
+        self.area.set([x, y, w.max(1.0), h.max(1.0)]);
+        &self.area
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct WebpageColors {
     theme: Option<[u8; 3]>,
@@ -201,7 +218,7 @@ pub(crate) struct Tab {
     /// Sticky even if a page replaces its only history entry and then returns.
     pub(crate) left_landing_page: bool,
     pub(crate) load_progress: LoadProgress,
-    pub(crate) ime_caret: Option<[i32; 4]>,
+    pub(crate) ime_caret: Option<ImeCaret>,
     pub(crate) hovered_link: String,
     pub(crate) toolbar_fold: ToolbarFold,
     /// Whether the hovered-link bubble has moved to the right to stay clear of the pointer.
@@ -917,8 +934,18 @@ impl Tab {
             TabUpdate::FindResult { request_id, result } => {
                 return self.find.apply_result(request_id, result);
             }
-            TabUpdate::ImeCaret(rect) => {
-                return std::mem::replace(&mut self.ime_caret, rect) != rect;
+            TabUpdate::ImeCaret(None) => return self.ime_caret.take().is_some(),
+            TabUpdate::ImeCaret(Some(pixels)) => {
+                if let Some(caret) = &mut self.ime_caret {
+                    caret.pixels = pixels;
+                    caret.sync_area(caret.scale.get());
+                    return false;
+                }
+                self.ime_caret = Some(ImeCaret {
+                    pixels,
+                    scale: Cell::new(1.0),
+                    area: Live::new([0.0; 4]),
+                });
             }
             TabUpdate::FullscreenAsked(active) => {
                 if active && !self.web_fullscreen && self.fullscreen_change.is_none() {
