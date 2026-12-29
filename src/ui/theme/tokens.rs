@@ -707,6 +707,7 @@ pub(crate) const ACTIVE_SHADOW_Y: f32 = 1.0;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
 /// How the compact toolbar crossfades to the colour of the page beneath it.
 pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
+pub(crate) const WEBPAGE_COLOR_MOTION: Spring = motion::SETTLE;
 /// How the floating compact toolbar scales between its full size and its pill.
 pub(crate) const TOOLBAR_FLOAT_MOTION: Spring = motion::SETTLE;
 /// The blur, in points, the toolbar's contents dissolve into as it changes size.

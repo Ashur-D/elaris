@@ -32,7 +32,12 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         return gallery::view(state, cx);
     }
     theme::follow_system(state, cx);
-    let theme = theme::for_window(state, cx.system_dark());
+    let mut theme = theme::for_window(state, cx.system_dark());
+    if state.settings.webpage_themes {
+        state
+            .webpage_tint
+            .present(state, &mut theme, cx.system_dark());
+    }
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
@@ -349,11 +354,12 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
     let base = theme.window.alpha(1.0);
     // macOS glass replaces the fill, while compositor blur keeps it as a tint. The tint layers
     // already tint the glass, so only the fallback fill stays here.
-    window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
-        elaris_ui::Color::TRANSPARENT
+    let base_fill = |layer: El| state.webpage_tint.base(layer.fill(base));
+    window = if glass_enabled && !cfg!(elaris_ui = "macos") {
+        window.fill(elaris_ui::Color::TRANSPARENT)
     } else {
-        base
-    });
+        base_fill(window)
+    };
     if cfg!(elaris_ui = "macos") && glass_enabled {
         window = window.system_material(if mix.is_some() {
             SystemMaterial::Glass
@@ -367,13 +373,14 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
     // between translucent and opaque colours while the material is added or removed at once,
     // which would leave the desktop showing through for the length of the ease. The floor snaps
     // opaque the moment the material goes, and fades away behind the glass as it arrives.
-    window = window.child(
-        tint_layer("window-solid", base, !glass_enabled).opacity_motion(if glass_enabled {
-            theme::SPACE_SETTLE.into()
-        } else {
-            elaris_ui::Anim::INSTANT
-        }),
-    );
+    let floor = state
+        .webpage_tint
+        .base(tint_layer("window-solid", base, !glass_enabled));
+    window = window.child(floor.opacity_motion(if glass_enabled {
+        theme::SPACE_SETTLE.into()
+    } else {
+        elaris_ui::Anim::INSTANT
+    }));
     if cfg!(elaris_ui = "macos") {
         let frost = elaris_ui::el()
             .key("window-frost")
@@ -386,12 +393,15 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
                 0.0
             });
         window = window.child(if glass_enabled {
-            frost.fill(base).system_material(SystemMaterial::Popover)
+            base_fill(frost).system_material(SystemMaterial::Popover)
         } else {
             frost
         });
     }
-    let tint = if let Some(wash) = theme.wash {
+    let tint = if look.webpage_themes {
+        let layer = tint_layer("window-tint", base, true).opacity(theme.window.a);
+        state.webpage_tint.window(layer)
+    } else if let Some(wash) = theme.wash {
         let angle = if state.horizontal_tabs() {
             98.0_f32
         } else {

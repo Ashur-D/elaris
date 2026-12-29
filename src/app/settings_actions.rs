@@ -23,28 +23,7 @@ use elaris_core::settings::{
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
-use elaris_session::spaces::{SpaceTheme, ThemeMode, ThemePoint};
-
-fn webpage_theme(rgb: [u8; 3]) -> SpaceTheme {
-    let color = elaris_ui_kit::Hsv::from_srgb8(rgb);
-    let point = ThemePoint {
-        hue: color.h.round() as u16 % 360,
-        saturation: (color.s * 100.0).round() as u8,
-    };
-    let luminance = color.to_color().luminance();
-    SpaceTheme {
-        colors: [point; 3],
-        count: 1,
-        mode: if luminance < 0.18 {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        },
-        intensity: 100,
-        noise: 0,
-        noise_only: false,
-    }
-}
+use elaris_session::spaces::SpaceTheme;
 
 impl super::AppState {
     pub(crate) fn global_privacy_control(&self) -> bool {
@@ -702,12 +681,7 @@ impl super::AppState {
 
     pub(crate) fn space_theme(&self) -> Option<SpaceTheme> {
         if self.settings.webpage_themes {
-            let tab = self.browser.active_tab()?;
-            return tab
-                .theme_color
-                .or(tab.background_color)
-                .filter(|_| !tab.is_internal())
-                .map(webpage_theme);
+            return self.webpage_theme.for_tab(self.browser.active_tab()?);
         }
         self.browser
             .spaces()
@@ -1013,6 +987,8 @@ impl super::AppState {
     pub(crate) fn set_webpage_themes(&mut self, enabled: bool) {
         if self.settings.webpage_themes != enabled {
             self.settings.webpage_themes = enabled;
+            self.webpage_theme = Default::default();
+            self.webpage_tint = Default::default();
             self.save_setting(SettingsChange::WebpageThemes(enabled));
         }
     }

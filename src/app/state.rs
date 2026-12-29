@@ -279,6 +279,8 @@ pub(crate) struct AppState {
     pub(crate) form_picker: Option<crate::ui::form_picker::ActivePicker>,
     /// Last host preference, sampled at the window root for callbacks between frames.
     pub(crate) system_reduced_motion: Cell<bool>,
+    pub(super) webpage_theme: super::webpage_theme::WebpageTheme,
+    pub(crate) webpage_tint: crate::ui::theme::WebpageTint,
     /// The window is driven by touch, so what a pointer reveals on hover shows without it.
     pub(crate) hover_none: Cell<bool>,
     pub(crate) sidebar: SidebarState,

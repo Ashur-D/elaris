@@ -271,6 +271,8 @@ impl AppState {
             copying_image: None,
             form_picker: None,
             system_reduced_motion: Default::default(),
+            webpage_theme: Default::default(),
+            webpage_tint: Default::default(),
             hover_none: Default::default(),
             sidebar,
             hover_highlight: None,
