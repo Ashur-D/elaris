@@ -259,12 +259,6 @@ impl Browser {
         true
     }
 
-    /// Whether the active space shows `tab` as its own, rather than as a favourite every space
-    /// of the profile shares.
-    fn belongs_to_shown_space(&self, tab: &Tab) -> bool {
-        self.shows(tab) && (self.separate_favourites || tab.section() != TabSection::Favourite)
-    }
-
     /// The tab space `id` showed when it was left, if it still shows in that space.
     pub(crate) fn remembered_tab(&self, id: SpaceId) -> Option<TabId> {
         self.space_memory
