@@ -115,6 +115,33 @@ pub fn write_changes(
     Ok(written)
 }
 
+/// A filter editor or Undo may have been open while the file changed. Compare and
+/// edit the same document, preserving unrelated settings and their formatting.
+pub fn replace_custom_filters(
+    path: &Path,
+    expected: &str,
+    filters: String,
+) -> Result<(), WriteError> {
+    let mut document = match read_document(path)? {
+        Some(document) => document,
+        None => editable_document(DEFAULT_CONFIG)?,
+    };
+    let current = document
+        .get("content_blocking")
+        .and_then(|section| section.get("custom_filters"))
+        .map_or(Some(""), Item::as_str);
+    if current != Some(expected) {
+        return Err(WriteError::Refused(
+            "Custom filters changed on disk. Reload the configuration and try again.".into(),
+        ));
+    }
+    set_setting(
+        &mut document,
+        &SettingsChange::ContentBlockingCustomFilters(filters),
+    )?;
+    save(path, &document)
+}
+
 /// Replaces the shared settings file with `shared`, unless it can't be read. It takes the same keys
 /// as `config.toml`.
 pub fn save_shared(path: &Path, shared: &SharedSettings) -> Result<(), WriteError> {
@@ -595,6 +622,9 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         SettingsChange::Grain(value) => ("appearance", "grain", value.to_string()),
         SettingsChange::ForceDark(value) => ("pages", "force_dark", value.to_string()),
         SettingsChange::ReduceMotion(value) => ("performance", "reduce_motion", value.to_string()),
+        SettingsChange::WebpageThemes(value) => {
+            ("experimental", "webpage_themes", value.to_string())
+        }
         SettingsChange::KeepSpareRenderer(value) => {
             ("performance", "keep_spare_renderer", value.to_string())
         }
@@ -616,6 +646,7 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         || key == "grain_enabled"
         || key == "reduce_motion"
         || key == "keep_spare_renderer"
+        || key == "webpage_themes"
         || key == "force_dark"
         || key == "sidebar_collapsed"
         || key == "show_feedback_bar"

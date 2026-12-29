@@ -1,0 +1,14 @@
+--- a/Services/WebContent/PageHost.cpp
++++ b/Services/WebContent/PageHost.cpp
+@@ -127,8 +127,10 @@
+
+ void PageHost::invalidate_user_style()
+ {
+-    for (auto& [_, page] : m_pages)
++    for (auto& [_, page] : m_pages) {
+         page->page().invalidate_user_style();
++        page->page().client().request_frame();
++    }
+ }
+
+ void PageHost::compositor_process_lost()

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Align, Cx, El, LiveText, ScrollPos, Side, icon, row, text};
+use elaris_ui::{Align, Cx, El, LiveText, ScrollPos, Side, Transition, icon, row, text};
 
 use super::columns::{Columns, REGULAR};
 use super::{CONTENT, SCROLL, key};
@@ -133,7 +133,11 @@ pub(super) fn view(
             });
         }
     };
-    (menu.build(state, theme, overlays), update)
+    let button = menu
+        .build(state, theme, overlays)
+        .transition(Transition::none())
+        .mount_together();
+    (button, update)
 }
 
 fn populate(mut menu: Menu, state: &AppState, theme: &Theme, entries: Vec<TabId>) -> Menu {

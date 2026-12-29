@@ -25,6 +25,120 @@ fn center(runtime: &Runtime<AppState>, key: &str) -> [f32; 2] {
     [x + w / 2.0, y + h / 2.0]
 }
 
+fn click(window: &mut Runtime<AppState>, key: &str) {
+    let [x, y] = center(window, key);
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(window);
+}
+
+fn click_menu_row(window: &mut Runtime<AppState>, title: &str) {
+    let key = window
+        .elements()
+        .into_iter()
+        .find(|el| !el.exiting && el.role == "menuitem" && el.label.as_deref() == Some(title))
+        .and_then(|el| el.key)
+        .expect(title);
+    click(window, &key);
+}
+
+#[test]
+fn browser_menu_opens_into_the_window_and_keeps_zoom_controls_live() {
+    use elaris_core::settings::TabLayout::{Horizontal, Vertical};
+    for layout in [Horizontal, Vertical] {
+        let mut state = AppState::new(Some("https://example.com"));
+        state.set_tab_layout(layout);
+        let mut window = runtime(state);
+        let [_, y, _, h] = rect(&window, "toolbar-menu").unwrap();
+        click(&mut window, "toolbar-menu");
+        let [left, top, width, height] = rect(&window, "toolbar-menu-menu").unwrap();
+        assert!(left >= 0.0 && left + width <= 960.0);
+        if layout == Horizontal {
+            assert!(top >= y + h);
+        } else {
+            assert!(top + height <= y);
+        }
+        for (key, expected) in [
+            ("browser-zoom-in", 110),
+            ("browser-zoom-in", 120),
+            ("browser-zoom-out", 110),
+            ("browser-zoom-reset", 100),
+        ] {
+            click(&mut window, key);
+            let browser = &window.state.browser;
+            assert_eq!(browser.page_zoom(browser.active_tab().unwrap()), expected);
+            assert_eq!(window.state.open_dropdown, Some("toolbar-menu"));
+        }
+        click(&mut window, "browser-menu-space-item0");
+        click_menu_row(&mut window, "New space");
+        assert!(window.state.making_space());
+        assert!(window.state.open_dropdown.is_none());
+        assert!(window.state.open_menu_submenu.is_none());
+    }
+}
+
+#[test]
+fn browser_menu_disables_page_zoom_only_while_reading() {
+    use crate::browser::reader::{Article, Reader};
+    use crate::shortcuts::{Shortcut, dispatch};
+
+    let mut window = runtime(AppState::new(Some("https://example.com")));
+    let id = window.state.browser.active_tab().unwrap().id();
+    click(&mut window, "toolbar-menu");
+    click(&mut window, "browser-zoom-in");
+    let page_zoom = |ui: &Runtime<AppState>| {
+        ui.state
+            .browser
+            .page_zoom(ui.state.browser.tab(id).unwrap())
+    };
+    assert_eq!(page_zoom(&window), 110);
+    window.update(|state, tx| {
+        state.browser.tab_mut(id).unwrap().reader = Reader::Open(Box::new(Article {
+            request: 7,
+            blocks: vec![],
+            size: 19,
+            dark: None,
+        }));
+        dispatch(state, Shortcut::ZoomIn, tx);
+    });
+    settle(&mut window);
+    for key in ["browser-zoom-out", "browser-zoom-reset", "browser-zoom-in"] {
+        let control = window
+            .elements()
+            .into_iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+            .unwrap();
+        assert_eq!(control.role, "button");
+        assert!(!control.focusable, "{key} must be disabled in Reader");
+        click(&mut window, key);
+        let Reader::Open(article) = &window.state.browser.tab(id).unwrap().reader else {
+            panic!("Reader closed");
+        };
+        assert_eq!(article.size, 21, "{key} changed the article");
+        assert_eq!(page_zoom(&window), 110);
+    }
+    window.update(|state, _| assert!(state.browser.exit_reader(id)));
+    settle(&mut window);
+    assert_eq!(page_zoom(&window), 110);
+    click(&mut window, "browser-zoom-reset");
+    assert_eq!(page_zoom(&window), 100);
+}
+
+#[test]
+fn browser_menu_keeps_the_settings_cog_available_in_customize_toolbar() {
+    let mut window = runtime(AppState::new(Some("one.example")));
+    click(&mut window, "toolbar-menu");
+    click_menu_row(&mut window, "More tools");
+    click_menu_row(&mut window, "Customize Toolbar…");
+    assert!(window.state.toolbar_customize.is_some());
+    let cog = center(&window, "toolbar-tile-settings");
+    let [x, y] = center(&window, "toolbar-menu");
+    drag(&mut window, cog, [x - 8.0, y]);
+    assert!(window.state.toolbar().contains(ToolbarItem::Settings));
+    assert!(window.state.toolbar().contains(ToolbarItem::Menu));
+}
+
 fn begin_drag(runtime: &mut Runtime<AppState>, from: [f32; 2], to: [f32; 2]) {
     runtime.pointer_move(from[0], from[1]);
     runtime.pointer_down(from[0], from[1]);
@@ -532,7 +646,7 @@ fn collapsing_the_sidebar_while_customizing_keeps_the_row_being_edited() {
     settle(&mut window);
     assert!(window.state.collapsed_bar());
     let from = center(&window, "toolbar-tile-history");
-    let [x, y] = center(&window, "toolbar-settings");
+    let [x, y] = center(&window, "toolbar-menu");
     drag(&mut window, from, [x + 8.0, y]);
     assert_eq!(
         window.state.toolbar().end.last(),
@@ -661,8 +775,9 @@ fn the_sidebar_shows_each_area_in_the_order_the_settings_keep() {
     assert!(x(&runtime, "back").unwrap() < x(&runtime, "reload").unwrap());
     // The end area is the sidebar's bottom row.
     let back = rect(&runtime, "back").unwrap();
-    let settings = rect(&runtime, "sidebar-settings").unwrap();
-    assert!(settings[1] > back[1] + 100.0);
+    let menu = rect(&runtime, "toolbar-menu").unwrap();
+    assert!(menu[1] > back[1] + 100.0);
+    assert!(rect(&runtime, "sidebar-settings").is_none());
 
     runtime.update(|state, _| {
         state.settings.toolbar = Toolbar {
@@ -720,7 +835,7 @@ fn each_sidebar_row_spaces_its_buttons_and_takes_the_sidebar_toggle() {
 }
 
 #[test]
-fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
+fn sidebar_content_fills_an_empty_top_row_on_linux_unless_a_spacer_keeps_it() {
     use crate::ui::theme::{HEADER_HEIGHT, SIDEBAR_PAGE_PADDING};
     use elaris_core::settings::{AddressBarPosition, SidebarSide};
 
@@ -742,19 +857,26 @@ fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
             let top = |window: &Runtime<AppState>| rect(window, "sidebar-body").unwrap()[1];
             assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
 
-            // A spacer alone draws nothing.
-            for start in [vec![], vec![ToolbarItem::Spacer]] {
-                window.update(|state, _| state.settings.toolbar.start = start);
-                window.frame(2.0);
-                window.frame(3.0);
-                assert_eq!(top(&window), empty_top, "{position:?} {side:?}");
-            }
+            window.update(|state, _| state.settings.toolbar.start.clear());
+            window.frame(2.0);
+            window.frame(3.0);
+            assert_eq!(top(&window), empty_top, "{position:?} {side:?}");
 
             // Customizing brings the row back to drop buttons into.
             window.update(|state, tx| state.open_toolbar_customize(tx));
             window.frame(4.0);
             window.frame(5.0);
             assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+
+            // A spacer alone keeps the row, so leaving Customize Toolbar moves nothing.
+            window.update(|state, tx| {
+                state.settings.toolbar.start = vec![ToolbarItem::Spacer];
+                state.close_toolbar_customize(tx);
+            });
+            for _ in 0..30 {
+                window.frame(1.0 / 60.0);
+                assert_eq!(top(&window), HEADER_HEIGHT, "{position:?} {side:?}");
+            }
         }
     }
 }
@@ -764,12 +886,17 @@ fn sidebar_content_fills_an_empty_top_row_on_linux_only() {
 fn window_controls_stay_clear_of_sidebar_content_in_the_top_row() {
     use elaris_core::settings::SidebarSide;
 
-    for side in [SidebarSide::Left, SidebarSide::Right] {
+    for (side, start) in [
+        (SidebarSide::Left, vec![]),
+        (SidebarSide::Right, vec![]),
+        (SidebarSide::Left, vec![ToolbarItem::Spacer]),
+        (SidebarSide::Right, vec![ToolbarItem::Spacer]),
+    ] {
         let mut state = AppState::new(Some("one.example"));
         state.titlebar = crate::app::LinuxTitlebar::hover_for_tests();
         state.settings.address_bar = elaris_core::settings::AddressBarPosition::Sidebar;
         state.settings.sidebar_side = side;
-        state.settings.toolbar.start.clear();
+        state.settings.toolbar.start = start;
         let mut window = runtime(state);
         assert!(rect(&window, "close-window").is_none());
         window.update(|state, tx| {

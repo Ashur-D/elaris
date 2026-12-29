@@ -90,7 +90,7 @@ fn loading(cx: &PageContext) -> El {
             phase: 0.0,
             stops: &[(0.0, 0.28), (0.5, 1.0), (1.0, 0.28)],
             still: 0.28,
-            fps: 24.0,
+            fps: Cycle::DISPLAY_RATE,
         });
     }
     let mut placeholder = col()

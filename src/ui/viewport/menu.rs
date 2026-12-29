@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::site_controls::SiteControlAction;
 use crate::ui::components::menu::{Menu, MenuItem, context_menu, native_menus};
 use crate::ui::components::tab_panel::{tab_labels, tab_symbol};
 use crate::ui::icons;
@@ -32,6 +33,8 @@ pub(crate) struct PageMenuState {
     current: Option<(TabId, PointerPress, PageMenu)>,
     /// The open menu's selection with its line breaks, which `PageMenu::selection` lacks.
     selected_lines: Option<String>,
+    /// A system popup snapshots its rows once. Give Reader a short head start.
+    pub(crate) reader_deadline: Option<f64>,
     /// A menu on a native page, which Elaris builds without asking the engine.
     internal: Option<(TabId, PointerPress)>,
     /// Where in the page the menu opened, for a Peek of its link to grow from.
@@ -47,6 +50,7 @@ impl PageMenuState {
         let Some((owner, point, _)) = answered else {
             return false;
         };
+        self.reader_deadline = None;
         self.current = Some((owner, point, menu));
         self.selected_lines = None;
         true
@@ -72,6 +76,12 @@ impl PageMenuState {
 
     pub(crate) fn open(&self) -> bool {
         self.current.is_some() || self.internal.is_some()
+    }
+
+    pub(crate) fn has_page_actions(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|(_, _, info)| info.url.is_empty() && info.media.is_none())
     }
 
     /// Whether tab `id` has a menu open, or a press the engine has yet to answer with one.
@@ -117,9 +127,10 @@ impl AppState {
     }
 }
 
-/// Whether tab `id` is the active one and the omnibox is not over it.
+/// Whether tab `id` is the active one, with neither the omnibox nor Reader View over its page.
 fn in_front(state: &AppState, id: TabId) -> bool {
-    state.browser.active_tab().is_some_and(|tab| tab.id() == id) && !state.omnibox.open
+    let active = state.browser.active_tab();
+    active.is_some_and(|tab| tab.id() == id && !tab.reading()) && !state.omnibox.open
 }
 
 /// The name a saved file starts with: the last path segment of its address, without query or
@@ -339,6 +350,7 @@ fn nav_button(
     press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     let owner = format!("{KEY}-nav-{label}");
+    let style = theme.menu_style(true);
     let content = if enabled { 1.0 } else { theme.disabled_opacity };
     let glyph_content = icon(glyph, theme::MENU_ICON).color(theme.icon);
     let button = row()
@@ -349,7 +361,11 @@ fn nav_button(
         .h(theme::MENU_NAV_HEIGHT)
         .gap(theme::MENU_ICON_GAP)
         .center()
-        .radius(theme::MENU_NAV_RADIUS)
+        .radius(if style.context {
+            style.row_radius()
+        } else {
+            theme::MENU_NAV_RADIUS
+        })
         .continuous_corners()
         .fill(theme.overlay_control)
         .disabled(!enabled)
@@ -385,7 +401,10 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     };
     let id = *id;
     let request = info.request;
-    let page_actions = info.url.is_empty() && info.media.is_none();
+    let page_actions = state.page_menu.has_page_actions();
+    if state.page_menu.reader_deadline.is_some() {
+        return;
+    }
     let mut menu = context_menu(KEY, el(), Some(*point), crate::ui::window::size(state)[1])
         .native(move |s| s.page_menu.answers(id, request))
         .on_close(|s: &mut AppState| s.dismiss_page_menu());
@@ -532,6 +551,13 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
             }))
             .separator();
         menu = bookmark_item(menu, state, tab).separator();
+        let reader = crate::ui::reader::action(state).filter(|(target, _)| *target == id);
+        let label = reader.map_or(SiteControlAction::Reader.label(), |(_, label)| label);
+        menu = menu.item(
+            item(id, label, move |s, tx| crate::ui::reader::toggle(s, id, tx))
+                .icon(&icons::BOOK)
+                .disabled(reader.is_none()),
+        );
         menu = translation_items(menu, tab);
     }
     if !info.selection.is_empty() {

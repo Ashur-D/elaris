@@ -249,6 +249,7 @@ impl super::AppState {
         };
         self.omnibox
             .open(&query, use_active_url && !query.is_empty());
+        self.omnibox_history_revision = self.omnibox_revision();
         self.request_history_search();
         self.address_error = None;
     }
@@ -328,6 +329,11 @@ impl super::AppState {
         }
     }
 
+    fn omnibox_revision(&self) -> Option<(ProfileId, (u64, u64))> {
+        self.omnibox_storage()
+            .map(|storage| (self.omnibox.owner, storage.history().omnibox_revision()))
+    }
+
     pub(super) fn poll_omnibox_history(&mut self) -> bool {
         if !self.omnibox.open
             || !self.omnibox.scope.searches_sites()
@@ -335,13 +341,19 @@ impl super::AppState {
         {
             return false;
         }
-        let revision = self
-            .omnibox_storage()
-            .map(|storage| (self.omnibox.owner, storage.history().search_revision()));
+        let revision = self.omnibox_revision();
         if self.omnibox_history_revision == revision {
             return false;
         }
-        self.omnibox_history_revision = revision;
+        let previous = std::mem::replace(&mut self.omnibox_history_revision, revision);
+        if let (Some((owner, (_, before))), Some((profile, (_, after)))) = (previous, revision)
+            && owner == profile
+            && before != after
+        {
+            self.omnibox.set_scope(self.omnibox.scope);
+            self.omnibox.input.clear_history();
+            self.request_history_search();
+        }
         if self.omnibox.completion_pending() {
             self.complete_omnibox();
         }
@@ -435,7 +447,13 @@ impl super::AppState {
         let Some(list) = self.bookmarks_of(profile) else {
             return Rc::new([]);
         };
-        let revision = (profile, list.revision());
+        let cutoff = if self.omnibox.scope == Scope::Bookmarks {
+            None
+        } else {
+            self.omnibox_storage()
+                .and_then(|storage| storage.history().last_clear())
+        };
+        let revision = (profile, list.revision(), cutoff);
         if let Some((cached, hints)) = self.bookmark_hint_cache.borrow().as_ref()
             && *cached == revision
         {
@@ -445,6 +463,7 @@ impl super::AppState {
             node: &elaris_core::bookmarks::Bookmark,
             path: &mut String,
             hints: &mut Vec<omnibox::BookmarkHint>,
+            cutoff: Option<u64>,
         ) {
             let length = path.len();
             if length > 0 {
@@ -454,6 +473,9 @@ impl super::AppState {
             let mut folders = None;
             for child in node.children() {
                 if let Some(url) = child.url() {
+                    if cutoff.is_some_and(|time| child.added <= time) {
+                        continue;
+                    }
                     let folders =
                         folders.get_or_insert_with(|| omnibox::BookmarkPath::new(path.clone()));
                     hints.push(omnibox::BookmarkHint::new(
@@ -462,7 +484,7 @@ impl super::AppState {
                         folders.clone(),
                     ));
                 } else {
-                    walk(child, path, hints);
+                    walk(child, path, hints, cutoff);
                 }
             }
             path.truncate(length);
@@ -470,7 +492,7 @@ impl super::AppState {
         let mut hints = Vec::new();
         let mut path = String::new();
         for root in list.lock().roots() {
-            walk(root, &mut path, &mut hints);
+            walk(root, &mut path, &mut hints, cutoff);
         }
         let hints: Rc<[omnibox::BookmarkHint]> = hints.into();
         *self.bookmark_hint_cache.borrow_mut() = Some((revision, hints.clone()));

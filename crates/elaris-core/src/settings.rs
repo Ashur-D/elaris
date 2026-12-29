@@ -380,7 +380,7 @@ impl Default for Toolbar {
                 ToolbarItem::Spacer,
                 ToolbarItem::Spaces,
                 ToolbarItem::Spacer,
-                ToolbarItem::Settings,
+                ToolbarItem::Menu,
             ],
         }
     }
@@ -962,6 +962,7 @@ pub struct Settings {
     /// Sites whose tabs Memory Saver never puts to sleep, as [`elaris_memory_saver::site_of`] names them.
     pub keep_awake_sites: Vec<String>,
     pub keep_spare_renderer: bool,
+    pub webpage_themes: bool,
     pub content_blocking: ContentBlocking,
     /// Keyboard shortcut overrides from `[keybindings]`; actions not listed keep their defaults.
     pub keybindings: crate::keybindings::KeyBindings,
@@ -1042,6 +1043,7 @@ impl Default for Settings {
             memory_saver: elaris_memory_saver::MemorySaver::default(),
             keep_awake_sites: Vec::new(),
             keep_spare_renderer: false,
+            webpage_themes: false,
             content_blocking: ContentBlocking::default(),
             keybindings: Default::default(),
         }
@@ -1376,6 +1378,7 @@ pub enum SettingsChange {
     MemorySaver(elaris_memory_saver::MemorySaver),
     KeepAwakeSites(Vec<String>),
     KeepSpareRenderer(bool),
+    WebpageThemes(bool),
     SplitViewLimit(usize),
     SplitAllTitles(bool),
     ContentBlocking(bool),

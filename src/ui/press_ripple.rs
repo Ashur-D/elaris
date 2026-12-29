@@ -73,7 +73,7 @@ fn start(state: &mut AppState, key: &str, x: f32, y: f32, width: f32, height: f3
         started,
         until: started + theme::PRESS_RIPPLE_SECONDS,
     });
-    tx.wake_after(Duration::from_millis(16));
+    tx.wake_after(Duration::ZERO);
     tx.animated();
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn advance(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     });
 
     if !state.press_ripples.is_empty() {
-        tx.wake_after(Duration::from_millis(16));
+        tx.wake_after(Duration::ZERO);
     }
     if expired {
         tx.animated();

@@ -45,6 +45,8 @@ const FIND_RESULT: i32 = 13;
 const SELECTED_TEXT: i32 = 14;
 const PICKED_ELEMENT: i32 = 251;
 const DEVTOOLS: i32 = 252;
+const ELEMENT_OVERLAY: i32 = 253;
+const READER: i32 = 254;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
@@ -171,6 +173,15 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             }
             53 => Event::ValidationMessage(text),
             54 => Event::ScreenWakeLock(raw.value != 0),
+            55 | 56 => {
+                let [alpha, r, g, b] = raw.value.to_be_bytes();
+                let color = (alpha != 0).then_some([r, g, b]);
+                if raw.kind == 55 {
+                    Event::ThemeColor(color)
+                } else {
+                    Event::BackgroundColor(color)
+                }
+            }
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
             45 | 46 => match extension_event(raw, text) {
                 Some(event) => event,
@@ -184,6 +195,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 Event::WindowRequest(raw.request_id, serde_json::from_str(&text).ok())
             }
             11 => Event::NavigationCommitted(text),
+            255 => Event::DocumentUrl(text),
             250 => Event::SearchHost {
                 request: raw.request_id,
                 url: text,
@@ -439,6 +451,11 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 text,
             },
             DEVTOOLS => Event::DevTools(raw.request_id, text),
+            ELEMENT_OVERLAY => Event::ElementOverlay(raw.request_id, text),
+            READER => Event::Reader(
+                raw.request_id,
+                (raw.value != 0).then_some(crate::ladybird::ReaderSnapshot(text)),
+            ),
             PICKED_ELEMENT => Event::PickedElement {
                 request_id: raw.request_id,
                 path: text,

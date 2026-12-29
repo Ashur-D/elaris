@@ -2,13 +2,12 @@
 
 //! The tabs of the strip: its sections, the dividers between them, and each tab.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::columns::{Columns, REGULAR};
 use super::folders::{self, Entry, Strip, chip, folder_slot, holder};
 use super::key;
-use super::widths::{CAPSULE_GAP, CAPSULE_INSET, Joined, joined, unit_width};
+use super::widths::{CAPSULE_GAP, CAPSULE_INSET, Joined, Widths, unit_width};
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::components::controls::{current_row_title, row_button_titled};
@@ -48,7 +47,7 @@ pub(super) fn section_view(
     sections: &[(TabSection, Vec<PreviewItem>)],
     index: usize,
     strip: &Strip,
-    widths: &HashMap<TabId, f32>,
+    widths: &Widths,
     columns: Option<&Rc<Columns>>,
     theme: &Theme,
 ) -> El {
@@ -110,7 +109,7 @@ pub(super) fn section_view(
             .children(landing_boxes(
                 state,
                 section,
-                folders::spans(state, strip, widths),
+                folders::spans(state, strip, &widths.tabs),
                 theme,
             ))
             .children(strip.outgoing.map(|tab| {
@@ -128,7 +127,7 @@ pub(super) fn section_view(
                     .map(|folder| chip(state, folder, theme)),
                 Entry::Unit(at) => {
                     let unit = &strip.units[at];
-                    let width = unit_width(state, section, unit, widths);
+                    let width = unit_width(state, section, unit, &widths.tabs);
                     let size = |element: El| element.size(width, theme::HORIZONTAL_TAB_HEIGHT);
                     match (unit, dragged_folder) {
                         (Unit::Item(PreviewItem::SourceSlot(_)), Some(folder)) => {
@@ -162,7 +161,7 @@ pub(super) fn section_view(
     let mut x = 0.0;
     let mut spans = Vec::new();
     for unit in &units {
-        let width = unit_width(state, section, unit, widths);
+        let width = unit_width(state, section, unit, &widths.tabs);
         if let Unit::Item(item) = unit {
             spans.push((*item, [x, width]));
         }
@@ -177,7 +176,7 @@ pub(super) fn section_view(
                 .map(|tab| outgoing_slot(state, tab, section)),
         );
     for (index, unit) in units.iter().enumerate() {
-        let width = unit_width(state, section, unit, widths);
+        let width = unit_width(state, section, unit, &widths.tabs);
         let element = match unit {
             Unit::Split(item) => split_view(state, section, item, widths, theme),
             Unit::Item(item) => item_view(state, section, *item, width, theme),
@@ -276,7 +275,7 @@ fn split_view(
     state: &AppState,
     section: TabSection,
     item: &SplitItem,
-    widths: &HashMap<TabId, f32>,
+    widths: &Widths,
     theme: &Theme,
 ) -> Option<El> {
     let panes = item.panes.clone();
@@ -289,7 +288,7 @@ fn split_view(
             tx.live_only();
         }
     };
-    let joined = joined(state);
+    let joined = &widths.joined;
     let layout = joined.get(&item.panes[0]).copied()?;
     let capsule = matches!(layout, Joined::Capsule);
     let inset = if capsule {
@@ -332,6 +331,7 @@ fn split_view(
         };
         let color = if active { theme.text } else { theme.text_muted };
         let width = widths
+            .tabs
             .get(&id)
             .copied()
             .unwrap_or(theme::HORIZONTAL_COMPACT_TAB);

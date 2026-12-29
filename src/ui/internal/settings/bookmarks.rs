@@ -101,7 +101,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         |s| s.bookmark_import.include_history,
         |s, on| s.bookmark_import.include_history = on,
     );
-    let options = section("What to import with bookmarks", cx.theme, [tabs, history]);
+    let options = section(
+        "Import options",
+        "What to bring over with your bookmarks",
+        cx.theme,
+        [tabs, history],
+    );
     let mut sections = vec![options];
     let mut available: Vec<_> = import_status(cx, false).into_iter().collect();
     for source in Source::ALL {
@@ -111,7 +116,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         }
     }
     if !available.is_empty() {
-        sections.push(section("Import from a browser", cx.theme, available));
+        sections.push(section(
+            "Import from a browser",
+            "Browsers found on this computer",
+            cx.theme,
+            available,
+        ));
     }
     sections.extend([from_file(cx), export(cx)]);
     sections
@@ -131,7 +141,12 @@ fn from_file(cx: &PageContext) -> El {
     let rows = [setting(cx, &FILE, choose), setting(cx, &ARC_TABS, recover)]
         .into_iter()
         .chain(import_status(cx, true));
-    section("Import from a file", cx.theme, rows)
+    section(
+        "Import from a file",
+        "Use a copy you exported earlier",
+        cx.theme,
+        rows,
+    )
 }
 
 fn export(cx: &PageContext) -> El {
@@ -140,5 +155,10 @@ fn export(cx: &PageContext) -> El {
         .on_press_tx(|state: &mut AppState, tx| state.export_bookmarks(tx))
         .build(&cx.kit)
         .key("bookmark-export");
-    section("Export", cx.theme, [setting(cx, &EXPORT, save)])
+    section(
+        "Export",
+        "Take your bookmarks to another browser",
+        cx.theme,
+        [setting(cx, &EXPORT, save)],
+    )
 }

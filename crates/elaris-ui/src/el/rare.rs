@@ -97,6 +97,7 @@ pub(crate) struct ElCold {
     pub(crate) animated_changes: bool,
     /// `El::instant_entrances`: what this subtree gains mounts whole.
     pub(crate) instant_entrances: bool,
+    pub(crate) mount_together: bool,
     /// `El::ime_option_as_alt` / `El::ime_option_as_alt_mode`.
     pub(crate) option_as_alt: OptionAsAlt,
     /// `El::ime_purpose`.
@@ -204,6 +205,7 @@ impl Empty for ElCold {
         lead: None,
         animated_changes: false,
         instant_entrances: false,
+        mount_together: false,
         option_as_alt: OptionAsAlt::None,
         ime_purpose: ImePurpose::Normal,
         window_resize: None,

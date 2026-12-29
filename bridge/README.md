@@ -104,8 +104,10 @@ the patched engine. Use `elaris_ladybird_download_smoke` to check the private re
 
 ## Page developer tools
 
-Use **Developer → Developer Tools** (Command-Option-I on macOS, Control-Shift-I on
-Linux) or **Inspect Element** in the page menu. The dock belongs to the tab. Use
+Use **Developer → Developer Tools** (Command-Shift-I on macOS, Control-Shift-I on
+Linux) or **Inspect Element** in the page menu. Command-Option-I also works on
+macOS. For the Performance Inspector, use Command-Option-Shift-I on macOS or
+Control-Alt-Shift-I on Linux. The dock belongs to the tab. Use
 the crosshair to pick an element. Click a CSS declaration to draft an inline
 override, or select an attribute to edit it. Press Enter or Apply to update
 the live document. The Console and
@@ -127,12 +129,54 @@ cannot edit the next page. No remote debugging port is opened. Closing the dock
 releases the callbacks, mutation listener and picker. The Shields picker needs
 the same callbacks and is only available when the dock is closed.
 
+The [invalidation patch](patches/devtools-invalidation.patch) lets Elements ask
+WebContent for one change notification without serializing the mutated subtree.
+The bridge rearms it when requesting the next snapshot, spacing automatic updates
+from 400 ms to 2 s based on tree size. Other panels stop the watch. Standard
+Ladybird mutation listeners still receive full records. Remove this patch when
+upstream provides a lightweight one-shot DOM watch.
+
 The [overlay patch](patches/devtools-overlay.patch) adds one opt-in layout query
 to WebContent. It returns viewport geometry and accessibility data without changing
 the inspected node on hover. This replaces the built-in debug label and highlight
 for top-level elements. Remove it when Ladybird exposes an equivalent read-only query.
 After `./elaris engine build --tests`, use the Rust boundary environment below with
 `cargo test --locked --features ladybird-bridge --test ladybird_devtools`.
+
+## Reader View
+
+The [WebContent patch](patches/reader-projection.patch) handles a reserved
+`elaris:reader` reference with no node ID on Ladybird's tagged URL resolver.
+This keeps the document base and article in one reply without sharing the
+inspector's tree callback. Build the patched page process and the
+[bridge](src/bridge/reader.inc) together. A bridge-only relink against a stock
+page process cannot provide Reader View.
+
+WebContent walks the top document's light DOM, skipping forms, editors, hidden
+text and embedded documents. It sends structural tags, rendered text, image
+descriptions, link destinations and ordered list numbering (start, reversed
+and item values). The walk stops at 48 levels, 65,536 visited nodes or 1 MiB
+of projected fields. The base URL is limited to 8 KiB and the
+serialized reply to 4 MiB. Over-budget documents yield no partial article.
+
+Site Controls and the page menu enable Reader only after a fresh projection
+passes the article [extractor](../src/browser/reader/extract.rs). Link labels
+count as linked text even when Reader rejects the destination. Live menus
+opened during loading check when loading finishes. Native page menus snapshot
+their rows once and wait at most 100 ms before showing Reader disabled.
+The command rechecks the live document before showing it. A five-second timeout
+allows a retry. A zero request ID cancels, and navigation invalidates pending
+results. Reader View yields to DevTools and the Shields picker.
+
+Elaris draws native text without running page code, loading markup, fetching
+resources or saving a copy. The original page stays loaded behind the reader
+and can still update. A primary click or keyboard activation follows HTTP(S)
+links without credentials in the current tab. Reader ignores middle clicks on
+links. PDFs use the separate PDF viewer.
+
+With the Rust boundary environment below, run
+`cargo test --locked --features ladybird-bridge --test ladybird_reader` for the
+local fixture, including hidden content, relative links and the inspector handoff.
 
 ## macOS media keys
 
@@ -182,6 +226,15 @@ The focused `elaris_ladybird_form_pickers` test loads a webpage and answers its 
 ## Passkeys
 
 Ladybird runs WebAuthn ceremonies itself: platform passkeys, security keys over USB, and phones over a QR code and Bluetooth. It asks the host to show each step, and `src/passkey/passkey_prompter.cpp` turns those requests into the `ELARIS_LADYBIRD_PASSKEY` event (JSON, described in `src/passkey/passkey_prompter.h`) and the host's answers into the engine's callbacks. The Rust UI draws the steps in `src/ui/passkey_prompt/`. The `elaris_ladybird_passkey_prompter` test checks the step logic without a page: `ctest --test-dir build/cpp-ladybird --output-on-failure -R elaris_ladybird_passkey_prompter`. On macOS the Hub helper needs the Bluetooth entitlement and the app's `Info.plist` its usage description for the phone flow.
+
+Ctrl+wheel goes to the page before site zoom. The [input](patches/ctrl-wheel.patch)
+and [compositor](patches/ctrl-wheel-compositor.patch) patches reserve physical Control
+for both precise and discrete wheels, including on macOS, so scrolling cannot run
+ahead of a canvas listener. The [view patch](patches/ctrl-wheel-view.patch) leaves
+uncancelled steps to Elaris's saved site zoom rather than zooming a second time.
+Retire these patches when upstream supports host-controlled wheel defaults.
+Run `cargo test --locked --features ladybird-bridge --bin elaris canvas_can_cancel_ctrl_wheel -- --ignored`
+with the environment below to check both targets on a scrollable page.
 
 ## Rust boundary
 
@@ -283,6 +336,11 @@ smallest power-of-two surface that fits the painted area, its offset within the 
 sampling border. This keeps tiles ready for scrolling without allocating a full surface for
 each narrow edge. Remove the patch and compositor staging when Ladybird sizes partial tiles
 to their contents and accounts for their actual size in the spare pool.
+
+The [live content frame size patch](patches/live-content-frame-size.patch) is staged with it. A new
+video frame replaced a waiting frame of the page with one at the size presented last, so a page that
+had just been resized could stay at its old size while the video played. The new frame now keeps the
+size of the waiting one. Remove the patch when Ladybird does the same.
 
 `./elaris engine build` applies the [native dependencies patch](patches/native-dependencies.patch)
 to temporary copies of Ladybird's build scripts, manifests and ports. It updates FreeType,
@@ -412,6 +470,7 @@ The filter removes ad metadata from `ytInitialPlayerResponse` and from direct or
 The browser process compiles a session's rules once. Each page process then reads the compiled filters from one read-only file instead of parsing the lists and keeping its own engine. Sessions with the same rules share one snapshot.
 
 - The `session-policies` patch uses Ladybird's `ContentBlocker::compile_rules`, read-only file helper and `set_content_blockers` IPC for each session. An empty snapshot clears the rules without creating a file.
+- The [shields-repaint patch](patches/shields-repaint.patch) requests a frame for each page when the renderer invalidates its user styles. Without it, an idle page can keep showing the old filters until the next input. Remove the patch when Ladybird schedules that frame itself.
 - A page process must not be able to change the file, since every other page reads it. On macOS it is an unlinked file whose only shared descriptor was opened for reading. On Linux it is a memory file sealed against writes and resizing.
 
 The `elaris_ladybird_engine_features` test compares an engine opened from a file with one compiled from the same rules, tries to write to the file and checks that a page gets, changes and loses its hiding rules. [Tab cost](../benchmarks/tab-cost.md) measures the effect.
@@ -422,10 +481,19 @@ blocked navigation to its view. `elaris_ladybird_shields_snapshot` reads this
 counter and optionally enables a bounded host/type log outside private mode.
 Remove these hooks when upstream provides per-navigation totals and equivalent
 privacy controls. `elaris_ladybird_pick_element` uses the existing inspector's
-one-shot node hit test and tree callback. It returns only the selected ancestor
-path, refuses private views and times out rather than taking over an active picker.
-`elaris_ladybird_preview_element` uses device coordinates at depth −1 to highlight
-the hovered node. A nonnegative depth highlights the picked node (0) or one of
-its ancestors. Depth −2 cancels any outstanding pick and clears the highlight.
-Only unique IDs from the top document are used as selector anchors.
+one-shot node hit test and tree callback. It returns the selected ancestor path,
+how many elements share each step's tag and classes, and whether `body` or `html`
+keeps the page from scrolling. A pick inside a frame or a shadow tree returns the
+top-level frame or host element. It times out rather than taking over an active picker.
+`elaris_ladybird_preview_element` takes a preview ID and device coordinates at
+depth −1, or a picked ancestor depth starting at zero. It shares the dock's
+layout query and returns only top-level viewport bounds to Shields. At a picked
+depth, a class mask adds the elements with the same tag and those classes, up to
+200 outlines. An element in a frame is outlined as the frame. Engines without the query use the native highlight.
+Depth −2 releases the callbacks and cancels pending work. Before saving,
+`elaris_ladybird_recheck_element` reads the path of the same node in the same
+document again. Rust checks the host, chooses the shortest selector from IDs,
+classes and child positions and refuses selectors based on position alone. Ladybird serializes
+the DOM before the bridge can limit its work. The ID scan stops at 100,000
+elements or 500,000 child entries, and the selected path at 64 levels.
 No script resources are loaded by the bridge.

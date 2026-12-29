@@ -518,6 +518,9 @@ fn read(document: &DocumentMut) -> ConfigLoad {
     if let Some(value) = bool_value(document, "performance", "reduce_motion", &mut issues) {
         settings.reduce_motion = value;
     }
+    if let Some(value) = bool_value(document, "experimental", "webpage_themes", &mut issues) {
+        settings.webpage_themes = value;
+    }
     if let Some(value) = bool_value(document, "performance", "keep_spare_renderer", &mut issues) {
         settings.keep_spare_renderer = value;
     }

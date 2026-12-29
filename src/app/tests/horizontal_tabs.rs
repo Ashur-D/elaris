@@ -179,6 +179,128 @@ fn overflow_menu_lists_clipped_tabs_and_reveals_the_selection() {
 }
 
 #[test]
+fn the_strip_fits_the_current_window_on_each_resize_frame() {
+    for (compact, reduced) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut state = AppState::new(Some("first.example"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.set_compact_tabs(compact);
+        state.set_reduce_motion(reduced);
+        for i in 1..24 {
+            state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+        }
+        let mut window = runtime(state, 1800.0);
+        assert!(window.presented("tab-overflow").is_none());
+        for (width, overflow) in [(680.0, true), (1800.0, false), (720.0, true)] {
+            window.set_viewport((width, 640.0), 1.0);
+            window.frame(1.0 / 120.0);
+            assert_eq!(
+                window.presented("tab-overflow").map(|(_, opacity)| opacity),
+                overflow.then_some(1.0),
+                "compact={compact}, reduced={reduced}, width={width}"
+            );
+            let [left, _, w, _] = rect(&window, horizontal_tabs::SCROLL);
+            assert!(
+                w > 0.0 && left + w <= width,
+                "compact={compact}, reduced={reduced}, width={width}, strip={left}+{w}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pinned_extensions_give_the_compact_strip_room_on_the_first_resize_frame() {
+    let mut state = AppState::new(Some("example.com"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_compact_tabs(true);
+    for i in 0..18 {
+        state
+            .settings
+            .pinned_extensions
+            .set_pinned(&format!("pin-{i}"), "Extension", true);
+    }
+    state.shared.publish_settings(&state.settings);
+    let mut window = runtime(state, 1800.0);
+    let wide = rect(&window, "horizontal-extension-pins")[2];
+    window.set_viewport((680.0, 640.0), 1.25);
+    window.frame(1.0 / 120.0);
+    let [left, _, pins, _] = rect(&window, "horizontal-extension-pins");
+    assert!(pins < wide, "{pins} was {wide}");
+    assert!(left >= 0.0 && left + pins <= 680.0);
+    assert!(rect(&window, "toolbar-address-bar")[2] >= theme::TOOLBAR_ADDRESS_MIN);
+    window.set_viewport((1800.0, 640.0), 1.25);
+    window.frame(1.0 / 120.0);
+    assert_eq!(rect(&window, "horizontal-extension-pins")[2], wide);
+}
+
+#[test]
+fn a_loading_tab_keeps_the_title_width_it_learned_while_overflowing() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    let first = state.browser.active_tab().unwrap().id();
+    for i in 1..24 {
+        state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+    }
+    let mut window = runtime(state, 720.0);
+    let key = horizontal_tabs::key(first);
+    assert!(window.presented("tab-overflow").is_some());
+    window.update(|state, _| {
+        let tab = state.browser.tab_mut(first).unwrap();
+        tab.loading = false;
+        tab.title = "A very long page title that fills the whole tab".into();
+    });
+    settle(&mut window);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_COMPACT_TAB);
+
+    window.update(|state, _| {
+        let tab = state.browser.tab_mut(first).unwrap();
+        tab.loading = true;
+        tab.title = "New".into();
+    });
+    window.set_viewport((5200.0, 640.0), 1.0);
+    settle(&mut window);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_MAX);
+    window.update(|state, _| state.browser.tab_mut(first).unwrap().loading = false);
+    settle(&mut window);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_MIN);
+}
+
+#[test]
+fn overflowing_split_groups_keep_the_audio_pane_and_focus_widths() {
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_split_all_titles(false);
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("second.example").unwrap();
+    let third = state.browser.open_tab("third.example").unwrap();
+    let fourth = state.browser.open_tab("fourth.example").unwrap();
+    for i in 4..32 {
+        state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+    }
+    for [left, right] in [[first, second], [third, fourth]] {
+        state.browser.activate_tab(left);
+        state.browser.place_split(right, 1);
+    }
+    state.browser.tab_mut(first).unwrap().muted = true;
+    let mut window = runtime(state, 720.0);
+    assert!(!window.state.settings.split_all_titles);
+    assert_eq!(window.state.browser.splits().count(), 2);
+    assert_eq!(window.state.browser.active_tab().map(Tab::id), Some(fourth));
+    assert!(window.presented("tab-overflow").is_some());
+    let width = |window: &Runtime<AppState>, id| rect(window, &horizontal_tabs::key(id))[2];
+    assert_eq!(
+        width(&window, first),
+        crate::ui::split_tabs::folded_width(window.state.browser.tab(first).unwrap())
+    );
+    assert_eq!(width(&window, second), theme::HORIZONTAL_COMPACT_TAB);
+    assert_eq!(width(&window, third), theme::SPLIT_FOLDED_PANE);
+    assert_eq!(width(&window, fourth), theme::HORIZONTAL_COMPACT_TAB);
+    window.update(|state, _| state.activate(third));
+    settle(&mut window);
+    assert_eq!(width(&window, third), theme::HORIZONTAL_COMPACT_TAB);
+    assert_eq!(width(&window, fourth), theme::SPLIT_FOLDED_PANE);
+}
+
+#[test]
 fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
     let mut state = AppState::new(Some("first.example"));
     state.set_tab_layout(TabLayout::Horizontal);
@@ -1241,6 +1363,149 @@ fn tabs_in_another_space_keep_the_window_open() {
     window.frame(0.016);
     assert!(window.shell_request.is_none());
     assert!(window.state.browser.tab(other).is_some());
+}
+
+#[test]
+fn horizontal_spaces_switch_reorder_and_open_the_editor() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_show_tab_strip_when_empty(false);
+    let first = state.browser.active_space();
+    let second = state
+        .browser
+        .create_space("Work", None, None, state.browser.active_profile())
+        .unwrap();
+    state.browser.set_space_icon(second, Some("flask".into()));
+    let mut window = runtime(state, 960.0);
+    let dot = rect(&window, "toolbar-space-mark")[2];
+    assert!(dot > 0.0 && dot < theme::MENU_ICON);
+    let choose = |window: &mut Runtime<AppState>, name: &str| {
+        click(window, "toolbar-spaces");
+        let item = window
+            .elements()
+            .into_iter()
+            .find(|item| item.role.starts_with("menuitem") && item.label.as_deref() == Some(name))
+            .unwrap();
+        assert!(item.focusable, "{name}");
+        click(window, item.key.as_deref().unwrap());
+        assert!(window.state.open_dropdown.is_none());
+    };
+    choose(&mut window, "Work");
+    assert_eq!(window.state.browser.active_space(), second);
+    assert_eq!(rect(&window, "toolbar-space-mark")[2], theme::MENU_ICON);
+    assert!(window.presented("horizontal-tab-strip").is_none());
+    choose(&mut window, "Move earlier");
+    assert_eq!(window.state.browser.spaces().first(), second);
+    click(&mut window, "toolbar-spaces");
+    let earlier = window
+        .elements()
+        .into_iter()
+        .find(|item| item.role == "menuitem" && item.label.as_deref() == Some("Move earlier"))
+        .unwrap();
+    assert!(!earlier.focusable);
+    assert!(rect(&window, "toolbar-spaces-0-tick")[0] < rect(&window, "toolbar-spaces-0-slot")[0]);
+    click(&mut window, "toolbar-spaces-item0");
+    assert!(window.state.open_dropdown.is_none());
+    choose(&mut window, "Move later");
+    assert_eq!(window.state.browser.spaces().first(), first);
+    choose(&mut window, "Edit this space");
+    assert_eq!(
+        window.state.spaces_ui.editor.as_ref().unwrap().target,
+        Some(second)
+    );
+    click(&mut window, "space-cancel");
+    choose(&mut window, "New space");
+    assert!(window.state.making_space());
+    click(&mut window, "space-cancel");
+    choose(&mut window, "Delete this space");
+    assert!(
+        window
+            .state
+            .spaces_ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .confirm_delete
+    );
+    assert_eq!(window.state.browser.spaces().len(), 2);
+}
+
+#[test]
+fn horizontal_spaces_fit_before_window_controls_even_with_a_long_name() {
+    for (compact, empty, full) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, true, true),
+    ] {
+        let mut state = AppState::new(Some("one.example"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.set_compact_tabs(compact);
+        state.set_show_tab_strip_when_empty(false);
+        state.set_horizontal_address_bar_full_width(full);
+        state
+            .browser
+            .rename_space(state.browser.active_space(), &"W".repeat(60));
+        if empty {
+            state.discard_startup_tab();
+        } else {
+            for i in 0..48 {
+                state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+            }
+        }
+        let mut window = runtime(state, 960.0);
+        for width in [1280.0, theme::WINDOW_MIN_SIZE.0, 640.0] {
+            window.set_viewport((width, 480.0), 1.0);
+            settle(&mut window);
+            let [x, y, w, h] = rect(&window, "toolbar-spaces");
+            let controls = ["minimize-window", "maximize-window", "close-window"]
+                .into_iter()
+                .filter_map(|key| window.presented(key).map(|(rect, _)| rect[0]))
+                .fold(width, f32::min);
+            assert!(w >= theme::ICON_BUTTON && x + w <= controls - theme::NAV_GAP + 0.5);
+            let before = if compact || empty {
+                "toolbar-menu"
+            } else {
+                "tab-overflow"
+            };
+            let [left, _, size, _] = rect(&window, before);
+            assert!(left + size <= x);
+            click(&mut window, "toolbar-spaces");
+            let [mx, my, mw, _] = rect(&window, "toolbar-spaces-menu");
+            assert!(
+                my >= y + h && mx >= 0.0 && mx + mw <= x + w + 0.5,
+                "{width}, compact={compact}, empty={empty}, full={full}: menu {mx}+{mw} at {my}, trigger {x}+{w} at {y}+{h}, controls {controls}"
+            );
+            click(&mut window, "toolbar-spaces-item0");
+        }
+    }
+}
+
+#[test]
+fn horizontal_spaces_respect_private_windows_and_custom_toolbar_placement() {
+    let mut private = AppState::new_private_window_with_url("https://example.com/");
+    private.set_tab_layout(TabLayout::Horizontal);
+    assert!(
+        runtime(private, 960.0)
+            .presented("toolbar-spaces")
+            .is_none()
+    );
+
+    let mut state = AppState::new(Some("one.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state
+        .settings
+        .horizontal_toolbar
+        .start
+        .push(elaris_core::settings::ToolbarItem::Spaces);
+    let window = runtime(state, 960.0);
+    let buttons: Vec<_> = window
+        .elements()
+        .into_iter()
+        .filter(|item| item.key.as_deref() == Some("toolbar-spaces"))
+        .collect();
+    assert_eq!(buttons.len(), 1);
+    assert!(buttons[0].rect[1] >= theme::HORIZONTAL_STRIP_HEIGHT);
 }
 
 #[test]

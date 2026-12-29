@@ -84,10 +84,10 @@ pub(crate) fn dock(
         let id = entry.id;
         let lit = ink(at, open, spaces.len(), ui.position);
         let selected = lit > 0.5 || (lit == 0.5 && at == open);
-        let (fill, foreground) = if selected {
-            (accent, theme.window.alpha(1.0))
+        let (color, hover, press) = if selected {
+            (accent, Color::TRANSPARENT, Color::TRANSPARENT)
         } else {
-            (Color::TRANSPARENT, theme.text)
+            (theme.text, theme.hover, theme.press)
         };
         radios = radios.child(
             el().key(tab_key(id))
@@ -105,9 +105,8 @@ pub(crate) fn dock(
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
                 .continuous_corners()
-                .fill(fill)
-                .hover(if selected { fill } else { theme.hover })
-                .press(if selected { fill } else { theme.press })
+                .hover(hover)
+                .press(press)
                 .on_press_tx(move |state: &mut AppState, tx| state.switch_space(id, tx))
                 .on_double_press_tx(move |state: &mut AppState, tx| {
                     state.open_space_editor(Some(id), tx);
@@ -115,7 +114,7 @@ pub(crate) fn dock(
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(mark(entry, lit, motion, width, reduced, foreground)),
+                .child(mark(entry, lit, motion, width, reduced, color)),
         );
     }
     let pill = el()
@@ -159,7 +158,17 @@ fn mark(space: &Space, lit: f32, motion: Spring, cell: f32, reduced: bool, color
                     .group_motion(motion, motion)
             }
         }
-        None => crate::ui::spaces::dot(cell, color),
+        None => {
+            let room = cell - 2.0;
+            let grown = if room > theme::SPACE_DOT_SQUEEZED {
+                theme::SPACE_DOT_OPEN.min(room) / theme::SPACE_DOT_SQUEEZED
+            } else {
+                1.0
+            };
+            crate::ui::spaces::dot(cell, color)
+                .scale(1.0 + (grown - 1.0) * lit)
+                .scale_motion(motion)
+        }
     };
     mark.key(format!("space-mark-{}", space.id.raw()))
         .matched(creation_match(space.id))

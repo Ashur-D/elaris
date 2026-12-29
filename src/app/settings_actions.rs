@@ -22,7 +22,28 @@ use elaris_core::settings::{
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
-use elaris_session::spaces::SpaceTheme;
+use elaris_session::spaces::{SpaceTheme, ThemeMode, ThemePoint};
+
+fn webpage_theme(rgb: [u8; 3]) -> SpaceTheme {
+    let color = elaris_ui_kit::Hsv::from_srgb8(rgb);
+    let point = ThemePoint {
+        hue: color.h.round() as u16 % 360,
+        saturation: (color.s * 100.0).round() as u8,
+    };
+    let luminance = color.to_color().luminance();
+    SpaceTheme {
+        colors: [point; 3],
+        count: 1,
+        mode: if luminance < 0.18 {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        intensity: 100,
+        noise: 0,
+        noise_only: false,
+    }
+}
 
 impl super::AppState {
     pub(crate) fn global_privacy_control(&self) -> bool {
@@ -653,6 +674,14 @@ impl super::AppState {
     }
 
     pub(crate) fn space_theme(&self) -> Option<SpaceTheme> {
+        if self.settings.webpage_themes {
+            let tab = self.browser.active_tab()?;
+            return tab
+                .theme_color
+                .or(tab.background_color)
+                .filter(|_| !tab.is_internal())
+                .map(webpage_theme);
+        }
         self.browser
             .spaces()
             .get(self.browser.active_space())?
@@ -670,6 +699,9 @@ impl super::AppState {
 
     /// The accent the user gave the space on screen, if it is one Elaris knows.
     fn space_accent(&self) -> Option<AccentColor> {
+        if self.settings.webpage_themes {
+            return None;
+        }
         let spaces = self.browser.spaces();
         let color = spaces.get(self.browser.active_space())?.color.as_deref()?;
         AccentColor::from_config_key(color)
@@ -864,6 +896,12 @@ impl super::AppState {
 
     pub(crate) fn open_customize(&mut self) {
         use crate::ui::customize::Customize;
+        if self.settings.webpage_themes {
+            self.settings_tab();
+            self.settings_search.clear();
+            self.show_settings_category("settings-experimental");
+            return;
+        }
         self.customize = Some(Customize::new(self));
         #[cfg(elaris_ui = "macos")]
         crate::platform::macos::customize::claim(self.window_id);
@@ -908,6 +946,13 @@ impl super::AppState {
         }
         self.settings.set_grain(grain);
         self.save_setting(SettingsChange::Grain(grain));
+    }
+
+    pub(crate) fn set_webpage_themes(&mut self, enabled: bool) {
+        if self.settings.webpage_themes != enabled {
+            self.settings.webpage_themes = enabled;
+            self.save_setting(SettingsChange::WebpageThemes(enabled));
+        }
     }
 
     pub(crate) fn set_reduce_motion(&mut self, enabled: bool) {
@@ -971,7 +1016,9 @@ impl super::AppState {
 
     pub(crate) fn change_page_zoom(&mut self, id: TabId, delta: i16) {
         self.sync_shared_settings();
-        if let Some((profile, origin, zoom)) = self.browser.change_zoom(id, delta) {
+        let preference = self.browser.change_zoom(id, delta);
+        self.refresh_element_preview(id, None);
+        if let Some((profile, origin, zoom)) = preference {
             if profile != self.window_profile() {
                 self.save_profile_site_zoom(profile, origin, zoom);
                 return;

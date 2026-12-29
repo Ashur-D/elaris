@@ -12,6 +12,7 @@ use crate::shortcuts::Shortcut;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::viewport::{focus_key, page_focus_key};
 use elaris_core::settings::PinnedClose;
+use elaris_session::spaces::SpaceId;
 
 /// How long a page may take to answer an unload check before it is closed anyway, so a hung or
 /// crash-looping page can never keep its tab or window open.
@@ -56,6 +57,7 @@ pub(super) enum CloseAction {
 pub(super) struct ClosingTabs {
     targets: Vec<TabId>,
     action: CloseAction,
+    regular_space: Option<SpaceId>,
     checking: usize,
     cancelled: bool,
     started: Instant,
@@ -83,6 +85,26 @@ impl ClosingTabs {
     fn checking(&self) -> TabId {
         self.targets[self.checking]
     }
+
+    fn targets_intact(&self, browser: &Browser) -> bool {
+        if let CloseAction::Tabs { keep: Some(id) } = self.action {
+            let Some(tab) = browser.tab(id) else {
+                return false;
+            };
+            if let Some(space) = self.regular_space
+                && !browser.tab_in_space(tab, space, browser.space_profile(space))
+            {
+                return false;
+            }
+        }
+        self.targets.iter().all(|&id| {
+            browser.tab(id).is_some_and(|tab| {
+                self.regular_space.is_none_or(|space| {
+                    tab.section() == TabSection::Regular && tab.space() == space
+                })
+            })
+        })
+    }
 }
 
 impl super::AppState {
@@ -100,8 +122,6 @@ impl super::AppState {
             .or_else(|| self.browser.active_tab()?.error.as_deref())
     }
 
-    #[cfg(target_os = "macos")]
-    #[cfg_attr(elaris_ui = "linux", allow(dead_code))]
     pub(crate) fn can_reopen_closed_tab(&self) -> bool {
         !self.recently_closed.is_empty()
     }
@@ -659,15 +679,6 @@ impl super::AppState {
         self.begin_close(targets, CloseAction::Window { quit: false })
     }
 
-    /// Asks this window's pages to unload as part of quitting the app.
-    #[cfg(any(
-        target_os = "macos",
-        all(target_os = "linux", feature = "linux-updates")
-    ))]
-    pub(crate) fn request_quit_close(&mut self, tx: &mut Tx) {
-        self.request_window_unload(true, tx);
-    }
-
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
     pub(crate) fn update_can_restart(&mut self, tx: &mut Tx) -> bool {
         if self.browser.any_unfinished_downloads() {
@@ -721,49 +732,35 @@ impl super::AppState {
         }
     }
 
-    #[cfg_attr(
-        not(any(
-            target_os = "macos",
-            all(target_os = "linux", feature = "linux-updates")
-        )),
-        allow(unused_variables)
-    )]
     fn close_window_approved(&mut self, quit: bool, tx: &mut Tx) {
-        #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         if quit {
-            if self.update_can_restart(tx) {
-                super::linux_updates::window_approved(self.window_id, tx);
-            } else {
-                super::linux_updates::cancel_preflight();
-            }
-            return;
+            super::quit::approved(self, tx);
+        } else {
+            tx.close_window();
         }
-        #[cfg(target_os = "macos")]
-        if quit {
-            crate::platform::macos::menu::quit_window_approved(self.window_id, tx);
-            return;
-        }
-        tx.close_window();
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn close_window_cancelled(&mut self, quit: bool) {
         // A hidden favourite may have come on screen to ask whether it could close.
         self.browser.reconcile_visible_selection();
         self.cancel_extension_close();
-        #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         if quit {
-            super::linux_updates::cancel_preflight();
-        }
-        #[cfg(target_os = "macos")]
-        if quit {
-            crate::platform::macos::menu::quit_cancelled();
+            super::quit::cancel();
         }
     }
 
     /// Starts asking each target's page whether it may unload. A request is ignored when another
     /// one is already checking or closing one of its tabs, or would lose a tab it closes or keeps.
     pub(super) fn begin_close(&mut self, targets: Vec<TabId>, action: CloseAction) -> bool {
+        self.begin_close_in(targets, action, None)
+    }
+
+    fn begin_close_in(
+        &mut self,
+        targets: Vec<TabId>,
+        action: CloseAction,
+        regular_space: Option<SpaceId>,
+    ) -> bool {
         let (closes, keep) = match action {
             CloseAction::Tabs { keep } => (true, keep),
             CloseAction::Archive
@@ -799,6 +796,7 @@ impl super::AppState {
         self.advance_close(ClosingTabs {
             targets,
             action,
+            regular_space,
             checking: 0,
             cancelled: false,
             started: Instant::now(),
@@ -867,7 +865,11 @@ impl super::AppState {
         };
         self.save_archived_tabs(&close.targets, false);
         self.close_with_layout(close.targets, close.started);
-        if let Some(keep) = keep {
+        if let Some(keep) = keep
+            && close
+                .regular_space
+                .is_none_or(|space| space == self.browser.active_space())
+        {
             // Splits of the tabs left open, such as pinned ones, are put away rather than ended.
             self.browser.park_split();
             self.activate(keep);
@@ -894,7 +896,7 @@ impl super::AppState {
         for tab in targets.into_iter().rev() {
             if let Some(tab_state) = self.browser.tab(tab) {
                 let entry = RecentlyClosedTab::from_tab(tab_state, &self.browser);
-                self.remember_closed(entry.clone());
+                let entry = self.remember_closed(entry);
                 remembered.push((tab, entry));
                 self.browser.close_tab(tab);
             }
@@ -952,11 +954,7 @@ impl super::AppState {
 
     fn poll_close(&mut self, mut close: ClosingTabs, polled: &crate::browser::Polled, tx: &mut Tx) {
         let checking = close.checking();
-        close.cancelled |= close
-            .targets
-            .iter()
-            .any(|&tab| self.browser.tab(tab).is_none())
-            || matches!(close.action, CloseAction::Tabs { keep: Some(tab) } if self.browser.tab(tab).is_none())
+        close.cancelled |= !close.targets_intact(&self.browser)
             || polled
                 .committed
                 .iter()
@@ -1026,21 +1024,14 @@ impl super::AppState {
     }
 
     pub(crate) fn close_others(&mut self, tab: TabId) {
-        if self.browser.tab(tab).is_none() {
+        if !self
+            .browser
+            .tab(tab)
+            .is_some_and(|tab| self.browser.shows(tab))
+        {
             return;
         }
-        let targets = self
-            .browser
-            .tabs()
-            .iter()
-            .filter(|other| {
-                other.id() != tab
-                    && other.section() == TabSection::Regular
-                    && other.space() == self.browser.active_space()
-            })
-            .map(Tab::id)
-            .collect();
-        self.begin_close(targets, CloseAction::Tabs { keep: Some(tab) });
+        self.close_regular_except(&HashSet::from([tab]), Some(tab));
     }
 
     pub(crate) fn clear_inactive_tabs(&mut self) {
@@ -1088,22 +1079,26 @@ impl super::AppState {
             self.clear_regular_tabs();
             return;
         }
-        self.clear_regular_except(&keep);
+        self.close_regular_except(&keep, None);
     }
 
     pub(crate) fn clear_regular_tabs(&mut self) {
-        self.clear_regular_except(&Default::default());
+        self.close_regular_except(&Default::default(), None);
     }
 
-    fn clear_regular_except(&mut self, keep: &HashSet<TabId>) {
+    fn close_regular_except(&mut self, keep: &HashSet<TabId>, activate: Option<TabId>) {
         let targets: Vec<_> = self
             .browser
             .section_tabs(TabSection::Regular)
             .map(Tab::id)
             .filter(|id| !keep.contains(id))
             .collect();
-        if !targets.is_empty() {
-            self.begin_close(targets, CloseAction::Tabs { keep: None });
+        if !targets.is_empty() || activate.is_some() {
+            self.begin_close_in(
+                targets,
+                CloseAction::Tabs { keep: activate },
+                Some(self.browser.active_space()),
+            );
         }
     }
 
@@ -1112,11 +1107,12 @@ impl super::AppState {
         &self.recently_closed
     }
 
-    pub(super) fn remember_closed(&mut self, mut tab: RecentlyClosedTab) {
+    pub(super) fn remember_closed(&mut self, mut tab: RecentlyClosedTab) -> RecentlyClosedTab {
         self.next_closed_order += 1;
         tab.order = self.next_closed_order;
-        self.recently_closed.insert(0, tab);
+        self.recently_closed.insert(0, tab.clone());
         self.recently_closed.truncate(RECENTLY_CLOSED_LIMIT);
+        tab
     }
 
     pub(crate) fn has_split_picker(&self) -> bool {

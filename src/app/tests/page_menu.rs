@@ -4,7 +4,7 @@ use super::*;
 use crate::engine::{Command, Engine, FakeEngine, TabUpdate, Update, ViewCommand};
 use crate::tab::TabId;
 use elaris::engine_api::PageMenu;
-use elaris_ui::{Env, Runtime};
+use elaris_ui::{Env, Key, KeyEvent, Runtime};
 
 const PAGE: [f32; 2] = [700.0, 400.0];
 
@@ -468,6 +468,163 @@ fn a_navigation_ends_the_menu_of_the_page_it_leaves() {
     );
     assert!(runtime.state.page_menu.open());
     assert!(copies(&mut runtime, tab));
+}
+
+/// Asks for Reader View on `tab` and returns the article the engine answers with.
+fn article(runtime: &mut Runtime<AppState>, fake: &FakeEngine, tab: TabId) -> Update {
+    let page = runtime.state.browser.tab_mut(tab).unwrap();
+    page.engine.pending_load = None;
+    page.update(TabUpdate::NavigationCommitted(
+        "https://example.com/".into(),
+    ));
+    page.update(TabUpdate::Loading(false));
+    page.reader = crate::browser::reader::Reader::Ready;
+    runtime.state.browser.request_reader(tab);
+    let token = fake.commands.try_iter().find_map(|command| match command {
+        Command::View(_, ViewCommand::RequestReader(token)) => Some(token),
+        _ => None,
+    });
+    let text = "A long paragraph in a story. ".repeat(20);
+    let snapshot = serde_json::json!({"base":"https://example.com/", "nodes":[
+        {"tag":"p","children":[{"text":text}]}
+    ]});
+    let snapshot = elaris::ladybird::ReaderSnapshot(snapshot.to_string());
+    Update::Reader(tab, token.unwrap(), Some(snapshot))
+}
+
+/// Reader View covers the page, so a menu of that page must not open over it, stay open or act.
+#[test]
+fn reader_view_ends_the_menu_of_the_page_it_covers() {
+    let target = || link("https://target.example/a");
+    for order in ["menu open", "menu later", "menu first", "reader first"] {
+        let (mut runtime, fake, tab) = window(false);
+        let polls = if order == "menu open" {
+            open_menu(&mut runtime, &fake, tab, target());
+            assert!(runtime.state.page_menu_answers(tab, 7));
+            vec![vec![article(&mut runtime, &fake, tab)]]
+        } else {
+            let press = right_click(&mut runtime, &fake);
+            let menu = Update::ContextMenu(tab, PageMenu { press, ..target() });
+            let reader = article(&mut runtime, &fake, tab);
+            match order {
+                "menu later" => vec![vec![reader], vec![menu]],
+                "menu first" => vec![vec![menu, reader]],
+                _ => vec![vec![reader, menu]],
+            }
+        };
+        for updates in polls {
+            poll(&mut runtime, &fake, updates);
+        }
+        assert!(runtime.state.browser.tab(tab).unwrap().reading(), "{order}");
+        assert!(!runtime.state.page_menu.open(), "{order}");
+        assert!(!runtime.state.page_menu.belongs_to(tab), "{order}");
+    }
+
+    // A row can be chosen once Reader View is open but before the window has closed the menu.
+    let (mut runtime, fake, tab) = window(false);
+    open_menu(&mut runtime, &fake, tab, target());
+    let reader = article(&mut runtime, &fake, tab);
+    fake.updates.send(reader).unwrap();
+    runtime.state.browser.poll();
+    assert!(!runtime.state.page_menu_answers(tab, 7));
+    choose(&mut runtime, "Open Link in New Tab");
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|command| matches!(command, Command::View(_, ViewCommand::OpenContext { .. })))
+    );
+}
+
+/// Both menus keep the command in place, and neither offers it while it could only fail.
+#[test]
+fn reader_view_uses_the_same_article_check_in_both_menus() {
+    fn enabled(
+        runtime: &mut Runtime<AppState>,
+        fake: &FakeEngine,
+        tab: TabId,
+        content: &str,
+    ) -> [bool; 2] {
+        let find = |runtime: &Runtime<AppState>, role: &str| {
+            let mut all = runtime.elements().into_iter();
+            all.find(|element| {
+                !element.exiting
+                    && element.role == role
+                    && element.label.as_deref() == Some("Show Reader View")
+            })
+            .unwrap_or_else(|| panic!("no {role} in {:?}", labels(runtime)))
+            .focusable
+        };
+        open_menu(runtime, fake, tab, link(""));
+        if let crate::browser::reader::Reader::Checking(request) =
+            runtime.state.browser.tab(tab).unwrap().reader
+        {
+            assert!(!find(runtime, "menuitem"));
+            let json =
+                serde_json::json!({"base":"https://example.com/", "nodes":[{"text":content}]});
+            let snapshot = elaris::ladybird::ReaderSnapshot(json.to_string());
+            poll(
+                runtime,
+                fake,
+                vec![Update::Reader(tab, request, Some(snapshot))],
+            );
+            runtime.frame(0.6);
+        }
+        let page = find(runtime, "menuitem");
+        choose(runtime, "Show Reader View");
+        let asked = fake.commands.try_iter().any(|command| {
+            matches!(command, Command::View(_, ViewCommand::RequestReader(id)) if id != 0)
+        });
+        assert_eq!(asked, page);
+        runtime.update(move |state, _| {
+            state.browser.exit_reader(tab);
+            state.dismiss_context_menu();
+            state.site_permissions_open = true;
+        });
+        for step in 1..20 {
+            runtime.frame(2.0 + f64::from(step) * 0.016);
+        }
+        let site = find(runtime, "button");
+        runtime.update(|state, _| state.site_permissions_open = false);
+        for step in 1..20 {
+            runtime.frame(3.0 + f64::from(step) * 0.016);
+        }
+        [page, site]
+    }
+
+    let (mut runtime, fake, tab) = window(false);
+    // Still loading.
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
+
+    let Update::Reader(_, token, _) = article(&mut runtime, &fake, tab) else {
+        unreachable!()
+    };
+    let nothing = elaris::ladybird::ReaderSnapshot(String::new());
+    poll(
+        &mut runtime,
+        &fake,
+        vec![Update::Reader(tab, token, Some(nothing))],
+    );
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
+
+    // Neither menu, a click nor a key press changes the page.
+    runtime.pointer_down(PAGE[0], PAGE[1]);
+    runtime.pointer_up(PAGE[0], PAGE[1]);
+    runtime.key(KeyEvent {
+        key: Key::Text("j".into()),
+        mods: Default::default(),
+    });
+    runtime.frame(4.0);
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
+
+    let page = runtime.state.browser.tab_mut(tab).unwrap();
+    page.update(TabUpdate::Loading(true));
+    page.update(TabUpdate::Loading(false));
+    assert_eq!(
+        enabled(&mut runtime, &fake, tab, &"New article. ".repeat(100)),
+        [true; 2]
+    );
+    assert_eq!(enabled(&mut runtime, &fake, tab, "short"), [false; 2]);
 }
 
 /// A busy page can answer a right-click after the next one has landed, at the same place in the same
@@ -1414,4 +1571,114 @@ fn an_extension_item_in_the_page_menu_clicks_through_to_the_extension() {
     choose(&mut runtime, "Block element…");
     let sent: Vec<_> = fake.commands.try_iter().collect();
     assert!(sent.contains(&Command::View(tab, ViewCommand::ExtensionMenuItem(41))));
+}
+
+#[test]
+fn native_page_menu_wakes_after_a_delayed_reader_check() {
+    use crate::browser::reader::Reader;
+    use crate::ui::components::menu::with_native;
+
+    for answered in [true, false] {
+        let (mut runtime, fake, tab) = window(false);
+        let page = runtime.state.browser.tab_mut(tab).unwrap();
+        page.engine.pending_load = None;
+        page.update(TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
+        page.update(TabUpdate::Loading(false));
+        with_native(|| {
+            let press = right_click(&mut runtime, &fake);
+            let menu = PageMenu { press, ..link("") };
+            fake.updates.send(Update::ContextMenu(tab, menu)).unwrap();
+            runtime.poll = Some(crate::app::poll);
+            runtime.frame(0.016);
+            let Reader::Checking(request) = runtime.state.browser.tab(tab).unwrap().reader else {
+                panic!("missing Reader check");
+            };
+            // Longer than the three polls normally allowed for a platform menu.
+            for _ in 0..4 {
+                runtime.frame(0.016);
+            }
+            let deadline = runtime.state.page_menu.reader_deadline.unwrap();
+            assert!(runtime.wake_deadline().is_some_and(|due| due <= deadline));
+            if answered {
+                let empty = elaris::ladybird::ReaderSnapshot(String::new());
+                fake.updates
+                    .send(Update::Reader(tab, request, Some(empty)))
+                    .unwrap();
+            }
+            runtime.frame(if answered { 0.016 } else { 0.040 });
+            assert!(runtime.state.page_menu.reader_deadline.is_none());
+            assert!(crate::ui::reader::action(&runtime.state).is_none());
+            if runtime.popup_menu().is_none() {
+                assert!(
+                    runtime
+                        .wake_deadline()
+                        .is_some_and(|due| due <= deadline + 0.005),
+                    "no wake to present the native menu"
+                );
+                runtime.frame(0.001);
+            }
+            let popup = runtime
+                .popup_menu()
+                .expect("popup presented without more input");
+            let row = crate::ui::components::menu::native_row;
+            assert!(row(popup, "Reload").is_some());
+            assert!(row(popup, "Show Reader View").is_none());
+        });
+    }
+}
+
+#[test]
+fn reader_stays_disabled_until_an_open_menu_checks_the_finished_load() {
+    for site in [false, true] {
+        let (mut runtime, fake, tab) = window(false);
+        let page = runtime.state.browser.tab_mut(tab).unwrap();
+        page.engine.pending_load = None;
+        page.update(TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
+        page.update(TabUpdate::Loading(true));
+        if site {
+            runtime.update(|state, _| {
+                state.site_permissions_open = true;
+                state.browser.check_reader(tab);
+            });
+        } else {
+            open_menu(&mut runtime, &fake, tab, link(""));
+        }
+        let action = |runtime: &Runtime<AppState>| crate::ui::reader::action(&runtime.state);
+        assert!(action(&runtime).is_none());
+        poll(
+            &mut runtime,
+            &fake,
+            vec![Update::Tab(tab, TabUpdate::Loading(false))],
+        );
+        assert!(
+            action(&runtime).is_none(),
+            "unchecked Reader enabled, site={site}"
+        );
+        let request = fake
+            .commands
+            .try_iter()
+            .find_map(|command| match command {
+                Command::View(_, ViewCommand::RequestReader(token)) => Some(token),
+                _ => None,
+            })
+            .expect("the open menu checks once loading ends");
+        let json = serde_json::json!({"base":"https://example.com/","nodes":[{"text":"A paragraph of article text. ".repeat(10)}]});
+        let snapshot = elaris::ladybird::ReaderSnapshot(json.to_string());
+        poll(
+            &mut runtime,
+            &fake,
+            vec![Update::Reader(tab, request, Some(snapshot))],
+        );
+        assert_eq!(action(&runtime), Some((tab, "Show Reader View")));
+        assert!(
+            !fake
+                .commands
+                .try_iter()
+                .any(|command| matches!(command, Command::View(_, ViewCommand::RequestReader(_))))
+        );
+    }
 }

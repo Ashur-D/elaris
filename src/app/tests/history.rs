@@ -396,6 +396,87 @@ fn background_history_only_rebuilds_windows_showing_results() {
 }
 
 #[test]
+fn clearing_all_data_resets_automatic_suggestions_but_keeps_explicit_bookmarks() {
+    use crate::omnibox::{Action, Mode, Scope, Section};
+    use elaris_core::bookmarks::BookmarkId;
+
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let store = Arc::new(Storage::open(paths.clone()).unwrap());
+    let mut state = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+    state.storage = Some(store.clone());
+    let saved = "https://www.highfield.example/videos";
+    state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "Videos", saved, 1)
+        .unwrap();
+    store
+        .history()
+        .record_visit("https://hidden.example/", "Hidden")
+        .unwrap();
+    let type_hi = |state: &mut AppState| {
+        state.open_omnibox(Mode::New);
+        state.omnibox.input.insert("hi");
+        state.omnibox_edited();
+        state.request_history_search();
+        state.storage.as_ref().unwrap().flush_on_close().unwrap();
+        state.poll_omnibox_history();
+    };
+    type_hi(&mut state);
+    assert_eq!(state.omnibox.input.text, "hidden.example/");
+    assert!(state.suggestions().iter().any(|row| row.title == "Videos"));
+
+    let mut other = AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+    other.storage = Some(store.clone());
+    let (engine, fake) = crate::engine::Engine::fake();
+    other.browser.connect(engine);
+    other.open_clear_data();
+    other.update_clear_data(|dialog| dialog.engine.download_history = true);
+    let mut tx = Tx::default();
+    other.confirm_clear_data(&mut tx);
+    for command in fake.commands.try_iter() {
+        if let crate::engine::Command::ClearBrowsingData(None, _, reply) = command {
+            reply.answer(Ok(()));
+        }
+    }
+    store.flush_on_close().unwrap();
+    other.poll_clear_data(&mut tx);
+    assert!(!other.clearing_data());
+    assert!(other.clear_data_failure().is_none());
+    let db = elaris_core::history::History::open(&paths.history_file).unwrap();
+    assert!(db.search("hi", 10).unwrap().is_empty());
+    assert!(store.history().frequent(10).is_empty());
+    assert!(store.history().search("hi", 10).is_empty());
+
+    let check = |state: &AppState| {
+        assert_eq!(state.omnibox.input.text, "hi");
+        assert!(state.omnibox.site().is_none());
+        assert!(
+            state
+                .suggestions()
+                .iter()
+                .all(|row| matches!(row.action, Action::Search(_))
+                    || row.section == Section::QuickActions)
+        );
+    };
+    state.poll_omnibox_history();
+    check(&state);
+    type_hi(&mut state);
+    check(&state);
+    state.set_omnibox_scope(Scope::Bookmarks, &mut tx);
+    assert_eq!(
+        state.suggestions()[0].action,
+        Action::VisitRecent(saved.into())
+    );
+    drop(other);
+    state.storage = None;
+    drop(store);
+    state.storage = Some(Arc::new(Storage::open(paths).unwrap()));
+    type_hi(&mut state);
+    check(&state);
+}
+
+#[test]
 fn a_clear_in_another_window_cannot_reveal_a_queued_history_page() {
     for received in [false, true] {
         let root = tempfile::tempdir().unwrap();

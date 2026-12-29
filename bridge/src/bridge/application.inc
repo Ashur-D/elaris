@@ -244,13 +244,10 @@ class ElarisApplication final : public WebView::Application {
     }
 
 #if defined(AK_OS_LINUX)
-    // Prefer layouts advertised by Wayland. Without feedback keep the linear layout Rune can import.
     Vector<u64> platform_presentation_drm_format_modifiers() const override {
         if (!gpu_frames_requested())
             return {};
-        if (!s_presentation_modifiers.is_empty())
-            return s_presentation_modifiers;
-        return {0 /* DRM_FORMAT_MOD_LINEAR */};
+        return s_presentation_modifiers;
     }
 
 #if defined(USE_VULKAN_DMABUF_IMAGES)

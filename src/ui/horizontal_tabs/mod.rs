@@ -13,6 +13,7 @@ use elaris_ui::{Cx, El, Transition, col, el, row};
 
 use super::sidebar::drag::PreviewItem;
 use super::sidebar::header;
+use super::spaces;
 use super::theme::{self, Theme};
 use crate::app::AppState;
 use crate::tab::{TabId, TabSection};
@@ -23,7 +24,7 @@ pub(in crate::ui) use tab::{active_tab, icon_only};
 use tab::{divider, section_view};
 use toolbar::{navigation, navigation_contents, new_tab_button};
 pub(in crate::ui) use widths::full_tab;
-use widths::{fixed_width, joined, regular_widths, unit_width};
+use widths::{Widths, unit_width};
 
 pub(crate) const SCROLL: &str = "horizontal-tabs-scroll";
 const CONTENT: &str = "horizontal-tab-sections";
@@ -128,17 +129,23 @@ pub(super) fn view(
     let mut strip = titlebar_row("horizontal-tab-strip", inset, theme).on_layout_tx(
         |state: &mut AppState, rect, tx| {
             state.tab_drag.set_strip_rect(rect);
-            if state.sidebar.horizontal_strip_width == Some(rect[2]) {
-                tx.live_only();
-            } else {
-                state.sidebar.horizontal_strip_width = Some(rect[2]);
-            }
+            state.sidebar.horizontal_strip_width = Some(rect[2]);
+            tx.live_only();
         },
     );
 
     // Compact tabs share their row with the toolbar: its start area and the address bar lead,
     // the tabs follow, and its end area trails.
     let compact = state.compact_tabs();
+    let button = theme::ICON_BUTTON + theme::NAV_GAP;
+    let add_switcher = |trailing: &mut Vec<El>, room: f32, overlays: &mut Vec<El>| {
+        let width = spaces::titlebar_width(state, room - theme::NAV_GAP);
+        if width == 0.0 {
+            return 0.0;
+        }
+        trailing.push(spaces::switcher(state, theme, overlays, width));
+        width + theme::NAV_GAP
+    };
     if !tab_bar_visible(state) {
         let navigation_width = areas::area_width(state, ToolbarArea::Start);
         let navigation = areas::area(state, theme, ToolbarArea::Start, Bar::Horizontal, overlays);
@@ -148,7 +155,6 @@ pub(super) fn view(
         if !state.toolbar().contains(ToolbarItem::NewTab) {
             trailing.push(new_tab_button(theme));
         }
-        let button = theme::ICON_BUTTON + theme::NAV_GAP;
         let trailing_buttons =
             trailing.len() as f32 * button + areas::area_width(state, ToolbarArea::End);
         trailing.extend(areas::area(
@@ -171,7 +177,13 @@ pub(super) fn view(
         let trailing_width = trailing_buttons + theme::HORIZONTAL_VIEWPORT_INSET;
         let window_width = cx.window_size().0;
         let minimum_left = leading_width + navigation_width + theme::NAV_GAP;
-        let maximum_right = window_width - trailing_width - theme::NAV_GAP;
+        let right = window_width - trailing_width - theme::NAV_GAP;
+        let switcher = add_switcher(
+            &mut trailing,
+            right - minimum_left - theme::TOOLBAR_ADDRESS_MIN,
+            overlays,
+        );
+        let maximum_right = right - switcher;
         let available = (maximum_right - minimum_left).max(0.0);
         // Editing spans the whole toolbar, like the suggestions that hang from it.
         let address_width =
@@ -235,7 +247,6 @@ pub(super) fn view(
     let mut toolbar = Vec::new();
     let mut trailing = Vec::new();
     // Each button takes its width and the gap after it.
-    let button = theme::ICON_BUTTON + theme::NAV_GAP;
     let (mut toolbar_buttons, mut trailing_buttons) = (0.0, 0.0);
     if compact {
         toolbar_buttons = areas::area_width(state, ToolbarArea::Start);
@@ -255,10 +266,7 @@ pub(super) fn view(
             overlays,
         ));
     }
-    let strip_width = state
-        .sidebar
-        .horizontal_strip_width
-        .unwrap_or_else(|| cx.window_size().0);
+    let strip_width = cx.window_size().0;
     #[cfg(not(elaris_ui = "linux"))]
     let leading = if inset > 0.0 {
         inset + theme::NAV_GAP
@@ -270,13 +278,25 @@ pub(super) fn view(
     let right = theme::HORIZONTAL_VIEWPORT_INSET + trailing_buttons;
     #[cfg(elaris_ui = "linux")]
     let right = right + inset;
-    let mut viewport_width = strip_width
+    let available = strip_width
         - leading
         - right
         - toolbar_buttons
         - button
         - theme::NAV_GAP
         - theme::ROW_PADDING;
+    let reserve = if compact {
+        theme::TOOLBAR_ADDRESS_MIN
+            + theme::NAV_GAP
+            + theme::HORIZONTAL_COMPACT_TAB
+            + overflow::button_width(state.browser.shown_tabs().len())
+            + theme::NAV_GAP
+    } else {
+        theme::HORIZONTAL_TAB_MIN
+    };
+    let switcher = add_switcher(&mut trailing, available - reserve, overlays);
+    let right = right + switcher;
+    let mut viewport_width = available - switcher;
     let mut editing_address = None;
     if compact {
         let width = (viewport_width
@@ -342,7 +362,6 @@ pub(super) fn view(
         .filter(|section| populated(section))
         .count()
         .saturating_sub(1);
-    let joined = joined(state);
     let edge = if state.connected_tabs() {
         theme::ICON_BUTTON_RADIUS
     } else {
@@ -379,13 +398,8 @@ pub(super) fn view(
         }
         total
     };
-    let fixed = state
-        .browser
-        .shown_tabs()
-        .iter()
-        .filter_map(|tab| fixed_width(joined.get(&tab.id()), tab).map(|width| (tab.id(), width)))
-        .collect();
-    let minimum = measure(&fixed);
+    let mut widths = Widths::minimum(state);
+    let minimum = measure(&widths.tabs);
     let overflow = minimum > viewport_width + 0.5;
     let columns = if overflow && !cx.system_screen_reader() {
         columns::Columns::new(state, &regular)
@@ -397,8 +411,13 @@ pub(super) fn view(
     } else {
         0.0
     };
-    let widths = regular_widths(state, &joined, &hidden, viewport_width - reserve - minimum);
-    let content_width = measure(&widths);
+    let spare = viewport_width - reserve - minimum;
+    widths.fit(state, &hidden, spare);
+    let content_width = if spare > 0.0 {
+        measure(&widths.tabs)
+    } else {
+        minimum
+    };
     let mut content = row()
         .key(CONTENT)
         .pl(leading_edge)

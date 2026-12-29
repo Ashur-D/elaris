@@ -1,6 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+
+#[test]
+fn webpage_themes_follow_the_selected_document_without_replacing_the_space_theme() {
+    use crate::engine::TabUpdate;
+    use elaris_session::spaces::SpaceTheme;
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    let first = state.browser.active_tab().unwrap().id();
+    let saved = Some(SpaceTheme::default());
+    state.set_space_theme(saved);
+    state
+        .browser
+        .tab_mut(first)
+        .unwrap()
+        .update(TabUpdate::ThemeColor(Some([0, 0, 255])));
+    assert_eq!(state.color_mix(), saved);
+    state.set_webpage_themes(true);
+    let blue = crate::ui::theme::for_window(&state, false);
+    assert!(blue.dark && blue.window.b > blue.window.r);
+    let second = state.browser.open_tab("https://two.example/").unwrap();
+    state.browser.activate_tab(second);
+    assert_eq!(state.color_mix(), None);
+    let tab = state.browser.tab_mut(second).unwrap();
+    tab.update(TabUpdate::BackgroundColor(Some([0, 0, 255])));
+    assert_eq!(
+        crate::ui::theme::for_window(&state, false).window,
+        blue.window
+    );
+    state
+        .browser
+        .tab_mut(second)
+        .unwrap()
+        .update(TabUpdate::ThemeColor(Some([255, 255, 0])));
+    let yellow = crate::ui::theme::for_window(&state, false);
+    assert!(!yellow.dark && yellow.window.r > yellow.window.b);
+    state.browser.activate_tab(first);
+    assert_eq!(
+        crate::ui::theme::for_window(&state, false).window,
+        blue.window
+    );
+    state
+        .browser
+        .tab_mut(first)
+        .unwrap()
+        .update(TabUpdate::NavigationCommitted(
+            "https://three.example/".into(),
+        ));
+    assert_eq!(state.color_mix(), None);
+    state.open_customize();
+    assert_eq!(state.settings_category(), "settings-experimental");
+    assert!(state.customize.is_none());
+    state.set_webpage_themes(false);
+    assert_eq!(state.color_mix(), saved);
+}
+
 #[test]
 fn reduced_transparency_replaces_the_glass_window_without_changing_the_preference() {
     use elaris_core::appearance::GlassStyle;

@@ -10,7 +10,7 @@ use crate::ui::{
     window,
 };
 use elaris_ui::tok::space;
-use elaris_ui::{Color, El, Transition, col, el, icon, row, text};
+use elaris_ui::{Color, El, Pixels, Transition, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, IconButton, IconButtonVariant};
 
 pub(in crate::ui) fn blank_page(state: &AppState, theme: &Theme) -> El {
@@ -44,6 +44,21 @@ fn corner(width: f32, height: f32, center: [f32; 2], scale: f32, color: Color) -
         )
         .inert()
         .a11y_hidden()
+}
+
+fn banner_planet() -> El {
+    thread_local! {
+        static PLANET: Pixels = elaris_ui::image::svg_rgba(
+            include_bytes!("../../../assets/brand-kit/monotone-planet.svg"), 32,
+        )
+        .map(|(w, h, bytes)| Pixels::from_rgba(w, h, bytes))
+        .unwrap_or_else(|_| Pixels::new());
+    }
+    PLANET.with(|image| {
+        el().size(theme::ICON, theme::ICON * 779. / 1146.)
+            .pixels(image)
+            .a11y_hidden()
+    })
 }
 
 fn default_browser(
@@ -83,12 +98,7 @@ fn default_browser(
     let copy = row()
         .center_y()
         .gap(space::S2)
-        .child(
-            icon(&icons::PLANET, theme::ICON)
-                .color(muted)
-                .opacity(0.65)
-                .a11y_hidden(),
-        )
+        .child(banner_planet())
         .child(
             text(message)
                 .font(kit.ty.ui_medium)

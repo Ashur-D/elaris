@@ -301,13 +301,20 @@ impl FrameState {
     }
 
     #[inline]
-    pub(in crate::runtime) fn begin_frame_poll(&mut self, clock: f64) -> (bool, usize) {
+    fn due_wakes(&self, clock: f64, wall: bool) -> usize {
+        self.wake_deadlines.partition_point(|&due| {
+            due <= clock || wall && std::time::Duration::try_from_secs_f64(due).is_ok_and(|at| at.as_secs_f64() == clock)
+        })
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn begin_frame_poll(&mut self, clock: f64, wall: bool) -> (bool, usize) {
         if matches!(self.timer_wake, TimerWake::FollowUp { .. }) {
             let polled = self.timer_wake.frame_polled(false);
             return (polled, 0);
         }
-        let polled = self.timer_wake.frame_polled(self.wake_deadlines.first().is_some_and(|t| *t <= clock));
-        let due = self.wake_deadlines.partition_point(|t| *t <= clock);
+        let due = self.due_wakes(clock, wall);
+        let polled = self.timer_wake.frame_polled(due != 0);
         (polled, due)
     }
 
@@ -466,7 +473,7 @@ impl RuntimeCore {
         self.schedule_wakes(wakes);
         // Due timers are spent with or without a poll, as a frame spends them; one left due
         // would wake the host again every frame interval.
-        let due = self.frame.wake_deadlines.partition_point(|t| *t <= self.clock);
+        let due = self.frame.due_wakes(self.clock, self.wall_start.is_some());
         self.frame.wake_deadlines.drain(..due);
         // A glyph mask cache write that came due while nothing draws (`mask_cache`).
         let _ = self.text.mask_cache_frame(false);

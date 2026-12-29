@@ -1,0 +1,4 @@
+@@|https://m.stripe.com/6|$xhr,method=POST,third-party
+@@|https://r.stripe.com/b|$xhr,ping,method=POST,domain=js.stripe.com|checkout.stripe.com
+@@|https://c.paypal.com/v1/r/d/b/w?f=*&s=$image,method=GET
+@@|https://c6.paypal.com/v1/r/d/b/p3?f=*&s=$image,method=GET

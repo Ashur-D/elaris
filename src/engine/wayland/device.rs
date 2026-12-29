@@ -62,6 +62,19 @@ pub(super) fn import_modifier(modifier: u64, advertised: &[u64]) -> u64 {
     modifier
 }
 
+pub(super) fn page_format(format: u32, modifier: u64, advertised: &[u64]) -> Option<(u32, u64)> {
+    let opaque = match format.to_le_bytes() {
+        [b'A', b'R', b'2', b'4'] => XRGB8888,
+        [b'A', b'B', b'2', b'4'] => u32::from_le_bytes(*b"XB24"),
+        _ => format,
+    };
+    if advertised.is_empty() {
+        return Some((opaque, modifier));
+    }
+    let layout = import_modifier(modifier, advertised);
+    advertised.contains(&layout).then_some((opaque, layout))
+}
+
 const ENTRY_SIZE: usize = 16;
 const MAX_TABLE_BYTES: usize = ENTRY_SIZE * ((u16::MAX as usize) + 1);
 
@@ -199,6 +212,24 @@ mod tests {
         .concat();
         let indices = [2_u16, 0, 1, 3, u16::MAX].map(u16::to_ne_bytes).concat();
         assert_eq!(page_modifiers(&table, &indices).collect::<Vec<_>>(), [9, 0]);
+    }
+
+    #[test]
+    fn wayland_uses_opaque_page_buffers_and_only_known_layouts_when_advertised() {
+        let argb = u32::from_le_bytes(*b"AR24");
+        let abgr = u32::from_le_bytes(*b"AB24");
+        assert_eq!(page_format(argb, 9, &[]), Some((XRGB8888, 9)));
+        assert_eq!(
+            page_format(abgr, 9, &[]),
+            Some((u32::from_le_bytes(*b"XB24"), 9))
+        );
+        assert_eq!(page_format(argb, 9, &[9, 10]), Some((XRGB8888, 9)));
+        assert_eq!(page_format(argb, 9, &[0, IMPLICIT_MODIFIER]), None);
+        assert_eq!(page_format(abgr, 9, &[0, IMPLICIT_MODIFIER]), None);
+        assert_eq!(
+            page_format(argb, 0, &[IMPLICIT_MODIFIER]),
+            Some((XRGB8888, IMPLICIT_MODIFIER))
+        );
     }
 
     #[test]

@@ -101,6 +101,8 @@ fn authentication_suggestions_and_extension_sidebars_name_their_controls() {
         ("http-authentication", "Sign in"),
         ("form-suggestions", "London"),
         ("extension-sidebar", "Close extension sidebar"),
+        ("import-result", "Passwords: Stay in Chrome"),
+        ("import-result-partial", "Open tabs: Couldn’t import"),
     ] {
         let runtime = scene(super::settings_shots::fixture(key), (1080.0, 720.0));
         assert_named(key, &runtime);
@@ -684,7 +686,7 @@ fn tab_reaches_the_whole_chrome_with_one_stop_for_the_tab_list() {
         "omnibox-launcher",
         "new-tab",
         "downloads-button",
-        "sidebar-settings",
+        "toolbar-menu",
         "toggle-sidebar",
         "reload",
     ] {
@@ -758,7 +760,7 @@ fn dismissing_the_omnibox_returns_focus_to_the_page() {
     let mut runtime = scene(AppState::new(Some("example.com")), (1280.0, 800.0));
     runtime.on_key = Some(crate::shortcuts::on_key);
     runtime.set_full_keyboard_access(true);
-    runtime.update(|_, tx| tx.focus("sidebar-settings", true));
+    runtime.update(|_, tx| tx.focus("toolbar-menu", true));
     runtime.frame(1.0 / 60.0);
 
     runtime.key(elaris_ui::KeyEvent {

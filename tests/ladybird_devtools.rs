@@ -62,6 +62,51 @@ fn inspect_pick_edit_evaluate_and_read_script() {
             break node.id;
         }
     };
+    send(Command::Evaluate {
+        text: r#"(() => {
+            const list = document.createElement('section');
+            list.innerHTML = '<span>item</span>'.repeat(3000);
+            document.body.append(list);
+            let tick = 0;
+            const timer = setInterval(() => document.body.dataset.tick = ++tick, 30);
+            setTimeout(() => {
+                clearInterval(timer);
+                console.warn('finished');
+            }, 1600);
+        })()"#
+            .into(),
+    });
+    let mut snapshots = 0;
+    loop {
+        match receive().1 {
+            Event::Tree { .. } => snapshots += 1,
+            Event::Console(message) if message.args.iter().any(|arg| arg == "finished") => break,
+            _ => {}
+        }
+    }
+    assert!((1..=2).contains(&snapshots), "{snapshots} snapshots");
+    send(Command::Elements { visible: false });
+    send(Command::Evaluate {
+        text: "document.body.dataset.hidden = 'yes'; setTimeout(() => console.warn('idle'), 2100)"
+            .into(),
+    });
+    loop {
+        match receive().1 {
+            Event::Tree { .. } => panic!("received a snapshot outside Elements"),
+            Event::Console(message) if message.args.iter().any(|arg| arg == "idle") => break,
+            _ => {}
+        }
+    }
+    send(Command::Elements { visible: true });
+    while !matches!(receive().1, Event::Tree { nodes } if nodes.iter().any(|n| n.attributes.contains_key("data-hidden")))
+    {
+    }
+    send(Command::Evaluate {
+        text: "document.body.dataset.updated = 'yes'".into(),
+    });
+    while !matches!(receive().1, Event::Tree { nodes } if nodes.iter().any(|n| n.attributes.contains_key("data-updated")))
+    {
+    }
     send(Command::Hover { x: 35, y: 40 });
     loop {
         if let Event::Hover {

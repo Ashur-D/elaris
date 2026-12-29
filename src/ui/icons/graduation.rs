@@ -5,5 +5,5 @@ use elaris_ui::Icon;
 
 pub(crate) static GRADUATION: Icon = icon(
     "graduation",
-    r#"<path fill="currentColor" d="M0 6 8 1.5 16 6 8 10.5ZM3 8.9l5 2.8 5-2.8v3L8 14.7 3 11.9ZM14.5 6H16v5h-1.5Z"/>"#,
+    r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.49 3.27L19.43 7.13A1 1 0 0 1 19.43 8.87L12.49 12.73A1 1 0 0 1 11.51 12.73L4.57 8.87A1 1 0 0 1 4.57 7.13L11.51 3.27A1 1 0 0 1 12.49 3.27Z"/><path d="M7 10.22V15c0 1.66 2.24 3 5 3s5-1.34 5-3V10.22"/><path d="M21 8V14"/><path d="M12 8h0"/></g>"#,
 );

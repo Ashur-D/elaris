@@ -11,7 +11,6 @@ use super::{CATEGORIES, section, shell};
 use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
-use crate::ui::internal::layout::header;
 use crate::ui::{icons, theme};
 
 const PREVIEW_COUNT: usize = 4;
@@ -21,7 +20,7 @@ pub(super) fn results(cx: &PageContext, query: &str) -> El {
     let list = col()
         .key("settings-search-results")
         .w_full()
-        .gap(theme::PAGE_SECTION_GAP);
+        .gap(super::style::SECTION_GAP);
     if hits.is_empty() {
         return list.child(empty(cx));
     }
@@ -37,13 +36,15 @@ pub(super) fn results(cx: &PageContext, query: &str) -> El {
             groups.push((hit.category, vec![hit]));
         }
     }
-    list.child(header(
-        &icons::SEARCH,
-        "Search results",
-        Some(&summary),
-        cx.theme,
-        cx.compact,
-    ))
+    list.child(
+        row()
+            .w_full()
+            .center_y()
+            .flex_wrap()
+            .gap(space::S2)
+            .child(shell::heading(cx, "Search results"))
+            .child(text(summary).font(type_::BODY).color(cx.theme.text_muted)),
+    )
     .children(groups.into_iter().map(|(_, hits)| group(cx, hits)))
 }
 
@@ -67,6 +68,7 @@ fn group(cx: &PageContext, hits: Vec<Hit>) -> El {
     let limit = if collapsed { PREVIEW_COUNT } else { hits.len() };
     section(
         title,
+        "",
         cx.theme,
         hits.into_iter()
             .take(limit)

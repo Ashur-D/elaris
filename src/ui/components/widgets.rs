@@ -370,6 +370,8 @@ pub(crate) fn dialog_kit(theme: &Theme, compact: bool) -> Kit {
     let mut kit = theme.dialog_kit();
     if compact && let Some(dialog) = &mut kit.metrics.dialog {
         dialog.padding = space::S3;
+        dialog.radius = dialog.padding + theme::ACTION_HEIGHT / 2.0;
+        kit.metrics.dialog_header_gap = Some(space::S2);
     }
     kit
 }
@@ -396,15 +398,23 @@ pub(crate) fn dialog_fields(key: &str, content: El, kit: &Kit) -> El {
         .scroll_bar(kit)
 }
 
-pub(crate) fn dialog_footer(kit: &Kit) -> El {
-    let inset = dialog_inset(kit);
+pub(crate) fn dialog_message(theme: &Theme, message: impl Into<String>) -> El {
+    text(message.into())
+        .key("dialog-message")
+        .w_full()
+        .px(theme::DIALOG_INSET)
+        .font(theme::DIALOG_MESSAGE)
+        .color(theme.text_muted)
+        .wrap()
+}
+
+pub(crate) fn dialog_actions(kit: &Kit, buttons: impl IntoIterator<Item = El>) -> El {
+    let inset = dialog_inset(kit).min(theme::DIALOG_ACTION_INSET);
     row()
         .w_full()
-        .pt((inset - space::S1).max(0.0))
-        .px(inset)
-        .pb(inset)
+        .padding(inset)
         .gap(space::S2)
-        .justify_end()
+        .children(buttons.into_iter().map(|button| button.w(0.0).grow(1.0)))
 }
 
 /// A centred inline state inside a page's content column: empty, unavailable or unknown.

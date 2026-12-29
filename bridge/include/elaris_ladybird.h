@@ -28,6 +28,13 @@ typedef enum {
     ELARIS_LADYBIRD_SEARCH_HOST = 250,
     ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DEVTOOLS = 252,
+    ELARIS_LADYBIRD_ELEMENT_OVERLAY = 253,
+    /* Echoes request_id. value: 1 when the page answered, with a bounded reader snapshot in text or an empty text for
+     * a page over the limits; 0 when it didn't, which says nothing about the page. */
+    ELARIS_LADYBIRD_READER = 254,
+    /* The shown document's own URL in text, sent before the NAVIGATION that shows it. A pending load sends
+     * NAVIGATION alone. */
+    ELARIS_LADYBIRD_DOCUMENT_URL = 255,
     ELARIS_LADYBIRD_DOWNLOAD = 12,
     ELARIS_LADYBIRD_FIND_RESULT = 13,
     ELARIS_LADYBIRD_SELECTED_TEXT = 14,
@@ -106,6 +113,8 @@ typedef enum {
     ELARIS_LADYBIRD_ARTWORK = 52,
     ELARIS_LADYBIRD_VALIDATION_MESSAGE = 53,
     ELARIS_LADYBIRD_SCREEN_WAKE_LOCK = 54,
+    ELARIS_LADYBIRD_THEME_COLOR = 55,
+    ELARIS_LADYBIRD_BACKGROUND_COLOR = 56,
     /* Challenge origin in text, reply token in request_id. Value 1 for this site, 2 for another, 0 to close. */
     ELARIS_LADYBIRD_AUTHENTICATION = 200,
     /* Hide the previous page while authenticating a top-level navigation. */
@@ -609,7 +618,7 @@ int32_t elaris_ladybird_frame(ElarisLadybirdView* view, ElarisLadybirdFrame* out
  * outlives this call. */
 int32_t elaris_ladybird_copy_frame(ElarisLadybirdView* view, uint8_t* rgba, size_t length);
 /* Whether this build can share frames with the host's GPU: macOS always, Linux when Ladybird was built with Vulkan
- * dmabuf images and Vulkan starts on this machine. Elaris shows frames through the CPU otherwise. */
+ * dmabuf images and a hardware Vulkan device is available. */
 int32_t elaris_ladybird_gpu_frames_supported(void);
 /* Makes elaris_ladybird_gpu_frame() available for the view (macOS and Linux): frames are shared with the host's GPU
  * and sampled in place, with no CPU copy. */
@@ -718,7 +727,12 @@ int32_t elaris_ladybird_find_end(ElarisLadybirdView*);
 int32_t elaris_ladybird_selected_text(ElarisLadybirdView*, uint64_t request_id);
 int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, int32_t x, int32_t y);
 int32_t elaris_ladybird_devtools(ElarisLadybirdView*, uint64_t document, char const* command);
-int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, int32_t depth, int32_t x, int32_t y);
+/* Pass zero to release a pending reader request without a reply. */
+int32_t elaris_ladybird_request_reader(ElarisLadybirdView*, uint64_t request_id);
+/* At a picked depth, a nonzero mask of that element's reported classes also outlines the elements sharing them. */
+int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, uint64_t request_id, int32_t depth, uint32_t classes,
+                                        int32_t x, int32_t y);
+int32_t elaris_ladybird_recheck_element(ElarisLadybirdView*, uint64_t request_id, uint8_t depth);
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);
 /* Asks to put a hidden tab to sleep. Ladybird has its pages save their state, then answers with

@@ -1,6 +1,6 @@
 use elaris_ui_glass::NoActions;
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
-use objc2_app_kit::{NSControl, NSView, NSWindowOrderingMode};
+use objc2_app_kit::{NSControl, NSGraphicsContext, NSView, NSWindowOrderingMode};
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB};
 use objc2_foundation::{NSRect, NSSize};
 use std::collections::HashMap;
@@ -38,6 +38,7 @@ struct Host {
     visible: bool,
     track_dirty: bool,
     geometry: Option<Geometry>,
+    snapshot_env: Option<(f32, bool)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -61,6 +62,31 @@ impl Drop for Host {
 }
 
 impl Host {
+    fn hide(&mut self) {
+        if self.visible {
+            self.view.setHidden(true);
+            self.visible = false;
+        }
+    }
+
+    fn covered_snapshot(&mut self, parent: &NSView, frame: NSRect, scale: f32) -> Option<crate::Pixels> {
+        let _guard = NoActions::begin();
+        let mounted = self.parent();
+        let destination = mounted.as_deref().unwrap_or(parent);
+        let frame = destination.convertRect_fromView(frame, Some(parent));
+        self.show(destination, Geometry {
+            frame,
+            scale,
+            opacity: 1.0,
+            #[cfg(feature = "native-swiftui")]
+            content: None,
+        });
+        self.view.layoutSubtreeIfNeeded();
+        let pixels = self.snapshot();
+        self.hide();
+        pixels
+    }
+
     fn snapshot(&self) -> Option<crate::Pixels> {
         let bounds = self.view.bounds();
         let size = self.view.convertRectToBacking(bounds).size;
@@ -79,6 +105,10 @@ impl Host {
             CGContext::scale_ctm(Some(&context), w as f64 / bounds.size.width, h as f64 / bounds.size.height);
             let layer: Retained<AnyObject> = msg_send![&*self.view, layer];
             let _: () = msg_send![&*layer, renderInContext: &*context];
+            if !rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0) {
+                let graphics = NSGraphicsContext::graphicsContextWithCGContext_flipped(&context, false);
+                self.view.displayRectIgnoringOpacity_inContext(bounds, &graphics);
+            }
         }
         let mut drawn = false;
         for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -116,6 +146,7 @@ impl Host {
             visible: true,
             track_dirty: false,
             geometry: None,
+            snapshot_env: None,
         })
     }
 
@@ -157,9 +188,13 @@ impl Host {
         }
     }
 
-    fn show(&mut self, parent: &NSView, next: Geometry) {
+    fn parent(&self) -> Option<Retained<NSView>> {
         // SAFETY: Both views are retained during the hierarchy comparison on the main thread.
-        let mounted = unsafe { self.view.superview() }.is_some_and(|view| std::ptr::eq(&*view, parent));
+        unsafe { self.view.superview() }
+    }
+
+    fn show(&mut self, parent: &NSView, next: Geometry) {
+        let mounted = self.parent().is_some_and(|view| std::ptr::eq(&*view, parent));
         if mounted && self.visible && !self.track_dirty && self.geometry == Some(next) {
             return;
         }
@@ -284,13 +319,14 @@ impl Controls {
 
     pub(super) fn prepare(&mut self, window: &Window, rt: &mut RuntimeCore, wake: Waker) {
         self.ready.clear();
-        if rt.native_views().is_empty() || content_view(window).is_none() {
+        let parent = (!rt.native_views().is_empty()).then(|| content_view(window)).flatten();
+        let Some(parent) = parent else {
             if !self.is_empty() {
                 self.clear();
             }
             rt.sync_native_subtrees(&mut self.ready);
             return;
-        }
+        };
         self.layout.update(rt);
         for host in self.by_key.values_mut() {
             host.seen = false;
@@ -303,35 +339,47 @@ impl Controls {
                 rt.paint.native_snapshots_dirty = true;
             }
             let decl = &rt.native_views()[slot.declaration];
-            if let Some(host) = self.by_key.get_mut(&decl.key).filter(|h| h.matches(slot.node, decl)) {
+            let existing = self.by_key.get_mut(&decl.key).filter(|h| h.matches(slot.node, decl));
+            if slot.presentation.is_none() && !slot.covered {
+                if let Some(host) = existing {
+                    host.seen = true;
+                }
+                continue;
+            }
+            let host = if let Some(host) = existing {
                 host.seen = true;
-                if slot.presentation.is_none() {
-                    if slot.covered && host.applied == *decl {
-                        if host.visible && let Some(snapshot) = host.snapshot() {
-                            rt.paint.native_snapshots.insert(slot.node, snapshot);
-                            rt.paint.native_snapshots_dirty = true;
-                        }
-                        if rt.paint.native_snapshots.contains_key(&slot.node) {
-                            rt.extend_native_subtree(slot.index, &mut self.ready);
-                        }
-                    }
-                    continue;
+                if host.applied != *decl || host.enabled != slot.enabled {
+                    host.snapshot_env = None;
                 }
                 if !host.update(decl, slot.enabled) {
                     host.seen = false;
                     continue;
                 }
+                host
             } else {
-                if slot.presentation.is_none() {
-                    continue;
-                }
                 self.next_id = self.next_id.wrapping_add(1).max(1);
                 let Some(host) =
                     Host::new(decl, slot.node, self.next_id, slot.enabled, self.events.clone(), wake.clone())
                 else {
                     continue;
                 };
-                self.by_key.insert(decl.key.clone(), host);
+                self.by_key.entry(decl.key.clone()).insert_entry(host).into_mut()
+            };
+            if slot.covered {
+                let zoom = rt.zoom();
+                let frame = frame_for_rect(parent.bounds(), parent.isFlipped(), slot.frame.map(|p| p * zoom));
+                let env = (rt.env.scale, rt.env.system_dark);
+                if host.snapshot_env != Some(env) || host.visible || !rt.paint.native_snapshots.contains_key(&slot.node)
+                    || host.geometry.is_none_or(|g| g.frame.size != frame.size || g.scale != slot.scale)
+                {
+                    if let Some(pixels) = host.covered_snapshot(&parent, frame, slot.scale) {
+                        host.snapshot_env = Some(env);
+                        rt.paint.native_snapshots.insert(slot.node, pixels);
+                        rt.paint.native_snapshots_dirty = true;
+                    } else if !rt.paint.native_snapshots.contains_key(&slot.node) {
+                        continue;
+                    }
+                }
             }
             rt.extend_native_subtree(slot.index, &mut self.ready);
         }
@@ -353,10 +401,7 @@ impl Hosts {
             let Some(decl) = rt.native_views().get(slot.declaration) else { continue };
             let Some(host) = self.controls.by_key.get_mut(&decl.key) else { continue };
             let Some((rect, opacity)) = slot.presentation else {
-                if host.visible {
-                    host.view.setHidden(true);
-                    host.visible = false;
-                }
+                host.hide();
                 continue;
             };
             let glass = (!self.by_key.is_empty())
