@@ -358,6 +358,7 @@ impl InTransit {
             }
         }
         if let Some(shown) = away {
+            source.browser.clear_active_tab();
             source.browser.enter_space(showing);
             if let Some(tab) = shown {
                 source.browser.activate_tab(tab);
