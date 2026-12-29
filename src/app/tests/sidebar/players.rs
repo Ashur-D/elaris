@@ -107,6 +107,25 @@ fn opening_the_players_never_scrolls_the_tabs() {
 }
 
 #[test]
+fn a_tab_cut_off_while_the_players_are_open_shows_once_they_close() {
+    use elaris_core::downloads::{Download, DownloadId, Request};
+    let (mut ui, playing, active) = window(25);
+    let row = format!("tab-{}", active.raw());
+    rest_on(&mut ui, playing[0]);
+    ui.update(|state, _| {
+        let url = "https://example.com/file.zip";
+        let id = DownloadId::next().unwrap();
+        let download = Download::pending(id, &Request::new(url), url.to_owned());
+        state.browser.seed_download(download);
+    });
+    settle(&mut ui);
+    ui.pointer_move(700.0, 300.0);
+    settle(&mut ui);
+    let [_, y, _, h] = ui.presented("tabs-scroll").unwrap().0;
+    assert!(top(&ui, &row) + element_rect(&ui, &row).unwrap()[3] <= y + h + 0.5);
+}
+
+#[test]
 fn players_that_end_while_open_leave_nothing_open() {
     let (mut ui, playing, _) = window(1);
     rest_on(&mut ui, playing[0]);
