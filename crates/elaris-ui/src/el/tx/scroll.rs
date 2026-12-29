@@ -172,6 +172,13 @@ impl Tx {
     pub(crate) fn scroll_to_instant_f64(&mut self, key: impl Into<String>, x: f64, y: f64) {
         self.cold_mut().scroll_offsets.push(crate::runtime::ScrollRequest { key: key.into(), x: Some(x), y: Some(y), glide: None, anchor: crate::runtime::ScrollAnchor::None, source: crate::ScrollSource::Programmatic, hand: false });
     }
+    /// Move the vertical scroll viewport keyed `key` to `y` at once, before any reveal asked for
+    /// in the same frame. A list that comes back where it was left then scrolls only as far as
+    /// [`Tx::scroll_into_view`] still needs from there. After [`Tx::scroll_to_instant`] the
+    /// reveal would be lost instead: a destination wins over it.
+    pub fn scroll_from(&mut self, key: impl Into<String>, y: f32) {
+        self.cold_mut().scroll_starts.push(crate::runtime::ScrollRequest { key: key.into(), x: None, y: Some(y.into()), glide: None, anchor: crate::runtime::ScrollAnchor::None, source: crate::ScrollSource::Programmatic, hand: false });
+    }
     #[doc(hidden)]
     pub fn scroll_bar_to(&mut self, key: impl Into<String>, x: f32, y: f32) {
         self.cold_mut().scroll_offsets.push(crate::runtime::ScrollRequest { key: key.into(), x: Some(x.into()), y: Some(y.into()), glide: None, anchor: crate::runtime::ScrollAnchor::None, source: crate::ScrollSource::Direct, hand: false });

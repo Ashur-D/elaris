@@ -30,10 +30,7 @@ pub(super) fn favourites(
     reduced_motion: bool,
 ) -> El {
     let motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
-    let content_width = (state.sidebar.width
-        - crate::ui::sidebar::leading_padding(state)
-        - crate::ui::sidebar::trailing_padding(state))
-    .max(0.0);
+    let content_width = super::content_width(state);
     let columns = favourite_columns(content_width);
     let tabs: std::collections::HashMap<_, _> = state
         .browser
@@ -159,6 +156,15 @@ pub(super) fn favourites(
         )
         .child(grid)
         .diagnostic_animation_source(MotionSource::Favourites)
+}
+
+pub(super) fn divider_height(clear: bool) -> f32 {
+    let height = if clear {
+        type_::LABEL.line_px().max(theme::SIDEBAR_CLEAR_ICON)
+    } else {
+        crate::ui::components::rule::HAIRLINE
+    };
+    height + 2.0 * theme::SIDEBAR_DIVIDER_PADDING
 }
 
 /// A hairline between sidebar sections, from the rows' icon column to their trailing icon. Its

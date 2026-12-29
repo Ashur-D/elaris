@@ -49,6 +49,8 @@ pub(crate) struct TxCold {
     pub(crate) scroll_pages: Vec<(String, i32, crate::ScrollSource)>,
     /// Scroll viewports to move to offsets (`Tx::scroll_to` and kin).
     pub(crate) scroll_offsets: Vec<crate::runtime::ScrollRequest>,
+    /// Scroll viewports to move before any reveal in the same change (`Tx::scroll_from`).
+    pub(crate) scroll_starts: Vec<crate::runtime::ScrollRequest>,
     /// Scroll viewports to halt where they stand (`Tx::stop_scroll`).
     pub(crate) scroll_stops: Vec<String>,
     /// Elements to hold where they show across this commit (`Tx::keep_on_screen`).
@@ -192,7 +194,7 @@ impl TxCold {
 
     /// Whether a stop, a reveal or a destination waits for `finish_scroll_requests`.
     pub(crate) fn scrolls(&self) -> bool {
-        !self.scroll_to.is_empty() || !self.scroll_bottom.is_empty() || !self.scroll_pages.is_empty() || !self.scroll_offsets.is_empty() || !self.scroll_stops.is_empty()
+        !self.scroll_to.is_empty() || !self.scroll_bottom.is_empty() || !self.scroll_pages.is_empty() || !self.scroll_offsets.is_empty() || !self.scroll_starts.is_empty() || !self.scroll_stops.is_empty()
     }
 
     /// Takes what a mount round's follow-up commit carries (live growth and flights), boxed
@@ -218,6 +220,7 @@ impl TxCold {
         self.scroll_bottom.extend(one.scroll_bottom);
         self.scroll_pages.extend(one.scroll_pages);
         self.scroll_offsets.extend(one.scroll_offsets);
+        self.scroll_starts.extend(one.scroll_starts);
         self.scroll_stops.extend(one.scroll_stops);
         self.keep_on_screen.extend(one.keep_on_screen);
         self.text_flights.extend(one.text_flights);

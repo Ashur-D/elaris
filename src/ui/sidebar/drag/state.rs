@@ -22,6 +22,9 @@ pub(crate) struct TabDragState {
     pub(super) incoming_visual: Option<DragVisual>,
     pub(super) settling: Option<Settling>,
     pub(super) tab_rects: HashMap<TabId, [f32; 4]>,
+    /// How far the list was scrolled when its rows were last reported. A scroll reports its
+    /// offset at once and the rows a frame later.
+    rects_offset: f32,
     group_rects: HashMap<TabId, [f32; 4]>,
     pub(super) folder_rects: HashMap<FolderId, [f32; 4]>,
     measured_membership: Option<(u64, u64)>,
@@ -58,6 +61,7 @@ impl Default for TabDragState {
             incoming_visual: None,
             settling: None,
             tab_rects: HashMap::new(),
+            rects_offset: 0.0,
             group_rects: HashMap::new(),
             folder_rects: HashMap::new(),
             measured_membership: None,
@@ -141,6 +145,11 @@ impl TabDragState {
         self.tab_rects.retain(tab);
         self.group_rects.retain(tab);
         self.folder_rects.retain(|id, _| keep(RowKind::Header(*id)));
+    }
+
+    /// Where the sidebar's list last laid out, unless a strip of horizontal tabs did since.
+    pub(crate) fn sidebar_viewport(&self) -> Option<[f32; 4]> {
+        self.viewport.filter(|_| !self.horizontal)
     }
 
     pub(crate) fn set_viewport(&mut self, rect: [f32; 4]) {
@@ -245,6 +254,7 @@ impl TabDragState {
     /// Where `folder`'s header row last laid out.
     /// Whether it moved or resized since the last layout.
     pub(crate) fn record_folder_rect(&mut self, folder: FolderId, rect: [f32; 4]) -> bool {
+        self.rects_offset = self.scroll_live().get()[0];
         valid_rect(rect)
             && self
                 .folder_rects
@@ -367,6 +377,7 @@ impl TabDragState {
         if !valid_rect(rect) {
             return false;
         }
+        self.rects_offset = self.scroll_live().get()[0];
         self.tab_rects.insert(tab, rect);
         self.land(section, &[tab], rect)
     }
@@ -450,6 +461,17 @@ impl TabDragState {
             None => self.tab_rect(tab)?,
         };
         Some(rect[axis] >= top - 0.5 && rect[axis] + rect[axis + 2] <= top + height + 0.5)
+    }
+
+    /// How far below the top of the list that row or header is, while all of it shows.
+    pub(crate) fn row_top(&self, tab: TabId, folder: Option<FolderId>) -> Option<f32> {
+        let [_, y, _, height] = match folder {
+            Some(folder) => *self.folder_rects.get(&folder)?,
+            None => self.tab_rect(tab)?,
+        };
+        let scrolled = self.scroll_live().get()[0] - self.rects_offset;
+        let top = y - scrolled - self.viewport?[1];
+        (top >= -0.5 && top + height <= self.list_height() + 0.5).then_some(top)
     }
 
     pub(crate) fn record_placeholder(&mut self, section: TabSection, rect: [f32; 4]) {

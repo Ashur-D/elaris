@@ -402,8 +402,12 @@ impl RuntimeCore {
         };
         let destination = !cold.scroll_bottom.is_empty() || !cold.scroll_pages.is_empty() || !cold.scroll_offsets.is_empty();
         if !cold.scroll_stops.is_empty() { self.stop_scrolls(std::mem::take(&mut cold.scroll_stops)); }
-        if cold.scroll_to.is_empty() && !destination && !follow { return; }
+        if cold.scroll_to.is_empty() && cold.scroll_starts.is_empty() && !destination && !follow { return; }
         self.drop_scroll_holds();
+        if !cold.scroll_starts.is_empty() {
+            self.scroll_to_offsets(app, std::mem::take(&mut cold.scroll_starts));
+            self.scroll.requests.step(Event::Destination);
+        }
         for r in cold.scroll_to.drain(..) { self.reveal_row(app, &r, snaps); }
         if !destination && !follow { return; }
         self.step_scroll(0.0);
