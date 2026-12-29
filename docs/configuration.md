@@ -182,7 +182,7 @@ news.example##.sponsor
 
 Global Privacy Control (GPC) asks websites not to sell or share your personal information.
 It is on by default. In a regular window of the default profile, go to **Settings → Privacy
-& security → Website privacy** and switch **Ask websites not to sell or share my personal
+& security → Website privacy** and switch **Ask websites not to sell or share your personal
 information** on or off. You can also set it in the default profile's `config.toml`:
 
 ```toml
@@ -259,6 +259,30 @@ again puts each back in its space.
 ```toml
 [pinned_tabs]
 separate_favourites = true
+```
+
+## Links
+
+In **Settings → Tabs & sidebar → Links**, **Switch to links opened in new tabs** brings a link to
+the front when you Ctrl-click it (Command-click on macOS), middle-click it or choose **Open Link in
+New Tab**. Adding Shift to the Ctrl-click or Command-click then opens it in the background. It is off
+by default, which is the other way round.
+
+**Preview links with** sets which click opens a link in Peek: **Shift-click** (the default),
+**Alt-click** (**Option-click** on macOS) or **Off**. With either of the others, Shift-click opens the
+link in a new window. Downloads and SVG links keep their normal behavior. A change applies from
+the next click, in pages that are already open too.
+**Peek Link** in the page menu always works.
+
+Some Linux desktops, Xfce for one, keep Alt-click or Alt-drag for moving windows, so the click never
+reaches Elaris. Change that key in the desktop's window settings, or keep Shift-click.
+
+Neither changes an ordinary click, or a link the website itself opens in a new tab or window.
+
+```toml
+[tabs]
+switch_to_link_tabs = false
+peek_click = "shift" # "alt" or "off"
 ```
 
 ## Page zoom

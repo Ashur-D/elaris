@@ -2,11 +2,10 @@
 
 //! The tabs of the strip: its sections, the dividers between them, and each tab.
 
-use std::rc::Rc;
-
-use super::columns::{Columns, REGULAR};
+use super::columns::REGULAR;
 use super::folders::{self, Entry, Strip, chip, folder_slot, holder};
 use super::key;
+use super::overflow::Tracker;
 use super::widths::{CAPSULE_GAP, CAPSULE_INSET, Joined, Widths, unit_width};
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
@@ -18,8 +17,9 @@ use crate::ui::sidebar::drag::{PreviewItem, RowKind};
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
     Speaker, activate_pressed, clear_at_once, close_pressed, dim_if_asleep, drop_boxes, end_button,
-    line_key, open_tab_menu, outgoing_slot, slot_shows_box, spoken_label, tab_drag_handler,
-    tab_icon, with_audio, with_owner_badge, with_owner_mark,
+    favourite_split_fill, hint_if_asleep, line_key, open_tab_menu, outgoing_slot, slot_shows_box,
+    spoken_label, tab_drag_handler, tab_icon, tile_fill, with_audio, with_owner_badge,
+    with_owner_mark,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -48,7 +48,7 @@ pub(super) fn section_view(
     index: usize,
     strip: &Strip,
     widths: &Widths,
-    columns: Option<&Rc<Columns>>,
+    tracker: &mut Tracker,
     theme: &Theme,
 ) -> El {
     let (section, items) = &sections[index];
@@ -91,7 +91,7 @@ pub(super) fn section_view(
 
     let motion = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);
     if section == TabSection::Regular
-        && let Some(columns) = columns
+        && let Some(columns) = tracker.columns(&mut group)
     {
         return columns.mount(group, theme, motion);
     }
@@ -124,7 +124,7 @@ pub(super) fn section_view(
                 Entry::Chip(folder) => state
                     .browser
                     .folder(folder)
-                    .map(|folder| chip(state, folder, theme)),
+                    .map(|folder| tracker.chip(folder.id, chip(state, folder, theme))),
                 Entry::Unit(at) => {
                     let unit = &strip.units[at];
                     let width = unit_width(state, section, unit, &widths.tabs);
@@ -137,10 +137,10 @@ pub(super) fn section_view(
                             Some(folder_slot(state, folder, true, theme))
                         }
                         (Unit::Split(item), _) => {
-                            split_view(state, section, item, widths, theme).map(size)
+                            split_view(state, section, item, widths, tracker, theme).map(size)
                         }
                         (Unit::Item(item), _) => {
-                            item_view(state, section, *item, width, theme).map(size)
+                            item_view(state, section, *item, width, tracker, theme).map(size)
                         }
                     }
                 }
@@ -178,8 +178,8 @@ pub(super) fn section_view(
     for (index, unit) in units.iter().enumerate() {
         let width = unit_width(state, section, unit, &widths.tabs);
         let element = match unit {
-            Unit::Split(item) => split_view(state, section, item, widths, theme),
-            Unit::Item(item) => item_view(state, section, *item, width, theme),
+            Unit::Split(item) => split_view(state, section, item, widths, tracker, theme),
+            Unit::Item(item) => item_view(state, section, *item, width, tracker, theme),
         };
         let Some(element) = element else {
             continue;
@@ -222,9 +222,10 @@ fn item_view(
     section: TabSection,
     item: PreviewItem,
     width: f32,
+    tracker: &mut Tracker,
     theme: &Theme,
 ) -> Option<El> {
-    Some(match item {
+    let mut element = match item {
         PreviewItem::Tab(id) => tab_view(state, state.browser.tab(id)?, width, theme),
         PreviewItem::PeerSlot(id) => clear_at_once(state, el().key(key(id)).a11y_hidden()),
         PreviewItem::SourceSlot(id) => held_slot(state, el().key(key(id)), id),
@@ -255,7 +256,11 @@ fn item_view(
                 },
             )
         }
-    })
+    };
+    if !matches!(item, PreviewItem::DropSlot(_, false)) {
+        tracker.tab(&mut element);
+    }
+    Some(element)
 }
 
 /// The slot of the dragged tab, which keeps holding the press. A dragged split's slot stays under
@@ -276,6 +281,7 @@ fn split_view(
     section: TabSection,
     item: &SplitItem,
     widths: &Widths,
+    tracker: &mut Tracker,
     theme: &Theme,
 ) -> Option<El> {
     let panes = item.panes.clone();
@@ -314,6 +320,9 @@ fn split_view(
     } else {
         surface::split_tab(group, false, theme)
     };
+    if section == TabSection::Favourite && !item.shown {
+        group = group.fill(favourite_split_fill(state, &item.panes, theme));
+    }
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         group = group.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -335,7 +344,8 @@ fn split_view(
             .get(&id)
             .copied()
             .unwrap_or(theme::HORIZONTAL_COMPACT_TAB);
-        let mut pane = if capsule || (!folded && icon_only(tab, width)) {
+        let bare = capsule || (!folded && icon_only(tab, width));
+        let mut pane = if bare {
             el().key(key(id))
                 .center()
                 .child(split_tabs::badged_icon(
@@ -407,11 +417,13 @@ fn split_view(
             ));
         }
         previous = Some(id);
+        tracker.tab(&mut pane);
         group = group.child(tab_actions(
             dim_if_asleep(pane, tab),
             state,
             tab,
             active,
+            bare || folded,
             item.panes.clone(),
         ));
     }
@@ -545,7 +557,7 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else if section == TabSection::Favourite {
-        tile = tile.fill(theme.address_field);
+        tile = tile.fill(tile_fill(tab.asleep, theme));
     }
     if split_tabs::scattered(state, id) {
         tile = tile.child(
@@ -571,12 +583,20 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -
                 ),
         );
     }
-    tab_actions(tile, state, tab, active, vec![id])
+    tab_actions(tile, state, tab, active, icon_only(tab, width), vec![id])
 }
 
 /// What every tab in the strip answers to: its label and role, presses, its place for drops,
-/// dragging `members` with it, and the hover preview.
-fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec<TabId>) -> El {
+/// dragging `members` with it, and the hover preview or, asleep, a tooltip. A `bare` tab shows no
+/// title.
+fn tab_actions(
+    tile: El,
+    state: &AppState,
+    tab: &Tab,
+    active: bool,
+    bare: bool,
+    members: Vec<TabId>,
+) -> El {
     let id = tab.id();
     let section = tab.section();
     let mut tile = tile;
@@ -589,6 +609,8 @@ fn tab_actions(tile: El, state: &AppState, tab: &Tab, active: bool, members: Vec
         .role("tab")
         .checked(active)
         .focusable(true);
+    let show_hint = tab.asleep && !active && tab_name::allows_tooltip(state, id);
+    tile = hint_if_asleep(tile, tab.asleep, show_hint, bare.then(|| tab.label()));
     if !renaming {
         tile = tile.on_press_tx(move |state: &mut AppState, tx| {
             activate_pressed(state, id, tx);

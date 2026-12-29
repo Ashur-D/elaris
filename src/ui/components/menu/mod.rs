@@ -329,7 +329,9 @@ impl Menu {
 
     /// Adds the menu to `layer` when open and returns the trigger in its place.
     pub(crate) fn build(self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
-        let style = theme.menu_style(self.context_style);
+        let style = theme
+            .menu_style(self.context_style)
+            .with_radius(surface::menu_radius(state));
         self.build_styled(state, style, layer)
     }
 
@@ -509,7 +511,13 @@ pub(crate) fn panel(
             .child(rows.max_h(theme::MENU_SEARCH_ROWS * style.row_height)),
         None => rows,
     };
+    let glass = theme::menu_panel_glass(state);
     let radius = style.panel_radius(header.is_some());
+    let body_fill = if glass {
+        theme.menu_glass(style.panel)
+    } else {
+        style.panel
+    };
     let (fill, content) = match header {
         None => (style.panel, rows),
         Some((band, lead)) => (
@@ -521,9 +529,9 @@ pub(crate) fn panel(
                     .shrink()
                     .min_h(0.0)
                     .padding(style.inset)
-                    .radius(radius - style.inset)
+                    .radius((radius - style.inset).max(0.0))
                     .continuous_corners()
-                    .fill(style.panel)
+                    .fill(body_fill)
                     .child(lead)
                     .child(rows),
             ),
@@ -533,8 +541,10 @@ pub(crate) fn panel(
         key,
         "menu",
         min_width,
+        radius,
         reveal(reduced, origin),
         fill,
+        state,
         theme,
         content,
     );
@@ -543,7 +553,6 @@ pub(crate) fn panel(
     }
     panel
         .padding(style.inset)
-        .radius(radius)
         .outline(0.5, 0.0, theme.overlay_shadow)
 }
 

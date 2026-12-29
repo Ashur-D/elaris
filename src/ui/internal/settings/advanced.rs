@@ -32,7 +32,7 @@ const DOCK_TAG: Entry = Entry::new(
 const WINDOW_FRAME: Entry = Entry::new(
     "window-frame",
     "Window frame",
-    "Who draws the window's title bar and borders. Changes apply after a restart.",
+    "Use Elaris’s title bar and borders or your system’s. Restart Elaris to apply.",
 )
 .keywords(&["decorations", "titlebar", "tiling", "csd", "ssd"]);
 const CONFIG_FILE: Entry = Entry::new(
@@ -50,7 +50,7 @@ const CONFIG_FOLDER: Entry = Entry::new(
 const RESET: Entry = Entry::new(
     "reset-settings",
     "Reset all settings",
-    "Restore defaults, including keyboard shortcuts. Keep site permissions, search engines and custom filters.",
+    "Restore defaults, including keyboard shortcuts. Site permissions, search engines and custom filters are kept.",
 )
 .keywords(&["defaults", "restore", "factory"]);
 
@@ -106,12 +106,12 @@ fn window_frame(cx: &mut PageContext) -> El {
         ),
         None if cfg!(target_os = "windows") => {
             "Automatic uses the Elaris frame. Choose System for \
-            the Windows title bar. Changes apply after a restart."
+            the Windows title bar. Restart Elaris to apply."
                 .to_owned()
         }
         None => "Automatic uses the system frame on tiling window managers, where Elaris \
                  disables hover reveal and hides its window controls. Navigation stays available. \
-                 Changes apply after a restart."
+                 Restart Elaris to apply."
             .to_owned(),
     };
     if cx.state.restart_notice {

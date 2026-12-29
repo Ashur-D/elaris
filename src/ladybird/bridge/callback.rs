@@ -131,6 +131,11 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 copyable_image: raw.value & 128 != 0,
                 can_inspect_element: raw.value & 256 != 0,
                 editable: raw.value & 2 != 0,
+                has_highlight_range: raw.value & 512 != 0,
+                // SAFETY: The bridge lends both strings for the duration of the callback.
+                selection: unsafe { borrowed_text(raw.selection) },
+                highlight_url: (!raw.destination.is_null())
+                    .then(|| unsafe { borrowed_text(raw.destination) }),
                 media: (raw.value & 4 != 0).then_some(crate::ladybird::MediaMenu {
                     playing: raw.value & 8 != 0,
                     muted: raw.value & 16 != 0,
@@ -143,14 +148,6 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     // SAFETY: The bridge lends this string for the duration of the callback.
                     let json = unsafe { CStr::from_ptr(raw.extension_menus) }.to_string_lossy();
                     crate::ladybird::ExtensionMenu::parse_list(&json)
-                },
-                selection: if raw.selection.is_null() {
-                    String::new()
-                } else {
-                    // SAFETY: The bridge lends this string for the duration of the callback.
-                    unsafe { CStr::from_ptr(raw.selection) }
-                        .to_string_lossy()
-                        .into_owned()
                 },
             }),
             9 => {
@@ -201,6 +198,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 url: text,
             },
             223 => Event::MiniLink {
+                url: text,
+                request: raw.request_id,
+            },
+            224 => Event::WindowLink {
                 url: text,
                 request: raw.request_id,
             },

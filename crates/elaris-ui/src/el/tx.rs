@@ -129,6 +129,7 @@ pub struct Tx {
     pub(crate) screen_reader: bool,
     /// Not `Tx::window_visible`, so a `Tx` no runtime made reads as visible.
     pub(crate) window_hidden: bool,
+    pub(crate) viewport_changed: bool,
     /// Confirmed maximized state of the host window (`Tx::window_maximized`).
     pub(crate) window_maximized: bool,
     /// Platform-applied programmatic pointer mode (`Tx::pointer_mode`).
@@ -186,7 +187,7 @@ impl Tx {
     /// or a text flight. A `wake_after` only schedules.
     pub(crate) fn frame_work(&self) -> bool {
         self.cold().is_some_and(|cold| {
-            !cold.scroll_to.is_empty() || !cold.scroll_bottom.is_empty() || !cold.scroll_pages.is_empty() || !cold.scroll_offsets.is_empty()
+            !cold.scroll_to.is_empty() || !cold.scroll_bottom.is_empty() || !cold.scroll_pages.is_empty() || !cold.scroll_offsets.is_empty() || !cold.scroll_starts.is_empty()
                 || !cold.scroll_stops.is_empty() || !cold.keep_on_screen.is_empty() || !cold.text_flights.is_empty() || !cold.launches.is_empty()
                 || !cold.pick_reads.is_empty() || !cold.subtree_captures.is_empty() || !cold.haptics.is_empty() || !cold.frame_captures.is_empty() || cold.select.is_some() || cold.field_menu_resolution.is_some() || cold.popup_menu_resolution.is_some() || cold.recover_panic
         })
@@ -211,7 +212,7 @@ impl Tx {
     /// Whether a scroll this change asked for moves a viewport: a reveal, an end, a page or
     /// an offset (a stop or a hold doesn't).
     pub(crate) fn scroll_asked(&self) -> bool {
-        self.cold().is_some_and(|cold| !cold.scroll_to.is_empty() || !cold.scroll_bottom.is_empty() || !cold.scroll_pages.is_empty() || !cold.scroll_offsets.is_empty())
+        self.cold().is_some_and(|cold| !cold.scroll_to.is_empty() || !cold.scroll_bottom.is_empty() || !cold.scroll_pages.is_empty() || !cold.scroll_offsets.is_empty() || !cold.scroll_starts.is_empty())
     }
 
     /// Forgets the live growth and unclipped flights a commit already carried, as the next

@@ -28,7 +28,7 @@ file(GLOB_RECURSE compositor_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.toml")
 elaris_stage_ladybird("${ELARIS_RUST_DIR}"
     "Cargo.lock;Cargo.toml;Meta/CMake/rust_crate.cmake;Meta/CMake/licenses.cmake;${compositor_sources}"
-    rust-dependencies compact-tile-surfaces live-content-frame-size ctrl-wheel-compositor)
+    rust-dependencies compact-tile-surfaces live-content-frame-size ctrl-wheel-compositor peek-compositor)
 file(GLOB rust_peers RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/Services/*" "${CMAKE_SOURCE_DIR}/Meta/*")
 list(REMOVE_ITEM rust_peers Services/Compositor Meta/CMake)
 foreach(peer IN ITEMS AK Libraries Tests Utilities ${rust_peers})
@@ -53,6 +53,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWeb/DOM/Element.cpp
         Libraries/LibWeb/DOM/Node.cpp
         Libraries/LibWeb/Page/EventHandler.cpp
+        Libraries/LibWeb/UIEvents/MouseEvent.cpp
         Libraries/LibWebView/NavigationLoader.cpp
         Libraries/LibWebView/NavigationLoader.h
         Libraries/LibWebView/WebContentPage.cpp
@@ -99,6 +100,7 @@ function(elaris_add_ladybird_bridge)
     set_property(SOURCE "${CMAKE_BINARY_DIR}/elaris-disable-reporting/compiled/Libraries/LibWebView/ReportSubmission.cpp"
         TARGET_DIRECTORY LibWebView APPEND PROPERTY COMPILE_DEFINITIONS "ELARIS_APPLICATION_VERSION=\"${elaris_version}\"")
     target_include_directories(LibWebView PRIVATE "${ELARIS_BRIDGE_DIR}/src")
+    target_include_directories(LibWeb PRIVATE "${ELARIS_BRIDGE_DIR}/src")
     elaris_patch_ladybird(private-request-servers
         Libraries/LibWebView/Application.cpp
         Libraries/LibWebView/RequestServerManager.cpp
@@ -131,7 +133,7 @@ function(elaris_add_ladybird_bridge)
         Services/WebContent/WebContentServer.ipc
         Services/WebContent/PageClient.cpp
         Services/WebContent/PageClient.h
-        THEN devtools-overlay devtools-invalidation reader-projection)
+        THEN devtools-overlay devtools-invalidation reader-projection highlight-directives)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)

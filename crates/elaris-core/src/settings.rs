@@ -534,6 +534,37 @@ impl NewTabPosition {
     }
 }
 
+/// Which click on a page's link previews it in Peek.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PeekClick {
+    #[default]
+    Shift,
+    /// Option on macOS.
+    Alt,
+    Off,
+}
+
+impl PeekClick {
+    pub const ALL: [Self; 3] = [Self::Shift, Self::Alt, Self::Off];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shift => "Shift-click",
+            Self::Alt if cfg!(target_os = "macos") => "Option-click",
+            Self::Alt => "Alt-click",
+            Self::Off => "Off",
+        }
+    }
+
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::Shift => "shift",
+            Self::Alt => "alt",
+            Self::Off => "off",
+        }
+    }
+}
+
 /// What closing a pinned or favourite tab does. Only `Close` removes it; the rest keep it in place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PinnedClose {
@@ -912,6 +943,11 @@ pub struct Settings {
     /// Each favourite shows in one space instead of in every space of its profile.
     pub separate_favourites: bool,
     pub archive_hours: u16,
+    /// A link a page opens in a background tab comes to the front instead, and one it opens in
+    /// front stays in the background.
+    pub switch_to_link_tabs: bool,
+    /// Which click on a link previews it in Peek.
+    pub peek_click: PeekClick,
     pub link_routes: Vec<(String, String)>,
     pub toolbar: Toolbar,
     pub horizontal_toolbar: Toolbar,
@@ -1008,6 +1044,8 @@ impl Default for Settings {
             pinned_other_sites_in_new_tab: true,
             separate_favourites: false,
             archive_hours: 0,
+            switch_to_link_tabs: false,
+            peek_click: PeekClick::Shift,
             link_routes: Vec::new(),
             toolbar: Toolbar::default(),
             horizontal_toolbar: Toolbar::horizontal(),
@@ -1341,6 +1379,8 @@ pub enum SettingsChange {
     PinnedOtherSitesInNewTab(bool),
     SeparateFavourites(bool),
     ArchiveHours(u16),
+    SwitchToLinkTabs(bool),
+    PeekClick(PeekClick),
     LinkRoutes(Vec<(String, String)>),
     Toolbar(Toolbar),
     HorizontalToolbar(Toolbar),

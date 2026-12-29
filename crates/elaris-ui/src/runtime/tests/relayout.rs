@@ -123,6 +123,22 @@ fn a_resize_with_a_state_change_still_tracks_the_window_on_that_frame() {
     assert_eq!(rt.presented("bar").unwrap().0[2], 750.0);
 }
 
+#[test]
+fn a_poll_sees_a_new_viewport_before_layout_and_not_after_it_lands() {
+    let mut rt = Runtime::new(false, |_, _| col().w_full().h_full(), (900.0, 600.0), Env::new(true, 2.0));
+    rt.poll = Some(|changed, _, tx| { *changed = tx.viewport_changed(); false });
+    rt.frame(0.0);
+    assert!(!rt.state);
+    for (width, scale) in [(600.0, 2.0), (600.0, 1.25), (950.0, 1.0)] {
+        rt.set_viewport((width, 600.0), scale);
+        rt.frame(1.0 / 120.0);
+        assert!(rt.state);
+        rt.set_viewport((width, 600.0), scale);
+        rt.frame(1.0 / 120.0);
+        assert!(!rt.state);
+    }
+}
+
 /// A view can read the scale (`Cx::env`), and text lays out at it.
 #[test]
 fn a_new_scale_runs_the_view() {

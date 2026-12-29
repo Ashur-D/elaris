@@ -88,7 +88,8 @@ impl Lines {
                     RowKind::Header(_) => None,
                 })
                 .collect();
-            let (units, joined) = units_and_joined_panes(state, section, &items);
+            let (units, joined) =
+                units_and_joined_panes(state, state.browser.active_space(), section, &items);
             expanded_count = expanded_count.saturating_sub(joined);
             for unit in units {
                 if let Unit::Split(split) = unit {

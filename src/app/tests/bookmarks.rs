@@ -658,7 +658,7 @@ fn an_import_never_lands_in_a_profile_switched_to_while_it_read() {
 }
 
 /// A window of the default profile whose space also holds a tab of Work, which is on screen.
-pub(super) fn with_a_work_tab(
+pub(in crate::app) fn with_a_work_tab(
     dir: &tempfile::TempDir,
 ) -> (
     AppState,

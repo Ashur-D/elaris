@@ -81,6 +81,22 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
         return fail("unknown wheel phase");
     }
 
+    auto modifiers = to_modifiers(event->modifiers);
+    if (type == Web::MouseEvent::Type::MouseUp && event->button == ELARIS_LADYBIRD_BUTTON_PRIMARY) {
+        switch (event->link_click) {
+        case ELARIS_LADYBIRD_LINK_DEFAULT:
+            break;
+        case ELARIS_LADYBIRD_LINK_PEEK:
+            modifiers |= static_cast<Web::UIEvents::KeyModifier>(Elaris::open_link_in_peek);
+            break;
+        case ELARIS_LADYBIRD_LINK_WINDOW:
+            modifiers |= static_cast<Web::UIEvents::KeyModifier>(Elaris::open_link_in_window);
+            break;
+        default:
+            return fail("unknown link click");
+        }
+    }
+
     if (handle->picker == FormPicker::Datalist &&
         (type == Web::MouseEvent::Type::MouseDown || type == Web::MouseEvent::Type::MouseWheel))
         cancel_form_picker(*handle, true);
@@ -92,7 +108,7 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
         position + handle->screen_origin,
         to_buttons(event->button),
         to_buttons(event->buttons),
-        to_modifiers(event->modifiers),
+        modifiers,
         event->wheel_delta_x,
         event->wheel_delta_y,
         Web::wheel_tick_120ths_from_pixel_delta(event->wheel_delta_x, precision),

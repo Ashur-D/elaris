@@ -919,6 +919,36 @@ fn an_unopened_profiles_page_is_offered_nothing_of_the_windows() {
 }
 
 #[test]
+fn switching_profiles_from_a_new_tab_keeps_its_query_in_its_own_history_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, _, work) = super::bookmarks::with_a_work_tab(&dir);
+    let home = Arc::clone(state._profile.as_ref().unwrap().storage());
+    state.storage = Some(Arc::clone(&home));
+    let home_tab = state
+        .browser
+        .tabs()
+        .iter()
+        .find(|tab| tab.profile() == state.window_profile())
+        .unwrap()
+        .id();
+    state.activate(home_tab);
+    let mut tx = Tx::default();
+    state.new_tab_in_profile(work.id(), &mut tx);
+    assert!(state.omnibox.open);
+    let query = "work-only query";
+    state.omnibox.input.replace_text(query);
+    crate::app::omnibox_input_change(&mut state, &mut tx);
+
+    crate::ui::tab_switcher::cycle(&mut state, false, true, &mut tx);
+    crate::ui::tab_switcher::commit(&mut state, &mut tx);
+    assert_eq!(state.browser.active_tab().unwrap().id(), home_tab);
+    work.storage().flush_on_close().unwrap();
+    home.flush_on_close().unwrap();
+    assert!(work.storage().history().has_search(query));
+    assert!(!home.history().has_search(query));
+}
+
+#[test]
 fn an_omnibox_that_changes_profile_drops_what_it_completed() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, tab, _work) = super::bookmarks::with_a_work_tab(&dir);

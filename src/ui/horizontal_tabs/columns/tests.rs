@@ -95,6 +95,60 @@ fn windowed_icons_remount_and_reveal_unmounted_tabs_from_keyboard_and_overflow()
 }
 
 #[test]
+fn resizing_keeps_a_visible_selection_on_screen_at_each_step() {
+    for index in [180, 359] {
+        let mut window = strip();
+        window.set_viewport((1160.0, 640.0), 1.25);
+        let selected = window.state.browser.tabs()[index].id();
+        window.update(|state, _| state.activate(selected));
+        settle(&mut window);
+        assert!(check_visible(&window).contains(&selected));
+        for step in 1..=30 {
+            let width = 1160.0 - step as f32 * 14.0;
+            window.set_viewport((width, 640.0), 1.25);
+            window.frame(1.0 / 144.0);
+            let [left, _, w, _] = window.presented(SCROLL).unwrap().0;
+            let [x, _, tab, _] = window.presented(&key(selected)).unwrap().0;
+            assert!(
+                x >= left - 0.5 && x + tab + theme::ICON_BUTTON_RADIUS <= left + w + 0.5,
+                "index {index}, step {step}: {x}+{tab} in {left}+{w}"
+            );
+            assert!(check_visible(&window).contains(&selected));
+        }
+    }
+}
+
+#[test]
+fn resizing_does_not_undo_a_manual_scroll_away_from_the_selection() {
+    for simultaneous in [false, true] {
+        let mut window = strip();
+        let selected = window.state.browser.tabs()[180].id();
+        window.update(|state, _| state.activate(selected));
+        settle(&mut window);
+        assert!(check_visible(&window).contains(&selected));
+        let offset = |window: &Runtime<AppState>| window.state.tab_drag.scroll_live().get()[0];
+        let before = offset(&window);
+        let [x, y, w, h] = window.presented(SCROLL).unwrap().0;
+        window.wheel_event(
+            WheelEvent::new(240.0, 0.0)
+                .at(x + w / 2.0, y + h / 2.0)
+                .precise(true),
+        );
+        if !simultaneous {
+            settle(&mut window);
+            assert!(!check_visible(&window).contains(&selected));
+        }
+        window.set_viewport((740.0, 640.0), 1.0);
+        settle(&mut window);
+        assert!(!check_visible(&window).contains(&selected));
+        assert!(
+            (offset(&window) - (before - 240.0)).abs() < 1.0,
+            "simultaneous={simultaneous}"
+        );
+    }
+}
+
+#[test]
 fn four_digit_overflow_counts_fit_as_the_strip_scrolls() {
     let mut window = strip();
     window.set_system_reduced_motion(true);

@@ -139,6 +139,7 @@
 #include <vector>
 
 #include "external_url_handler.h"
+#include "link_click.h"
 #include "passkey/passkey_prompter.h"
 #include "peek_disposition.h"
 #include "snapshot.h"

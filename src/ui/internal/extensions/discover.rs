@@ -64,12 +64,25 @@ pub(super) fn view(cx: &PageContext, installed: &[InstalledExtension]) -> El {
         }
         content = content.child(grid);
     } else if !catalog.busy() && catalog.error.is_none() {
-        content = content.child(widgets::message(
-            &icons::SEARCH,
-            "No extensions found",
-            "Try a different name or keyword.",
-            cx.theme,
-        ));
+        content = content.child(
+            widgets::message(
+                &icons::SEARCH,
+                "No extensions found",
+                "Try a different name or keyword.",
+                cx.theme,
+            )
+            .children((!catalog.query.is_empty()).then(|| {
+                let target = cx.search_target(DISCOVER_SEARCH);
+                Button::new("Clear Search")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press_tx(move |state: &mut AppState, tx| {
+                        clear_search(state, tx);
+                        tx.focus(&target, true);
+                    })
+                    .build(&cx.kit)
+                    .key("discover-empty-clear")
+            })),
+        );
     }
     if catalog.busy() && catalog.downloading.is_none() {
         content = content.child(widgets::loading("Loading Firefox Add-ons…", cx.theme));
@@ -209,6 +222,12 @@ fn submit(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
+/// Empties the search, which brings back the popular extensions.
+fn clear_search(state: &mut AppState, tx: &mut Tx) {
+    state.extensions_page.catalog.input.clear();
+    submit(state, tx);
+}
+
 pub(super) fn search(cx: &PageContext) -> El {
     let catalog = &cx.state.extensions_page.catalog;
     let editor = widgets::editor(
@@ -231,17 +250,16 @@ pub(super) fn search(cx: &PageContext) -> El {
         }
         true
     });
+    let target = cx.search_target(DISCOVER_SEARCH);
     let field = widgets::search_field(
         cx.theme,
         editor,
-        DISCOVER_SEARCH,
+        target.clone(),
         "extensions-clear",
         !catalog.input.text.is_empty(),
-        |state, tx| {
-            state.extensions_page.catalog.input.clear();
-            submit(state, tx);
-        },
-    );
+        clear_search,
+    )
+    .key(target);
     let controls = row()
         .w_full()
         .center_y()

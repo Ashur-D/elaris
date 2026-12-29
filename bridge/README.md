@@ -81,9 +81,23 @@ On shutdown the bridge releases the disk-backed cookie jars before deferred sess
 so even a restart within the 30-second write interval sees the latest cookies.
 On a fresh start the cookie jar discards session cookies, not persistent cookies. The native
 `cargo test --locked --features ladybird-bridge --test ladybird_forms` fixture uses a loopback
-server to exercise HTTP authentication, datalist selection and both restart paths.
+server to exercise HTTP authentication, datalist selection, links to selected text and both restart paths.
 It also checks the Global Privacy Control signal after restart in ordinary and private views,
 comparing page JavaScript with the headers on navigation, page fetch and dedicated worker fetch.
+
+For **Copy Link to Highlight**, the [WebContent patch](patches/highlight-directives.patch)
+records the history entry with the range. If that committed entry still matches the active
+document, it restores the hidden directives on a copy of the URL for Ladybird's generator.
+The generator replaces text directives and keeps the others. The page sees only the stripped
+URL. Rebuild WebContent with the bridge and drop the patch once Ladybird passes the entry's
+directives to its generator.
+
+The bridge pairs the generated link with the menu before a native popup snapshots its rows.
+If the URL is still pending after 100 ms or generation fails, the menu opens without that
+command. Elaris rejects URLs with credentials and applies its usual tracking cleanup.
+Link menus omit the selected text, so a separate range flag keeps **Copy** available
+even when no highlight URL can be shared. **Copy** asks the page for the original
+selection so line breaks and formatting survive.
 
 The pinned engine exposes `globalPrivacyControl` on `Navigator` only. A dedicated worker
 shares its page's loader settings, so enabling GPC adds `Sec-GPC: 1` to its script load
@@ -363,10 +377,23 @@ Elaris also applies [disable-reporting.patch](patches/disable-reporting.patch) t
 
 If reporting is enabled later, only engine crashes can be reported. `ElarisApplication` overrides `captures_browser_crashes()` to `false`, so the Elaris host process never installs Ladybird's browser crash handler. Engine processes (WebContent, RequestServer, ImageDecoder, Compositor, and the other helpers) still capture crashes. Hub, which is part of the engine, still captures its own. Every report names `application` (`elaris`), `application_version` (from `Cargo.toml`) and `engine` (`ladybird`), next to the Ladybird build information. A future reporting backend can change the two switches and set `ReportSubmission::set_post_function` to its own transport.
 
-The [Peek patch](patches/peek.patch) uses Ladybird's verified link callback for Shift-click (Peek)
-and Cmd+Option-click on macOS or Ctrl+Alt-click on Linux (mini window)
-on HTTP, HTTPS and file links. Normal links, downloads and other modifier combinations keep
-their upstream activation paths.
+The [Peek patch](patches/peek.patch) uses Ladybird's verified navigation for Peek, full windows and mini windows
+(Cmd+Option-click on macOS or Ctrl+Alt-click on Linux). A new window adopts the prepared request in the source
+session once its engine connects, preserving the initiating origin and referrer policy.
+
+DOM activation and mouse dispatch share [one eligibility check](src/host_link.h) for clicks marked for Peek or a
+full window. Only non-editable HTTP, HTTPS and file links that Ladybird's click lookup can reach qualify.
+Downloads and SVG anchors keep their normal activation. A marked click on an SVG anchor inside an HTML link
+follows only the SVG anchor. Clicking an SVG icon without its own anchor still opens the enclosing HTML link.
+
+People choose the click that previews a link, so the patch names no key for it. The host decides from its settings and
+sets `link_click` on the button release it sends: `LINK_PEEK` or `LINK_WINDOW`. The bridge adds a mark from
+[link_click.h](src/link_click.h) to the event's modifiers, in a bit Ladybird leaves free, and the patch keeps it on the
+DOM `click` event so the page does not follow the link as well. The compositor checks every mouse event on its way to
+the page and drops its connection over an unknown modifier, so the [compositor patch](patches/peek-compositor.patch)
+lets the two marks through on the release of the primary button. The page reads only the keys that were really held. A
+changed setting applies from the next click because no page process stores it. Drop the marks if Ladybird lets a host
+decide what a modified click on a link does.
 
 The `session-policies`, `session-policies-view` and `session-policies-network` patches give a `BrowsingSession` its own autoplay settings, blocking policy and filter snapshot. `Application::apply_session_policies` updates only that session's live clients; newly launched clients receive the same snapshot. Elaris opts out of Ladybird's profile-wide list loading and updates. The `session-filter-loader` patch selects the session's matcher for navigations, service worker script and preload requests, extension identity requests and CSP directives in the UI process. Each loader retains its snapshot through in-flight work. The renderer still uses Ladybird's existing process-local matcher; a renderer belongs to only one session. `persistent-session` also lets `ClearBrowsingDataOptions` name one session, so `clear_browsing_data` clears that session's stores, request-server caches and downloads and never another's. A session whose `storage_guard` says the host no longer owns its directories is refused before anything is cleared. Drop each patch with the code that reads the new fields.
 

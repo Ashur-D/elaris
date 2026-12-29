@@ -40,6 +40,10 @@ pub struct PageMenu {
     pub can_inspect_element: bool,
     pub editable: bool,
     pub selection: String,
+    /// A link menu omits `selection` even when the engine has a range to copy.
+    pub has_highlight_range: bool,
+    /// The engine may be unable to generate a unique URL for that range.
+    pub highlight_url: Option<String>,
     /// Set when the menu was opened on a video or audio element.
     pub media: Option<MediaMenu>,
     /// What extensions add to the menu, such as a password manager's fill entries.
@@ -398,6 +402,20 @@ pub struct MouseEvent {
     /// `Down` only: names a press that can open a page menu, which its menu carries back. A page
     /// never gets the same one twice; 0 leaves the press unnamed.
     pub press: u64,
+    /// `Up` of the primary button only: who opens the link it clicks.
+    pub link_click: LinkClick,
+}
+
+/// Who opens a link the user clicks. The page sees the modifiers that were held either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinkClick {
+    /// The engine, by its own rules for the modifiers.
+    #[default]
+    Engine,
+    /// Elaris, in Peek. The page does not follow the link.
+    Peek,
+    /// Elaris, in a new window. The page does not follow the link.
+    Window,
 }
 
 /// A trackpad pinch at a device-pixel position in the view, zooming its visual viewport.

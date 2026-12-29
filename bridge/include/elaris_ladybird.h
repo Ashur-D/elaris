@@ -20,6 +20,9 @@ typedef enum {
     ELARIS_LADYBIRD_HISTORY = 5, /* Whether the view can go back or forward changed. */
     ELARIS_LADYBIRD_FAVICON = 6,
     ELARIS_LADYBIRD_NEW_TAB,
+    /* Target URL in text, selected text in selection. Bit 512 of value marks a selected range
+     * eligible for a highlight, even on a link with empty selection. Its generated URL is in
+     * destination, null when unavailable. */
     ELARIS_LADYBIRD_CONTEXT_MENU,
     ELARIS_LADYBIRD_CLIPBOARD, /* value: 1 for potentially sensitive text from an extension. */
     ELARIS_LADYBIRD_IME_CARET,
@@ -130,6 +133,8 @@ typedef enum {
     /* The side panel's native view was closed by Ladybird or the extension page. */
     ELARIS_LADYBIRD_EXTENSION_SIDEBAR_CLOSED = 222,
     ELARIS_LADYBIRD_MINI_LINK = 223,
+    /* A link clicked with ELARIS_LADYBIRD_LINK_WINDOW, as PEEK. */
+    ELARIS_LADYBIRD_WINDOW_LINK = 224,
     ELARIS_LADYBIRD_EXTENSION_BINDINGS = 230,
     ELARIS_LADYBIRD_EXTENSION_WINDOW_REQUEST = 231,
 } ElarisLadybirdEventKind;
@@ -258,7 +263,7 @@ typedef struct {
     uint64_t total_bytes;
     int32_t has_total_bytes;
     ElarisLadybirdDownloadStatus download_status;
-    const char* destination; /* Borrowed UTF-8 path, valid until the callback returns. */
+    const char* destination; /* Borrowed UTF-8, valid until the callback returns. */
     const char* error;       /* Borrowed UTF-8 error, valid until the callback returns. */
     uint64_t current_match_index;
     uint64_t total_match_count;
@@ -354,6 +359,13 @@ typedef enum {
 #define ELARIS_LADYBIRD_MOD_SHIFT 4
 #define ELARIS_LADYBIRD_MOD_SUPER 8
 
+/* Who opens a link the user clicks. The host decides from the modifiers held, which the page still sees as they are. */
+typedef enum {
+    ELARIS_LADYBIRD_LINK_DEFAULT = 0, /* Ladybird, by its own rules for the modifiers. */
+    ELARIS_LADYBIRD_LINK_PEEK = 1,    /* The host, which gets a PEEK event. The page does not follow the link. */
+    ELARIS_LADYBIRD_LINK_WINDOW = 2,  /* As PEEK, with a WINDOW_LINK event. */
+} ElarisLadybirdLinkClick;
+
 /* Where a touchpad scroll is in its gesture. Plain wheel notches have no gesture. */
 typedef enum {
     ELARIS_LADYBIRD_WHEEL_PHASE_NONE = 0,
@@ -382,6 +394,8 @@ typedef struct {
     /* DOWN only: names a press that can open a page menu, which its CONTEXT_MENU event carries back. The host never
      * gives a view the same one twice; 0 leaves the press unnamed. */
     uint64_t press;
+    /* UP of the primary button only: who opens the link it clicks. */
+    ElarisLadybirdLinkClick link_click;
 } ElarisLadybirdMouseEvent;
 
 /* A trackpad pinch, which zooms the page's visual viewport about the pointer as Ladybird's own UI does. */

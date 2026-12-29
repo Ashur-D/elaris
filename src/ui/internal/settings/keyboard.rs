@@ -52,10 +52,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             "Results",
             "",
             cx.theme,
-            [text("No shortcut matches the filter.")
-                .font(type_::BODY)
-                .color(cx.theme.text_muted)
-                .wrap()],
+            [super::row::unmatched(
+                cx,
+                "No matching shortcuts",
+                "shortcut-filter",
+                |state, _| state.shortcut_filter.clear(),
+            )],
         ));
     }
     sections
@@ -87,12 +89,12 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
                 .wrap()
         }
         (None, 1, None) => problem(
-            "1 shortcut in config.toml can't be used. It's outlined in red below.",
+            "1 shortcut in config.toml can’t be used. It’s outlined in red below.",
             cx,
         ),
         (None, count, _) => problem(
             &format!(
-                "{count} shortcuts in config.toml can't be used. They're outlined in red below."
+                "{count} shortcuts in config.toml can’t be used. They’re outlined in red below."
             ),
             cx,
         ),

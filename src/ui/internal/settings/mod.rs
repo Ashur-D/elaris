@@ -38,8 +38,9 @@ pub(in crate::ui) use visual::layout_sketch;
 mod tests;
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Span, col, icon, rich, row, text};
+use elaris_ui::{El, Span, Tx, col, icon, rich, row, text};
 
+use crate::app::AppState;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
@@ -235,6 +236,11 @@ pub(crate) fn route_for(category: &str) -> InternalRoute {
 /// What the About category lists, for the standalone About page.
 pub(super) fn about_sections(cx: &mut PageContext) -> Vec<El> {
     about::sections(cx)
+}
+
+pub(super) fn open_bookmark_import(state: &mut AppState, tx: &mut Tx) {
+    crate::app::open_settings(state, tx);
+    nav::open_category(state, "settings-bookmarks", tx);
 }
 
 pub(super) fn view(cx: &mut PageContext) -> El {

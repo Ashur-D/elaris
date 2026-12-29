@@ -285,7 +285,7 @@ pub(crate) fn search_editor(
 pub(crate) fn search_field(
     theme: &Theme,
     field: El,
-    key: &'static str,
+    key: impl AsRef<str> + 'static,
     clear_key: &str,
     populated: bool,
     clear: fn(&mut AppState, &mut Tx),
@@ -319,7 +319,7 @@ pub(crate) fn search_field(
             .focusable(true)
             .on_press_tx(move |state: &mut AppState, tx| {
                 clear(state, tx);
-                tx.focus(key, true);
+                tx.focus(key.as_ref(), true);
             })
         }))
 }

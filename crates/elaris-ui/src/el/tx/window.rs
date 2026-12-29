@@ -451,6 +451,12 @@ impl Tx {
         !self.window_hidden
     }
 
+    /// Whether the window's layout size or scale differs from the last committed view.
+    /// A poll can request a scroll against the new layout before its first frame is drawn.
+    pub fn viewport_changed(&self) -> bool {
+        self.viewport_changed
+    }
+
     /// Whether the host window is currently maximized (zoomed on macOS), as confirmed by the
     /// window system: the same state [`Cx::is_maximized`](crate::Cx::is_maximized) reports to
     /// views, for state code such as [`App::on_close`](crate::App::on_close),

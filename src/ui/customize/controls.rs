@@ -394,8 +394,7 @@ fn dial_point(t: f32) -> [f32; 2] {
     [DIAL / 2.0 + 19.0 * sin, DIAL / 2.0 - 19.0 * cos]
 }
 
-pub(super) fn noise<S: 'static>(mix: SpaceTheme, theme: &Theme, apply: Apply<S>) -> El {
-    let value = mix.noise;
+pub(super) fn noise<S: 'static>(value: u8, theme: &Theme, apply: Apply<S>) -> El {
     let fraction = f32::from(value) / 100.0;
     let mut shape = Shape::new();
     for i in 0..=18 {
@@ -442,11 +441,17 @@ pub(super) fn noise<S: 'static>(mix: SpaceTheme, theme: &Theme, apply: Apply<S>)
             }
             let dx = d.x - DIAL / 2.0;
             let dy = DIAL / 2.0 - d.y;
-            if dx.hypot(dy) < 3.0 {
-                return;
+            if !d.cancelled() && dx.hypot(dy) >= 3.0 {
+                let fraction = (0.5 + dx.atan2(dy) / (1.5 * PI)).clamp(0.0, 1.0);
+                apply(
+                    s,
+                    Change::PreviewNoise((fraction * 100.0).round() as u8),
+                    tx,
+                );
             }
-            let fraction = (0.5 + dx.atan2(dy) / (1.5 * PI)).clamp(0.0, 1.0);
-            apply(s, Change::Noise((fraction * 100.0).round() as u8), tx);
+            if d.phase == Phase::Up {
+                apply(s, Change::FinishNoise, tx);
+            }
             tx.instant();
         });
     percent(control, value, theme, move |s, v, tx| {

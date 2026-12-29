@@ -13,15 +13,78 @@ use crate::app::AppState;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::components::controls::icon_button_frame;
 use crate::ui::components::menu::{Menu, MenuItem};
+use crate::ui::icons;
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{folder_key, spoken_label, tab_icon};
 use crate::ui::theme::{self, Theme};
-use crate::ui::{icons, viewport};
 
-struct Span {
-    id: TabId,
-    left: f32,
-    right: f32,
+type Rect = Rc<Cell<[f32; 4]>>;
+
+pub(super) struct Tracker {
+    enabled: bool,
+    tabs: Vec<Rect>,
+    folded: HashMap<FolderId, usize>,
+    columns: Option<Rc<Columns>>,
+    regular: Option<Rect>,
+}
+
+impl Tracker {
+    pub(super) fn new(
+        enabled: bool,
+        columns: Option<Rc<Columns>>,
+        covering: &HashMap<TabId, FolderId>,
+    ) -> Self {
+        let mut folded = HashMap::new();
+        if enabled {
+            for &folder in covering.values() {
+                *folded.entry(folder).or_default() += 1;
+            }
+        }
+        Self {
+            enabled,
+            tabs: Vec::new(),
+            folded,
+            columns,
+            regular: None,
+        }
+    }
+
+    pub(super) fn tab(&mut self, tab: &mut El) {
+        if self.enabled {
+            self.tabs.push(tab.track_layout());
+        }
+    }
+
+    pub(super) fn chip(&mut self, id: FolderId, mut chip: El) -> El {
+        if let Some(&count) = self.folded.get(&id) {
+            self.tabs
+                .extend(std::iter::repeat_n(chip.track_layout(), count));
+        }
+        chip
+    }
+
+    pub(super) fn columns(&mut self, group: &mut El) -> Option<&Rc<Columns>> {
+        let columns = self.columns.as_ref()?;
+        self.regular = Some(group.track_layout());
+        Some(columns)
+    }
+
+    fn hidden(&self, start: f32, position: ScrollPos) -> usize {
+        let offset = start + position.offset[0];
+        let left = offset - 0.5;
+        let right = offset + position.viewport[0] + 0.5;
+        let first = self.tabs.partition_point(|tab| tab.get()[0] < left);
+        let visible = self.tabs[first..].partition_point(|tab| {
+            let [x, _, w, _] = tab.get();
+            x + w <= right
+        });
+        let mut hidden = self.tabs.len() - visible;
+        if let (Some(columns), Some(regular)) = (&self.columns, &self.regular) {
+            let x = regular.get()[0];
+            hidden += columns.hidden(left - x, right - x);
+        }
+        hidden
+    }
 }
 
 fn count_width(tabs: usize) -> f32 {
@@ -33,22 +96,12 @@ pub(super) fn button_width(tabs: usize) -> f32 {
     theme::ICON_BUTTON + count_width(tabs).max(theme::ROW_HEIGHT)
 }
 
-fn hidden(spans: &[Span], offset: f32, width: f32) -> impl Iterator<Item = TabId> {
-    spans
-        .iter()
-        .filter(move |tab| tab.left < offset - 0.5 || tab.right > offset + width + 0.5)
-        .map(|tab| tab.id)
-}
-
-pub(super) fn view(
-    state: &AppState,
+fn menu_entries(
+    tabs: &[Tab],
     cx: &Cx<AppState>,
-    theme: &Theme,
-    overlays: &mut Vec<El>,
     covering: &HashMap<TabId, FolderId>,
     columns: Option<&Columns>,
-) -> (El, impl Fn(ScrollPos) + use<>) {
-    let tabs = state.browser.shown_tabs();
+) -> Vec<TabId> {
     let start = cx.layout_with(CONTENT, |[x, ..]| x).unwrap_or_default();
     let columns = columns.zip(cx.layout_with(REGULAR, |[x, ..]| x));
     let mut spans = Vec::with_capacity(tabs.len());
@@ -63,14 +116,34 @@ pub(super) fn view(
             cx.layout_with(&target, |[x, _, w, _]| [x, w])
         });
         if let Some([x, w]) = bounds {
-            spans.push(Span {
-                id,
-                left: x - start,
-                right: x + w - start,
-            });
+            spans.push((id, x - start, x + w - start));
         }
     }
-    let spans = Rc::new(spans);
+    let [left, width] = cx
+        .window_layout_with(SCROLL, |[x, _, w, _]| [x, w])
+        .unwrap_or_default();
+    cx.window_layout_with(CONTENT, move |[x, ..]| {
+        let offset = left - x;
+        spans
+            .iter()
+            .filter(|&&(_, l, r)| l < offset - 0.5 || r > offset + width + 0.5)
+            .map(|&(id, ..)| id)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+pub(super) fn view(
+    state: &AppState,
+    cx: &Cx<AppState>,
+    theme: &Theme,
+    overlays: &mut Vec<El>,
+    covering: &HashMap<TabId, FolderId>,
+    tracker: Tracker,
+    content: &mut El,
+) -> (El, impl Fn(ScrollPos) + use<>) {
+    let tabs = state.browser.shown_tabs();
+    let start = content.track_layout();
     let open = state.sidebar.overflow_menu_open;
     let badge = LiveText::new("");
     let trigger = icon_button_frame("tab-overflow", "Hidden tabs", theme::ICON_BUTTON, theme)
@@ -102,29 +175,12 @@ pub(super) fn view(
         .open(open)
         .on_close(|state: &mut AppState| state.sidebar.overflow_menu_open = false);
     if open {
-        let [left, width] = cx
-            .window_layout_with(SCROLL, |[x, _, w, _]| [x, w])
-            .unwrap_or_default();
-        let entries = spans.clone();
-        let entries = cx
-            .window_layout_with(CONTENT, move |[x, ..]| {
-                hidden(&entries, left - x, width).collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let entries = menu_entries(tabs, cx, covering, tracker.columns.as_deref());
         menu = populate(menu, state, theme, entries);
     }
-    let ordered = spans.is_sorted_by(|a, b| a.left <= b.left && a.right <= b.right);
     let count = Cell::new(0);
     let update = move |position: ScrollPos| {
-        let offset = position.offset[0];
-        let width = position.viewport[0];
-        let next = if ordered {
-            let first = spans.partition_point(|tab| tab.left < offset - 0.5);
-            let visible = spans[first..].partition_point(|tab| tab.right <= offset + width + 0.5);
-            spans.len() - visible
-        } else {
-            hidden(&spans, offset, width).count()
-        };
+        let next = tracker.hidden(start.get()[0], position);
         if count.replace(next) != next {
             badge.set(if next == 0 {
                 String::new()
@@ -178,7 +234,7 @@ fn populate(mut menu: Menu, state: &AppState, theme: &Theme, entries: Vec<TabId>
                 .on_select_tx(move |state: &mut AppState, tx| {
                     state.sidebar.overflow_menu_open = false;
                     state.activate(id);
-                    tx.focus(viewport::focus_key(&state.browser), false);
+                    crate::app::focus_opened_tab(state, tx);
                 }),
         );
     }

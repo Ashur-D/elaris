@@ -9,18 +9,18 @@ use std::sync::{Mutex, OnceLock};
 use elaris_ui::Tx;
 
 use super::AppState;
+use crate::engine::{Command, Engine, ViewCommand};
 use crate::tab::TabId;
 use crate::ui::viewport::focus_key;
 
-/// What a mini window opens once it exists.
-pub(super) enum MiniStart {
+/// What a window opens once it exists.
+pub(super) enum WindowStart {
     /// A web address another app asked to open.
     Url(String),
     Link {
         site: crate::tab::Site,
-        source: TabId,
         url: String,
-        request: u64,
+        pending: PendingLink,
     },
     /// A popup a page opened. It waits for the engine, then takes over the pending view.
     Popup {
@@ -28,6 +28,29 @@ pub(super) enum MiniStart {
         request: u64,
         site: crate::tab::Site,
     },
+}
+
+/// The source view owns the request until the destination connects. If the window never
+/// starts, release it there. A restarted engine may have reused the request number.
+pub(super) struct PendingLink {
+    source: TabId,
+    request: u64,
+    owner: Option<Engine>,
+    generation: u64,
+}
+
+impl Drop for PendingLink {
+    fn drop(&mut self) {
+        if let Some(owner) = &self.owner
+            && self.source.is_live()
+            && owner.generation() == self.generation
+        {
+            owner.send(Command::View(
+                self.source,
+                ViewCommand::DiscardPrepared(self.request),
+            ));
+        }
+    }
 }
 
 static MINI_WINDOWS: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
@@ -58,14 +81,21 @@ pub(super) fn forget(id: u64) {
 }
 
 impl AppState {
-    /// Opens the link the page in `source` prepared as `request` in a mini window, or in a tab
-    /// here when no matching window can open. A closed page took its prepared link with it.
-    pub(crate) fn open_mini_link(&mut self, source: TabId, url: String, request: u64) {
-        if self.browser.page(source).is_none() {
+    /// Fall back to a tab in the source session when no matching window can open.
+    pub(crate) fn open_prepared_link(
+        &mut self,
+        source: TabId,
+        url: String,
+        request: u64,
+        mini: bool,
+    ) {
+        // A later update in this poll can hide or replace the source sidebar.
+        if !self.browser.can_open_link_tab(source, &url) {
+            self.browser.discard_prepared(source, request);
             return;
         }
         if !elaris_ui::is_headless()
-            && let Some(window) = self.mini_link_window(source, &url, request)
+            && let Some(window) = self.prepared_window(source, &url, request, mini)
         {
             crate::queue_browser_window(window, None);
         } else {
@@ -74,35 +104,49 @@ impl AppState {
     }
 
     /// The prepared link loads only in the session of the page it came from.
-    fn mini_link_window(&self, source: TabId, url: &str, request: u64) -> Option<Self> {
-        let profile = self.browser.page(source)?.profile();
-        let window = self.empty_window_in(profile)?;
-        Some(window.into_mini(MiniStart::Link {
-            site: self.browser.page(source)?.site(),
-            source,
+    fn prepared_window(&self, source: TabId, url: &str, request: u64, mini: bool) -> Option<Self> {
+        let site = self.browser.page(source)?.site();
+        let owner = self.browser.tab_engine(source)?;
+        let mut window = self.empty_window_in(site.profile)?;
+        if mini {
+            window.make_mini();
+        } else {
+            window.adopt_closed_pins();
+        }
+        window.window_start = Some(WindowStart::Link {
+            site,
             url: url.to_owned(),
-            request,
-        }))
+            pending: PendingLink {
+                source,
+                request,
+                generation: owner.generation(),
+                owner: Some(owner),
+            },
+        });
+        Some(window)
     }
 
     #[cfg(test)]
     fn external_window(url: String) -> Self {
-        Self::build(None, false).into_mini(MiniStart::Url(url))
+        Self::build(None, false).into_mini(WindowStart::Url(url))
     }
 
     /// Ladybird adopts the view in the opener's session. Its UI must use the same profile.
     pub(super) fn popup_window(&self, source: TabId, request: u64) -> Option<Self> {
         let profile = self.browser.page(source)?.profile();
-        Some(self.empty_window_in(profile)?.into_mini(MiniStart::Popup {
-            source,
-            request,
-            site: self.browser.page(source)?.site(),
-        }))
+        Some(
+            self.empty_window_in(profile)?
+                .into_mini(WindowStart::Popup {
+                    source,
+                    request,
+                    site: self.browser.page(source)?.site(),
+                }),
+        )
     }
 
-    fn into_mini(mut self, start: MiniStart) -> Self {
+    fn into_mini(mut self, start: WindowStart) -> Self {
         self.make_mini();
-        self.mini_start = Some(start);
+        self.window_start = Some(start);
         self
     }
 
@@ -123,17 +167,17 @@ pub(super) fn out_of_pages(state: &AppState) -> bool {
     state.browser.tabs().is_empty() && !super::transfer::involves(state.window_id)
 }
 
-/// Opens the pending page once possible, and closes the window when its last page goes.
+/// Opens the pending page once possible. Mini windows close when their last page goes.
 pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     if let Some(url) = state.launch_link.take() {
         open_external_url(state, &url, tx);
         return true;
     }
-    if !state.mini || state.pending_detach {
+    if state.pending_detach || (!state.mini && state.window_start.is_none()) {
         return false;
     }
-    match state.mini_start.take() {
-        Some(MiniStart::Url(url)) => {
+    match state.window_start.take() {
+        Some(WindowStart::Url(url)) => {
             if state.browser.open_tab(&url).is_ok() {
                 tx.focus(focus_key(&state.browser), false);
             } else {
@@ -141,19 +185,33 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             }
             true
         }
-        Some(MiniStart::Link {
+        Some(WindowStart::Link { site, pending, .. })
+            if !pending.source.is_live()
+                || state.browser.engine_error().is_some()
+                || (state.browser.engine_ready()
+                    && state
+                        .browser
+                        .profile_engine(site.profile)
+                        .is_none_or(|engine| engine.generation() != pending.generation)) =>
+        {
+            if out_of_pages(state) {
+                tx.close_window();
+            }
+            true
+        }
+        Some(WindowStart::Link {
             site,
-            source,
             url,
-            request,
+            mut pending,
         }) if state.browser.engine_ready() => {
             state
                 .browser
-                .adopt_prepared(source, url, request, true, site);
+                .adopt_prepared(pending.source, url, pending.request, true, site);
+            pending.owner = None;
             tx.focus(focus_key(&state.browser), false);
             true
         }
-        Some(MiniStart::Popup {
+        Some(WindowStart::Popup {
             source,
             request,
             site,
@@ -163,7 +221,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             true
         }
         pending @ Some(_) => {
-            state.mini_start = pending;
+            state.window_start = pending;
             false
         }
         None => {
@@ -181,7 +239,7 @@ pub(crate) fn open_external_url(state: &mut AppState, url: &str, tx: &mut Tx) {
         && !state.route_external(&url, tx)
     {
         if let Some(window) = state.empty_related_window() {
-            crate::queue_browser_window(window.into_mini(MiniStart::Url(url)), None);
+            crate::queue_browser_window(window.into_mini(WindowStart::Url(url)), None);
         } else {
             state
                 .toasts
@@ -330,17 +388,25 @@ mod tests {
         crate::app::unregister_window(opener.window_id);
     }
 
-    /// The mini window has not got the source page, so its own profile has to match it.
     #[test]
-    fn a_mini_link_from_a_foreign_background_tab_loads_in_that_profiles_window() {
+    fn prepared_windows_wait_for_the_engine_and_keep_the_opener_site() {
         use crate::engine::{Command, Engine, ViewCommand};
         const LINK: &str = "https://link.example/";
         let root = tempfile::tempdir().unwrap();
         let host =
             crate::profiles::host(crate::storage::Paths::for_profile_root(root.path())).unwrap();
         let work = host.create("Work").unwrap();
+        let container = host
+            .services(work)
+            .unwrap()
+            .lease()
+            .create_container("Mail", "blue")
+            .unwrap();
         let mut opener = AppState::new(Some("https://front.example/"));
         opener.represent_profile(work.raw()).unwrap();
+        let (engine, fake) = Engine::fake();
+        opener.browser.connect(engine.clone());
+        let site = opener.browser.site(work, container).unwrap();
         let space = opener.browser.active_space();
         let source = opener
             .browser
@@ -350,40 +416,78 @@ mod tests {
                 false,
                 TabSection::Regular,
                 space,
-                work,
+                site,
             )
             .unwrap();
         assert_ne!(opener.browser.active_tab().unwrap().id(), source);
 
-        let mut mini = opener.mini_link_window(source, LINK, 2).unwrap();
-        assert!(mini.is_mini() && !mini.browser.private);
-        assert_eq!(mini.window_profile(), work);
-        super::poll(&mut mini, &mut elaris_ui::Tx::default());
-        assert!(mini.browser.tabs().is_empty(), "it waits for the engine");
-
-        let (engine, fake) = Engine::fake();
-        mini.browser.connect(engine);
-        super::poll(&mut mini, &mut elaris_ui::Tx::default());
-        let page = mini.browser.active_tab().unwrap();
-        assert_eq!((page.url.as_str(), page.profile()), (LINK, work));
-        let load = Command::View(page.id(), ViewCommand::LoadPrepared { source, request: 2 });
-        assert!(fake.commands.try_iter().any(|command| command == load));
-        crate::app::unregister_window(mini.window_id);
+        for (request, mini) in [(2, true), (3, false)] {
+            let mut window = opener.prepared_window(source, LINK, request, mini).unwrap();
+            assert_eq!(window.is_mini(), mini);
+            assert!(!window.browser.private);
+            assert_eq!(window.window_profile(), work);
+            super::poll(&mut window, &mut elaris_ui::Tx::default());
+            assert!(window.browser.tabs().is_empty(), "it waits for the engine");
+            window.browser.connect(engine.clone());
+            super::poll(&mut window, &mut elaris_ui::Tx::default());
+            window.browser.poll();
+            let page = window.browser.active_tab().unwrap();
+            assert_eq!(
+                (page.url.as_str(), page.profile(), page.container_id()),
+                (LINK, work, container)
+            );
+            let commands: Vec<_> = fake.commands.try_iter().collect();
+            assert!(commands.contains(&Command::View(
+                page.id(),
+                ViewCommand::LoadPrepared { source, request }
+            )));
+            assert!(!commands.contains(&Command::View(
+                source,
+                ViewCommand::DiscardPrepared(request)
+            )));
+            assert!(!commands.iter().any(
+                |cmd| matches!(cmd, Command::View(id, ViewCommand::Load(_)) if *id == page.id())
+            ));
+            crate::app::unregister_window(window.window_id);
+        }
         crate::app::unregister_window(opener.window_id);
     }
 
     #[test]
-    fn a_mini_link_keeps_its_pages_privacy_mode() {
-        for opener in [AppState::new_window(), AppState::new_private_window()] {
-            let source = opener.browser.active_tab().unwrap().id();
-            let mini = opener
-                .mini_link_window(source, "https://link.example/", 1)
+    fn prepared_windows_keep_private_links_private_and_release_abandoned_requests() {
+        use crate::engine::{Command, Engine, ViewCommand};
+        let mut opener = AppState::new_private_window_with_url("https://source.example/");
+        let source = opener.browser.active_tab().unwrap().id();
+        let (engine, fake) = Engine::fake();
+        opener.browser.connect(engine.clone());
+        for (request, mini) in [(1, true), (2, false)] {
+            let mut window = opener
+                .prepared_window(source, "https://link.example/", request, mini)
                 .unwrap();
-            assert_eq!(mini.browser.private, opener.browser.private);
-            assert!(std::sync::Arc::ptr_eq(&opener.shared, &mini.shared));
-            crate::app::unregister_window(mini.window_id);
-            crate::app::unregister_window(opener.window_id);
+            assert!(window.browser.private);
+            assert!(std::sync::Arc::ptr_eq(&opener.shared, &window.shared));
+            window.browser.connect(engine.clone());
+            super::poll(&mut window, &mut elaris_ui::Tx::default());
+            let target = window.browser.active_tab().unwrap().id();
+            assert!(
+                fake.commands.try_iter().any(|cmd| cmd
+                    == Command::View(target, ViewCommand::LoadPrepared { source, request }))
+            );
+            crate::app::unregister_window(window.window_id);
         }
+        let mut failed = opener
+            .prepared_window(source, "https://link.example/", 3, false)
+            .unwrap();
+        failed.browser.fail("connection failed".into());
+        super::poll(&mut failed, &mut elaris_ui::Tx::default());
+        assert!(failed.window_start.is_none());
+        assert!(
+            fake.commands
+                .try_iter()
+                .any(|cmd| cmd == Command::View(source, ViewCommand::DiscardPrepared(3)))
+        );
+        crate::app::unregister_window(failed.window_id);
+        crate::app::unregister_window(opener.window_id);
     }
 
     #[test]

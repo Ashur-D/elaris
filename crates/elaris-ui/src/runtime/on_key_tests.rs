@@ -321,6 +321,25 @@ fn scroll_into_view_in_reveals_only_inside_its_scope() {
 }
 
 #[test]
+fn scroll_from_starts_a_reveal_from_the_given_offset() {
+    let mut rt = Runtime::new((), twins, (200.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let offset = |rt: &Runtime<()>| rt.scroll.scrolls[&rt.tree.path_ids["#0/b/viewport"]].offset;
+    // Rows are 20 tall in a viewport of 200, asked for in either order.
+    for (from, row, lands) in [(8000.0, 405, 8000.0), (8000.0, 300, 6000.0), (8000.0, 500, 9820.0)] {
+        rt.update(|_, tx| {
+            tx.scroll_into_view_in("b", format!("r{row}"));
+            tx.scroll_from("b/viewport", from);
+        });
+        rt.frame(0.0);
+        assert_eq!(offset(&rt), lands, "row {row}");
+    }
+    rt.update(|_, tx| tx.scroll_from("b/viewport", 1.0e6));
+    rt.frame(0.0);
+    assert_eq!(offset(&rt), 19_800.0, "clamped to the end");
+}
+
+#[test]
 fn scroll_into_view_in_does_not_scroll_viewports_outside_its_scope() {
     // Vertical columns inside a horizontal strip: revealing inside column 3 must not jump the strip.
     fn columns(_: &(), _: &mut Cx<()>) -> El {

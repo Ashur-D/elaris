@@ -2,7 +2,7 @@
 
 use elaris_ui::Color;
 
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::{self, Theme, ink_on, paint, srgb_over};
 
 #[derive(Clone, Copy)]
 pub(crate) struct MenuStyle<'a> {
@@ -22,8 +22,13 @@ pub(crate) struct MenuStyle<'a> {
 }
 
 impl MenuStyle<'_> {
+    pub fn with_radius(mut self, radius: f32) -> Self {
+        self.radius = radius;
+        self
+    }
+
     pub fn row_radius(self) -> f32 {
-        self.radius - self.inset
+        (self.radius - self.inset).max(0.0)
     }
 
     pub fn panel_radius(self, has_header: bool) -> f32 {
@@ -33,12 +38,59 @@ impl MenuStyle<'_> {
             self.radius
         }
     }
+
+    /// Linear blending gives the brightest dark menu, encoded sRGB the darkest light one.
+    fn pressed_background(self) -> Color {
+        // An expanded submenu paints the hover tint under focus, hover and press.
+        let remaining = (1.0 - self.hover.a).powi(2) * (1.0 - self.focus.a) * (1.0 - self.press.a);
+        let tint = self.press.alpha(1.0 - remaining);
+        let glass = self.theme.menu_glass(self.panel);
+        if self.theme.dark {
+            paint(tint, paint(glass, Color::WHITE))
+        } else {
+            srgb_over(tint, srgb_over(glass, Color::BLACK))
+        }
+    }
+
+    pub fn accent_ink(self) -> Color {
+        ink_on(
+            self.theme.accent,
+            &[self.panel, self.pressed_background()],
+            3.0,
+        )
+    }
 }
 
 impl Theme {
+    fn menu_highlights(&self, panel: Color) -> (Color, Color) {
+        if !self.dark {
+            // A space can pair a much darker accent with lighter checkmarks and chevrons.
+            let (hover, press) = if self.wash.is_some() {
+                (0.08, 0.12)
+            } else {
+                (0.12, 0.18)
+            };
+            return (self.accent.alpha(hover), self.accent.alpha(press));
+        }
+
+        // The expanded fill, focus and hover all use the hover tint. Their alphas plus
+        // press bound the combined opacity, even over glass on a white page.
+        let (hover, press) = (0.09, 0.12);
+        let base = paint(self.menu_glass(panel), Color::WHITE).luminance();
+        let icon = self.icon.luminance().min(self.text_muted.luminance());
+        let limit = ((self.text.luminance() + 0.05) / 4.5).min((icon + 0.05) / 3.0) - 0.05;
+        let gain = (self.accent.luminance() - base) * (3.0 * hover + press);
+        let scale = ((limit - base) / gain.max(f32::EPSILON)).clamp(0.0, 1.0);
+        (
+            self.accent.alpha(hover * scale),
+            self.accent.alpha(press * scale),
+        )
+    }
+
     pub(crate) fn menu_style(&self, context: bool) -> MenuStyle<'_> {
         let context = context && !cfg!(elaris_ui = "macos");
         if !context {
+            let (hover, press) = self.menu_highlights(self.overlay_panel);
             return MenuStyle {
                 theme: self,
                 context,
@@ -50,9 +102,9 @@ impl Theme {
                 submenu_gap: 0.0,
                 panel: self.overlay_panel,
                 text: self.text,
-                hover: self.hover,
-                press: self.press,
-                focus: self.overlay_selected,
+                hover,
+                press,
+                focus: hover,
             };
         }
         self.context_menu_style()
@@ -60,21 +112,13 @@ impl Theme {
 
     pub(crate) fn context_menu_style(&self) -> MenuStyle<'_> {
         let inset = 6.0;
-        let (panel, hover, press) = if self.dark {
-            (
-                self.overlay_panel.mix(Color::WHITE, 0.032),
-                self.hover.alpha(0.135),
-                self.press.alpha(0.2),
-            )
+        let panel = if self.dark {
+            self.overlay_panel.mix(Color::WHITE, 0.032)
         } else {
-            (self.overlay_panel, self.hover, self.press)
+            self.overlay_panel
         };
-        let text = if self.dark && !super::INCREASED_CONTRAST.get() {
-            self.text.mix(panel, 0.14)
-        } else {
-            self.text
-        };
-        MenuStyle {
+        let (hover, press) = self.menu_highlights(panel);
+        let mut style = MenuStyle {
             theme: self,
             context: true,
             radius: 15.0,
@@ -84,10 +128,18 @@ impl Theme {
             separator_gap: 4.0,
             submenu_gap: inset + 3.0,
             panel,
-            text,
+            text: self.text,
             hover,
             press,
             focus: hover,
+        };
+        if self.dark && !super::INCREASED_CONTRAST.get() {
+            style.text = ink_on(
+                self.text.mix(panel, 0.14),
+                &[style.pressed_background()],
+                4.5,
+            );
         }
+        style
     }
 }

@@ -31,6 +31,7 @@ struct Popover {
 struct Edit {
     showing: u64,
     mixer: Mixer,
+    grain: Option<(bool, u8)>,
     close: Option<Change>,
 }
 
@@ -119,6 +120,7 @@ fn view(popover: &Popover, cx: &mut Cx<Popover>) -> El {
         })
         .child(customize::panel(
             popover.mixer,
+            customize::profile_grain(settings),
             &theme,
             theme::CUSTOMIZE_PADDING,
             edit,
@@ -136,6 +138,15 @@ fn native_mixer_sends_the_visible_roll_and_escape_to_its_owner() {
     };
     let mut ui = Runtime::new(popover, view, customize::size(), Env::default());
     ui.frame(0.016);
+    let (x, y) = ui.find("customize-noise").unwrap();
+    ui.pointer_move(x, y - 18.);
+    ui.pointer_down(x, y - 18.);
+    ui.frame(0.016);
+    let preview = EDIT.take().unwrap();
+    assert_eq!(preview.mixer.grain_preview, Some((true, 50)));
+    assert_eq!(preview.grain, None);
+    ui.pointer_up(x, y - 18.);
+    ui.frame(0.016);
     let (x, y) = ui.find("customize-shuffle").unwrap();
     ui.pointer_move(x, y);
     ui.pointer_down(x, y);
@@ -143,8 +154,9 @@ fn native_mixer_sends_the_visible_roll_and_escape_to_its_owner() {
     ui.frame(0.016);
     let edit = EDIT.take().unwrap();
     assert_eq!(edit.showing, 12);
+    assert_eq!(edit.grain, Some((true, 50)));
     assert_eq!(edit.mixer, ui.state.mixer);
-    assert!(edit.mixer.theme.is_some());
+    assert_eq!(edit.mixer.theme.unwrap().noise, 50);
     ui.key(KeyEvent {
         key: Key::Escape,
         mods: Default::default(),
@@ -155,10 +167,19 @@ fn native_mixer_sends_the_visible_roll_and_escape_to_its_owner() {
 
 fn edit(popover: &mut Popover, change: Change, tx: &mut Tx) {
     tx.motion(theme::CUSTOMIZE_SPRING);
-    popover.mixer.apply(change);
+    let grain = popover.mixer.apply(change, &popover.settings);
+    if let Some((enabled, value)) = grain {
+        popover.settings.set_grain_enabled(enabled);
+        popover.settings.set_grain(value);
+    }
+    let previous_grain = EDIT
+        .get()
+        .filter(|e| e.showing == popover.showing)
+        .and_then(|e| e.grain);
     EDIT.set(Some(Edit {
         showing: popover.showing,
         mixer: popover.mixer,
+        grain: grain.or(previous_grain),
         close: matches!(change, Change::Cancel | Change::Close).then_some(change),
     }));
     crate::engine::wake_all_windows();
@@ -184,13 +205,15 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
         let window = state.window_id;
         if host.owner != Some(window) {
             // Another window took the popover.
-            return state.customize.take().is_some();
+            let was_open = state.customize.is_some();
+            state.close_customize();
+            return was_open;
         }
         if state
             .customize
             .is_some_and(|open| open.space != state.browser.active_space())
         {
-            state.customize = None;
+            state.close_customize();
             host.hide();
             return true;
         }
@@ -201,6 +224,10 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
             open.mixer = edit.mixer;
             if edit.close != Some(Change::Cancel) {
                 state.set_space_theme(edit.mixer.theme);
+                if let Some((enabled, grain)) = edit.grain {
+                    state.sync_shared_settings();
+                    state.set_grain_from_dial(enabled, grain);
+                }
             }
             if let Some(change) = edit.close {
                 state.apply_customize(change);
@@ -211,7 +238,7 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
             DISMISSED.set(None);
             host.owner = None;
             host.shown = None;
-            state.customize = None;
+            state.close_customize();
             return true;
         }
         match state.customize {

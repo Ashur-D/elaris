@@ -260,19 +260,19 @@ impl super::AppState {
     /// same frame the tab is.
     pub(crate) fn sync_omnibox_tab(&mut self) {
         self.remember_omnibox_on_tab();
-        self.sync_omnibox_owner();
         let active = self.browser.active_tab();
-        if self.omnibox_tab == active.map(Tab::id) {
-            return;
+        let id = active.map(Tab::id);
+        if self.omnibox_tab != id {
+            self.omnibox_tab = id;
+            match active {
+                Some(tab) if tab.omnibox_open => self.open_omnibox(omnibox::Mode::New),
+                Some(_) => self.omnibox.close(),
+                // With no tab left the omnibox stays, as the way to open one.
+                None => {}
+            }
         }
-        let showing = active.map(|tab| tab.omnibox_open);
-        self.omnibox_tab = active.map(Tab::id);
-        match showing {
-            Some(true) => self.open_omnibox(omnibox::Mode::New),
-            // With no tab left the omnibox stays, as the way to open one.
-            Some(false) => self.omnibox.close(),
-            None => {}
-        }
+        // Refresh history only after the departing tab's query is closed or replaced.
+        self.sync_omnibox_owner();
     }
 
     /// Drops what the omnibox worked out for another profile once it belongs to a new one: its

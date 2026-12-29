@@ -535,6 +535,10 @@ fn shortcut_filter_keeps_whole_matching_groups_and_only_matching_titles() {
 #[test]
 fn clearing_a_category_filter_leaves_the_other_filters_alone() {
     let mut state = settings_state(KEYBOARD_CATEGORY);
+    state
+        .settings
+        .site_zoom
+        .insert("https://example.com".into(), 125);
     state.site_filter.text = "example.com".into();
     state.shortcut_filter.text = "zzzz-no-match".into();
     let mut ui = runtime(state);
@@ -708,6 +712,39 @@ fn split_limit_switch_and_address_choices_stay_separate() {
 }
 
 #[test]
+fn resetting_the_last_matching_site_only_drops_the_filter_when_no_sites_remain() {
+    for other_site in [false, true] {
+        let mut state = settings_state("settings-sites");
+        state
+            .settings
+            .site_zoom
+            .insert("https://example.com".into(), 125);
+        if other_site {
+            state
+                .settings
+                .site_zoom
+                .insert("https://other.test".into(), 125);
+        }
+        state.site_filter.replace_text("example");
+        let mut ui = runtime(state);
+        ui.update(|_, tx| tx.focus("site-example.com", true));
+        ui.frame(0.016);
+        press_key(&mut ui, elaris_ui::Key::Enter);
+
+        assert!(rect(&ui, "site-example.com").is_none());
+        assert_eq!(rect(&ui, "site-filter").is_some(), other_site);
+        assert_eq!(rect(&ui, "site-filter-empty-clear").is_some(), other_site);
+        if other_site {
+            assert_eq!(ui.state.site_filter.text, "example");
+            assert_eq!(ui.presented_focus_key(), Some("site-filter"));
+        } else {
+            assert!(ui.state.site_filter.text.is_empty());
+            assert_eq!(ui.presented_focus_key(), Some(super::shell::SEARCH_FIELD));
+        }
+    }
+}
+
+#[test]
 fn resetting_a_site_clears_its_permissions_zoom_and_dark_mode_only() {
     let mut state = AppState::new(None);
     state.save_permission_choice(
@@ -856,6 +893,23 @@ fn jumping_to_a_section_taller_than_the_pane_reveals_its_heading() {
     click(&mut ui, "jump-settings-section-Sidebar");
     let y = rect(&ui, target).unwrap()[1];
     assert!((top..top + height).contains(&y), "{y}");
+}
+
+#[test]
+fn bookmark_import_returns_an_adjacent_settings_pane_to_the_top() {
+    let mut state = settings_state("settings-bookmarks");
+    let settings = state.browser.active_tab().unwrap().id();
+    let bookmarks = state.browser.open_tab("elaris://bookmarks").unwrap();
+    state.place_split_tab(bookmarks, 1);
+    let mut ui = runtime_sized(state, (1440.0, 600.0));
+    let top = rect(&ui, SCROLL).unwrap()[1];
+    ui.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 1.0e6));
+    ui.frame(0.016);
+    assert!(rect(&ui, "settings-bookmarks").unwrap()[1] < top);
+
+    click(&mut ui, "bookmarks-import");
+    assert_eq!(ui.state.browser.active_tab().unwrap().id(), settings);
+    assert!(rect(&ui, "settings-bookmarks").unwrap()[1] >= top);
 }
 
 #[test]
@@ -1385,4 +1439,54 @@ fn the_shared_settings_dialog_changes_nothing_until_it_is_saved() {
         press_key(&mut ui, elaris_ui::Key::Escape);
         assert_eq!(ui.state.shared_groups().len(), 4);
     }
+}
+
+#[test]
+fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
+    for category in CATEGORIES {
+        for entry in category.entries {
+            assert!(
+                !entry.title.contains('\''),
+                "straight apostrophe in title of {}: {}",
+                entry.id,
+                entry.title
+            );
+            assert!(
+                !entry.description.contains('\''),
+                "straight apostrophe in description of {}: {}",
+                entry.id,
+                entry.description
+            );
+        }
+    }
+
+    let state = AppState::default();
+    let assert_target = |query: &str, target: &str| {
+        assert!(
+            search(query, &state, CATEGORIES)
+                .iter()
+                .any(|hit| hit.target == target),
+            "{query:?} should find {target}"
+        );
+    };
+    assert_target("Write your own rules", "setting-custom-filter-rules");
+    assert_target("Open pinned pages on launch", "setting-pinned-restore-home");
+    assert_target("Archive tabs you haven't used", "setting-auto-archive");
+    assert_target("Archive tabs you haven’t used", "setting-auto-archive");
+    assert_target(
+        "Ask which profile to use for each new tab",
+        "setting-ask-new-tab-profile",
+    );
+    assert_target(
+        "Open tabs of another profile in that profile's space",
+        "setting-profile-tabs-in-own-space",
+    );
+    assert_target(
+        "Open tabs of another profile in that profile’s space",
+        "setting-profile-tabs-in-own-space",
+    );
+    assert_target(
+        "Ask websites not to sell or share my personal information",
+        "setting-global-privacy-control",
+    );
 }

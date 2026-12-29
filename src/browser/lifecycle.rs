@@ -345,7 +345,7 @@ impl Browser {
 
     /// Opens the link the page in `source` prepared as `request` in a new tab, with that page's
     /// profile and in its space. Ladybird already parsed and authorized the navigation, so the
-    /// tab takes it over instead of loading `url`, which keeps its referrer and origin. A mini
+    /// tab takes it over instead of loading `url`, which keeps its referrer and origin. A new
     /// window has not got the source, and opens the tab in its own space and profile.
     pub(crate) fn insert_prepared(
         &mut self,
@@ -367,13 +367,12 @@ impl Browser {
         site: Site,
     ) -> TabId {
         let space = self.opener_space(source).unwrap_or(self.active_space);
-        let owner = (space, site);
-        let tab = self.insert_tab_in(url, String::new(), false, TabSection::Regular, owner, None);
         let opener = self.opener_tab(source);
-        if let Some(tab) = self.tab_mut(tab) {
-            tab.engine.pending_load = None;
-            tab.link_source = Some(opener);
-        }
+        let mut page = self.web_tab(url, String::new(), false, (space, site), None);
+        // Inserting the first tab can sync views as focus leaves the sidebar.
+        page.engine.pending_load = None;
+        page.link_source = Some(opener);
+        let tab = self.insert_page_in(page, TabSection::Regular, space);
         self.send(tab, ViewCommand::LoadPrepared { source, request });
         self.join_source_folder(tab, opener);
         if activate {
@@ -390,10 +389,14 @@ impl Browser {
             .map_or(source, |peek| peek.source)
     }
 
-    /// The space a page `source` opens goes in: its tab's own, or for a favourite the one it
-    /// shows in.
+    /// A tab opens links in its home space. A visible sidebar follows the active space.
     pub(super) fn opener_space(&self, source: TabId) -> Option<SpaceId> {
-        self.home_space(self.tab(self.opener_tab(source))?)
+        if let Some(tab) = self.tab(self.opener_tab(source)) {
+            return self.home_space(tab);
+        }
+        self.shown_sidebar()
+            .filter(|panel| panel.page.id() == source)
+            .map(|_| self.active_space)
     }
 
     /// Opens a page tab in `space`, browsing with `profile`.

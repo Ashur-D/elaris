@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use elaris::engine_api::{FileDragStage, Key, MouseKind};
+use elaris::engine_api::{FileDragStage, Key, LinkClick, MouseKind};
 use elaris_ui::{
     GesturePhase, KeyEvent, MagnifyEvent, Mods, PointerButton, PointerMode, Tx, WheelEvent,
 };
@@ -138,9 +138,12 @@ impl Browser {
             self.cancel_pointer(owner);
             return false;
         }
-        let peek_click = kind == MouseKind::Up
-            && button == PointerButton::Primary
-            && super::peek::shift_only(mods);
+        let link_click = if kind == MouseKind::Up && button == PointerButton::Primary {
+            super::peek::link_click(self.peek_click_in(id), mods)
+        } else {
+            LinkClick::default()
+        };
+        let peek_click = link_click == LinkClick::Peek;
         if peek_click {
             self.note_peek_origin(id, point);
         }
@@ -162,6 +165,7 @@ impl Browser {
         if opens_menu {
             event.press = self.input.menu_press;
         }
+        event.link_click = link_click;
         self.send(id, ViewCommand::Mouse(event));
         peek_click
     }

@@ -60,7 +60,7 @@ fn pane_row(state: &AppState, tab: &Tab, look: &TabLook, pane: Pane, theme: &The
             theme.tab_drag
         });
     }
-    if renaming { row } else { look.pressable(row) }
+    look.actions(row, renaming, pane.folded.then(|| tab.label()))
 }
 
 /// The row of a split `width` wide, which is less inside a folder's indent.

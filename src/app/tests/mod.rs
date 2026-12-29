@@ -66,7 +66,7 @@ impl Drop for SessionRegistryGuard {
 }
 
 mod accessibility;
-mod bookmarks;
+pub(super) mod bookmarks;
 mod chrome;
 mod compact_layout;
 mod containers;
@@ -89,6 +89,7 @@ mod memory_saver;
 mod new_tab_profiles;
 mod omnibox;
 mod omnibox_cache;
+mod omnibox_focus_regressions;
 mod omnibox_keywords;
 mod page_input;
 mod page_keys;

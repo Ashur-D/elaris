@@ -271,6 +271,11 @@ pub(crate) const LOADING_PERIOD: f64 = 1.0;
 pub(crate) const ICON: f32 = 16.0;
 /// How visible a sleeping tab is in the tab list.
 pub(crate) const ASLEEP_OPACITY: f32 = 0.9;
+/// How visible a sleeping tab's favicon is on top of that. Its title has to stay readable, so the
+/// icon does most of the fading.
+pub(crate) const ASLEEP_ICON_OPACITY: f32 = 0.55;
+/// How much of a tile's fill is left behind a sleeping tab.
+pub(crate) const ASLEEP_FILL: f32 = 0.3;
 /// The bed beside a tab preview's Memory Saver status.
 pub(crate) const PREVIEW_STATUS_ICON: f32 = 12.0;
 pub(crate) const CLOSE_BUTTON: f32 = 24.0;
@@ -662,6 +667,10 @@ pub(crate) const MENU_INDENT: f32 = space::S3;
 pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
+/// How opaque a frosted menu or popover stays over page content, and its blur strength.
+pub(crate) const MENU_GLASS_DARK_ALPHA: f32 = 0.96;
+pub(crate) const MENU_GLASS_LIGHT_ALPHA: f32 = 0.86;
+pub(crate) const MENU_BACKDROP_BLUR: f32 = OMNIBOX_BACKDROP_BLUR;
 /// The scale a menu panel grows from as it opens.
 pub(crate) const MENU_SCALE_FROM: f32 = 0.985;
 /// The page menu's header: the page's mark in a rounded tile beside its title and host, above a

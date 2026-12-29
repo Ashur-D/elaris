@@ -13,7 +13,7 @@ use elaris_core::permissions::{PermissionKind, PermissionState};
 
 use super::app::Owner;
 use super::ffi::*;
-use crate::engine_api::{MediaAction, MouseKind, PlaybackAction, WheelPhase};
+use crate::engine_api::{LinkClick, MediaAction, MouseKind, PlaybackAction, WheelPhase};
 use crate::ladybird::{
     DisplayMetadata, FileDragStage, Frame, GpuFrame, GpuPoll, Key, KeyEvent, MouseEvent,
     PasskeyAnswer, PastedContent, PinchEvent,
@@ -845,6 +845,11 @@ impl WebView {
             locked_movement_x: event.locked_movement.map_or(0.0, |movement| movement.0),
             locked_movement_y: event.locked_movement.map_or(0.0, |movement| movement.1),
             press: event.press,
+            link_click: match event.link_click {
+                LinkClick::Engine => 0,
+                LinkClick::Peek => 1,
+                LinkClick::Window => 2,
+            },
         };
         // SAFETY: The view is live on its owner's thread and `raw` outlives the call.
         status_result(unsafe { elaris_ladybird_mouse_event(self.raw.as_ptr(), &raw) })

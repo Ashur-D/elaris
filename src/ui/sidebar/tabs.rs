@@ -4,12 +4,13 @@
 
 use std::rc::Rc;
 
-use elaris_ui::{El, GrowthSpec, MotionSource, ScrollSpec, col};
+use elaris_ui::{Anim, El, GrowthSpec, MotionSource, ScrollSource, ScrollSpec, col};
 
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::theme::{self, Theme};
 use elaris_core::settings::NewTabPosition;
+use elaris_session::spaces::SpaceId;
 
 mod context_menu;
 mod drag_handler;
@@ -30,7 +31,9 @@ pub(crate) use context_menu::context_menu;
 pub(in crate::ui) use context_menu::open_tab_menu;
 pub(in crate::ui) use drag_handler::{folder_drag_handler, tab_drag_handler};
 pub(in crate::ui) use folder::{folder_glyph, folder_key, name_field};
-pub(in crate::ui) use icon::{Speaker, dim_if_asleep, tab_icon, with_audio};
+pub(in crate::ui) use icon::{
+    Speaker, dim_if_asleep, favourite_split_fill, hint_if_asleep, tab_icon, tile_fill, with_audio,
+};
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) use overlay::floating_drag_preview;
@@ -61,8 +64,13 @@ pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
     if tab.section() == TabSection::Favourite {
         return;
     }
-    if tiled(state, tab) {
-        tx.scroll_into_view_in("tabs-scroll", tab_key(state, tab.id(), tab.section()));
+    if state.pinned_grid() && tab.section() == TabSection::Pinned {
+        // The split's holder includes the gap above it. Reveal just the group, as the preview does.
+        let key = crate::ui::split_tabs::members(state, tab.section(), tab.id()).map_or_else(
+            || tab_key(state, tab.id(), tab.section()),
+            |panes| crate::ui::split_tabs::group_key(panes[0]),
+        );
+        tx.scroll_into_view_in("tabs-scroll", key);
         return;
     }
     let row = RowKind::Item(PreviewItem::Tab(tab.id()));
@@ -119,37 +127,161 @@ pub(crate) fn folder_icon_open(
     }
 }
 
+fn content_width(state: &AppState) -> f32 {
+    (state.sidebar.width - super::leading_padding(state) - super::trailing_padding(state)).max(0.0)
+}
+
+fn ghost_tabs(
+    state: &AppState,
+    space: SpaceId,
+    section: TabSection,
+) -> impl Iterator<Item = TabId> {
+    let profile = state.browser.space_profile(space);
+    state
+        .browser
+        .tabs()
+        .iter()
+        .filter(move |tab| {
+            tab.section() == section && state.browser.tab_in_space(tab, space, profile)
+        })
+        .map(Tab::id)
+}
+
+/// Space above the list occupied by the grid, its divider and the gaps around the divider.
+pub(super) fn favourites_height(state: &AppState, space: SpaceId) -> f32 {
+    let count = ghost_tabs(state, space, TabSection::Favourite).count();
+    if count == 0 {
+        return 0.0;
+    }
+    let joined: usize = crate::ui::split_tabs::space_splits(state, space, TabSection::Favourite)
+        .map(|panes| panes.len() - 1)
+        .sum();
+    let columns = super::drag::favourite_columns(content_width(state));
+    let rows = (count - joined).div_ceil(columns) as f32;
+    let pinned = state.browser.space_root(TabSection::Pinned, space);
+    let clear = pinned.is_empty()
+        && ghost_tabs(state, space, TabSection::Regular)
+            .next()
+            .is_some();
+    rows * theme::FAVOURITE_TILE_HEIGHT
+        + (rows - 1.0) * theme::FAVOURITE_GAP
+        + sections::divider_height(clear)
+        + 2.0 * theme::SIDEBAR_GAP
+}
+
+fn ghost_grid(state: &AppState, section: TabSection) -> Option<(usize, f32)> {
+    (section == TabSection::Pinned && state.pinned_grid())
+        .then(|| super::drag::pinned_tiles(content_width(state)))
+}
+
+#[derive(Hash)]
+enum GhostRow {
+    Tab(TabId),
+    Tiles(Vec<TabId>),
+    Split(Vec<TabId>),
+}
+
+impl GhostRow {
+    fn key(&self) -> String {
+        match self {
+            Self::Tab(id) => format!("ghost-{}", id.raw()),
+            Self::Tiles(ids) | Self::Split(ids) => format!("ghost-line-{}", ids[0].raw()),
+        }
+    }
+
+    fn view(&self, state: &AppState, width: f32, theme: &Theme) -> El {
+        let tabs = |id: &TabId| state.browser.tab(*id);
+        match self {
+            Self::Tab(id) => {
+                tabs(id).map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, theme))
+            }
+            Self::Tiles(ids) => elaris_ui::row().w_full().gap(theme::TAB_GAP).children(
+                ids.iter()
+                    .filter_map(tabs)
+                    .map(|tab| ghost_tile(state, tab, width, theme)),
+            ),
+            Self::Split(ids) => elaris_ui::row()
+                .w_full()
+                .h(theme::ROW_HEIGHT)
+                .center_y()
+                .px(theme::SPLIT_INSET)
+                .gap(theme::SPLIT_PANE_GAP)
+                .children(ids.iter().filter_map(tabs).map(|tab| {
+                    ghost_row(state, tab, theme)
+                        .w(0.0)
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .h(theme::ROW_HEIGHT - 2.0 * theme::SPLIT_INSET)
+                })),
+        }
+    }
+}
+
+/// Full-width splits end a run of tiles. Every pane targets the same virtual row.
+fn ghost_grid_rows(state: &AppState, space: SpaceId, columns: usize) -> Vec<GhostRow> {
+    use super::drag::PreviewItem;
+    use crate::ui::split_tabs::{Unit, units_and_joined_panes};
+
+    let section = TabSection::Pinned;
+    let items: Vec<_> = ghost_tabs(state, space, section)
+        .map(PreviewItem::Tab)
+        .collect();
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let (units, _) = units_and_joined_panes(state, space, section, &items);
+    let mut rows = Vec::new();
+    for unit in units {
+        match unit {
+            Unit::Split(split) => rows.push(GhostRow::Split(split.panes)),
+            Unit::Item(PreviewItem::Tab(id)) => {
+                if let Some(GhostRow::Tiles(ids)) = rows.last_mut()
+                    && ids.len() < columns
+                {
+                    ids.push(id);
+                } else {
+                    rows.push(GhostRow::Tiles(vec![id]));
+                }
+            }
+            Unit::Item(_) => unreachable!("a space preview has no drag slots"),
+        }
+    }
+    rows
+}
+
+/// Before the row mounts, target its virtual key and account for a pane's inset in it.
+pub(super) fn ghost_target(state: &AppState, tab: &Tab) -> (String, f32) {
+    if let Some((columns, _)) = ghost_grid(state, tab.section()) {
+        for row in ghost_grid_rows(state, tab.space(), columns) {
+            match &row {
+                GhostRow::Tiles(ids) if ids.contains(&tab.id()) => return (row.key(), 0.0),
+                GhostRow::Split(ids) if ids.contains(&tab.id()) => {
+                    return (row.key(), theme::SPLIT_INSET);
+                }
+                _ => {}
+            }
+        }
+    }
+    (GhostRow::Tab(tab.id()).key(), 0.0)
+}
+
 /// The tab list of `space` as it will look once a swipe brings it in: the same rows, without
 /// their buttons, drawn beside the page the swipe is carrying away. Folders show flat, which the
 /// real list replaces when the swipe lands. It scrolls like the real list, under `key`.
-pub(super) fn ghost_page(
-    state: &AppState,
-    theme: &Theme,
-    space: elaris_session::spaces::SpaceId,
-    key: &'static str,
-) -> El {
-    let tabs = |section: TabSection| {
-        state
-            .browser
-            .tabs()
-            .iter()
-            .filter(move |tab| tab.space() == space && tab.section() == section)
-    };
+pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &'static str) -> El {
     // Only the rows in view are built, however many tabs the space holds.
     let rows = |key: &'static str, section: TabSection| {
-        let ids: Rc<[TabId]> = tabs(section).map(Tab::id).collect();
-        let grid = section == TabSection::Pinned && state.pinned_grid();
-        let (columns, tile_width) = if grid {
-            super::drag::pinned_tiles(
-                state.sidebar.width
-                    - super::leading_padding(state)
-                    - super::trailing_padding(state),
-            )
-        } else {
-            (1, 0.0)
+        let (rows, width): (Rc<[GhostRow]>, _) = match ghost_grid(state, section) {
+            Some((columns, width)) => (ghost_grid_rows(state, space, columns).into(), width),
+            None => (
+                ghost_tabs(state, space, section)
+                    .map(GhostRow::Tab)
+                    .collect(),
+                0.0,
+            ),
         };
-        (!ids.is_empty()).then(|| {
-            let (keys, version) = (Rc::clone(&ids), Rc::clone(&ids));
+        (!rows.is_empty()).then(|| {
+            let (keys, version) = (Rc::clone(&rows), Rc::clone(&rows));
             let theme = theme.clone();
             col()
                 .key(key)
@@ -157,43 +289,22 @@ pub(super) fn ghost_page(
                 .gap(theme::TAB_GAP)
                 .growth(GrowthSpec::default())
                 .virtual_rows(
-                    ids.len().div_ceil(columns),
+                    rows.len(),
                     theme::ROW_HEIGHT,
-                    move |_: &AppState, index| {
-                        let prefix = if grid { "ghost-line" } else { "ghost" };
-                        format!("{prefix}-{}", keys[index * columns].raw()).into()
-                    },
-                    move |state: &AppState, index| {
-                        if grid {
-                            let tiles = ids.iter().skip(index * columns).take(columns);
-                            return elaris_ui::row().w_full().gap(theme::TAB_GAP).children(
-                                tiles
-                                    .filter_map(|id| state.browser.tab(*id))
-                                    .map(|tab| ghost_tile(state, tab, tile_width, &theme)),
-                            );
-                        }
-                        let tab = state.browser.tab(ids[index]);
-                        tab.map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, &theme))
-                    },
+                    move |_: &AppState, index| keys[index].key().into(),
+                    move |state: &AppState, index| rows[index].view(state, width, &theme),
                 )
-                .virtual_rows_version((version, grid, columns, tile_width.to_bits()))
+                .virtual_rows_version((version, width.to_bits()))
                 .virtual_overscan(0.0, 0.0)
         })
     };
     let pinned = rows("ghost-pinned-rows", TabSection::Pinned);
     let regular = rows("ghost-regular-rows", TabSection::Regular);
-    let mut page = col()
-        .key("space-ghost-content")
-        .w_full()
-        .gap(theme::TAB_GAP);
-    if let Some(header) = super::spaces::heading(state, theme, space, None) {
-        page = page.child(header);
-    }
+    let mut page = col().w_full().gap(theme::TAB_GAP);
     let new_tab = state.settings.new_tab_position;
-    let profile = state.browser.space_profile(space);
-    let has_favourites = state.browser.tabs().iter().any(|tab| {
-        tab.section() == TabSection::Favourite && state.browser.tab_in_space(tab, space, profile)
-    });
+    let has_favourites = ghost_tabs(state, space, TabSection::Favourite)
+        .next()
+        .is_some();
     // The real list opens with this divider when nothing is above its tabs.
     if pinned.is_none() && !has_favourites && regular.is_some() {
         page = page.child(divider(state, "ghost-regular-divider", true, theme));
@@ -213,9 +324,15 @@ pub(super) fn ghost_page(
     if new_tab == NewTabPosition::Bottom {
         page = page.child(new_tab_button(theme));
     }
+    let inset = if key == "space-ghost" {
+        super::reveal::list_shift(state, space).max(0.0)
+    } else {
+        0.0
+    };
     col()
         .key(key)
         .w_full()
+        .mt(inset)
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec {
@@ -223,7 +340,14 @@ pub(super) fn ghost_page(
         })
         .inert()
         .a11y_hidden()
-        .child(page)
+        .child(
+            // The real list has no gap under its heading.
+            col()
+                .key("space-ghost-content")
+                .w_full()
+                .children(super::spaces::heading(state, theme, space, None))
+                .child(page),
+        )
 }
 
 /// A tab's row in a swipe's preview.
@@ -361,14 +485,9 @@ pub(super) fn view(
     }
 
     let scroll_live = state.tab_drag.scroll_live();
+    let by_hand = Rc::clone(&state.sidebar.reveal.by_hand);
     let space = state.browser.active_space();
-    // Another space's offset means nothing to this list.
-    let listed = state.sidebar.reveal.listed;
-    let resume = if listed.is_none_or(|listed| listed == space) {
-        scroll_live.get()[0]
-    } else {
-        0.0
-    };
+    let resume = state.sidebar.reveal.offset(space, scroll_live.get()[0]);
     let scroll = col()
         .key("tabs-scroll")
         .w_full()
@@ -378,10 +497,10 @@ pub(super) fn view(
             stick_bottom: false,
         })
         .always_bounce_y()
-        .on_mount(move |state: &mut AppState, tx| {
-            // A row asked for in this frame wins over the old offset.
-            if resume > 0.0 && !state.sidebar.reveal.asked_at(tx.clock()) {
-                tx.scroll_to_instant("tabs-scroll", 0.0, resume);
+        .on_mount(move |_: &mut AppState, tx| {
+            // A row asked for in this frame scrolls on from here.
+            if resume > 0.0 {
+                tx.scroll_from("tabs-scroll", resume);
             }
         })
         .on_layout_tx(move |state: &mut AppState, rect, tx| {
@@ -402,6 +521,12 @@ pub(super) fn view(
             tx.live_only();
         })
         .on_scroll_offset(move |position| {
+            if matches!(
+                position.source,
+                ScrollSource::Direct | ScrollSource::Momentum
+            ) {
+                by_hand.set(true);
+            }
             scroll_live.set([position.offset[1], position.max[1]]);
         })
         .on_secondary_press(|state: &mut AppState, press, _| {
@@ -409,6 +534,15 @@ pub(super) fn view(
         })
         .child(scroll_content);
 
+    // The preview already accounts for the destination's favourites. Land the divider and
+    // list together on the first frame while the pager's horizontal offset keeps settling.
+    let land = |item: El| {
+        if state.sidebar.reveal.listed.is_some_and(|id| id != space) {
+            item.frame_motion(Anim::INSTANT)
+        } else {
+            item
+        }
+    };
     let mut sidebar_tabs = col()
         .key("tab-sections")
         .w_full()
@@ -426,16 +560,18 @@ pub(super) fn view(
                 theme,
                 reduced_motion,
             ))
-            .child(divider(
+            .child(land(divider(
                 state,
                 "favourites-divider",
                 has_regular_tabs && !pinned_divider,
                 theme,
-            ))
+            )))
             .gap(theme::SIDEBAR_GAP);
     } else if state.tab_drag.outgoing_tab(TabSection::Favourite).is_some() {
         sidebar_tabs = sidebar_tabs.child(favourites(state, active, &[], theme, reduced_motion));
     }
-    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, theme, scroll));
-    sidebar_tabs.diagnostic_animation_source(MotionSource::Tabs)
+    let pager = super::spaces::pager(state, theme, scroll);
+    sidebar_tabs
+        .child(land(pager))
+        .diagnostic_animation_source(MotionSource::Tabs)
 }

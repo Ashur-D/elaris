@@ -108,7 +108,12 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
     };
     popover.build(state, theme, overlays);
     if let Some((header, panel)) = header.zip(cx.window_layout(MENU)) {
-        overlays.extend(arrow(header, panel, theme));
+        let fill = if theme::menu_panel_glass(state) {
+            theme.menu_glass(theme.overlay_panel)
+        } else {
+            theme.overlay_panel
+        };
+        overlays.extend(arrow(header, panel, fill, theme));
     }
 }
 
@@ -116,7 +121,7 @@ pub(super) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, overl
 /// panel's laid-out rect, so it still points at the header when the panel shifts up near the
 /// bottom of the window or flips to the other side. Under a chip in the tab strip it sits on the
 /// panel's top edge, even when the panel shifts sideways to stay in the window.
-fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
+fn arrow(header: [f32; 4], panel: [f32; 4], fill: Color, theme: &Theme) -> Option<El> {
     if panel[1] >= header[1] + header[3] {
         let middle = header[0] + header[2] / 2.0;
         let left = panel[0] + theme::MENU_RADIUS / 2.0;
@@ -126,7 +131,7 @@ fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
         }
         let outline = vec![[0.0, ARROW + 1.0], [ARROW, 0.0], [2.0 * ARROW, ARROW + 1.0]];
         let shape = Shape::new()
-            .fill(outline.clone(), theme.overlay_panel)
+            .fill(outline.clone(), fill)
             .stroke(outline, 1.0, theme.overlay_border)
             .view_box(2.0 * ARROW, ARROW + 1.0);
         return Some(
@@ -153,10 +158,7 @@ fn arrow(header: [f32; 4], panel: [f32; 4], theme: &Theme) -> Option<El> {
     };
     let outline = vec![[base, 0.0], [tip, ARROW], [base, 2.0 * ARROW]];
     let shape = Shape::new()
-        .fill(
-            vec![[base, 0.0], [tip, ARROW], [base, 2.0 * ARROW]],
-            theme.overlay_panel,
-        )
+        .fill(vec![[base, 0.0], [tip, ARROW], [base, 2.0 * ARROW]], fill)
         .stroke(outline, 1.0, theme.overlay_border)
         .view_box(ARROW + 1.0, 2.0 * ARROW);
     Some(

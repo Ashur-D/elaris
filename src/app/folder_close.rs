@@ -14,8 +14,7 @@ use elaris_ui::Tx;
 use super::tabs::CloseAction;
 use std::rc::Rc;
 
-use super::state::ClosedOverflow;
-use super::{AppState, RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
+use super::{AppState, RecentlyClosedTab};
 use crate::browser::folders::FolderSnapshot;
 use crate::omnibox;
 use crate::tab::{FolderId, Tab, TabId};
@@ -25,7 +24,7 @@ use crate::ui::icons;
 /// Shared by the transient Undo toast and the window's close history.
 pub(super) struct ClosedFolder {
     snapshot: FolderSnapshot,
-    pub(super) remembered: Vec<(TabId, RecentlyClosedTab)>,
+    pub(super) remembered: Vec<RecentlyClosedTab>,
     shown: Option<TabId>,
     restored: std::cell::Cell<bool>,
 }
@@ -72,12 +71,12 @@ impl AppState {
         if !targets.is_empty() {
             self.begin_close(targets, CloseAction::Folder { folder });
         }
-        self.show_folder_closed_toasts(tx);
+        self.show_closed_toasts(tx);
         tx.animated();
     }
 
-    pub(super) fn show_folder_closed_toasts(&mut self, tx: &mut Tx) {
-        for toast in std::mem::take(&mut self.folder_closed_toasts) {
+    pub(super) fn show_closed_toasts(&mut self, tx: &mut Tx) {
+        for toast in std::mem::take(&mut self.closed_toasts) {
             self.toasts.show(tx, toast);
         }
     }
@@ -126,14 +125,7 @@ impl AppState {
             }
         }
         let shown = self.browser.active_tab().map(Tab::id);
-        let kept = RECENTLY_CLOSED_LIMIT
-            .saturating_sub(targets.len())
-            .min(self.recently_closed.len());
-        let overflow: ClosedOverflow = self.closed_overflow.upgrade().unwrap_or_default();
-        self.closed_overflow = Rc::downgrade(&overflow);
-        overflow
-            .borrow_mut()
-            .extend_from_slice(&self.recently_closed[kept..]);
+        let reservation = self.reserve_closed_history(targets.len());
         let remembered = self.close_approved(targets, started);
         self.delete_empty_folder(folder);
         self.sync_find_tab();
@@ -159,10 +151,11 @@ impl AppState {
         let toast = Toast::new(message).icon(&icons::FOLDER).action(
             "Undo",
             move |state: &mut AppState, tx: &mut Tx| {
-                state.undo_folder_close(&closed, &overflow, false, tx);
+                state.undo_folder_close(&closed, false, tx);
+                drop(reservation);
             },
         );
-        self.folder_closed_toasts.push(toast);
+        self.closed_toasts.push(toast);
     }
 
     /// Builds a closed folder again as new tabs that load once shown, and marks their reopen
@@ -173,7 +166,6 @@ impl AppState {
     pub(super) fn undo_folder_close(
         &mut self,
         closed: &ClosedFolder,
-        overflow: &ClosedOverflow,
         via_shortcut: bool,
         tx: &mut Tx,
     ) -> bool {
@@ -183,7 +175,7 @@ impl AppState {
             shown,
             restored,
         } = closed;
-        let Some((_, first)) = remembered.first() else {
+        let Some(first) = remembered.first() else {
             return false;
         };
         if restored.get() {
@@ -192,7 +184,6 @@ impl AppState {
         // With none of its tabs back the folder would return empty and could not be undone again.
         let left: Vec<_> = remembered
             .iter()
-            .map(|(_, entry)| entry)
             .filter(|entry| !entry.reopened.get())
             .collect();
         if !left.is_empty()
@@ -211,8 +202,8 @@ impl AppState {
         }
         let reopened: Vec<TabId> = remembered
             .iter()
-            .filter(|(_, entry)| entry.reopened.get())
-            .map(|(tab, _)| *tab)
+            .filter(|entry| entry.reopened.get())
+            .map(|entry| entry.id)
             .collect();
         let snapshot = snapshot.without(&reopened);
         let profiles: Vec<_> = snapshot.profiles().collect();
@@ -228,22 +219,15 @@ impl AppState {
         };
         restored.set(true);
         self.closed_layouts.retain(|layout| !matches!(layout, super::tab_rescue::ClosedLayout::Folder(other) if std::ptr::eq(other.as_ref(), closed)));
-        self.rebind_closed_tabs(&copies);
+        self.rebind_closed_tabs(&copies, &[]);
         // A tab that could not be built keeps its reopen entry.
-        for (_, entry) in remembered
+        for entry in remembered
             .iter()
-            .filter(|(tab, _)| copies.contains_key(tab))
+            .filter(|entry| copies.contains_key(&entry.id))
         {
-            self.recently_closed.retain(|closed| !closed.is(entry));
             entry.reopened.set(true);
         }
-        let mut overflow = overflow.borrow_mut();
-        let missed = remembered.iter().map(|(_, entry)| entry.clone());
-        let mut entries = self.with_missed(overflow.drain(..).chain(missed).collect());
-        entries.retain(|entry| !entry.reopened.get());
-        *overflow = entries.split_off(RECENTLY_CLOSED_LIMIT.min(entries.len()));
-        drop(overflow);
-        self.recently_closed = entries;
+        self.give_back_closed(remembered);
         // Activating would drop the copy into an open split picker.
         if let Some(active) = snapshot.active().and_then(|active| copies.get(&active))
             && (via_shortcut || self.browser.active_tab().map(Tab::id) == *shown)

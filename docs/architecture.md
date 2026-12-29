@@ -410,9 +410,13 @@ split on screen), closes them into Reopen Closed Tab and removes the folder. Und
 snapshot again with new deferred tabs in the folder's old slot, or at the section's end when its
 parent is gone or too deep, forgets those reopen entries and gives back the ones they pushed out.
 The window keeps up to ten close layouts, keyed by the first individual entry of each close.
-The keyboard shortcut and folder toast share one snapshot. Reopening a pane rebinds old IDs
+The keyboard shortcut and the folder or tab toast share one record. Reopening a pane rebinds old IDs
 to new ones in earlier layouts, then checks the surviving split still matches, including Space
 membership, before restoring its rows and dividers. No closed layouts are serialized.
+Removed bookmarks (`src/app/bookmarks/undo.rs`) stay only in their toast, with their old folders and
+neighbours. Undo finds the owning profile again, keeps later edits and skips a page bookmarked again
+since. After a reload of bookmarks.toml, whose bookmarks get new IDs, they return to the end of
+their root folder.
 A tab already brought back is left where it is and not built again; reopen
 entries share a flag that marks this, and Undo matches its own entries by that flag, not by value.
 Two folder closes approved in one poll each get their own toast. It shows the copy of the active tab only while the screen still shows what the close left. Copy

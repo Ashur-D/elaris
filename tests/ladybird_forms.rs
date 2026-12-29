@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris::ladybird::{
-    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, MouseEvent, MouseKind,
-    StartupOptions, WebView, WheelPhase,
+    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, LinkClick, MouseEvent,
+    MouseKind, StartupOptions, WebView, WheelPhase,
 };
 use elaris_core::context::{ContextKey, ProfileId};
 use std::io::{BufRead, BufReader, Write};
@@ -95,6 +95,26 @@ fn respond(mut stream: TcpStream) {
             link.setAttribute("class", "PROMO")
             document.querySelector("svg").append(link)
             document.title = ["a.promo", "foreignobject.slot", "foreignObject.slot"].map(rule => document.querySelectorAll(rule).length)</script>"#,
+        ),
+        Some("/selection") => (
+            "200 OK",
+            "",
+            r#"<!doctype html><a href="/target">before brown after</a>
+            <script>
+            const link = document.querySelector("a");
+            link.focus();
+            let first = true;
+            link.oncontextmenu = () => {
+                if (first) {
+                    getSelection().setBaseAndExtent(link.firstChild, 9, link.firstChild, 12);
+                    first = false;
+                } else {
+                    link.textContent = "x".repeat(301);
+                    getSelection().selectAllChildren(link);
+                }
+            };
+            document.title = "selection:" + location.hash;
+            </script>"#,
         ),
         Some("/cookies") => (
             "200 OK",
@@ -219,6 +239,41 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         assert_eq!(title, "cookies:persistent=1,session=1");
+        view.load(&format!(
+            "{origin}/selection#part:~:text=old&custom=value&text=other&mode=one%26two"
+        ))
+        .unwrap();
+        let title = wait_for(&mut app, &events, |event| match event {
+            Event::Title(s) if s.starts_with("selection:") => Some(s),
+            _ => None,
+        });
+        assert_eq!(title, "selection:#part");
+        // A partial word expands to a match with context. A single 301-character word
+        // cannot form a range directive and must not reuse the preceding menu's link.
+        for expected in [
+            Some(format!(
+                "{origin}/selection#part:~:custom=value&mode=one%26two&text=before-,brown"
+            )),
+            None,
+        ] {
+            for pressed in [true, false] {
+                view.key_event(KeyEvent {
+                    key: Key::ContextMenu,
+                    pressed,
+                    modifiers: 0,
+                    repeat: false,
+                })
+                .unwrap();
+            }
+            let menu = wait_for(&mut app, &events, |event| match event {
+                Event::ContextMenu(menu) => Some(menu),
+                _ => None,
+            });
+            assert_eq!(menu.url, format!("{origin}/target"));
+            assert!(menu.selection.is_empty());
+            assert!(menu.has_highlight_range);
+            assert_eq!(menu.highlight_url, expected);
+        }
         view.load(&format!("{origin}/picker")).unwrap();
         let title_is = |expected: &str, app: &mut Ladybird| {
             wait_for(app, &events, |event| {
@@ -285,6 +340,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             clicks: 0,
             locked_movement: None,
             press: 0,
+            link_click: LinkClick::Engine,
         })
         .unwrap();
         view.preview_element(46, Some([20, 16]), None, 0).unwrap();

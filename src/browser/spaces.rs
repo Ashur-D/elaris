@@ -252,17 +252,7 @@ impl Browser {
             return false;
         }
         self.enter_space(id);
-        let shown = self.remembered_tab(id).or_else(|| {
-            [TabSection::Pinned, TabSection::Regular]
-                .into_iter()
-                .find_map(|section| self.section_tabs(section).next())
-                .or_else(|| {
-                    self.space_tabs()
-                        .find(|tab| self.belongs_to_shown_space(tab))
-                })
-                .map(Tab::id)
-        });
-        match shown {
+        match self.tab_to_show(id) {
             Some(tab) => self.activate_tab(tab),
             None => self.show_no_tab(),
         }
@@ -284,6 +274,23 @@ impl Browser {
                 self.tab(*tab)
                     .is_some_and(|tab| self.tab_in_space(tab, id, self.space_profile(id)))
             })
+    }
+
+    /// The tab going to space `id` shows: the one it showed when it was left, else its first,
+    /// else a favourite of its own.
+    pub(crate) fn tab_to_show(&self, id: SpaceId) -> Option<TabId> {
+        self.remembered_tab(id).or_else(|| {
+            let profile = self.space_profile(id);
+            let first = |section| {
+                self.tabs
+                    .iter()
+                    .find(|tab| tab.section() == section && self.tab_in_space(tab, id, profile))
+            };
+            first(TabSection::Pinned)
+                .or_else(|| first(TabSection::Regular))
+                .or_else(|| first(TabSection::Favourite).filter(|_| self.separate_favourites))
+                .map(Tab::id)
+        })
     }
 
     pub(crate) fn remember_space_tab(&mut self, space: SpaceId, tab: TabId) {

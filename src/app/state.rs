@@ -8,11 +8,12 @@ use super::clear_data;
 use super::downloads_page::DownloadsPage;
 use super::extensions::ExtensionsPage;
 use super::history::HistoryPage;
-use super::mini::MiniStart;
+use super::mini::WindowStart;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
 use super::task_manager::TaskManagerPage;
 use crate::browser::Browser;
+use crate::browser::folders::Node;
 use crate::omnibox;
 use crate::storage::Storage;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
@@ -35,8 +36,10 @@ pub(super) const RECENTLY_CLOSED_LIMIT: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RecentlyClosedTab {
+    pub(super) id: TabId,
     pub(super) url: String,
     pub(super) title: String,
+    pub(super) favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(super) section: TabSection,
     pub(super) pinned_page: Option<elaris_session::PinnedPage>,
     pub(super) custom_title: Option<String>,
@@ -49,7 +52,9 @@ pub(crate) struct RecentlyClosedTab {
     /// The space a favourite is kept in while favourites are separate, even if they were shared
     /// when it closed.
     pub(super) favourite_space: Option<elaris_session::spaces::SpaceId>,
-    /// Position among siblings, counting folders (even empty ones).
+    /// Targets close right to left, so the next node survives the group. Keep both
+    /// neighbours for overlapping closes and the slot for when neither survives.
+    pub(super) neighbours: Rc<Cell<[Option<Node>; 2]>>,
     pub(super) slot: usize,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
     /// its tabs came back already and which entry in the list is its own.
@@ -59,13 +64,8 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) order: u64,
 }
 
-/// Entries folder closes pushed out of the list, shared by the Undo toasts that may give them
-/// back, so it goes once they do.
-pub(super) type ClosedOverflow = Rc<RefCell<Vec<RecentlyClosedTab>>>;
-
 impl RecentlyClosedTab {
     pub(super) fn from_tab(tab: &Tab, browser: &Browser) -> Self {
-        use crate::browser::folders::Node;
         let space = if tab.section() == TabSection::Favourite {
             browser
                 .favourite_home(tab)
@@ -73,25 +73,25 @@ impl RecentlyClosedTab {
         } else {
             tab.space()
         };
-        let slot = if tab.section() == TabSection::Favourite {
-            browser.index_in_section(tab.id())
-        } else {
-            tab.folder()
-                .and_then(|id| browser.folder(id))
-                .map_or_else(
-                    || browser.space_root(tab.section(), space),
-                    |folder| &folder.children[..],
-                )
-                .iter()
-                .position(|node| *node == Node::Tab(tab.id()))
-        }
-        .unwrap_or(usize::MAX);
+        let mut siblings = Self::siblings(browser, tab.section(), tab.folder(), space);
+        let mut previous = None;
+        let slot = siblings.position(|node| {
+            if node == Node::Tab(tab.id()) {
+                return true;
+            }
+            previous = Some(node);
+            false
+        });
+        let neighbours = [previous, siblings.next()];
         Self {
+            id: tab.id(),
+            neighbours: Rc::new(Cell::new(neighbours)),
             space,
             favourite_space: tab.favourite_space(),
-            slot,
+            slot: slot.unwrap_or(usize::MAX),
             url: tab.url.clone(),
             title: tab.title.clone(),
+            favicon: tab.favicon_data.clone(),
             section: tab.section(),
             pinned_page: tab.pinned_page().cloned(),
             custom_title: tab.custom_title().map(str::to_owned),
@@ -101,6 +101,24 @@ impl RecentlyClosedTab {
             reopened: Rc::default(),
             order: 0,
         }
+    }
+
+    pub(super) fn siblings(
+        browser: &Browser,
+        section: TabSection,
+        folder: Option<FolderId>,
+        space: elaris_session::spaces::SpaceId,
+    ) -> impl Iterator<Item = Node> + '_ {
+        let favourites = (section == TabSection::Favourite)
+            .then(|| browser.section_tabs(section).map(|tab| Node::Tab(tab.id())));
+        let nodes = folder.and_then(|id| browser.folder(id)).map_or_else(
+            || browser.space_root(section, space),
+            |folder| &folder.children[..],
+        );
+        favourites
+            .into_iter()
+            .flatten()
+            .chain(nodes.iter().copied())
     }
 
     /// Whether `other` is a clone of this very entry, not just one that looks the same.
@@ -378,8 +396,8 @@ pub(crate) struct AppState {
     pub(super) saved_session_revision: u64,
     /// Whether this is a compact single-page window rather than a full browser window.
     pub(super) mini: bool,
-    /// What a mini window opens as soon as it can.
-    pub(super) mini_start: Option<MiniStart>,
+    /// What a window opens as soon as it can.
+    pub(super) window_start: Option<WindowStart>,
     #[cfg(feature = "ladybird-bridge")]
     pub(super) profile_dir: Option<PathBuf>,
     pub(super) config_file: Option<PathBuf>,
@@ -452,7 +470,7 @@ pub(crate) struct AppState {
     /// The prompt's Don't Ask Again box is ticked.
     pub(crate) folder_close_dont_ask: bool,
     /// The Undo toasts for folders that just closed, shown once a `Tx` is at hand.
-    pub(crate) folder_closed_toasts: Vec<crate::toast::Toast>,
+    pub(crate) closed_toasts: Vec<crate::toast::Toast>,
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
     pub(crate) renaming_folder: Option<FolderId>,
     pub(crate) folder_name_input: TextEdit,
@@ -463,7 +481,7 @@ pub(crate) struct AppState {
     /// Window-local layout metadata, never part of a saved session.
     pub(super) closed_layouts: Vec<super::tab_rescue::ClosedLayout>,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
-    pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
+    pub(super) closed_overflow: Rc<RefCell<super::tab_rescue::ClosedOverflow>>,
     /// The order the next entry in `recently_closed` gets.
     pub(super) next_closed_order: u64,
     /// Pending unload checks. Each holds its own tabs, so a page asking on one tab never blocks

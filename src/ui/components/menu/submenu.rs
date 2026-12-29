@@ -177,7 +177,8 @@ fn bind_trigger(
             elaris_ui::Color::TRANSPARENT
         })
         .hover(style.hover)
-        .focus_highlight(style.hover)
+        .press(style.press)
+        .focus_highlight(style.focus)
         .focusable(true)
         .child(
             icon(&icons::CHEVRON_RIGHT, theme::MENU_ICON)

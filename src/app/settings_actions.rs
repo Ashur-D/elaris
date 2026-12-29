@@ -17,8 +17,9 @@ use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState, 
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, BookmarksBar, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
-    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode,
-    Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
+    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PeekClick, PinnedClose,
+    ProfileSwitchMode, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode,
+    TabLayout, Toolbar,
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
@@ -454,6 +455,20 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn set_switch_to_link_tabs(&mut self, enabled: bool) {
+        if self.settings.switch_to_link_tabs != enabled {
+            self.settings.switch_to_link_tabs = enabled;
+            self.save_setting(SettingsChange::SwitchToLinkTabs(enabled));
+        }
+    }
+
+    pub(crate) fn set_peek_click(&mut self, click: PeekClick) {
+        if self.settings.peek_click != click {
+            self.settings.peek_click = click;
+            self.save_setting(SettingsChange::PeekClick(click));
+        }
+    }
+
     pub(crate) fn set_new_tab_position(&mut self, position: NewTabPosition) {
         if self.settings.new_tab_position != position {
             self.settings.new_tab_position = position;
@@ -610,6 +625,12 @@ impl super::AppState {
         if self.settings.pinned_close != next.pinned_close {
             self.forget_close_prompt();
         }
+        if let Some(open) = &mut self.customize
+            && (self.settings.grain_enabled, self.settings.grain)
+                != (next.grain_enabled, next.grain)
+        {
+            open.previous_grain = None;
+        }
     }
 
     /// Takes away the close shortcut's toast, which names what the old close setting would do.
@@ -660,7 +681,13 @@ impl super::AppState {
     fn reset_tab_chrome(&mut self) {
         self.cancel_tab_drag();
         self.hover_highlight = None;
+        // A sidebar list that stays where it is doesn't report its layout again.
+        let viewport = self.tab_drag.sidebar_viewport();
+        let viewport = viewport.filter(|_| !self.horizontal_tabs());
         self.tab_drag = Default::default();
+        if let Some(viewport) = viewport {
+            self.tab_drag.set_viewport(viewport);
+        }
         self.dismiss_context_menu();
         self.dismiss_page_menu();
         crate::ui::dismiss_tab_preview(self);
@@ -902,6 +929,7 @@ impl super::AppState {
             self.show_settings_category("settings-experimental");
             return;
         }
+        self.close_customize();
         self.customize = Some(Customize::new(self));
         #[cfg(elaris_ui = "macos")]
         crate::platform::macos::customize::claim(self.window_id);
@@ -909,26 +937,60 @@ impl super::AppState {
 
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
+        if matches!(
+            change,
+            Change::Cancel | Change::Noise(_) | Change::FinishNoise
+        ) {
+            self.sync_shared_settings();
+        }
         let Some(open) = &mut self.customize else {
             return;
         };
         if open.space != self.browser.active_space() {
-            self.customize = None;
+            self.close_customize();
             return;
         }
         match change {
-            Change::Close => self.customize = None,
+            Change::Close => self.close_customize(),
             Change::Cancel => {
                 let previous = open.previous;
+                let previous_grain = open.previous_grain;
                 self.customize = None;
                 self.set_space_theme(previous);
+                if let Some((enabled, grain)) = previous_grain {
+                    self.set_grain_enabled(enabled);
+                    self.set_grain(grain);
+                }
             }
             _ => {
-                open.mixer.apply(change);
+                let grain = open.mixer.apply(change, &self.settings);
                 let next = open.mixer.theme;
                 self.set_space_theme(next);
+                if let Some((enabled, grain)) = grain {
+                    self.set_grain_from_dial(enabled, grain);
+                }
             }
         }
+    }
+
+    pub(crate) fn close_customize(&mut self) {
+        if let Some((enabled, grain)) = self
+            .customize
+            .take()
+            .and_then(|open| open.mixer.grain_preview)
+        {
+            self.sync_shared_settings();
+            self.set_grain_from_dial(enabled, grain);
+        }
+    }
+
+    pub(crate) fn set_grain_from_dial(&mut self, enabled: bool, grain: u8) {
+        if let Some(open) = &mut self.customize {
+            open.previous_grain
+                .get_or_insert((self.settings.grain_enabled, self.settings.grain));
+        }
+        self.set_grain_enabled(enabled);
+        self.set_grain(grain);
     }
 
     pub(crate) fn set_grain_enabled(&mut self, enabled: bool) {
