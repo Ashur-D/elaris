@@ -4,7 +4,7 @@
 //! folder, and the slot it leaves while dragged.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{AnimPlayback, Color, El, Key, Spring, el, icon, text_input};
+use elaris_ui::{AnimPlayback, Color, Cycle, El, Key, Spring, el, icon, text_input};
 
 use super::drag_handler::folder_drag_handler;
 use crate::app::AppState;
@@ -16,18 +16,20 @@ use crate::ui::icons;
 use crate::ui::sidebar::folder_panel;
 use crate::ui::theme::{self, Theme};
 
-/// A folder's chosen icon, or the default folder that plays `playback` when it opens and shuts.
-/// Without `playback` the default stays still, as in a menu row. The caller colours it.
-pub(in crate::ui) fn folder_glyph(
-    folder: &Folder,
-    size: f32,
-    playback: Option<AnimPlayback>,
-) -> El {
-    match (folder.icon, playback) {
+/// A folder's chosen icon, or the default folder that follows `open`. Without an open state the
+/// default stays still, as in a menu row. The caller colours it.
+pub(in crate::ui) fn folder_glyph(folder: &Folder, size: f32, open: Option<bool>) -> El {
+    match (folder.icon, open) {
         (Some(choice), _) => icon(icons::folder_icon(choice), size),
-        (None, Some(playback)) => icon(&icons::FOLDER_MOTION, size)
-            .icon_anim_fps(60.0)
-            .icon_playback(playback),
+        (None, Some(open)) => icon(&icons::FOLDER_MOTION, size)
+            .icon_anim_fps(Cycle::DISPLAY_RATE)
+            .icon_playback(
+                AnimPlayback::play()
+                    .once()
+                    .reversed(!open)
+                    .snap_on_mount(true)
+                    .snap_on_reduced_motion(true),
+            ),
         (None, None) => icon(&icons::FOLDER, size),
     }
 }
@@ -80,12 +82,7 @@ pub(super) fn folder_header(
     let open = showing_children
         || (folder.children.is_empty() && !folder.collapsed)
         || state.tab_drag.drop_folder() == Some(id);
-    let playback = AnimPlayback::play()
-        .once()
-        .reversed(!open)
-        .snap_on_mount(true)
-        .snap_on_reduced_motion(true);
-    let leading = folder_glyph(folder, theme::ICON, Some(playback))
+    let leading = folder_glyph(folder, theme::ICON, Some(open))
         .key(format!("{}-icon", folder_key(id)))
         .color(theme.text_muted)
         .a11y_hidden();
@@ -216,6 +213,33 @@ mod tests {
     type Rects = Vec<(String, [f32; 4])>;
     /// Each folder tint's key and alpha.
     type Tints = Vec<(String, f32)>;
+
+    #[test]
+    fn folder_motion_follows_the_display_and_stops_at_rest() {
+        let mut state = AppState::new(Some("one.example"));
+        let tab = state.browser.active_tab().unwrap().id();
+        let folder = state.browser.create_folder(&[tab], "Work").unwrap();
+        let mut runtime = Runtime::new(
+            state.browser.folder(folder).unwrap().clone(),
+            |folder, _| super::folder_glyph(folder, 16.0, Some(!folder.collapsed)),
+            (16.0, 16.0),
+            Env::new(false, 2.0),
+        );
+        assert!(!runtime.frame(0.0));
+        for hz in [120.0, 144.0] {
+            runtime.update(|folder, _| folder.collapsed = !folder.collapsed);
+            runtime.frame(0.0);
+            for _ in 0..10 {
+                assert!(runtime.frame(1.0 / hz));
+            }
+            assert!(!runtime.frame(0.3));
+            assert!(runtime.wake_deadline().is_none());
+        }
+        runtime.set_system_reduced_motion(true);
+        runtime.update(|folder, _| folder.collapsed = !folder.collapsed);
+        assert!(!runtime.frame(0.0));
+        assert!(runtime.wake_deadline().is_none());
+    }
 
     #[test]
     fn the_folder_icon_shows_open_or_shut_for_full_and_empty_folders() {
