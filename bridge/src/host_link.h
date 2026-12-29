@@ -8,8 +8,16 @@
 
 namespace Elaris {
 
-// Both DOM activation and mouse dispatch must agree. Ladybird's click lookup only reaches elements that
-// create a hyperlink, even though SVG anchors also have activation behavior.
+// Ladybird's click lookup skips SVG anchors, but DOM activation stops at the first one.
+inline bool crosses_svg_anchor(Web::DOM::Node const& target, Web::DOM::Element const& link) {
+    for (auto const* node = &target; node && node != &link; node = node->flat_tree_parent()) {
+        if (node->is_svg_a_element())
+            return true;
+    }
+    return false;
+}
+
+// Both DOM activation and mouse dispatch must agree on which links the host handles.
 inline bool can_open_link(Web::DOM::Element const& element) {
     if (!element.creates_a_hyperlink() || element.has_attribute(Web::HTML::AttributeNames::download) ||
         element.is_editable_or_editing_host())

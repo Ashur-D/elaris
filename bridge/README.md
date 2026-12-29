@@ -369,7 +369,8 @@ session once its engine connects, preserving the initiating origin and referrer 
 
 DOM activation and mouse dispatch share [one eligibility check](src/host_link.h) for clicks marked for Peek or a
 full window. Only non-editable HTTP, HTTPS and file links that Ladybird's click lookup can reach qualify.
-Downloads and SVG anchors keep their normal activation, even on a marked click.
+Downloads and SVG anchors keep their normal activation. A marked click on an SVG anchor inside an HTML link
+follows only the SVG anchor. Clicking an SVG icon without its own anchor still opens the enclosing HTML link.
 
 People choose the click that previews a link, so the patch names no key for it. The host decides from its settings and
 sets `link_click` on the button release it sends: `LINK_PEEK` or `LINK_WINDOW`. The bridge adds a mark from

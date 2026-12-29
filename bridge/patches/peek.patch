@@ -31,7 +31,18 @@
 
  namespace Web {
 
-@@ -2816,7 +2817,9 @@
+@@ -931,7 +932,9 @@
+             coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *click_layout_node);
+
+         // NB: The link a click can activate is decided before its listeners run, as the click's path is.
+-        GC::Ptr<DOM::Element const> const link = as_if<DOM::Element>(DOM::RustFFI::rust_html_link_reached_by_click(&*click_target));
++        GC::Ptr<DOM::Element const> link = as_if<DOM::Element>(DOM::RustFFI::rust_html_link_reached_by_click(&*click_target));
++        if (link && Elaris::host_opens_link(modifiers) && Elaris::crosses_svg_anchor(*click_target, *link))
++            link = nullptr;
+
+         // https://www.w3.org/TR/pointerevents3/#event-dispatch
+         // Dispatch event to target following the [UIEVENTS] spec.
+@@ -2816,7 +2819,9 @@
              auto navigation = [&] {
                  return HTML::prepare_navigation_from_document(*document, url.release_value(), element.hyperlink_referrer_policy());
              };
