@@ -62,8 +62,13 @@ pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
     if tab.section() == TabSection::Favourite {
         return;
     }
-    if tiled(state, tab) {
-        tx.scroll_into_view_in("tabs-scroll", tab_key(state, tab.id(), tab.section()));
+    if state.pinned_grid() && tab.section() == TabSection::Pinned {
+        // The split's holder includes the gap above it. Reveal just the group, as the preview does.
+        let key = crate::ui::split_tabs::members(state, tab.section(), tab.id()).map_or_else(
+            || tab_key(state, tab.id(), tab.section()),
+            |panes| crate::ui::split_tabs::group_key(panes[0]),
+        );
+        tx.scroll_into_view_in("tabs-scroll", key);
         return;
     }
     let row = RowKind::Item(PreviewItem::Tab(tab.id()));

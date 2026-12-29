@@ -247,35 +247,39 @@ fn a_swipe_reveals_the_first_pinned_tile_when_a_distant_tile_closed() {
 
 #[test]
 fn a_pinned_split_keeps_its_own_preview_row_and_reveals_either_pane() {
-    let (mut window, [(home, tabs), (work, _)]) = two_spaces();
-    window.update(|state, _| {
-        state.sidebar.width = 192.0;
-        state.set_pinned_tabs_grid(true);
-        for (index, &tab) in tabs[..100].iter().enumerate() {
-            state
-                .browser
-                .move_tab_to(tab, TabSection::Pinned, index)
-                .unwrap();
-        }
-        state.activate(tabs[0]);
-        state.place_split_tab(tabs[1], 1);
-        state.activate(tabs[99]);
-    });
-    run(&mut window);
-    assert!(!in_view(&window, tabs[1]));
-    switch(&mut window, work);
-    window.update(|state, _| state.browser.remember_space_tab(home, tabs[1]));
-    let previewed = swipe(&mut window, -1.0, tabs[1]);
-    assert_eq!(window.state.browser.active_tab().unwrap().id(), tabs[1]);
-    let landed = row_top(&window, tabs[1]).unwrap();
-    assert!((previewed - landed).abs() < 1.0, "{previewed} vs {landed}");
-    run(&mut window);
-    let next = row_top(&window, tabs[2]).unwrap();
-    assert!(next > landed);
-    switch(&mut window, work);
-    let previewed = swipe(&mut window, -1.0, tabs[2]);
-    assert!((previewed - next).abs() < 1.0, "{previewed} vs {next}");
-    assert!((row_top(&window, tabs[2]).unwrap() - previewed).abs() < 1.0);
+    // A preceding tile adds a gap above the split inside its holder.
+    for first in [0, 1] {
+        let (mut window, [(home, tabs), (work, _)]) = two_spaces();
+        let (leader, pane, following) = (tabs[first], tabs[first + 1], tabs[first + 2]);
+        window.update(|state, _| {
+            state.sidebar.width = 192.0;
+            state.set_pinned_tabs_grid(true);
+            for (index, &tab) in tabs[..100].iter().enumerate() {
+                state
+                    .browser
+                    .move_tab_to(tab, TabSection::Pinned, index)
+                    .unwrap();
+            }
+            state.activate(leader);
+            state.place_split_tab(pane, 1);
+            state.activate(tabs[99]);
+        });
+        run(&mut window);
+        assert!(!in_view(&window, pane));
+        switch(&mut window, work);
+        window.update(|state, _| state.browser.remember_space_tab(home, pane));
+        let previewed = swipe(&mut window, -1.0, pane);
+        assert_eq!(window.state.browser.active_tab().unwrap().id(), pane);
+        let landed = row_top(&window, pane).unwrap();
+        assert!((previewed - landed).abs() < 1.0, "{previewed} vs {landed}");
+        run(&mut window);
+        let next = row_top(&window, following).unwrap();
+        assert!(next > landed);
+        switch(&mut window, work);
+        let previewed = swipe(&mut window, -1.0, following);
+        assert!((previewed - next).abs() < 1.0, "{previewed} vs {next}");
+        assert!((row_top(&window, following).unwrap() - previewed).abs() < 1.0);
+    }
 }
 
 #[test]
