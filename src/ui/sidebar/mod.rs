@@ -46,6 +46,7 @@ pub(crate) struct SidebarState {
     scrub: Option<(crate::tab::TabId, f64)>,
     expanded_players: std::collections::HashMap<crate::tab::TabId, usize>,
     reveal: reveal::Reveal,
+    pager: spaces::Pager,
     /// Collapsed, but floating over the page while the pointer is on it.
     pub(crate) peeking: bool,
     /// The floating sidebar is sliding out and still owns its native glass surface.
@@ -108,6 +109,7 @@ impl Default for SidebarState {
             scrub: None,
             expanded_players: Default::default(),
             reveal: reveal::Reveal::default(),
+            pager: spaces::Pager::default(),
             peeking: false,
             peek_closing: false,
             close_revision: 0,

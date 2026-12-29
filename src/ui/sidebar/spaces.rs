@@ -4,8 +4,10 @@
 //! Customize Toolbar can move it, and the pager that carries the tab list aside as a swipe pulls
 //! it and brings the next space's tabs in beside it.
 
+use std::cell::Cell;
+
 use elaris_session::spaces::{Space, SpaceId};
-use elaris_ui::{Anim, Color, El, Spring, col, el, icon, row};
+use elaris_ui::{Anim, Color, El, Live, Spring, col, el, icon, row};
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
@@ -299,6 +301,70 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     ]
 }
 
+#[derive(Clone, Copy)]
+struct PagePosition {
+    space: SpaceId,
+    swipe: u64,
+    drag: f32,
+}
+
+pub(super) struct Pager {
+    slide: Live<[f32; 2]>,
+    last: Cell<Option<PagePosition>>,
+    settled: Cell<bool>,
+}
+
+impl Default for Pager {
+    fn default() -> Self {
+        Self {
+            slide: Live::new([0.0; 2]),
+            last: Cell::new(None),
+            settled: Cell::new(true),
+        }
+    }
+}
+
+impl Pager {
+    fn shift(&self, state: &AppState, distance: impl Fn(SpaceId) -> f32) -> f32 {
+        let current = PagePosition {
+            space: state.browser.active_space(),
+            swipe: state.spaces_ui.swipe_revision,
+            drag: state.spaces_ui.position * state.sidebar.width,
+        };
+        let last = self.last.replace(Some(current)).unwrap_or(current);
+        let switched = last.space != current.space;
+        let released = switched || last.swipe != current.swipe;
+        let without_trail = switched && state.spaces_ui.trail != Some(last.space);
+        if state.reduced_motion() || without_trail || (!released && self.settled.get()) {
+            self.slide.snap([0.0; 2]);
+            self.settled.set(true);
+            return current.drag;
+        } else if released {
+            let remaining = distance(last.space) + last.drag;
+            if self.slide.set([self.slide.get()[0] + remaining, 0.0]) {
+                self.settled.set(false);
+            }
+        }
+        self.slide.get()[0] + current.drag
+    }
+
+    fn strip(&self) -> El {
+        let mut strip = col()
+            .key("space-pages")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .live_offset(self.slide.smooth(theme::SPACE_SETTLE));
+        if !self.settled.get() {
+            strip = strip.on_drawn_layout_tx(|state: &mut AppState, _, tx| {
+                state.sidebar.pager.settled.set(true);
+                tx.live_only();
+            });
+        }
+        strip
+    }
+}
+
 /// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a
 /// switch settles onto the new space: the page being left stays beside it until it is out of
 /// sight, so the two move as one surface instead of one replacing the other.
@@ -310,31 +376,23 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     let width = state.sidebar.width;
     let spaces = state.browser.spaces();
     let active = state.browser.active_space();
-    let place = |id| spaces.index_of(id).unwrap_or(0) as f32 * width;
-    let page = |id: elaris_session::spaces::SpaceId, body: El| {
+    let at = spaces.index_of(active).unwrap_or(0);
+    let distance = |id| (spaces.index_of(id).unwrap_or(at) as f32 - at as f32) * width;
+    let pager = &state.sidebar.pager;
+    let shift = pager.shift(state, distance);
+    let page = |id: SpaceId, body: El| {
         col()
             .key(format!("space-page-{}", id.raw()))
             // Layout callbacks anchor previews and drop targets in window coordinates.
             // Offset pages in paint, like the strip, so their offsets cancel at rest.
             .absolute(0.0, 0.0)
-            .offset(place(id), 0.0)
+            .offset(distance(id) - shift, 0.0)
             .offset_motion(Anim::INSTANT)
             .w_full()
             .h_full()
             .child(body)
     };
-    let mut strip = col()
-        .key("space-pages")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .offset(-(place(active) + ui.position * width), 0.0)
-        .offset_motion(if ui.swiping() || state.reduced_motion() {
-            Anim::INSTANT
-        } else {
-            Anim::from(theme::SPACE_SETTLE)
-        })
-        .child(page(active, content));
+    let mut strip = pager.strip().child(page(active, content));
     let pulled = state.neighbour_space(ui.ghost).filter(|id| *id != active);
     let left = ui.trail.filter(|id| *id != active && Some(*id) != pulled);
     // Two keys, so a space pulled back in starts from the top as its own list will.
