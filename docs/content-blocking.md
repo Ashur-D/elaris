@@ -17,9 +17,17 @@ block known third-party requests even before the first download. These include
 and [ThumbmarkJS](https://docs.thumbmarkjs.com/configuration/content-security-policy)
 endpoints and selected CDN scripts for FingerprintJS, ThumbmarkJS, ClientJS
 and [get-browser-fingerprint](https://github.com/damianobarbati/get-browser-fingerprint#cdn).
-Sites that use these scripts for fraud checks may need a site exception.
 The rules leave browser APIs unchanged. Sites can still run inline, self-hosted
 or repackaged fingerprinting code or proxy requests through their own domain.
+
+With **Trackers** on, Standard [allows specific requests](../crates/elaris-core/src/shields/payments.txt)
+for [Stripe](https://docs.stripe.com/risk/fraud/advanced-fraud-detection)
+device checks, event batches from Stripe payment forms and two
+[PayPal FraudNet](https://developer.paypal.com/pay-upon-invoice/fraudnet) images.
+These services can receive device and activity data wherever a merchant loads
+them, even before checkout. Aggressive omits these exceptions. An `important`
+blocking rule takes precedence in either mode. If a checkout uses a different
+fingerprinting service, you may still need to pause Shields for that site.
 
 ## For one site
 

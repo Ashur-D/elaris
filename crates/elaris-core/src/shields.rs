@@ -11,7 +11,11 @@ mod cosmetic;
 #[cfg(test)]
 mod tests;
 
-pub const PRIVACY_RULES: &str = include_str!("shields/privacy.txt");
+pub const PRIVACY_RULES: &str = concat!(
+    include_str!("shields/privacy.txt"),
+    include_str!("shields/payments.txt"),
+);
+pub const AGGRESSIVE_PRIVACY_RULES: &str = include_str!("shields/privacy.txt");
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedList {
