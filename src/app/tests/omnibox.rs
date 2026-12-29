@@ -972,3 +972,59 @@ fn an_omnibox_that_changes_profile_drops_what_it_completed() {
     assert_eq!(state.omnibox.input.text, "wor");
     assert!(state.omnibox.site().is_none());
 }
+
+#[test]
+#[ignore = "manual history suggestion timing, run alone with --nocapture"]
+fn history_suggestion_latency_100k() {
+    let root = tempfile::tempdir().unwrap();
+    let storage = Arc::new(Storage::open(storage::Paths::for_profile_root(root.path())).unwrap());
+    let mut state = AppState::new(None);
+    state.storage = Some(storage.clone());
+    let visits = (0..100_000)
+        .map(|i| {
+            let chapter = if i % 10 == 0 { "Capítulo" } else { "Chapter" };
+            (
+                format!("https://docs{}.example/guide/article-{i:05}", i % 137),
+                format!("Developer-reference-manual {chapter} {i}"),
+                1_700_000_000_000_000 + i * 1_000_000,
+                1 + i % 13,
+            )
+        })
+        .collect();
+    assert_eq!(storage.history().import(visits).unwrap(), 100_000);
+    state.open_omnibox(omnibox::Mode::New);
+
+    let mut times = [Vec::new(), Vec::new(), Vec::new()];
+    for i in 0..21 {
+        let queries = [
+            format!("absent-{i:02}"),
+            format!("article-{i:05}"),
+            "developer-reference-manual"[..i + 1].to_owned(),
+        ];
+        for (case, query) in queries.iter().enumerate() {
+            state.omnibox.input.replace_text(query.as_str());
+            assert!(!storage.history().has_search(query));
+            let start = std::time::Instant::now();
+            state.request_history_search();
+            storage.flush_on_close().unwrap();
+            state.poll_omnibox_history();
+            let suggestions = state.suggestions();
+            times[case].push(start.elapsed());
+            assert!(storage.history().has_search(query));
+            assert_eq!(
+                storage.history().search(query, 100).len(),
+                [0, 1, 100][case]
+            );
+            assert_eq!(
+                suggestions
+                    .iter()
+                    .any(|s| matches!(s.action, Action::VisitRecent(_))),
+                case != 0
+            );
+        }
+    }
+    for (name, mut samples) in ["miss", "rare", "common"].into_iter().zip(times) {
+        samples.sort();
+        eprintln!("{name} median={:?}", samples[samples.len() / 2]);
+    }
+}
