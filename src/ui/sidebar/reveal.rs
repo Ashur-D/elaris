@@ -184,23 +184,31 @@ fn list_shift(state: &AppState, space: SpaceId, start: Option<f32>) -> f32 {
         .map_or(0.0, |(start, rect)| start - rect[1])
 }
 
+/// Scrolling cannot move the preview down past offset zero. Put the extra space inside
+/// the scrollable content so it scrolls away along with the heading.
+pub(super) fn preview_padding(state: &AppState, space: SpaceId) -> f32 {
+    let view = state.sidebar.reveal.left.get(&space);
+    list_shift(state, space, view.and_then(|view| view.start)).max(0.0)
+}
+
 /// Scrolls the preview a swipe pulls in to where the list of `space` will open. Its folders show
 /// flat, so the active tab's row goes where it will be rather than the offset.
 pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let empty = View::default();
     let view = state.sidebar.reveal.left.get(&space).unwrap_or(&empty);
     let shift = list_shift(state, space, view.start);
+    let scroll = (-shift).max(0.0);
     let Some(tab) = state
         .browser
         .tab_to_show(space)
         .and_then(|id| state.browser.tab(id))
     else {
-        tx.scroll_from("space-ghost", (view.offset - shift).max(0.0));
+        tx.scroll_from("space-ghost", view.offset + scroll);
         return;
     };
     let at = Place::new(state, space, tab);
     let Position { offset, top, .. } = view.position(at, true);
-    tx.scroll_from("space-ghost", (offset - shift).max(0.0));
+    tx.scroll_from("space-ghost", offset + scroll);
     let row = super::tabs::ghost_key(state, tab);
     let height = state.tab_drag.list_height() - shift;
     if let Some(top) = top.filter(|top| fits(*top, height)) {

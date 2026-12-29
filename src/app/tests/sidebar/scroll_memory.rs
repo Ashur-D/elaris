@@ -292,14 +292,21 @@ fn a_swipe_accounts_for_favourites_shared_only_within_a_profile() {
             .unwrap();
     });
     run(&mut window);
-    settle_mid_list(&mut window, &tabs);
-    let row = row_top(&window, tabs[60]).unwrap();
-    switch(&mut window, work);
-    assert!(window.presented("favourites-grid").is_none());
-    let previewed = swipe(&mut window, -1.0, tabs[60]);
-    let landed = row_top(&window, tabs[60]).unwrap();
-    assert!((previewed - row).abs() < 1.0, "{previewed} vs {row}");
-    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+    let middle = settle_mid_list(&mut window, &tabs);
+    for (tab, y) in [(tabs[60], middle), (tabs[3], 0.0), (tabs[3], 20.0)] {
+        window.update(|state, _| state.activate(tab));
+        run(&mut window);
+        scroll_to(&mut window, y);
+        let row = row_top(&window, tab).unwrap();
+        switch(&mut window, work);
+        assert!(window.presented("favourites-grid").is_none());
+        let previewed = swipe(&mut window, -1.0, tab);
+        let landed = row_top(&window, tab).unwrap();
+        assert!((previewed - row).abs() < 1.0, "{previewed} vs {row}");
+        assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+        run(&mut window);
+        assert!((offset(&window) - y).abs() < 0.5);
+    }
 }
 
 /// As a list scrolled by hand stays put, it also does across a visit to another space.

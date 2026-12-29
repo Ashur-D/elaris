@@ -229,6 +229,11 @@ pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &
     if new_tab == NewTabPosition::Bottom {
         page = page.child(new_tab_button(theme));
     }
+    let padding = if key == "space-ghost" {
+        super::reveal::preview_padding(state, space)
+    } else {
+        0.0
+    };
     col()
         .key(key)
         .w_full()
@@ -244,6 +249,7 @@ pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &
             col()
                 .key("space-ghost-content")
                 .w_full()
+                .pt(padding)
                 .children(super::spaces::heading(state, theme, space, None))
                 .child(page),
         )
