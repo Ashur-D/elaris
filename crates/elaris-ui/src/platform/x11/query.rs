@@ -29,7 +29,7 @@ impl<C> QueryCache<C> {
     pub(crate) fn query<T>(
         &self,
         mut connect: impl FnMut() -> Option<C>,
-        mut run: impl FnMut(&C) -> QueryOutcome<T>,
+        mut run: impl FnMut(&mut C) -> QueryOutcome<T>,
     ) -> Option<T> {
         let mut slot = self.connection.lock().unwrap_or_else(|poisoned| {
             let mut guard = poisoned.into_inner();
@@ -40,7 +40,7 @@ impl<C> QueryCache<C> {
         if !reused {
             *slot = connect();
         }
-        let conn = slot.as_ref()?;
+        let conn = slot.as_mut()?;
         match run(conn) {
             QueryOutcome::Answer(value) => Some(value),
             QueryOutcome::NoAnswer => None,
@@ -50,7 +50,7 @@ impl<C> QueryCache<C> {
                     return None;
                 }
                 *slot = connect();
-                let conn = slot.as_ref()?;
+                let conn = slot.as_mut()?;
                 match run(conn) {
                     QueryOutcome::Answer(value) => Some(value),
                     QueryOutcome::NoAnswer => None,
@@ -98,6 +98,7 @@ pub(super) struct X11Connection {
     pub(super) connection: x11rb::rust_connection::RustConnection,
     pub(super) screen: usize,
     pub(super) root: u32,
+    pub(super) rates: super::refresh::Rates,
 }
 
 #[cfg(x11)]
@@ -106,7 +107,7 @@ impl X11Connection {
         use x11rb::connection::Connection as _;
         let (connection, screen) = x11rb::connect(None).ok()?;
         let root = connection.setup().roots.get(screen)?.root;
-        Some(Self { connection, screen, root })
+        Some(Self { connection, screen, root, rates: Default::default() })
     }
 
     pub(super) fn screen_info(&self, screen: Option<usize>) -> Option<&x11rb::protocol::xproto::Screen> {
@@ -122,7 +123,7 @@ static SHARED: QueryCache<X11Connection> = QueryCache::new();
 /// Runs one X11 request on the process's shared lazily-opened X11 connection, dropping and
 /// reconnecting once on a transport error.
 #[cfg(x11)]
-pub(super) fn with_connection<T>(run: impl FnMut(&X11Connection) -> QueryOutcome<T>) -> Option<T> {
+pub(super) fn with_connection<T>(run: impl FnMut(&mut X11Connection) -> QueryOutcome<T>) -> Option<T> {
     SHARED.query(X11Connection::connect, run)
 }
 

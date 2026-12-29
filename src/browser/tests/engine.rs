@@ -1024,6 +1024,24 @@ fn each_window_paces_only_its_own_pages_to_its_display() {
     assert!(sent(&fake).contains(&Command::SetDisplay(vec![slow_tab], 165.0.into())));
 }
 
+#[test]
+fn page_pacing_tracks_output_identity_and_fractional_mode_changes_without_reopening() {
+    let (engine, fake) = Engine::fake();
+    let mut window = Browser::default();
+    window.connect(engine);
+    let tab = window.open_tab("moving.example").unwrap();
+    sent(&fake);
+    for (id, refresh_rate) in [(1, 60.0), (2, 120.0), (3, 120.0), (3, 119.88), (1, 60.0)] {
+        let display = elaris::engine_api::DisplayMetadata {
+            id: Some(id),
+            refresh_rate,
+        };
+        window.set_display(display);
+        window.set_display(display);
+        assert_eq!(sent(&fake), [Command::SetDisplay(vec![tab], display)]);
+    }
+}
+
 /// The selection colours each page was sent, by the light colour.
 fn selection_colors(fake: &FakeEngine) -> Vec<(TabId, u32)> {
     sent(fake)

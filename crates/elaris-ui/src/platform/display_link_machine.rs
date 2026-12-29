@@ -31,8 +31,8 @@ pub(crate) enum ThermalState {
     /// Cool / normal operating temperature: no thermal cap.
     #[default]
     Nominal,
-    /// Mild thermal pressure: user-steered motion stays at full display rate; unsteered motion
-    /// caps at 60 Hz (`LOW_POWER_FRAME`).
+    /// Mild thermal pressure: unsteered motion defaults to 60 Hz unless the window prefers
+    /// the display rate. User-steered motion stays at full display rate.
     Fair,
     /// High thermal pressure (e.g. a fanless laptop under sustained GPU load): steered motion
     /// caps at 60 Hz and unsteered motion caps at 30 Hz.
@@ -52,9 +52,10 @@ impl ThermalState {
     }
 
     /// Cap applied to unsteered (ambient) frames under this thermal state.
-    pub(crate) fn ambient_period(self) -> Option<Duration> {
+    fn ambient_period(self, prefer_display_rate: bool) -> Option<Duration> {
         match self {
             Self::Nominal => None,
+            Self::Fair if prefer_display_rate => None,
             Self::Fair => Some(LOW_POWER_FRAME),
             Self::Serious => Some(THERMAL_SERIOUS_AMBIENT_FRAME),
             Self::Critical => Some(THERMAL_CRITICAL_AMBIENT_FRAME),
@@ -515,6 +516,7 @@ pub(crate) struct DisplayLinkCore {
     period: Duration,
     capped: bool,
     thermal: ThermalState,
+    prefer_display_rate: bool,
     ambient_period: Option<Duration>,
     unfocused_period: Option<Duration>,
     focused: bool,
@@ -531,6 +533,7 @@ impl DisplayLinkCore {
             period,
             capped: false,
             thermal: ThermalState::Nominal,
+            prefer_display_rate: false,
             ambient_period: None,
             unfocused_period: None,
             focused: true,
@@ -563,7 +566,7 @@ impl DisplayLinkCore {
     pub(crate) fn frame_period_at(&self, now: Instant) -> Duration {
         let mut period = self.frame_period();
         if !self.steering.is_steered(now) {
-            if let Some(thermal) = self.thermal.ambient_period() {
+            if let Some(thermal) = self.thermal.ambient_period(self.prefer_display_rate) {
                 period = period.max(thermal);
             }
             if let Some(ambient) = self.ambient_period {
@@ -586,6 +589,8 @@ impl DisplayLinkCore {
     }
 
     pub(crate) fn set_capped(&mut self, capped: bool) { self.capped = capped; }
+
+    pub(crate) fn set_prefer_display_rate(&mut self, enabled: bool) { self.prefer_display_rate = enabled; }
 
     #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
     pub(crate) fn set_thermal(&mut self, thermal: ThermalState) { self.thermal = thermal; }

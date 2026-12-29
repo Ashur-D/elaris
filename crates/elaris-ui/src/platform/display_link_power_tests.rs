@@ -77,6 +77,46 @@ fn thermal_state_fair_caps_unsteered_motion_while_preserving_full_steered_rate()
 }
 
 #[test]
+fn display_rate_preference_keeps_mild_pressure_at_native_cadence_across_monitor_changes() {
+    let start = crate::time::now();
+    let mut core = DisplayLinkCore::new(Duration::from_secs_f64(1.0 / 60.0));
+    core.set_prefer_display_rate(true);
+    core.set_thermal(ThermalState::Fair);
+    for (second, hz) in [60, 120, 144, 165, 240, 360, 75].into_iter().enumerate() {
+        let period = Duration::from_secs_f64(1.0 / f64::from(hz));
+        core.set_period(period);
+        core.set_focused(second % 2 == 0);
+        let (draws, waits) = drive_ticks(
+            &mut core, start + Duration::from_secs(second as u64 * 2), period, period / 3, hz, |_, _, _| {},
+        );
+        assert_eq!((draws, waits), (hz, 0), "{hz} Hz");
+    }
+}
+
+#[test]
+fn display_rate_preference_respects_power_heat_and_explicit_limits() {
+    let now = crate::time::now();
+    let period = Duration::from_secs_f64(1.0 / 120.0);
+    let mut core = DisplayLinkCore::new(period);
+    core.set_prefer_display_rate(true);
+    core.set_thermal(ThermalState::Fair);
+    core.set_capped(true);
+    assert_eq!(core.frame_period_at(now), LOW_POWER_FRAME);
+    core.set_capped(false);
+    core.set_thermal(ThermalState::Serious);
+    assert_eq!(core.frame_period_at(now), THERMAL_SERIOUS_AMBIENT_FRAME);
+    core.set_thermal(ThermalState::Critical);
+    assert_eq!(core.frame_period_at(now), THERMAL_CRITICAL_AMBIENT_FRAME);
+    core.set_thermal(ThermalState::Fair);
+    assert_eq!(core.frame_period_at(now), period);
+    core.set_ambient_period(Some(Duration::from_millis(25)));
+    assert_eq!(core.frame_period_at(now), Duration::from_millis(25));
+    core.set_focused(false);
+    core.set_unfocused_period(Some(Duration::from_millis(50)));
+    assert_eq!(core.frame_period_at(now), Duration::from_millis(50));
+}
+
+#[test]
 fn thermal_state_serious_and_critical_step_down_steered_and_unsteered_rates() {
     let t0 = crate::time::now();
     let period_120 = Duration::from_nanos(1_000_000_000 / 120);

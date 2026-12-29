@@ -212,6 +212,8 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
     };
     #[cfg(elaris_ui = "macos")]
     let app = app.titlebar(ui::theme::native_titlebar(ui::theme::HEADER_HEIGHT, 0.0));
+    #[cfg(target_os = "macos")]
+    let app = app.macos_window(elaris_ui::MacWindowOptions::default().prefer_display_rate(true));
     // The Win32 custom frame retains resizing and Snap. Elaris draws the buttons itself.
     #[cfg(target_os = "windows")]
     let app = if app::LinuxDecorations::current() == app::LinuxDecorations::Elaris {
@@ -233,12 +235,7 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
             });
         })
     };
-    // Linux follows the window's output even when only the page subsurface is drawing.
-    #[cfg(all(
-        any(elaris_ui = "linux", elaris_ui = "macos"),
-        not(target_os = "linux"),
-        feature = "ladybird-bridge"
-    ))]
+    #[cfg(all(target_os = "windows", feature = "ladybird-bridge"))]
     let app = {
         let app_handle = app.handle();
         let mut last_display = None;
@@ -261,16 +258,17 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
         let app_handle = app.handle();
         app.on_window(move |window| {
             startup_perf::mark_once("native_window_created");
-            let retained_window = window.clone();
-            let register_handle = app_handle.clone();
-            register_handle.update(move |state, _| {
-                app::register_window(state.window_id, retained_window);
-            });
             window::install(window, onboarding);
             titlebar::install(window);
-            if let Some(display) = titlebar::display_metadata(window) {
-                app_handle.update(move |state, _| state.browser.set_display(display));
-            }
+            let retained_window = window.clone();
+            app_handle.update(move |state, _| {
+                if state.browser.display_id().is_none()
+                    && let Some(display) = titlebar::display_metadata(&retained_window)
+                {
+                    state.browser.set_display(display);
+                }
+                app::register_window(state.window_id, retained_window);
+            });
         })
     };
     app.modifier_keys()

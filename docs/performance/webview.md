@@ -168,6 +168,10 @@ texture of its own and calls back when it has read it; until then the bridge hol
 since the Compositor would otherwise paint into it (`ElarisWebView::release_backing_store`). A
 frame Rune replaced before drawing it is covered by the next one it read.
 
+On X11 the output ID is the RandR CRTC, so windows on different monitors do not compete
+for a single Ladybird timer. Elaris caches the active mode per CRTC and rereads it on RandR
+changes, including a refresh-only switch with no resize or move.
+
 The native Linux build requires `USE_VULKAN_DMABUF_IMAGES` (see [setup](../../SETUP.md#already-have-the-system-packages)).
 Unlike the Qt browser, Elaris does not switch desktop tabs to CPU bitmaps. If Vulkan can't
 start on hardware or the driver has no safe sharing path, the page shows a graphics error
@@ -282,9 +286,10 @@ processes left, five runs out of five.
 - **Rune pacing.** A `Pixels::set` alone wakes Rune, but in debug builds that drew only every
   other refresh (30 frames/s). Asking for the next frame (`Tx::wake_after(ZERO)`) while the
   engine's frame count rises keeps Rune on the display link, as the old per-frame pump did.
-- **macOS compositor pacing.** Elaris passes each window's display ID and refresh rate to
-  Ladybird at startup and updates them together from Rune's display link, even on moves
-  between screens with the same refresh rate. The ID lets Ladybird use that display's hardware display link.
+- **macOS compositor pacing.** The window geometry hook passes each window's display ID and
+  refresh rate to Ladybird at creation and when either changes, without waiting for a chrome
+  frame. It uses live display-link timing while drawing and the nominal period while idle.
+  Moving between equal-rate screens still selects the new display's hardware display link.
   A refresh rate alone selects Ladybird's timer scheduler, which produced recurring 33 ms
   gaps while scrolling elarisbrowser.com on a 60 Hz display.
 

@@ -163,6 +163,18 @@ impl Monitors for Window {
     fn primary(&self) -> Option<MonitorHandle> { self.primary_monitor() }
 }
 
+/// Refresh rate for the current mode, not necessarily the one active at the last window move.
+pub(crate) fn refresh_millihertz(_window: &Window, monitor: &MonitorHandle) -> Option<u32> {
+    let rate = monitor.refresh_rate_millihertz().filter(|&rate| rate > 0);
+    #[cfg(x11)]
+    if !_window.wayland() {
+        use winit::platform::x11::MonitorHandleExtX11;
+        let crtc = monitor.native_id();
+        if crtc != 0 { return crate::platform::x11::refresh::millihertz(crtc, rate); }
+    }
+    rate
+}
+
 /// Reads the displays from `source` and keeps them as the last read.
 pub(crate) fn collect(source: &impl Monitors) -> Vec<Display> {
     let displays = read(source);
