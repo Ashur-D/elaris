@@ -81,17 +81,25 @@ pub(super) fn view(tab: &Tab, article: &Article, dark: bool, inset: f32, scroll:
         let mut line =
             paragraph(block, size, &theme).key(format!("reader-{request}-block-{index}"));
         if !block.links.is_empty() {
-            line = line.on_link(move |state: &mut AppState, url, tx| {
-                if tx.button() == elaris_ui::PointerButton::Middle
-                    || select_article(state, id, request).is_none()
-                {
-                    return;
-                }
-                if let Err(error) = state.browser.navigate(id, url) {
-                    state.address_error = Some(error.to_string());
-                }
-                tx.focus(viewport::focus_key(&state.browser), false);
-            });
+            // Link presses target the text directly, bypassing the pane's background press.
+            line = line
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    if select_article(state, id, request).is_some() {
+                        tx.focus(viewport::focus_key(&state.browser), false);
+                    }
+                })
+                .press_on_down()
+                .on_link(move |state: &mut AppState, url, tx| {
+                    if tx.button() == elaris_ui::PointerButton::Middle
+                        || select_article(state, id, request).is_none()
+                    {
+                        return;
+                    }
+                    if let Err(error) = state.browser.navigate(id, url) {
+                        state.address_error = Some(error.to_string());
+                    }
+                    tx.focus(viewport::focus_key(&state.browser), false);
+                });
         }
         body = body.child(line);
     }

@@ -713,6 +713,15 @@ fn reader_link_still_opens_from_the_keyboard() {
 
 #[test]
 fn reader_drag_selects_plain_text_and_focuses_the_pane() {
+    drag_in_inactive_reader("reader-7-block-1", "A river", "sea");
+}
+
+#[test]
+fn reader_drag_from_a_link_focuses_the_pane_without_navigating() {
+    drag_in_inactive_reader("reader-7-block-0", "Read the", "chapter");
+}
+
+fn drag_in_inactive_reader(block: &str, start: &str, end: &str) {
     let mut ui = reader_window();
     let reader = ui.state.browser.active_tab().unwrap().id();
     ui.update(|state, _| {
@@ -723,18 +732,21 @@ fn reader_drag_selects_plain_text_and_focuses_the_pane() {
     });
     settle(&mut ui);
     assert_ne!(ui.state.browser.active_tab().unwrap().id(), reader);
-    let [x, y, _, _] = ui.presented("reader-7-block-1").unwrap().0;
+    let [x, y, _, _] = ui.presented(block).unwrap().0;
     let y = y + 14.0;
-    ui.pointer_down(x + 1.0, y);
-    settle(&mut ui);
-    ui.pointer_move(x + 150.0, y);
-    settle(&mut ui);
-    ui.pointer_up(x + 150.0, y);
+    ui.pointer_down(x + 3.0, y);
     settle(&mut ui);
     assert_eq!(ui.state.browser.active_tab().unwrap().id(), reader);
+    ui.pointer_move(x + 118.0, y);
+    settle(&mut ui);
+    ui.pointer_up(x + 118.0, y);
+    settle(&mut ui);
+    let tab = ui.state.browser.active_tab().unwrap();
+    assert_eq!(tab.id(), reader);
+    assert!(tab.reading());
     let selected = ui.selected_text().unwrap_or_default();
     assert!(
-        selected.starts_with("A river") && !selected.contains("sea"),
+        selected.starts_with(start) && !selected.contains(end),
         "selected {selected:?}"
     );
     ui.update(|state, tx| {
