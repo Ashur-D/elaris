@@ -402,7 +402,7 @@ impl AppState {
             tab_name_start: String::new(),
             closed_layouts: Vec::new(),
             recently_closed: Vec::new(),
-            closed_overflow: std::rc::Weak::new(),
+            closed_overflow: Default::default(),
             next_closed_order: 0,
             closing_tabs: Vec::new(),
             last_tab_closed: false,

@@ -64,10 +64,6 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) order: u64,
 }
 
-/// Entries folder closes pushed out of the list, shared by the Undo toasts that may give them
-/// back, so it goes once they do.
-pub(super) type ClosedOverflow = Rc<RefCell<Vec<RecentlyClosedTab>>>;
-
 impl RecentlyClosedTab {
     pub(super) fn from_tab(tab: &Tab, browser: &Browser) -> Self {
         let space = if tab.section() == TabSection::Favourite {
@@ -485,7 +481,7 @@ pub(crate) struct AppState {
     /// Window-local layout metadata, never part of a saved session.
     pub(super) closed_layouts: Vec<super::tab_rescue::ClosedLayout>,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
-    pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
+    pub(super) closed_overflow: Rc<RefCell<super::tab_rescue::ClosedOverflow>>,
     /// The order the next entry in `recently_closed` gets.
     pub(super) next_closed_order: u64,
     /// Pending unload checks. Each holds its own tabs, so a page asking on one tab never blocks

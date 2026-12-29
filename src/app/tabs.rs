@@ -865,9 +865,9 @@ impl super::AppState {
         };
         self.save_archived_tabs(&close.targets, false);
         let offer = self.close_undo_message(&close.targets);
-        let overflow = offer
+        let reservation = offer
             .as_ref()
-            .map(|_| self.keep_closed_overflow(close.targets.len()));
+            .map(|_| self.reserve_closed_history(close.targets.len()));
         let closed = self.close_with_layout(close.targets, close.started, offer.is_some());
         if let Some(keep) = keep
             && close
@@ -884,8 +884,8 @@ impl super::AppState {
         } else if self.browser.tabs().is_empty() {
             self.open_omnibox(omnibox::Mode::New);
         }
-        if let (Some(message), Some(closed), Some(overflow)) = (offer, closed, overflow) {
-            self.offer_close_undo(message, closed, overflow);
+        if let (Some(message), Some(closed), Some(reservation)) = (offer, closed, reservation) {
+            self.offer_close_undo(message, closed, reservation);
         }
         false
     }
@@ -899,6 +899,10 @@ impl super::AppState {
     ) -> Vec<RecentlyClosedTab> {
         let before = self.browser.active_tab().map(Tab::id);
         elaris_core::perf::record(elaris_core::perf::Stage::TabClose, started.elapsed());
+        // The group itself lives in its layout. Only save the older entries it displaces.
+        self.closed_overflow
+            .borrow_mut()
+            .save(&self.recently_closed, targets.len());
         let mut remembered = Vec::with_capacity(targets.len());
         for tab in targets.into_iter().rev() {
             if let Some(tab_state) = self.browser.tab(tab) {

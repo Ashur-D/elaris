@@ -13,12 +13,43 @@ use elaris_session::spaces::SpaceId;
 use elaris_ui::Tx;
 
 use super::folder_close::ClosedFolder;
-use super::state::ClosedOverflow;
 use super::{AppState, RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
 use crate::browser::folders::Node;
 use crate::browser::split::SplitUndo;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::toast::Toast;
+
+/// Each live Undo can expose at most one history list, even for a larger group.
+#[derive(Default)]
+pub(super) struct ClosedOverflow {
+    pub(super) entries: Vec<RecentlyClosedTab>,
+    limit: usize,
+}
+
+impl ClosedOverflow {
+    pub(super) fn save(&mut self, history: &[RecentlyClosedTab], closing: usize) {
+        let kept = RECENTLY_CLOSED_LIMIT.saturating_sub(closing);
+        if self.limit != 0 && history.len() > kept {
+            self.entries.splice(..0, history[kept..].iter().cloned());
+            self.entries.truncate(self.limit);
+        }
+    }
+}
+
+/// Owned by the toast, so expiry and dismissal release the same space as Undo.
+pub(super) struct HistoryReservation {
+    overflow: Rc<RefCell<ClosedOverflow>>,
+    slots: usize,
+}
+
+impl Drop for HistoryReservation {
+    fn drop(&mut self) {
+        let mut overflow = self.overflow.borrow_mut();
+        overflow.limit -= self.slots;
+        let limit = overflow.limit;
+        overflow.entries.truncate(limit);
+    }
+}
 
 pub(super) enum ClosedLayout {
     Folder(Rc<ClosedFolder>),
@@ -57,13 +88,11 @@ impl AppState {
     pub(super) fn remember_layout(&mut self, layout: ClosedLayout) {
         // Match the existing history's lifetime; the toast may temporarily
         // hold older entries in overflow and restore them later.
-        let overflow = self.closed_overflow.upgrade();
+        let overflow = self.closed_overflow.borrow();
         self.closed_layouts.retain(|old| {
             old.first().is_some_and(|first| {
                 self.recently_closed.iter().any(|entry| entry.is(first))
-                    || overflow
-                        .as_ref()
-                        .is_some_and(|saved| saved.borrow().iter().any(|entry| entry.is(first)))
+                    || overflow.entries.iter().any(|entry| entry.is(first))
             })
         });
         self.closed_layouts.insert(0, layout);
@@ -91,11 +120,12 @@ impl AppState {
         &mut self,
         message: String,
         closed: Rc<ClosedTabs>,
-        overflow: ClosedOverflow,
+        reservation: HistoryReservation,
     ) {
         let shown = self.browser.active_tab().map(Tab::id);
         let toast = Toast::new(message).action("Undo", move |state: &mut AppState, tx| {
-            state.undo_tabs_close(&closed, &overflow, Some(shown), tx);
+            state.undo_tabs_close(&closed, Some(shown), tx);
+            drop(reservation);
         });
         self.closed_toasts.push(toast);
     }
@@ -150,9 +180,11 @@ impl AppState {
         copies: &HashMap<TabId, TabId>,
         restored: &[RecentlyClosedTab],
     ) {
+        let overflow = self.closed_overflow.borrow();
         let pending: HashMap<_, _> = self
             .recently_closed
             .iter()
+            .chain(&overflow.entries)
             .chain(self.closed_layouts.iter().flat_map(ClosedLayout::entries))
             .filter(|entry| !entry.reopened.get())
             .map(|entry| (entry.id, entry))
@@ -294,10 +326,9 @@ impl AppState {
         let Some(index) = index else {
             return self.reopen_recently_closed(at).is_some();
         };
-        let overflow = self.closed_overflow.upgrade().unwrap_or_default();
         match self.closed_layouts.remove(index) {
-            ClosedLayout::Folder(closed) => self.undo_folder_close(&closed, &overflow, true, tx),
-            ClosedLayout::Tabs(closed) => self.undo_tabs_close(&closed, &overflow, None, tx),
+            ClosedLayout::Folder(closed) => self.undo_folder_close(&closed, true, tx),
+            ClosedLayout::Tabs(closed) => self.undo_tabs_close(&closed, None, tx),
         }
     }
 
@@ -307,7 +338,6 @@ impl AppState {
     fn undo_tabs_close(
         &mut self,
         closed: &Rc<ClosedTabs>,
-        overflow: &ClosedOverflow,
         shown: Option<Option<TabId>>,
         tx: &mut Tx,
     ) -> bool {
@@ -315,7 +345,6 @@ impl AppState {
             .entries
             .iter()
             .filter(|entry| !entry.reopened.get())
-            .cloned()
             .collect();
         let Some(first) = left.first() else {
             self.toasts.show(tx, "Already reopened");
@@ -340,17 +369,17 @@ impl AppState {
         let on_screen = self.browser.active_tab().map(Tab::id);
         let mut copies = HashMap::with_capacity(left.len());
         let mut first = None;
-        let mut missed = Vec::new();
+        let mut missed = false;
         for entry in left {
-            if let Some(copy) = self.restore_closed_entry(&entry, &copies) {
+            if let Some(copy) = self.restore_closed_entry(entry, &copies) {
                 copies.insert(entry.id, copy);
                 first.get_or_insert(copy);
                 entry.reopened.set(true);
             } else {
-                missed.push(entry);
+                missed = true;
             }
         }
-        if missed.is_empty() {
+        if !missed {
             self.closed_layouts.retain(
                 |layout| !matches!(layout, ClosedLayout::Tabs(other) if Rc::ptr_eq(other, closed)),
             );
@@ -358,7 +387,7 @@ impl AppState {
             self.toasts
                 .show(tx, "Some closed pages could not be reopened");
         }
-        self.give_back_closed(overflow, missed.into_iter());
+        self.give_back_closed(&closed.entries);
         let Some(first) = first else { return false };
         // Rebinding also changes this close's own IDs when it stays in the history.
         let active = closed.active.get();
@@ -393,17 +422,36 @@ impl AppState {
         true
     }
 
-    /// The closed list with the pages of a group that could not reopen, newest first. A large group
-    /// had more of them than the list holds.
-    pub(super) fn with_missed(&mut self, missed: Vec<RecentlyClosedTab>) -> Vec<RecentlyClosedTab> {
-        let mut entries = std::mem::take(&mut self.recently_closed);
-        for closed in missed {
-            if !entries.iter().any(|entry| entry.is(&closed)) {
-                entries.push(closed);
-            }
+    pub(super) fn reserve_closed_history(&self, closing: usize) -> HistoryReservation {
+        let slots = closing.min(RECENTLY_CLOSED_LIMIT);
+        self.closed_overflow.borrow_mut().limit += slots;
+        HistoryReservation {
+            overflow: Rc::clone(&self.closed_overflow),
+            slots,
         }
-        entries.sort_by_key(|entry| std::cmp::Reverse(entry.order));
-        entries
+    }
+
+    /// A missed page may already be in the history or its overflow. Each close
+    /// has a unique order, shared by all copies of its entry.
+    pub(super) fn give_back_closed(&mut self, group: &[RecentlyClosedTab]) {
+        let mut overflow = self.closed_overflow.borrow_mut();
+        let mut entries = std::mem::take(&mut self.recently_closed);
+        entries.append(&mut overflow.entries);
+        entries.retain(|entry| !entry.reopened.get());
+        // Groups are already newest first, including those larger than the history.
+        entries.extend(
+            group
+                .iter()
+                .filter(|entry| !entry.reopened.get())
+                .take(RECENTLY_CLOSED_LIMIT)
+                .cloned(),
+        );
+        entries.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.order));
+        entries.dedup_by_key(|entry| entry.order);
+        let mut entries = entries.into_iter();
+        self.recently_closed = entries.by_ref().take(RECENTLY_CLOSED_LIMIT).collect();
+        let limit = overflow.limit;
+        overflow.entries.extend(entries.take(limit));
     }
 
     /// Reopens an individual history entry without duplicating it at folder Undo.

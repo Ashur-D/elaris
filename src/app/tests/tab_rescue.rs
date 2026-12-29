@@ -758,6 +758,54 @@ fn undoing_a_large_close_gives_back_the_older_history_it_pushed_out() {
 }
 
 #[test]
+fn an_ordinary_close_displaces_the_oldest_history_while_pin_undo_is_live() {
+    let (mut state, [pin, ordinary, _]) = window();
+    for n in 0..RECENTLY_CLOSED_LIMIT {
+        let old = state.browser.open_tab(&format!("old{n}.test")).unwrap();
+        state.close(old);
+    }
+    let mut expected = state.recently_closed().to_vec();
+    expected.pop();
+    state
+        .browser
+        .move_tab_to(pin, TabSection::Pinned, 0)
+        .unwrap();
+    state.close_now(pin);
+    state.close(ordinary);
+    undo(&mut state);
+    assert_eq!(state.recently_closed()[0].url, "https://middle.test");
+    assert_eq!(&state.recently_closed()[1..], expected);
+}
+
+#[test]
+fn only_live_pin_actions_hold_displaced_history() {
+    let (mut state, _) = window();
+    for n in 0..RECENTLY_CLOSED_LIMIT * 4 {
+        let pin = state.browser.open_tab(&format!("pin{n}.test")).unwrap();
+        state
+            .browser
+            .move_tab_to(pin, TabSection::Pinned, 0)
+            .unwrap();
+        state.close_now(pin);
+        close_toast(&mut state).unwrap();
+    }
+    let live = state.toasts.shown.len();
+    assert_eq!(state.closed_overflow.borrow().entries.len(), live);
+    let oldest = state.toasts.shown[0].id;
+    assert!(state.toasts.dismiss(oldest));
+    assert_eq!(state.closed_overflow.borrow().entries.len(), live - 1);
+    for _ in 1..live {
+        undo(&mut state);
+    }
+    assert!(state.closed_overflow.borrow().entries.is_empty());
+    assert_eq!(state.recently_closed().len(), RECENTLY_CLOSED_LIMIT);
+    let newest = RECENTLY_CLOSED_LIMIT * 4 - live;
+    for (offset, entry) in state.recently_closed().iter().enumerate() {
+        assert_eq!(entry.url, format!("https://pin{}.test", newest - offset));
+    }
+}
+
+#[test]
 fn a_page_that_stays_closes_nothing_and_offers_no_undo() {
     use crate::engine::{Engine, Update};
     for approved in [false, true] {
