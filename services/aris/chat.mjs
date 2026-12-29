@@ -326,7 +326,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         answer = await ask({
           // What they told Aris before makes a message to someone else look like it carries on from that.
           direct, named: called, name, recent, history: others && !answering ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, member, others, engaged, past: earlier,
-          own: mine.filter(line => !line.aimed).map(line => line.text).slice(-8),
+          own: lines.filter(line => line.user === user && !line.aimed).slice(-12).map(line => line.text),
           speaks: !!voice, lastVoice: spoke.get(message.channelId),
           learned: silence.memory(channelId),
           account: open || owner ? account() : "",

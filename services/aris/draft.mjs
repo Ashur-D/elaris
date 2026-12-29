@@ -23,12 +23,12 @@ function supplied(text, pattern, convert, proposed) {
   if (values.has(proposed)) return proposed;
 }
 
-export function draft(fields, said) {
-  if (sensitive.test(`${said}\n${fields?.title}\n${fields?.description}`)) return privateReport;
+export function draft(fields, said, current = said) {
+  if (sensitive.test(`${current}\n${fields?.title}\n${fields?.description}`)) return privateReport;
   const versionText = typeof fields?.version === "string" ? release(fields.version.trim()) : undefined;
   const requestedOS = typeof fields?.os === "string" && platform.test(fields.os) ? system(fields.os) : undefined;
-  const build = supplied(said, version, release, versionText);
-  const os = supplied(said, platform, system, requestedOS);
+  const build = supplied(current, version, release, versionText) ?? supplied(said, version, release, versionText);
+  const os = supplied(current, platform, system, requestedOS) ?? supplied(said, platform, system, requestedOS);
   const missing = [!build && "the exact version from Settings → About", !os && "your OS"].filter(Boolean);
   if (missing.length) return `Can you share ${missing.join(" and ")}?`;
   const report = validate({ ...fields, version: build, os, public: true });

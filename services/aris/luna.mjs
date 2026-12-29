@@ -278,6 +278,6 @@ The newest message is from ${name}.`;
     try {
       fields = JSON.parse(json);
     } catch {}
-    return draft(fields, said);
+    return draft(fields, said, question);
   };
 }

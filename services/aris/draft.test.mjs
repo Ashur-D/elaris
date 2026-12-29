@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MessageType } from "discord.js";
+import { chat } from "./chat.mjs";
 import { draft, quickDraft, release } from "./draft.mjs";
 import { issues } from "./issues.mjs";
 import { luna } from "./luna.mjs";
@@ -41,4 +43,43 @@ test("a follow-up reuses the reporter’s own build, not the model’s guess or 
   assert.match(draft(fields, "File a bug: stuttering in v0.5.0 dev"), /your OS/);
   assert.match(draft(fields, "File a bug: stuttering in 10.5.0 and 20.5.0 on Linux"), /exact version/);
   assert.match(draft(fields, "Report an XSS vulnerability on macOS 0.5.0"), /privately/);
+});
+
+test("a Linux follow-up can use the same member’s earlier build after restart without a blanket cooldown", async () => {
+  const ask = luna(async () => `ISSUE ${JSON.stringify({ ...fields, title: "Stutter above 60 Hz", description: "The window stutters above 60 Hz." })}`);
+  const { report } = await ask({ question: "Aris file another issue for linux too\nsame thing", named: true, open: true,
+    history: [], own: [question], recent: "Pat: I run Fedora v0.3.0" });
+  assert.equal(report.os, "linux");
+  assert.equal(report.version, "0.5.0-dev");
+  const published = [];
+  const submit = issues({ guildId: "g", channels: new Set(["c"]) }, async (_, { body }) => {
+    published.push(JSON.parse(body));
+    return Response.json({ url: `https://github.com/obliqueco/elaris/issues/${published.length}` }, { status: 201 });
+  });
+  const send = values => submit({
+    guildId: "g", channelId: "c", commandName: "issue", user: { id: "member" }, isChatInputCommand: () => true,
+    options: { getString: key => values[key] }, editReply() {},
+    reply: async () => ({ resource: { message: { awaitMessageComponent: async () => ({ customId: "publish", update() {} }) } } }),
+  });
+  await send({ ...report, version: "v0.5.0 (dev)", os: "macos" });
+  await send(report);
+  await send({ ...report, title: "Different title for the same problem" });
+  await send({ ...report, title: "Tab focus", description: "The tab loses focus when a window closes." });
+  assert.deepEqual(published.map(({ os }) => os), ["macos", "linux", "linux"]);
+  assert.ok(published.every(item => item.version === "0.5.0-dev" && item.public));
+});
+
+test("catch-up restores report details from the reporter alone, beyond the bare-ping window", async () => {
+  const now = Date.now();
+  const message = (id, user, content, age) => ({
+    id, author: { id: user }, type: MessageType.Default, content, createdTimestamp: now - age,
+    channelId: "c", guildId: "g", client: { user: { id: "aris" } }, mentions: { users: new Map() },
+  });
+  const reports = [];
+  const send = chat({ guildId: "g", channels: new Set(["c"]), community: new Set(["c"]) },
+    luna(async () => `ISSUE ${JSON.stringify({ ...fields, version: "0.4.0" })}`),
+    async (_, report) => { reports.push(report); return { id: "preview" }; }, () => now);
+  await send.catchUp([message("1", "sam", question, 7 * 60_000), message("2", "alex", "macOS 0.4.0", 60_000)], now);
+  await send(message("3", "sam", "Aris file the same bug for Linux too", 0));
+  assert.deepEqual(reports.map(({ os, version }) => [os, version]), [["linux", "0.5.0-dev"]]);
 });
