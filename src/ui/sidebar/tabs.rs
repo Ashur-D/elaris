@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use elaris_ui::{El, GrowthSpec, MotionSource, ScrollSource, ScrollSpec, col};
+use elaris_ui::{Anim, El, GrowthSpec, MotionSource, ScrollSource, ScrollSpec, col};
 
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
@@ -439,6 +439,15 @@ pub(super) fn view(
         })
         .child(scroll_content);
 
+    // The preview already accounts for the destination's favourites. Land the divider and
+    // list together on the first frame while the pager's horizontal offset keeps settling.
+    let land = |item: El| {
+        if state.sidebar.reveal.listed.is_some_and(|id| id != space) {
+            item.frame_motion(Anim::INSTANT)
+        } else {
+            item
+        }
+    };
     let mut sidebar_tabs = col()
         .key("tab-sections")
         .w_full()
@@ -456,16 +465,18 @@ pub(super) fn view(
                 theme,
                 reduced_motion,
             ))
-            .child(divider(
+            .child(land(divider(
                 state,
                 "favourites-divider",
                 has_regular_tabs && !pinned_divider,
                 theme,
-            ))
+            )))
             .gap(theme::SIDEBAR_GAP);
     } else if state.tab_drag.outgoing_tab(TabSection::Favourite).is_some() {
         sidebar_tabs = sidebar_tabs.child(favourites(state, active, &[], theme, reduced_motion));
     }
-    sidebar_tabs = sidebar_tabs.child(super::spaces::pager(state, theme, scroll));
-    sidebar_tabs.diagnostic_animation_source(MotionSource::Tabs)
+    let pager = super::spaces::pager(state, theme, scroll);
+    sidebar_tabs
+        .child(land(pager))
+        .diagnostic_animation_source(MotionSource::Tabs)
 }

@@ -300,6 +300,9 @@ fn a_swipe_between_spaces_with_more_or_fewer_favourites_previews_the_list_where_
             assert_eq!(window.state.browser.active_space(), home);
             let landed_list = window.presented("tabs-scroll").unwrap().0[1];
             assert!((landed_list - list).abs() < 1.0, "{landed_list} vs {list}");
+            let [_, top, _, height] = window.presented("favourites-divider").unwrap().0;
+            let gap = landed_list - (top + height);
+            assert!((gap - crate::ui::theme::SIDEBAR_GAP).abs() < 1.0, "{gap}");
             run(&mut window);
             let landed = row_top(&window, tab).unwrap();
             assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
