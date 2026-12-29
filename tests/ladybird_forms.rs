@@ -113,7 +113,7 @@ fn respond(mut stream: TcpStream) {
                     getSelection().selectAllChildren(link);
                 }
             };
-            document.title = "selection";
+            document.title = "selection:" + location.hash;
             </script>"#,
         ),
         Some("/cookies") => (
@@ -239,14 +239,21 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         assert_eq!(title, "cookies:persistent=1,session=1");
-        view.load(&format!("{origin}/selection#part")).unwrap();
-        wait_for(&mut app, &events, |event| {
-            matches!(event, Event::Title(s) if s == "selection").then_some(())
+        view.load(&format!(
+            "{origin}/selection#part:~:text=old&custom=value&text=other&mode=one%26two"
+        ))
+        .unwrap();
+        let title = wait_for(&mut app, &events, |event| match event {
+            Event::Title(s) if s.starts_with("selection:") => Some(s),
+            _ => None,
         });
+        assert_eq!(title, "selection:#part");
         // A partial word expands to a match with context. A single 301-character word
         // cannot form a range directive and must not reuse the preceding menu's link.
         for expected in [
-            Some(format!("{origin}/selection#part:~:text=before-,brown")),
+            Some(format!(
+                "{origin}/selection#part:~:custom=value&mode=one%26two&text=before-,brown"
+            )),
             None,
         ] {
             for pressed in [true, false] {
