@@ -896,7 +896,7 @@ impl super::AppState {
         &mut self,
         targets: Vec<TabId>,
         started: Instant,
-    ) -> Vec<(TabId, RecentlyClosedTab)> {
+    ) -> Vec<RecentlyClosedTab> {
         let before = self.browser.active_tab().map(Tab::id);
         elaris_core::perf::record(elaris_core::perf::Stage::TabClose, started.elapsed());
         let mut remembered = Vec::with_capacity(targets.len());
@@ -904,7 +904,7 @@ impl super::AppState {
             if let Some(tab_state) = self.browser.tab(tab) {
                 let entry = RecentlyClosedTab::from_tab(tab_state, &self.browser);
                 let entry = self.remember_closed(entry);
-                remembered.push((tab, entry));
+                remembered.push(entry);
                 self.browser.close_tab(tab);
             }
         }

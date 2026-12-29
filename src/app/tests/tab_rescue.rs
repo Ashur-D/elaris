@@ -623,6 +623,58 @@ fn closing_other_tabs_offers_one_undo_that_restores_them_in_place() {
 }
 
 #[test]
+fn a_missed_sibling_does_not_push_a_reopened_tab_past_the_kept_tab() {
+    for in_folder in [false, true] {
+        let (mut state, [a, b, c]) = window();
+        if in_folder {
+            state.browser.create_folder(&[a, b, c], "Group").unwrap();
+        }
+        let blob = "blob:https://first.test/temporary";
+        state.browser.tab_mut(a).unwrap().url = blob.to_owned();
+        state.close_others(c);
+        undo(&mut state);
+        assert_eq!(urls(&state), ["https://middle.test", "https://last.test"]);
+        assert_eq!(closed_urls(&state), [blob]);
+    }
+}
+
+#[test]
+fn independent_closes_keep_sibling_order_in_either_undo_order() {
+    for section in [TabSection::Pinned, TabSection::Favourite] {
+        for count in [2, 3] {
+            for oldest_first in [true, false] {
+                let (mut state, tabs) = window();
+                for (slot, &id) in tabs[..count].iter().enumerate() {
+                    state.browser.move_tab_to(id, section, slot).unwrap();
+                }
+                state.close_now(tabs[0]);
+                let first = close_toast(&mut state).unwrap().0;
+                state.close_now(tabs[1]);
+                let second = close_toast(&mut state).unwrap().0;
+                let (first, second) = if oldest_first {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                crate::toast::Toasts::run_action(&mut state, first, &mut Tx::default());
+                let new = state.browser.open_tab("new.test").unwrap();
+                state.browser.move_tab_to(new, section, 0).unwrap();
+                crate::toast::Toasts::run_action(&mut state, second, &mut Tx::default());
+                assert_eq!(
+                    urls(&state),
+                    [
+                        "https://new.test",
+                        "https://first.test",
+                        "https://middle.test",
+                        "https://last.test",
+                    ]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn only_closes_that_lose_more_than_one_ordinary_tab_offer_undo() {
     let (mut state, [a, b, _]) = window();
     state.close(a);

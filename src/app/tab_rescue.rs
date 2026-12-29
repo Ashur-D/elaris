@@ -15,6 +15,7 @@ use elaris_ui::Tx;
 use super::folder_close::ClosedFolder;
 use super::state::ClosedOverflow;
 use super::{AppState, RECENTLY_CLOSED_LIMIT, RecentlyClosedTab};
+use crate::browser::folders::Node;
 use crate::browser::split::SplitUndo;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::toast::Toast;
@@ -26,7 +27,7 @@ pub(super) enum ClosedLayout {
 
 /// Tabs closed in one go, shared by the Undo toast and the window's close history.
 pub(super) struct ClosedTabs {
-    entries: Vec<(TabId, RecentlyClosedTab)>,
+    entries: Vec<RecentlyClosedTab>,
     splits: RefCell<Vec<SplitUndo>>,
     active: Cell<Option<TabId>>,
 }
@@ -38,11 +39,17 @@ impl ClosedLayout {
             Self::Tabs(tabs) => &tabs.entries,
         }
         .iter()
-        .map(|(_, entry)| entry)
     }
 
     fn first(&self) -> Option<&RecentlyClosedTab> {
         self.entries().next()
+    }
+}
+
+fn rebind_node(node: Option<Node>, copies: &HashMap<TabId, TabId>) -> Option<Node> {
+    match node {
+        Some(Node::Tab(id)) => Some(Node::Tab(copies.get(&id).copied().unwrap_or(id))),
+        _ => node,
     }
 }
 
@@ -137,8 +144,40 @@ impl AppState {
         Some(closed)
     }
 
-    /// Newly created tabs may have been surviving panes of an earlier close.
-    pub(super) fn rebind_closed_tabs(&mut self, copies: &HashMap<TabId, TabId>) {
+    /// Recreated tabs can also be neighbours and split partners of pending closes.
+    pub(super) fn rebind_closed_tabs(
+        &mut self,
+        copies: &HashMap<TabId, TabId>,
+        restored: &[RecentlyClosedTab],
+    ) {
+        let pending: HashMap<_, _> = self
+            .recently_closed
+            .iter()
+            .chain(self.closed_layouts.iter().flat_map(ClosedLayout::entries))
+            .filter(|entry| !entry.reopened.get())
+            .map(|entry| (entry.id, entry))
+            .collect();
+        for entry in pending.values() {
+            entry
+                .neighbours
+                .set(entry.neighbours.get().map(|node| rebind_node(node, copies)));
+        }
+        // A later close could not see this tab. Give it the reverse link too.
+        for entry in restored {
+            let Some(&copy) = copies.get(&entry.id) else {
+                continue;
+            };
+            for (side, node) in entry.neighbours.get().into_iter().enumerate() {
+                if let Some(Node::Tab(id)) = node
+                    && let Some(other) = pending.get(&id)
+                {
+                    let mut neighbours = other.neighbours.get();
+                    neighbours[1 - side] = Some(Node::Tab(copy));
+                    other.neighbours.set(neighbours);
+                }
+            }
+        }
+
         for layout in &mut self.closed_layouts {
             if let ClosedLayout::Tabs(tabs) = layout {
                 for split in tabs.splits.borrow_mut().iter_mut() {
@@ -275,15 +314,15 @@ impl AppState {
         let left: Vec<_> = closed
             .entries
             .iter()
-            .filter(|(_, entry)| !entry.reopened.get())
+            .filter(|entry| !entry.reopened.get())
             .cloned()
             .collect();
-        let Some((_, first)) = left.first() else {
+        let Some(first) = left.first() else {
             self.toasts.show(tx, "Already reopened");
             return false;
         };
         let current = self.browser.active_tab().map(Tab::id);
-        let space = left.iter().find_map(|(_, entry)| {
+        let space = left.iter().find_map(|entry| {
             let space = self.reopen_space(entry)?;
             self.can_reopen_in(entry, space).then_some(space)
         });
@@ -302,9 +341,9 @@ impl AppState {
         let mut copies = HashMap::with_capacity(left.len());
         let mut first = None;
         let mut missed = Vec::new();
-        for (id, entry) in left {
-            if let Some(copy) = self.restore_closed_entry(&entry) {
-                copies.insert(id, copy);
+        for entry in left {
+            if let Some(copy) = self.restore_closed_entry(&entry, &copies) {
+                copies.insert(entry.id, copy);
                 first.get_or_insert(copy);
                 entry.reopened.set(true);
             } else {
@@ -323,7 +362,7 @@ impl AppState {
         let Some(first) = first else { return false };
         // Rebinding also changes this close's own IDs when it stays in the history.
         let active = closed.active.get();
-        self.rebind_closed_tabs(&copies);
+        self.rebind_closed_tabs(&copies, &closed.entries);
         for undo in closed.splits.borrow_mut().iter_mut() {
             undo.rebind(&copies);
             self.browser.undo_split_change(*undo);
@@ -370,14 +409,19 @@ impl AppState {
     /// Reopens an individual history entry without duplicating it at folder Undo.
     pub(crate) fn reopen_recently_closed(&mut self, index: usize) -> Option<TabId> {
         let closed = self.recently_closed.get(index)?.clone();
-        let tab = self.restore_closed_entry(&closed)?;
+        let tab = self.restore_closed_entry(&closed, &HashMap::new())?;
         self.recently_closed.remove(index).reopened.set(true);
+        self.rebind_closed_tabs(&HashMap::from([(closed.id, tab)]), &[closed]);
         self.omnibox.close();
         self.activate(tab);
         Some(tab)
     }
 
-    fn restore_closed_entry(&mut self, closed: &RecentlyClosedTab) -> Option<TabId> {
+    fn restore_closed_entry(
+        &mut self,
+        closed: &RecentlyClosedTab,
+        copies: &HashMap<TabId, TabId>,
+    ) -> Option<TabId> {
         let space = self.reopen_space(closed)?;
         if self.browser.active_space() != space {
             return None;
@@ -385,6 +429,32 @@ impl AppState {
         // It reopens in the profile it browsed with, when that profile can still open here.
         let profile = self.represent_profile(closed.profile.raw())?;
         let site = self.browser.site(profile, closed.container)?;
+        let section = closed.section;
+        let parent = closed.folder.filter(|&folder| {
+            self.browser.folder_section(folder) == Some(section)
+                && self.browser.folder_space(folder) == space
+        });
+        let slot = if parent == closed.folder {
+            let [previous, next] = closed
+                .neighbours
+                .get()
+                .map(|node| rebind_node(node, copies));
+            let mut slot = closed.slot;
+            for (index, node) in
+                RecentlyClosedTab::siblings(&self.browser, section, parent, space).enumerate()
+            {
+                if Some(node) == next {
+                    slot = index;
+                    break;
+                }
+                if Some(node) == previous {
+                    slot = index + 1;
+                }
+            }
+            slot
+        } else {
+            usize::MAX
+        };
         let tab = self
             .browser
             .restore_tab_into(
@@ -402,12 +472,11 @@ impl AppState {
         }
         reopened.set_favicon(closed.favicon.clone());
         reopened.set_custom_title(closed.custom_title.as_deref());
-        let section = closed.section;
         if section == TabSection::Favourite {
             let last = self.browser.section_tabs(section).count().saturating_sub(1);
             if self
                 .browser
-                .move_tab_to(tab, section, closed.slot.min(last))
+                .move_tab_to(tab, section, slot.min(last))
                 .is_err()
             {
                 self.browser.close_tab(tab);
@@ -419,15 +488,6 @@ impl AppState {
                 reopened.set_favourite_space(closed.favourite_space);
             }
         } else {
-            let parent = closed.folder.filter(|&folder| {
-                self.browser.folder_section(folder) == Some(section)
-                    && self.browser.folder_space(folder) == closed.space
-            });
-            let slot = if parent == closed.folder {
-                closed.slot
-            } else {
-                usize::MAX
-            };
             let _ = self.browser.place_tabs_at(&[tab], section, parent, slot);
         }
         Some(tab)

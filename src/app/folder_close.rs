@@ -25,7 +25,7 @@ use crate::ui::icons;
 /// Shared by the transient Undo toast and the window's close history.
 pub(super) struct ClosedFolder {
     snapshot: FolderSnapshot,
-    pub(super) remembered: Vec<(TabId, RecentlyClosedTab)>,
+    pub(super) remembered: Vec<RecentlyClosedTab>,
     shown: Option<TabId>,
     restored: std::cell::Cell<bool>,
 }
@@ -204,7 +204,7 @@ impl AppState {
             shown,
             restored,
         } = closed;
-        let Some((_, first)) = remembered.first() else {
+        let Some(first) = remembered.first() else {
             return false;
         };
         if restored.get() {
@@ -213,7 +213,6 @@ impl AppState {
         // With none of its tabs back the folder would return empty and could not be undone again.
         let left: Vec<_> = remembered
             .iter()
-            .map(|(_, entry)| entry)
             .filter(|entry| !entry.reopened.get())
             .collect();
         if !left.is_empty()
@@ -232,8 +231,8 @@ impl AppState {
         }
         let reopened: Vec<TabId> = remembered
             .iter()
-            .filter(|(_, entry)| entry.reopened.get())
-            .map(|(tab, _)| *tab)
+            .filter(|entry| entry.reopened.get())
+            .map(|entry| entry.id)
             .collect();
         let snapshot = snapshot.without(&reopened);
         let profiles: Vec<_> = snapshot.profiles().collect();
@@ -249,16 +248,16 @@ impl AppState {
         };
         restored.set(true);
         self.closed_layouts.retain(|layout| !matches!(layout, super::tab_rescue::ClosedLayout::Folder(other) if std::ptr::eq(other.as_ref(), closed)));
-        self.rebind_closed_tabs(&copies);
+        self.rebind_closed_tabs(&copies, &[]);
         // A tab that could not be built keeps its reopen entry.
-        for (_, entry) in remembered
+        for entry in remembered
             .iter()
-            .filter(|(tab, _)| copies.contains_key(tab))
+            .filter(|entry| copies.contains_key(&entry.id))
         {
             self.recently_closed.retain(|closed| !closed.is(entry));
             entry.reopened.set(true);
         }
-        let missed = remembered.iter().map(|(_, entry)| entry.clone());
+        let missed = remembered.iter().cloned();
         self.give_back_closed(overflow, missed);
         // Activating would drop the copy into an open split picker.
         if let Some(active) = snapshot.active().and_then(|active| copies.get(&active))

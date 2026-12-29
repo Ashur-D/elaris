@@ -13,6 +13,7 @@ use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
 use super::task_manager::TaskManagerPage;
 use crate::browser::Browser;
+use crate::browser::folders::Node;
 use crate::omnibox;
 use crate::storage::Storage;
 use crate::tab::{FolderId, Tab, TabId, TabSection};
@@ -35,6 +36,7 @@ pub(super) const RECENTLY_CLOSED_LIMIT: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RecentlyClosedTab {
+    pub(super) id: TabId,
     pub(super) url: String,
     pub(super) title: String,
     pub(super) favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
@@ -50,7 +52,9 @@ pub(crate) struct RecentlyClosedTab {
     /// The space a favourite is kept in while favourites are separate, even if they were shared
     /// when it closed.
     pub(super) favourite_space: Option<elaris_session::spaces::SpaceId>,
-    /// Position among siblings, counting folders (even empty ones).
+    /// Targets close right to left, so the next node survives the group. Keep both
+    /// neighbours for overlapping closes and the slot for when neither survives.
+    pub(super) neighbours: Rc<Cell<[Option<Node>; 2]>>,
     pub(super) slot: usize,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
     /// its tabs came back already and which entry in the list is its own.
@@ -66,7 +70,6 @@ pub(super) type ClosedOverflow = Rc<RefCell<Vec<RecentlyClosedTab>>>;
 
 impl RecentlyClosedTab {
     pub(super) fn from_tab(tab: &Tab, browser: &Browser) -> Self {
-        use crate::browser::folders::Node;
         let space = if tab.section() == TabSection::Favourite {
             browser
                 .favourite_home(tab)
@@ -74,23 +77,22 @@ impl RecentlyClosedTab {
         } else {
             tab.space()
         };
-        let slot = if tab.section() == TabSection::Favourite {
-            browser.index_in_section(tab.id())
-        } else {
-            tab.folder()
-                .and_then(|id| browser.folder(id))
-                .map_or_else(
-                    || browser.space_root(tab.section(), space),
-                    |folder| &folder.children[..],
-                )
-                .iter()
-                .position(|node| *node == Node::Tab(tab.id()))
-        }
-        .unwrap_or(usize::MAX);
+        let mut siblings = Self::siblings(browser, tab.section(), tab.folder(), space);
+        let mut previous = None;
+        let slot = siblings.position(|node| {
+            if node == Node::Tab(tab.id()) {
+                return true;
+            }
+            previous = Some(node);
+            false
+        });
+        let neighbours = [previous, siblings.next()];
         Self {
+            id: tab.id(),
+            neighbours: Rc::new(Cell::new(neighbours)),
             space,
             favourite_space: tab.favourite_space(),
-            slot,
+            slot: slot.unwrap_or(usize::MAX),
             url: tab.url.clone(),
             title: tab.title.clone(),
             favicon: tab.favicon_data.clone(),
@@ -103,6 +105,24 @@ impl RecentlyClosedTab {
             reopened: Rc::default(),
             order: 0,
         }
+    }
+
+    pub(super) fn siblings(
+        browser: &Browser,
+        section: TabSection,
+        folder: Option<FolderId>,
+        space: elaris_session::spaces::SpaceId,
+    ) -> impl Iterator<Item = Node> + '_ {
+        let favourites = (section == TabSection::Favourite)
+            .then(|| browser.section_tabs(section).map(|tab| Node::Tab(tab.id())));
+        let nodes = folder.and_then(|id| browser.folder(id)).map_or_else(
+            || browser.space_root(section, space),
+            |folder| &folder.children[..],
+        );
+        favourites
+            .into_iter()
+            .flatten()
+            .chain(nodes.iter().copied())
     }
 
     /// Whether `other` is a clone of this very entry, not just one that looks the same.

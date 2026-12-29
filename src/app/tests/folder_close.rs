@@ -65,6 +65,8 @@ fn confirm_close(state: &mut AppState, folder: FolderId) {
 
 fn remember(state: &mut AppState, url: &str) {
     state.remember_closed(RecentlyClosedTab {
+        id: TabId::next(),
+        neighbours: Default::default(),
         url: url.to_owned(),
         title: url.to_owned(),
         favicon: None,
