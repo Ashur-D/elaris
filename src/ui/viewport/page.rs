@@ -482,6 +482,7 @@ pub(super) fn page(
         page = page.pointer_buttons(buttons);
         page = page.on_drag(move |state: &mut AppState, drag, tx| {
             if drag.phase == Phase::Down {
+                state.cancel_pending_bookmark_focus();
                 focus(state, tx);
             }
             // Ladybird paints a selection as it grows. A press can move focus between panes, and

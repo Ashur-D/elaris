@@ -759,8 +759,8 @@ impl AppState {
         self.browser
             .set_download_directory(self.engine_download_directory());
         let has_storage = self.storage.is_some();
-        self.bookmarks =
-            super::bookmarks::BookmarksState::with_list(self.shared.bookmarks(has_storage));
+        self.bookmarks
+            .switch_list(self.shared.bookmarks(has_storage));
         self.passport =
             super::passport::PassportState::with_shared(self.shared.passport(has_storage));
         self.browser

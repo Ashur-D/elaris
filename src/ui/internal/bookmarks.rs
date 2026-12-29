@@ -183,7 +183,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             theme::FIELD_HEIGHT
         };
         let list = col()
-            .key("bookmarks-rows")
+            .key(format!("bookmarks-rows-{}", state.window_profile().raw()))
             .w_full()
             .px(space::S1)
             .py(space::S1)
@@ -213,6 +213,11 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 },
             )
             .virtual_rows_version((rows.key_version, stacked))
+            .on_visible_rows(|state: &mut AppState, range| {
+                state.bookmarks.page.visible = range;
+                crate::engine::wake_window(state.window_id);
+                false
+            })
             // A bookmark that becomes the first shows while the list is at its top.
             .scroll_anchor()
             .virtual_overscan(theme::LIST_OVERSCAN, theme::LIST_REMOUNT_EDGE)

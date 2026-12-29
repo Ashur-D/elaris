@@ -32,7 +32,7 @@ impl BookmarkList {
             let encoded = storage.map(|_| updated.encode_toml());
             let writer = self.writer();
             if !Arc::ptr_eq(&base, &self.current()) {
-                self.finish_commit(writer, storage, false);
+                self.finish_commit(writer, storage);
                 continue;
             }
             drop(base);
@@ -41,34 +41,10 @@ impl BookmarkList {
                 _ => Ok(()),
             };
             if saved.is_ok() {
-                *self.current() = Arc::new(updated);
+                self.publish(updated, None);
             }
-            self.finish_commit(writer, storage, saved.is_ok());
+            self.finish_commit(writer, storage);
             return saved.map(|()| summary);
-        }
-    }
-
-    fn finish_commit(
-        &self,
-        writer: std::sync::MutexGuard<'_, ()>,
-        storage: Option<&Storage>,
-        mut changed: bool,
-    ) {
-        loop {
-            let mut departing = self.departing();
-            if departing.is_empty() {
-                drop(writer);
-                break;
-            }
-            let pending = std::mem::take(&mut *departing);
-            drop(departing);
-            changed |= self.fill_details(&pending, storage, true) == Some(true);
-        }
-        if changed {
-            self.changed();
-        } else {
-            // A failed save also unblocks pending details and user edits.
-            crate::engine::wake_all_windows();
         }
     }
 }
@@ -366,7 +342,7 @@ mod tests {
         state.browser.cancel_fetches();
         other.poll_bookmark_details(&Polled::default(), &mut tx);
         assert!(!other.browser.fetching());
-        list.finish_commit(writer, None, false);
+        list.finish_commit(writer, None);
         assert!(!list.fetched_pages().contains_key(url));
         assert!(!list.lock().bar()[0].missing_details());
         other.poll_bookmark_details(&Polled::default(), &mut tx);
@@ -408,7 +384,10 @@ mod tests {
                 },
                 &mut tx,
             );
-            assert!(state.bookmarks.pending_details[url].favicon.is_none());
+            assert_eq!(
+                state.bookmarks.pending_details.contains_key(url),
+                fills_title
+            );
             drop(writer);
             other.poll_bookmark_details(&Polled::default(), &mut tx);
             assert!(!other.browser.fetching());
@@ -446,6 +425,8 @@ mod tests {
         let mut tx = Tx::default();
         list.fetched_pages().insert(url.into(), state.window_id);
         assert!(state.poll_bookmark_details(&fetched_title(&state, url), &mut tx));
+        // A duplicate still needs the title, but the hidden fetch already completed.
+        list.lock().add_link(BookmarkId::OTHER, "", url, 2).unwrap();
         let writer = list.writer();
         let tab = state.browser.active_tab().unwrap().id();
         let page = state.browser.tab_mut(tab).unwrap();
@@ -461,7 +442,7 @@ mod tests {
         assert!(state.bookmarks.pending_details.contains_key(url));
         assert!(state.browser.fetch_urls().next().is_none());
         state.release_bookmark_fetches();
-        list.finish_commit(writer, None, false);
+        list.finish_commit(writer, None);
         assert_eq!(list.fetched_pages().get(url), Some(&state.window_id));
         assert!(list.lock().get(id).unwrap().favicon.is_none());
 
@@ -580,6 +561,8 @@ mod tests {
         assert!(state.bookmarks.error.is_none());
         assert!(!state.poll_bookmarks());
         state.save_bookmark_editor();
+        state.storage.as_ref().unwrap().flush_on_close().unwrap();
+        assert!(state.poll_bookmark_edit(&mut tx));
         assert!(state.bookmarks.error.is_none());
         assert!(state.bookmarks.editor.is_none());
         state.reload_bookmark_file(&mut tx);
@@ -591,12 +574,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = crate::storage::Paths::for_profile_root(dir.path());
         let storage = Storage::open(paths.clone()).unwrap();
-        let list = BookmarkList::default();
+        let list = Arc::new(BookmarkList::default());
         list.apply_startup(storage.take_bookmarks().unwrap());
         let added = list
             .import(Some(&storage), |bookmarks| {
                 if bookmarks.bar().is_empty() {
-                    list.change(Some(&storage), |current| {
+                    list.change(Some(&storage), |current, _| {
                         current.add_link(BookmarkId::BAR, "Manual", "https://manual.test/", 1)
                     })
                     .unwrap();

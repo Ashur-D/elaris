@@ -1755,3 +1755,118 @@ fn the_close_badge_of_every_icon_in_the_strip_grows_under_the_pointer() {
         assert!(badge(&window, id) < 0.7, "{name} once the pointer left");
     }
 }
+
+#[test]
+fn bookmarks_bar_fetches_missing_icons_only_when_scrolled_into_view() {
+    use elaris_core::bookmarks::{BookmarkId, Favicon};
+
+    let mut state = AppState::new(Some("https://unrelated.test/"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_bookmarks_bar(BookmarksBar::Always);
+    let url = "https://last.test/";
+    let last = {
+        let mut tree = state.bookmarks();
+        for i in 0..32 {
+            tree.add_link(
+                BookmarkId::BAR,
+                "Saved page",
+                &format!("https://saved.test/{i}"),
+                0,
+            )
+            .unwrap();
+        }
+        let icon = Favicon::new(1, 1, &[7; 4]).unwrap();
+        tree.fill_details_from(|_| Some((None, Some(&icon))));
+        tree.add_link(BookmarkId::BAR, "Last", url, 0).unwrap()
+    };
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let mut window = runtime(state, 720.0);
+    let key = format!("bookmark-{}", last.get());
+    let [x, _, width, _] = rect(&window, "bookmarks-bar-items");
+    assert!(rect(&window, &key)[0] >= x + width);
+    assert_eq!(
+        window.state.browser.fetch_urls().collect::<Vec<_>>(),
+        Vec::<&str>::new()
+    );
+    window.update(|_, tx| tx.scroll_into_view(key.clone()));
+    settle(&mut window);
+    assert!(rect(&window, &key)[0] < x + width);
+    assert_eq!(window.state.browser.fetch_urls().collect::<Vec<_>>(), [url]);
+}
+
+#[test]
+fn switching_bookmark_lists_fetches_visible_links_even_when_ids_match() {
+    use elaris_core::bookmarks::BookmarkId;
+    let mut state = AppState::new(Some("https://unrelated.test/"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_bookmarks_bar(BookmarksBar::Always);
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let second = crate::app::bookmarks::new_list(false);
+    let first_id = state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "Page", "https://first.test/", 1)
+        .unwrap();
+    let second_id = second
+        .lock()
+        .add_link(BookmarkId::BAR, "Page", "https://second.test/", 1)
+        .unwrap();
+    assert_eq!(first_id, second_id);
+    let mut window = runtime(state, 720.0);
+    assert_eq!(
+        window.state.browser.fetch_urls().next(),
+        Some("https://first.test/")
+    );
+    window.update(move |state, _| {
+        state.release_bookmark_fetches();
+        state.browser.cancel_fetches();
+        state.bookmarks.switch_list(second);
+    });
+    settle(&mut window);
+    assert_eq!(
+        window.state.browser.fetch_urls().next(),
+        Some("https://second.test/")
+    );
+}
+
+#[test]
+#[ignore = "Synthetic bookmark bar scroll frames, run with --nocapture"]
+fn bookmark_bar_frame_cost() {
+    use elaris_core::bookmarks::BookmarkId;
+    use std::time::Instant;
+
+    for count in [20, 10_000] {
+        let mut state = AppState::new(Some("https://unrelated.test/"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.set_bookmarks_bar(BookmarksBar::Always);
+        {
+            let mut tree = state.bookmarks();
+            for i in 0..count {
+                tree.add_link(
+                    BookmarkId::BAR,
+                    "Saved page",
+                    &format!("https://saved.test/{i}"),
+                    1,
+                )
+                .unwrap();
+            }
+        }
+        let (engine, _fake) = crate::engine::Engine::fake();
+        state.browser.connect(engine);
+        let mut window = runtime(state, 720.0);
+        let [x, y] = center(rect(&window, "bookmarks-bar-items"));
+        let mut samples = Vec::new();
+        for _ in 0..21 {
+            let start = Instant::now();
+            window.wheel_xy(x, y, -32.0, 0.0);
+            window.frame(1.0 / 60.0);
+            samples.push(start.elapsed());
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "{count} incomplete links: median scroll frame {:?}",
+            samples[10]
+        );
+    }
+}

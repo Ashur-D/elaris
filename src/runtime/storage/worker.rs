@@ -30,6 +30,8 @@ use super::store::{ConfigState, StartupData, load_passport};
 pub(super) static WORKERS: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
 static REGISTER_EXIT: Once = Once::new();
 
+type BookmarkEdit = Box<dyn FnOnce(&mut BookmarkFile) + Send>;
+
 pub(super) enum Command {
     RecordVisit(String, String),
     /// Another browser's history: `(url, title, last visited in µs, visit count)`.
@@ -57,6 +59,7 @@ pub(super) enum Command {
     ClearDownloads(DownloadClear, Sender<Result<(), String>>),
     StartupApplied,
     SaveBookmarks(String, Sender<Result<(), String>>),
+    EditBookmarks(BookmarkEdit),
     SaveBookmarkDetails(Arc<Bookmarks>),
     ReloadBookmarks(Box<Bookmarks>, Sender<Result<Bookmarks, String>>),
     /// The Passport as `Passport::encode` wrote it.
@@ -464,6 +467,10 @@ pub(super) fn run_worker(
             }
             Command::SaveBookmarks(encoded, finished) => {
                 let _ = finished.send(bookmark_file.save(encoded, true));
+                notify(&shared);
+            }
+            Command::EditBookmarks(edit) => {
+                edit(&mut bookmark_file);
                 notify(&shared);
             }
             Command::SaveBookmarkDetails(bookmarks) => {

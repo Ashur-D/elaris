@@ -56,6 +56,7 @@ pub(crate) struct TextInputState {
     pub(in crate::runtime) caret_watch: bool,
     /// An edit ran this frame: keep the caret in its scroll viewport after the commit.
     pub(in crate::runtime) caret_follow: bool,
+    pub(in crate::runtime) field_edit_revision: u32,
     /// Snapshot of the focused field before an `El::on_input_key` handler consumed a key; resolved
     /// against the committed tree so edits and caret moves follow the caret without calling
     /// `access` after a handler that may have removed the field.
@@ -123,6 +124,7 @@ impl TextInputState {
             caret: None,
             caret_watch: false,
             caret_follow: false,
+            field_edit_revision: 0,
             caret_follow_check: None,
             app_ime_comp: Default::default(),
             ime_option_as_alt: crate::OptionAsAlt::None,
