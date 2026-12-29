@@ -72,11 +72,12 @@ pub(super) fn view(cx: &PageContext, installed: &[InstalledExtension]) -> El {
                 cx.theme,
             )
             .children((!catalog.query.is_empty()).then(|| {
+                let target = cx.search_target(DISCOVER_SEARCH);
                 Button::new("Clear Search")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(|state: &mut AppState, tx| {
+                    .on_press_tx(move |state: &mut AppState, tx| {
                         clear_search(state, tx);
-                        tx.focus(DISCOVER_SEARCH, true);
+                        tx.focus(&target, true);
                     })
                     .build(&cx.kit)
                     .key("discover-empty-clear")
@@ -249,14 +250,16 @@ pub(super) fn search(cx: &PageContext) -> El {
         }
         true
     });
+    let target = cx.search_target(DISCOVER_SEARCH);
     let field = widgets::search_field(
         cx.theme,
         editor,
-        DISCOVER_SEARCH,
+        target.clone(),
         "extensions-clear",
         !catalog.input.text.is_empty(),
         clear_search,
-    );
+    )
+    .key(target);
     let controls = row()
         .w_full()
         .center_y()

@@ -854,6 +854,59 @@ fn a_search_or_filter_without_matches_clears_from_its_empty_state() {
 }
 
 #[test]
+fn clearing_search_in_a_split_returns_focus_to_the_same_pane() {
+    for (page, buttons, field) in [
+        (
+            "elaris://bookmarks",
+            ["bookmarks-empty-clear", "bookmarks-search-clear"],
+            crate::ui::BOOKMARKS_SEARCH,
+        ),
+        (
+            "elaris://extensions",
+            ["discover-empty-clear", "extensions-clear"],
+            crate::ui::DISCOVER_SEARCH,
+        ),
+    ] {
+        for button in buttons {
+            let mut state = AppState::new(Some(page));
+            let left = state.browser.active_tab().unwrap().id();
+            let right = state.browser.duplicate_tab(left).unwrap();
+            state.place_split_tab(right, 1);
+            if field == crate::ui::BOOKMARKS_SEARCH {
+                state.bookmarks.page.search.replace_text("zzzz");
+            } else {
+                state.extensions_page.list = Some(Vec::new());
+                let catalog = &mut state.extensions_page.catalog;
+                catalog.open = true;
+                catalog.query = "zzzz".into();
+                catalog.input.replace_text("zzzz");
+            }
+            let mut ui = elaris_ui::Runtime::new(
+                state,
+                crate::ui::view,
+                (1600.0, 900.0),
+                elaris_ui::Env::default(),
+            );
+            settle(&mut ui);
+            let edge = ui.presented("right-page-viewport").unwrap().0[0];
+            assert!(ui.presented(field).unwrap().0[0] < edge);
+            let [x, y, w, h] = ui
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(button) && e.rect[0] >= edge)
+                .unwrap()
+                .rect;
+            ui.pointer_down(x + w / 2.0, y + h / 2.0);
+            ui.pointer_up(x + w / 2.0, y + h / 2.0);
+            settle(&mut ui);
+            let focused = ui.elements().into_iter().find(|e| e.focused).unwrap();
+            assert_eq!(focused.key.as_deref(), Some(field), "{button}");
+            assert!(focused.rect[0] >= edge, "{button}");
+        }
+    }
+}
+
+#[test]
 fn a_private_window_opens_saved_history_in_a_regular_window() {
     let mut private = AppState::new(Some("elaris://history"));
     private.browser.private = true;

@@ -100,7 +100,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     .key("bookmarks-header")
     .w_full()
     .on_key(selection::key)
-    .child(search(state, theme, selecting))
+    .child(search(cx, selecting))
     .child(actions);
     let mut content = col()
         .key("bookmarks-content")
@@ -160,6 +160,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 }),
             )
         } else {
+            let target = cx.search_target(BOOKMARKS_SEARCH);
             widgets::list_message(
                 &icons::SEARCH,
                 "No matching bookmarks",
@@ -169,9 +170,9 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             .child(
                 Button::new("Clear Search")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(|state: &mut AppState, tx| {
+                    .on_press_tx(move |state: &mut AppState, tx| {
                         clear_search(state, tx);
-                        tx.focus(BOOKMARKS_SEARCH, true);
+                        tx.focus(&target, true);
                     })
                     .build(kit)
                     .key("bookmarks-empty-clear"),
@@ -292,10 +293,11 @@ fn clear_search(state: &mut AppState, tx: &mut Tx) {
     tx.scroll_to_instant(BOOKMARKS_SCROLL, 0.0, 0.0);
 }
 
-fn search(state: &AppState, theme: &Theme, selecting: bool) -> El {
-    let page = &state.bookmarks.page;
+fn search(cx: &PageContext, selecting: bool) -> El {
+    let page = &cx.state.bookmarks.page;
+    let target = cx.search_target(BOOKMARKS_SEARCH);
     let field = widgets::search_editor(
-        theme,
+        cx.theme,
         &page.search,
         BOOKMARKS_SEARCH,
         "Search bookmarks",
@@ -311,13 +313,14 @@ fn search(state: &AppState, theme: &Theme, selecting: bool) -> El {
         }
     });
     let search = widgets::search_field(
-        theme,
+        cx.theme,
         field,
-        BOOKMARKS_SEARCH,
+        target.clone(),
         "bookmarks-search-clear",
         !page.search.text.is_empty(),
         clear_search,
     )
+    .key(target)
     .shrink();
     if selecting {
         search
