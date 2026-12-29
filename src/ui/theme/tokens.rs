@@ -662,7 +662,7 @@ pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
 /// How opaque a frosted menu or popover stays over page content, and its blur strength.
-pub(crate) const MENU_GLASS_DARK_ALPHA: f32 = 0.94;
+pub(crate) const MENU_GLASS_DARK_ALPHA: f32 = 0.96;
 pub(crate) const MENU_GLASS_LIGHT_ALPHA: f32 = 0.86;
 pub(crate) const MENU_BACKDROP_BLUR: f32 = OMNIBOX_BACKDROP_BLUR;
 /// The scale a menu panel grows from as it opens.

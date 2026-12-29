@@ -75,7 +75,18 @@ impl Theme {
             self.overlay_panel
         };
         let text = if self.dark && !super::INCREASED_CONTRAST.get() {
-            self.text.mix(panel, 0.14)
+            let frosted = super::paint(self.menu_glass(panel), Color::WHITE);
+            let focused = super::paint(hover, frosted);
+            super::ink_on(
+                self.text.mix(panel, 0.14),
+                &[
+                    panel,
+                    frosted,
+                    super::paint(hover, focused),
+                    super::paint(press, focused),
+                ],
+                4.5,
+            )
         } else {
             self.text
         };

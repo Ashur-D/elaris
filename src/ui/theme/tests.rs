@@ -609,30 +609,36 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
                 (theme.accent.r, theme.accent.g, theme.accent.b)
             );
             assert!(theme.menu_press().a > theme.menu_hover().a);
-            let frosted = paint(theme.menu_glass(theme.overlay_panel), worst_backdrop);
             let tick = theme.menu_accent_ink();
-            for surface in [theme.overlay_panel, frosted] {
-                let focused = paint(theme.menu_hover(), surface);
-                let backgrounds = [
-                    surface,
-                    focused,
-                    paint(theme.menu_press(), surface),
-                    paint(theme.menu_hover(), focused),
-                    paint(theme.menu_press(), focused),
-                ];
-                for bg in backgrounds {
-                    assert!(
-                        contrast(theme.text, bg) >= 4.5,
-                        "menu row text (dark={dark}, accent={accent:?})"
-                    );
-                    assert!(
-                        contrast(theme.icon, bg) >= 3.0,
-                        "menu row icon (dark={dark}, accent={accent:?})"
-                    );
-                    assert!(
-                        contrast(tick, bg) >= 3.0,
-                        "menu tick (dark={dark}, accent={accent:?})"
-                    );
+            for style in [theme.menu_style(false), theme.context_menu_style()] {
+                let frosted = paint(theme.menu_glass(style.panel), worst_backdrop);
+                for surface in [style.panel, frosted] {
+                    let focused = paint(style.focus, surface);
+                    let backgrounds = [
+                        surface,
+                        focused,
+                        paint(style.hover, surface),
+                        paint(style.press, surface),
+                        paint(style.hover, focused),
+                        paint(style.press, focused),
+                    ];
+                    for bg in backgrounds {
+                        assert!(
+                            contrast(style.text, bg) >= 4.5,
+                            "menu row text (dark={dark}, context={}, accent={accent:?})",
+                            style.context
+                        );
+                        assert!(
+                            contrast(theme.icon, bg) >= 3.0,
+                            "menu row icon (dark={dark}, context={}, accent={accent:?})",
+                            style.context
+                        );
+                        assert!(
+                            contrast(tick, bg) >= 3.0,
+                            "menu tick (dark={dark}, context={}, accent={accent:?})",
+                            style.context
+                        );
+                    }
                 }
             }
         }
@@ -653,20 +659,23 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
             ..elaris_session::spaces::SpaceTheme::default()
         };
         let mixed = for_mix(&settings, mix, dark);
-        let frosted = paint(mixed.menu_glass(mixed.overlay_panel), worst_backdrop);
         let tick = mixed.menu_accent_ink();
-        for surface in [mixed.overlay_panel, frosted] {
-            let focused = paint(mixed.menu_hover(), surface);
-            for bg in [
-                surface,
-                focused,
-                paint(mixed.menu_press(), surface),
-                paint(mixed.menu_hover(), focused),
-                paint(mixed.menu_press(), focused),
-            ] {
-                assert!(contrast(mixed.text, bg) >= 4.5);
-                assert!(contrast(mixed.icon, bg) >= 3.0);
-                assert!(contrast(tick, bg) >= 3.0);
+        for style in [mixed.menu_style(false), mixed.context_menu_style()] {
+            let frosted = paint(mixed.menu_glass(style.panel), worst_backdrop);
+            for surface in [style.panel, frosted] {
+                let focused = paint(style.focus, surface);
+                for bg in [
+                    surface,
+                    focused,
+                    paint(style.hover, surface),
+                    paint(style.press, surface),
+                    paint(style.hover, focused),
+                    paint(style.press, focused),
+                ] {
+                    assert!(contrast(style.text, bg) >= 4.5);
+                    assert!(contrast(mixed.icon, bg) >= 3.0);
+                    assert!(contrast(tick, bg) >= 3.0);
+                }
             }
         }
     }
