@@ -216,6 +216,7 @@ impl RuntimeCore {
         // A crossing carries its paint and exits; a resizing row carries its inset. Its
         // stationary neighbour only rounds a changed corner, not its opacity or contents.
         let mut live_row = None;
+        let mut entering_group = None;
         let mut i = 0usize;
         while i < nodes.len() {
             while skip_cursor < skip_spans.len() && skip_spans[skip_cursor].new_start + skip_spans[skip_cursor].len <= i {
@@ -233,6 +234,7 @@ impl RuntimeCore {
             i += 1;
             let i = cur_i;
             if live_row.is_some_and(|(root, _)| nodes[i].parent.is_none_or(|p| p < root)) { live_row = None; }
+            if entering_group.is_some_and(|root| nodes[i].parent.is_none_or(|p| p < root)) { entering_group = None; }
             let id = nodes[i].id;
             #[cfg(feature = "frame-profile")]
             self.scene.set_motion_source(id, nodes[i].motion_source);
@@ -320,7 +322,8 @@ impl RuntimeCore {
                     && nodes[i].transition.as_ref().is_none_or(|t| t.insertion == elaris_ui_motion::Effect::IDENTITY)
                     && !was_exiting
                     && !self.reduced_motion;
-                let mount = if enters_at_once || nodes[i].instant_entrances || nodes[i].virtual_mount || quiet_row || self.enters_unseen(&nodes, &unseen, i) { Mount::Initial } else { Mount::Animated };
+                let mount = if enters_at_once || entering_group.is_some() || nodes[i].instant_entrances || nodes[i].virtual_mount || quiet_row || self.enters_unseen(&nodes, &unseen, i) { Mount::Initial } else { Mount::Animated };
+                if nodes[i].mount_together { entering_group.get_or_insert(i); }
                 match nodes[i].transition_motion.as_deref() {
                     Some(&(enter, exit)) => self.scene.set_transition_motion(id, enter, exit),
                     None => self.scene.clear_transition_motion(id),

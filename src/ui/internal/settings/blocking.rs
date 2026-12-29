@@ -7,7 +7,7 @@ use elaris_ui::{El, Key, ScrollSpec, col, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, ScrollBar, SegmentedControl, TextArea};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{actions, dialog_footer, setting, setting_with};
+use crate::ui::components::widgets::{actions, dialog_actions, setting, setting_with};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::ContentBlockList;
@@ -22,7 +22,7 @@ const CUSTOM_FILTER_DIALOG_WIDTH: f32 = 520.0;
 pub(super) const BLOCKING: Entry = Entry::new(
     "content-blocking",
     "Block ads and trackers",
-    "Protect this profile, including its private windows.",
+    "Stop ads and trackers before they load. This also applies to private windows in this profile.",
 )
 .keywords(&["ads", "advertising", "tracking", "adblock", "shields"]);
 pub(super) const fn filter(list: ContentBlockList) -> Entry {
@@ -75,6 +75,7 @@ pub(super) fn content_blocking(cx: &mut PageContext) -> El {
     if cx.state.browser.private {
         return section(
             "Elaris Shields",
+            "Protection against ads and tracking",
             cx.theme,
             [super::row::described(
                 cx,
@@ -124,7 +125,12 @@ pub(super) fn content_blocking(cx: &mut PageContext) -> El {
         };
         rows.push(setting(cx, "Filter updates", status, update));
     }
-    section("Elaris Shields", cx.theme, rows)
+    section(
+        "Elaris Shields",
+        "Protection against ads and tracking",
+        cx.theme,
+        rows,
+    )
 }
 
 pub(super) fn filter_lists(cx: &mut PageContext) -> Vec<El> {
@@ -154,14 +160,25 @@ pub(super) fn filter_lists(cx: &mut PageContext) -> Vec<El> {
     let mut sections = Vec::new();
     if blocking_on(cx.state) {
         sections.extend([
-            section("What to block", cx.theme, lists),
-            section("Regional filters", cx.theme, regional),
+            section(
+                "What to block",
+                "Choose which filter lists Shields uses",
+                cx.theme,
+                lists,
+            ),
+            section(
+                "Regional filters",
+                "Extra lists for the languages you browse in",
+                cx.theme,
+                regional,
+            ),
         ]);
     }
     let exceptions = &cx.state.settings.content_blocking.disabled_sites;
     if !exceptions.is_empty() {
         sections.push(section(
             "Sites without protection",
+            "Remove a site to turn Shields back on",
             cx.theme,
             exceptions.iter().map(|host| {
                 let site = host.clone();
@@ -249,7 +266,12 @@ pub(super) fn custom_filters(cx: &mut PageContext) -> Option<El> {
             ),
         ])
         .collect();
-    Some(section("Custom filters", cx.theme, rows))
+    Some(section(
+        "Custom filters",
+        "Add lists or write your own rules",
+        cx.theme,
+        rows,
+    ))
 }
 
 fn content_blocking_dialog(dialog: crate::app::ContentBlockingDialog, cx: &mut PageContext) {
@@ -309,7 +331,7 @@ fn subscription_dialog(cx: &mut PageContext) {
 }
 
 fn custom_rules_dialog(cx: &mut PageContext) {
-    let validating = cx.state.custom_filter_validation.is_pending();
+    let validating = cx.state.element_pending();
     let editor = TextArea::new(&cx.state.custom_content_blocker_filters)
         .label("Custom content-blocking rules")
         .placeholder("||ads.example^")
@@ -385,14 +407,16 @@ fn filter_dialog(cx: &mut PageContext, dialog: Dialog, description: &str, field:
         .gap(theme::PAGE_ROW_GAP)
         .child(message)
         .child(field);
-    let actions = dialog_footer(&cx.kit)
-        .child(
+    let actions = dialog_actions(
+        &cx.kit,
+        [
             Button::new("Cancel")
                 .variant(ButtonVariant::Neutral)
                 .on_press(|state: &mut AppState| state.close_content_blocking_dialog())
                 .build(&cx.kit),
-        )
-        .child(submit);
+            submit,
+        ],
+    );
     dialog
         .open(true)
         .fit()

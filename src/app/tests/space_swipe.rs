@@ -320,10 +320,10 @@ fn the_bottom_row_fits_inside_the_sidebar_with_the_dock_centred() {
         .expect("the bottom row");
     let width = row_x + row_w;
     let ([x, _, w, _], _) = window
-        .presented("sidebar-settings")
-        .expect("settings button");
+        .presented("toolbar-menu")
+        .expect("browser menu button");
     let ([dock_x, _, dock_w, _], _) = window.presented("space-dock").expect("the dock");
-    assert!(x + w <= width, "settings ends at {} of {width}", x + w);
+    assert!(x + w <= width, "menu ends at {} of {width}", x + w);
     // The dock sits in the middle of the row, give or take the buttons' uneven sides.
     let off = (dock_x + dock_w / 2.0 - (row_x + row_w / 2.0)).abs();
     assert!(off < 8.0, "the dock is {off} points off centre");
@@ -495,6 +495,9 @@ fn editing_a_space_keeps_the_actions_inside_the_panel() {
     assert!((left + width / 2.0 - 540.0).abs() < 0.5);
     assert!((top + height / 2.0 - 360.0).abs() < 0.5);
     for key in [
+        "space-icon-button",
+        "space-profile-field",
+        "space-search-engine-field",
         "space-new",
         "space-move--1",
         "space-move-1",
@@ -947,18 +950,108 @@ fn new_space_modal_offers_a_name_profile_and_engine_and_discards_without_creatin
         window.frame(1.0);
     };
     let ([.., foot, _, _], _) = window.presented("space-cancel").unwrap();
+    assert_eq!([width, height], [304.0, 448.0]);
+    assert!(window.presented("space-search-engine-field").is_none());
     for key in [
+        "space-icon-button",
         "space-name",
+        "space-separate-profile",
         "space-profile-field",
-        "space-search-engine-field",
+        "space-profile-description",
     ] {
         let ([left, top, w, h], _) = window.presented(key).unwrap();
         assert!(left >= x && left + w <= x + width, "{key} outside panel");
         assert!(top >= y && top + h <= foot, "{key} under the actions");
     }
+    click(&mut window, "space-separate-profile");
+    assert!(
+        window
+            .state
+            .spaces_ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .separate_profile
+    );
+    assert!(window.presented("space-profile-field").is_none());
     click(&mut window, "space-cancel");
     assert!(!window.state.making_space());
     assert_eq!(window.state.browser.spaces().len(), 2);
+}
+
+#[test]
+fn separate_space_profiles_are_created_only_on_save_and_can_be_shared() {
+    let mut window = window();
+    let dir = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(dir.path())).unwrap();
+    let original = window.state.browser.active_profile();
+    let count = || host.list().unwrap().len();
+    let initial = count();
+    window.update(|state, tx| state.open_space_editor(None, tx));
+    assert!(
+        window
+            .state
+            .spaces_ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .separate_profile
+    );
+    window.update(|state, tx| state.save_space_editor(tx));
+    assert!(
+        window
+            .state
+            .spaces_ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .error
+            .is_some()
+    );
+    window.state.close_space_editor();
+    assert_eq!(count(), initial);
+
+    window.update(|state, tx| state.open_space_editor(None, tx));
+    window.state.spaces_ui.editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Research");
+    assert_eq!(count(), initial);
+    window.update(|state, tx| state.save_space_editor(tx));
+    assert!(window.state.spaces_ui.editor.is_none());
+    let created = window.state.browser.active_profile();
+    assert_ne!(created, original);
+    assert_eq!(count(), initial + 1);
+    assert!(
+        host.list()
+            .unwrap()
+            .iter()
+            .any(|p| p.id == created && p.name == "Research")
+    );
+    assert!(window.state.browser.profile_lease(created).is_some());
+
+    window.update(|state, tx| state.open_space_editor(None, tx));
+    window.state.toggle_separate_profile();
+    window.state.pick_space_profile(original);
+    window.state.spaces_ui.editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Shared");
+    window.update(|state, tx| state.save_space_editor(tx));
+    assert_eq!(window.state.browser.active_profile(), original);
+    assert_eq!(count(), initial + 1);
+}
+
+#[test]
+fn space_icon_popover_has_even_padding_around_the_grid() {
+    let mut window = window();
+    window.update(|state, tx| {
+        state.open_space_editor(None, tx);
+        state.open_keyed_dropdown(AppState::SPACE_ICON_PICKER);
+    });
+    window.frame(1.0);
+    let rect = |key: &str| window.presented(key).unwrap().0;
+    let [x, y, w, h] = rect("space-icon-picker-menu");
+    let [left, top, _, _] = rect("space-icon-none");
+    let [last_x, last_y, cell_w, cell_h] = rect("space-icon-grid");
+    let right = x + w - last_x - cell_w;
+    let bottom = y + h - last_y - cell_h;
+    assert_eq!([left - x, top - y, right, bottom], [20.0; 4]);
 }
 
 #[test]
@@ -974,7 +1067,25 @@ fn space_icons_can_be_chosen_discarded_and_cleared() {
     };
     window.update(|state, tx| state.open_space_editor(None, tx));
     window.state.spaces_ui.editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Lab");
+    click(&mut window, "space-icon-button");
+    assert!(window.presented("space-icon-grid").is_some());
+    window.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Escape,
+        mods: Default::default(),
+    });
+    window.frame(1.0);
+    assert!(window.state.open_dropdown.is_none());
+    assert!(window.state.making_space());
+    click(&mut window, "space-icon-button");
+    window.pointer_move(20.0, 100.0);
+    window.pointer_down(20.0, 100.0);
+    window.pointer_up(20.0, 100.0);
+    window.frame(1.0);
+    assert!(window.state.open_dropdown.is_none());
+    assert!(window.state.making_space());
+    click(&mut window, "space-icon-button");
     click(&mut window, "space-icon-flask");
+    assert!(window.state.open_dropdown.is_none());
     click(&mut window, "space-save");
     let id = window.state.browser.active_space();
     let mark = format!("space-mark-{}", id.raw());
@@ -983,16 +1094,18 @@ fn space_icons_can_be_chosen_discarded_and_cleared() {
     assert_eq!(icon(&window).as_deref(), Some("flask"));
     assert!(window.presented(&mark).unwrap().0[2] > crate::ui::theme::SPACE_DOT_SQUEEZED);
     window.update(|state, tx| state.open_space_editor(Some(id), tx));
+    click(&mut window, "space-icon-button");
     click(&mut window, "space-icon-planet");
     click(&mut window, "space-cancel");
     assert_eq!(icon(&window).as_deref(), Some("flask"));
     window.update(|state, tx| state.open_space_editor(Some(id), tx));
+    click(&mut window, "space-icon-button");
     click(&mut window, "space-icon-none");
     click(&mut window, "space-save");
     assert_eq!(icon(&window), None);
     assert_eq!(
         window.presented(&mark).unwrap().0[2],
-        crate::ui::theme::SPACE_DOT_SQUEEZED
+        crate::ui::theme::SPACE_DOT_OPEN
     );
 }
 
@@ -1003,6 +1116,14 @@ fn a_new_space_keeps_the_engine_picked_after_its_profile() {
     window.state.browser.add_profile(other, None);
     window.update(|state, tx| state.open_space_editor(None, tx));
     window.update(|state, _| state.pick_space_profile(other));
+    window.state.pick_space_engine(Some("brave".into()));
+    window.state.spaces_ui.editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Reading");
+    window.update(|state, tx| state.save_space_editor(tx));
+    let id = window.state.browser.active_space();
+    let made = window.state.browser.spaces().get(id).unwrap();
+    assert_eq!(made.search_engine.as_deref(), Some("brave"));
+    assert_eq!(window.state.browser.space_profile(id), other);
+    window.update(|state, tx| state.open_space_editor(Some(id), tx));
     window.frame(1.0);
     for key in ["space-search-engine-field", "space-search-engine-item1"] {
         let (x, y) = window.find(key).unwrap();
@@ -1013,8 +1134,7 @@ fn a_new_space_keeps_the_engine_picked_after_its_profile() {
             window.frame(0.016);
         }
     }
-    let editor = window.state.spaces_ui.editor.as_mut().unwrap();
-    editor.name = elaris_ui::TextEdit::new("Reading");
+    let editor = window.state.spaces_ui.editor.as_ref().unwrap();
     let engine = editor.engine.clone();
     assert!(engine.is_some());
     window.update(|state, tx| state.save_space_editor(tx));
@@ -1152,16 +1272,16 @@ fn a_crowded_dock_leaves_room_for_the_buttons_beside_it() {
         let rect = |key: &str| window.presented(key).expect(key).0;
         let [row_x, _, row_w, _] = rect("toolbar-end");
         let [dock_x, _, dock_w, _] = rect("space-dock");
-        let [settings_x, _, settings_w, _] = rect("sidebar-settings");
+        let [menu_x, _, menu_w, _] = rect("toolbar-menu");
         assert!(
-            dock_x + dock_w <= settings_x,
-            "the dock ends at {} over Settings at {settings_x}",
+            dock_x + dock_w <= menu_x,
+            "the dock ends at {} over the menu at {menu_x}",
             dock_x + dock_w
         );
         assert!(
-            settings_x + settings_w <= row_x + row_w,
-            "Settings ends at {} past the row's end at {}",
-            settings_x + settings_w,
+            menu_x + menu_w <= row_x + row_w,
+            "Menu ends at {} past the row's end at {}",
+            menu_x + menu_w,
             row_x + row_w
         );
     }
@@ -1250,6 +1370,11 @@ fn tab_reaches_settings_and_the_arrows_stay_among_the_spaces() {
     use elaris_ui::{Key, KeyEvent, Mods};
 
     let mut window = window();
+    window.update(|state, _| {
+        *state.settings.toolbar.end.last_mut().unwrap() =
+            elaris_core::settings::ToolbarItem::Settings;
+    });
+    window.frame(1.0);
     let ids: Vec<_> = window
         .state
         .browser

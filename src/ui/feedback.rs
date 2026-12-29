@@ -59,13 +59,12 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                         .wrap(),
                 )
                 .child(text(url).color(theme.text_muted).wrap_anywhere());
-            let actions = widgets::dialog_footer(&kit)
-                .child(
+            let actions = widgets::dialog_actions(
+                &kit,
+                [
                     Button::new("Copy link")
                         .on_press_tx(move |_: &mut AppState, tx| tx.copy(&copy))
                         .build(&kit),
-                )
-                .child(
                     Button::new("View issue")
                         .variant(ButtonVariant::Submit)
                         .on_press(move |state: &mut AppState| {
@@ -73,7 +72,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                             feedback::close(state);
                         })
                         .build(&kit),
-                );
+                ],
+            );
             (content, actions)
         }
         _ => {
@@ -182,14 +182,13 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     .color(theme.text_muted)
                     .wrap(),
                 );
-            let actions = widgets::dialog_footer(&kit)
-                .child(
+            let actions = widgets::dialog_actions(
+                &kit,
+                [
                     Button::new(if report.sending { "Close" } else { "Cancel" })
                         .variant(ButtonVariant::Neutral)
                         .on_press(feedback::close)
                         .build(&kit),
-                )
-                .child(
                     Button::new(if report.sending {
                         "Sending…"
                     } else {
@@ -199,7 +198,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
                     .disabled(!report.can_submit())
                     .on_press(feedback::submit)
                     .build(&kit),
-                );
+                ],
+            );
             let content = col()
                 .w_full()
                 .gap(space::S3)

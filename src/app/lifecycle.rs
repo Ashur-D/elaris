@@ -20,7 +20,6 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     #[cfg(target_os = "linux")]
     if !elaris_ui::is_headless() {
         crate::platform::linux::appearance::start();
-        state.blur.start(waker.clone());
     }
     #[cfg(all(feature = "update-preview", debug_assertions))]
     crate::ui::updates::start_preview();
@@ -427,10 +426,6 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
     {
         state.refresh_default_browser();
     }
-    #[cfg(target_os = "linux")]
-    if focused {
-        state.blur.refresh();
-    }
     #[cfg(target_os = "macos")]
     crate::platform::macos::menu::set_active_window(state.window_id, focused);
     state.browser.set_window_focus(focused);
@@ -480,8 +475,6 @@ pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
     super::detach::closing(state);
     super::cross_window_drag::clear(state.window_id);
     state.closing_tab_transfer();
-    #[cfg(all(target_os = "linux", feature = "linux-updates"))]
-    super::linux_updates::unregister_window(state.window_id);
     super::unregister_window(state.window_id);
     crate::engine::unregister_window_waker(state.window_id);
     for storage in state
@@ -561,11 +554,11 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     super::detach::closing(state);
     super::cross_window_drag::clear(state.window_id);
     state.closing_tab_transfer();
-    #[cfg(all(target_os = "linux", feature = "linux-updates"))]
-    super::linux_updates::unregister_window(state.window_id);
     super::unregister_window(state.window_id);
     crate::engine::unregister_window_waker(state.window_id);
-    if state.browser.private && super::private_windows_of(state.engine_owner().profile) == 0 {
+    let last_private =
+        state.browser.private && super::private_windows_of(state.engine_owner().profile) == 0;
+    if last_private {
         // Another profile's private windows keep theirs.
         state.shared.shields.clear_private();
         state.browser.forget_private_downloads();
@@ -586,6 +579,10 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     state.persist_session();
     state.release_bookmark_fetches();
     state.browser.close_window_views();
+    if last_private {
+        // The engine keeps the last policy it was sent, private filters and pauses included.
+        state.send_shields_policy();
+    }
     if !state.pending_detach
         && !state.merged_away
         && !state.mini

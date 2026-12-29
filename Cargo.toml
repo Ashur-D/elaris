@@ -167,7 +167,7 @@ features = ["rustls", "stream"]
 
 [dependencies.tokio]
 version = "1"
-features = ["rt", "time", "net"]
+features = ["rt", "time", "net", "sync", "io-util"]
 
 [dependencies.png]
 workspace = true

@@ -18,6 +18,7 @@ use elaris_session::spaces::{SpaceId, Spaces};
 /// What one poll found.
 #[derive(Default)]
 pub(crate) struct Polled {
+    pub(crate) wheel_zooms: Vec<(TabId, i16)>,
     /// Some tab's state changed, so the interface needs building again.
     pub(crate) changed: bool,
     pub(crate) progress_changed: bool,
@@ -48,7 +49,10 @@ pub(crate) struct Polled {
     /// Download directories the engine could not apply, with the profile that chose each. The
     /// error names the directory, so only that profile's windows may show it.
     pub(crate) download_directory_errors: Vec<(ProfileId, String)>,
+    pub(crate) element_overlays: Vec<(TabId, u64, String)>,
     pub(crate) picked_elements: Vec<(TabId, u64, String)>,
+    /// Why Reader View didn't open.
+    pub(crate) reader_unavailable: Option<(TabId, &'static str)>,
     /// User rules rejected by Ladybird's parser.
     pub(crate) content_blocker_rules_errors: Vec<String>,
     /// Links opened in new tabs without switching to them.

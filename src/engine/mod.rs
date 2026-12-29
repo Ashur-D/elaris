@@ -77,14 +77,6 @@ pub(crate) fn unregister_window_waker(window: u64) {
     }
 }
 
-/// Whether pages are painted on the CPU because the GPU path failed (Linux).
-pub(crate) fn cpu_fallback() -> bool {
-    #[cfg(any(test, target_os = "macos", target_os = "linux"))]
-    return gpu::cpu_fallback();
-    #[cfg(not(any(test, target_os = "macos", target_os = "linux")))]
-    false
-}
-
 /// Drops what the engine keeps of a deleted profile's downloads, even while it restarts.
 pub(crate) fn forget_deleted_profile(profile: ProfileId) {
     if let Some(Ok((_, engine))) = PROCESS_ENGINE.get() {
@@ -125,6 +117,8 @@ pub(crate) struct Surface {
     /// Where GPU frames go instead of `pixels`, on platforms that share them with Rune's GPU.
     #[cfg(any(test, target_os = "macos", target_os = "linux"))]
     pub(crate) gpu: Option<gpu::GpuSurface>,
+    #[cfg(target_os = "linux")]
+    gpu_unavailable: bool,
     /// Frames shown so far, which rises while the page animates.
     frames: Arc<AtomicU64>,
     /// The sRGB colour the page painted at its edges, packed with a marker bit (0: not yet known).
@@ -141,6 +135,8 @@ impl Default for Surface {
             extension_popup: false,
             #[cfg(any(test, target_os = "macos", target_os = "linux"))]
             gpu: gpu::enabled().then(gpu::GpuSurface::new),
+            #[cfg(target_os = "linux")]
+            gpu_unavailable: gpu::cpu_fallback(),
             frames: Arc::default(),
             background: Arc::default(),
             top_edge: Arc::default(),
@@ -150,6 +146,16 @@ impl Default for Surface {
 }
 
 impl Surface {
+    pub(crate) fn graphics_error(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self
+            .gpu
+            .as_ref()
+            .map_or(self.gpu_unavailable, gpu::GpuSurface::presentation_failed);
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
     #[cfg(all(target_os = "linux", any(test, feature = "ladybird-bridge")))]
     fn trim_hidden_buffers(&self) {
         if let Some(gpu) = &self.gpu {

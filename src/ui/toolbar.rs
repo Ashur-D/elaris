@@ -4,6 +4,7 @@
 //! area becomes a workbench of every button, dragged onto the toolbar or back off it.
 
 mod extensions;
+mod menu;
 mod preview;
 
 use elaris_ui::tok::{space, type_};
@@ -411,8 +412,8 @@ fn shown(state: &AppState, area: ToolbarArea, bar: Bar, pins: usize) -> Vec<(usi
     shown
 }
 
-/// Whether `area` shows anything but spacers in the vertical layout.
-pub(in crate::ui) fn has_buttons(state: &AppState, area: ToolbarArea) -> bool {
+/// Whether `area` keeps its row in the vertical layout: a spacer alone holds the row open.
+pub(in crate::ui) fn holds_row(state: &AppState, area: ToolbarArea) -> bool {
     visible_items(
         state,
         area,
@@ -420,7 +421,8 @@ pub(in crate::ui) fn has_buttons(state: &AppState, area: ToolbarArea) -> bool {
         Bar::Vertical,
         pin_count(state),
     )
-    .any(|(_, item)| item != ToolbarItem::Spacer)
+    .next()
+    .is_some()
 }
 
 /// The width of `count` buttons side by side.
@@ -851,8 +853,11 @@ fn button(
         ToolbarItem::Settings => plain("sidebar-settings", &icons::SETTINGS)
             .command_hint(Shortcut::OpenSettings)
             .on_press_tx(app::open_settings),
-        ToolbarItem::Spaces | ToolbarItem::Profile | ToolbarItem::Menu => {
-            toolbar_menu(state, theme, item, layer)
+        ToolbarItem::Spaces => crate::ui::spaces::switcher(state, theme, layer, theme::ICON_BUTTON),
+        ToolbarItem::Profile => profile_menu(state, theme, layer),
+        ToolbarItem::Menu => {
+            let up = bar == Bar::Vertical && area == ToolbarArea::End;
+            menu::button(state, theme, up, layer)
         }
         ToolbarItem::Extensions => row()
             .key("horizontal-extensions")
@@ -927,7 +932,9 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
         };
         // The compact strip also needs the address field, New Tab, overflow and drag region.
         // Below the normal minimum window width, keep a positive scroll viewport as space allows.
+        let switcher = crate::ui::spaces::titlebar_width(state, 0.0);
         let reserve = controls
+            + if switcher > 0.0 { step } else { 0.0 }
             + 2.0 * theme::HORIZONTAL_VIEWPORT_INSET
             + theme::TOOLBAR_ADDRESS_MIN
             + 2.0 * step
@@ -935,20 +942,21 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
             + 2.0 * theme::NAV_GAP
             + theme::ROW_PADDING
             + tab;
-        limit.min(((width - fixed - reserve).max(0.0) / theme::ICON_BUTTON).floor() as usize)
+        let available = (width - fixed - reserve).max(0.0);
+        if pins > 0 && available < theme::ICON_BUTTON {
+            return available;
+        }
+        limit.min((available / theme::ICON_BUTTON).floor() as usize)
     } else {
         limit
     };
     pins.min(limit) as f32 * theme::ICON_BUTTON
 }
 
-fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut Vec<El>) -> El {
-    use crate::ui::components::menu::{Menu, MenuItem, layout_presets};
-    let key = match item {
-        ToolbarItem::Spaces => "toolbar-spaces",
-        ToolbarItem::Profile => "toolbar-profile",
-        _ => "toolbar-menu",
-    };
+fn profile_menu(state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+    use crate::ui::components::menu::{Menu, MenuItem};
+    let key = "toolbar-profile";
+    let item = ToolbarItem::Profile;
     let open = state.open_dropdown == Some(key);
     let trigger = controls::icon_button(
         key,
@@ -970,64 +978,26 @@ fn toolbar_menu(state: &AppState, theme: &Theme, item: ToolbarItem, layer: &mut 
         .placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
         .on_close(|state: &mut AppState| state.open_dropdown = None);
     if open {
-        match item {
-            ToolbarItem::Profile => {
-                for profile in state.profile_list() {
-                    let id = profile.id;
-                    menu = menu.item(
-                        MenuItem::new(profile.name.clone())
-                            .checked(
-                                state
-                                    .window_profile_info()
-                                    .is_some_and(|current| current.id == id),
-                            )
-                            .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
-                            .on_select_tx(move |state, tx| {
-                                state.open_dropdown = None;
-                                state.switch_to_profile(id, tx);
-                            }),
-                    );
-                }
-                menu = menu.item(MenuItem::new("New Profile…").on_select(|state| {
-                    state.open_dropdown = None;
-                    state.edit_profile(None);
-                }));
-            }
-            ToolbarItem::Spaces => {
-                for space in state.browser.spaces().all() {
-                    let id = space.id;
-                    menu = menu.item(
-                        MenuItem::new(space.name.clone())
-                            .checked(state.browser.active_space() == id)
-                            .on_select_tx(move |state, tx| {
-                                state.open_dropdown = None;
-                                state.switch_space(id, tx);
-                            }),
-                    );
-                }
-                menu = menu.item(MenuItem::new("New Space…").on_select_tx(|state, tx| {
-                    state.open_dropdown = None;
-                    state.open_space_editor(None, tx);
-                }));
-            }
-            _ => {
-                menu = layout_presets(state, menu, |state| state.open_dropdown = None)
-                    .item(
-                        MenuItem::new("Customize Toolbar…").on_select_tx(|state, tx| {
-                            state.open_dropdown = None;
-                            state.open_toolbar_customize(tx);
-                        }),
+        for profile in state.profile_list() {
+            let id = profile.id;
+            menu = menu.item(
+                MenuItem::new(profile.name.clone())
+                    .checked(
+                        state
+                            .window_profile_info()
+                            .is_some_and(|current| current.id == id),
                     )
-                    .item(MenuItem::new("History").on_select_tx(|state, tx| {
+                    .disabled(profile.state != elaris_core::profiles::ProfileState::Active)
+                    .on_select_tx(move |state, tx| {
                         state.open_dropdown = None;
-                        app::open_history(state, tx);
-                    }))
-                    .item(MenuItem::new("Settings").on_select_tx(|state, tx| {
-                        state.open_dropdown = None;
-                        app::open_settings(state, tx);
-                    }));
-            }
+                        state.switch_to_profile(id, tx);
+                    }),
+            );
         }
+        menu = menu.item(MenuItem::new("New Profile…").on_select(|state| {
+            state.open_dropdown = None;
+            state.edit_profile(None);
+        }));
     }
     menu.build(state, theme, layer)
 }

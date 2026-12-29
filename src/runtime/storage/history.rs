@@ -144,6 +144,15 @@ impl HistoryHandle {
         self.snapshot().search_revision
     }
 
+    pub(crate) fn omnibox_revision(&self) -> (u64, u64) {
+        let snapshot = self.snapshot();
+        (snapshot.search_revision, snapshot.list_revision.removals)
+    }
+
+    pub(crate) fn last_clear(&self) -> Option<u64> {
+        self.snapshot().last_clear
+    }
+
     pub(crate) fn list_revision(&self) -> HistoryListRevision {
         self.snapshot().list_revision
     }

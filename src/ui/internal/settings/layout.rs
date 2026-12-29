@@ -33,7 +33,7 @@ const LAYOUT: Entry = Entry::new(
     "dynamic",
     "preset",
 ]);
-const CONNECTED_TABS: Entry = Entry::new(
+pub(super) const CONNECTED_TABS: Entry = Entry::new(
     "horizontal-connected-tabs",
     "Tab style",
     "Connected tabs curve into the toolbar and show pages edge to edge.",
@@ -85,7 +85,7 @@ const EMPTY_ADDRESS_BAR: Entry = Entry::new(
 const NEW_TAB_BUTTON: Entry = Entry::new(
     "new-tab-button",
     "New Tab button",
-    "Put it above or below your tabs, or hide it.",
+    "Place it above or below the tab list. Hiding it keeps the keyboard shortcut available.",
 )
 .keywords(&["plus", "add tab", "top", "bottom"])
 .when(vertical);
@@ -146,7 +146,7 @@ const SPACE_NAME: Entry = Entry::new(
 const SIDEBAR_SIDE: Entry = Entry::new(
     "sidebar-position",
     "Sidebar position",
-    "Which side of the window the sidebar is on.",
+    "Move your tabs and sidebar controls to the left or right of the page.",
 )
 .keywords(&["left", "right", "edge"])
 .when(vertical);
@@ -174,7 +174,7 @@ const COMPACT_TOOLBAR_STYLE: Entry = Entry::new(
 const SPLIT_LIMIT: Entry = Entry::new(
     "split-view-limit",
     "Maximum panes",
-    "How many pages you can view side by side.",
+    "Limit how many pages can share a single tab in split view.",
 )
 .keywords(&["split view", "grid", "side by side"]);
 const SPLIT_ALL_TITLES: Entry = Entry::new(
@@ -235,6 +235,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         pinned_tabs(cx),
         split_view(cx),
         super::link_routes::view(cx),
+        super::row::related(cx, &["settings-appearance", super::KEYBOARD_CATEGORY]),
     ]);
     sections
 }
@@ -275,7 +276,7 @@ fn layout(cx: &mut PageContext) -> El {
                 Some(settings.horizontal_connected_tabs),
                 [(false, "Separate"), (true, "Connected")]
                     .map(|(connected, label)| {
-                        (connected, label, visual::tab_style_sketch(theme, connected))
+                        (connected, label, visual::tab_style_sketch(cx, connected))
                     })
                     .into(),
                 AppState::set_horizontal_connected_tabs,
@@ -312,7 +313,7 @@ fn layout(cx: &mut PageContext) -> El {
                 Some(theme::SIDEBAR_TOGGLE),
             ),
         ]);
-        let bar = Dropdown::new("settings-bookmarks-bar", BOOKMARKS_BAR.title)
+        let bar = Dropdown::setting("settings-bookmarks-bar", BOOKMARKS_BAR.title)
             .options([
                 (BookmarksBar::Hidden, "Always hide"),
                 (BookmarksBar::Always, "Always show"),
@@ -322,7 +323,7 @@ fn layout(cx: &mut PageContext) -> El {
             .on_choose(AppState::set_bookmarks_bar)
             .build(state, theme, cx.overlays);
         rows.push(setting(cx, &BOOKMARKS_BAR, bar));
-        let last_tab = Dropdown::new("settings-close-last-tab", LAST_TAB.title)
+        let last_tab = Dropdown::setting("settings-close-last-tab", LAST_TAB.title)
             .options([(true, "Close the window"), (false, "Open a new tab")])
             .current(settings.close_window_with_last_tab)
             .on_choose(AppState::set_close_window_with_last_tab)
@@ -361,7 +362,12 @@ fn layout(cx: &mut PageContext) -> El {
             Some(theme::TAB_REORDER_MOTION),
         ));
     }
-    super::settings_rows(theme, rows)
+    section(
+        "Layout",
+        "How tabs and the toolbar fit together",
+        theme,
+        rows,
+    )
 }
 
 /// What happens to tabs as they close, age or go with their folder.
@@ -375,7 +381,7 @@ fn tabs(cx: &mut PageContext) -> El {
         |s| s.settings.confirm_folder_delete,
         AppState::set_confirm_folder_delete,
     )];
-    let archive = Dropdown::new("archive-hours", AUTO_ARCHIVE.title)
+    let archive = Dropdown::setting("archive-hours", AUTO_ARCHIVE.title)
         .options([
             (0, "Off"),
             (12, "After 12 hours"),
@@ -388,7 +394,7 @@ fn tabs(cx: &mut PageContext) -> El {
         .on_choose(AppState::set_archive_hours)
         .build(state, theme, cx.overlays);
     rows.push(setting(cx, &AUTO_ARCHIVE, archive));
-    section("Tabs", theme, rows)
+    section("Tabs", "What happens to old tabs and folders", theme, rows)
 }
 
 /// What favourites and pinned tabs do on close, on launch, and when the address bar leaves their
@@ -407,13 +413,14 @@ fn pinned_tabs(cx: &mut PageContext) -> El {
         PinnedClose::Reset => "Return to the pinned page and stay on this tab.",
         PinnedClose::Close => "Remove the pinned tab just like a regular tab.",
     };
-    let close = Dropdown::new("settings-pinned-close", "When closing a pinned tab")
+    let close = Dropdown::setting("settings-pinned-close", "When closing a pinned tab")
         .options(PinnedClose::ALL.map(|option| (option, option.label())))
         .current(settings.pinned_close)
         .on_choose(AppState::set_pinned_close)
         .build(cx.state, cx.theme, cx.overlays);
     section(
         "Pinned tabs",
+        "What stays pinned as you browse",
         cx.theme,
         [
             described(cx, &PINNED_CLOSE, behavior, close),
@@ -517,7 +524,12 @@ fn sidebar(cx: &mut PageContext) -> El {
         .build(&cx.kit);
         rows.push(setting(cx, &COMPACT_TOOLBAR_STYLE, style));
     }
-    section("Sidebar", theme, rows)
+    section(
+        "Sidebar",
+        "Where to keep your tabs and address bar",
+        theme,
+        rows,
+    )
 }
 
 fn split_view(cx: &mut PageContext) -> El {
@@ -534,6 +546,7 @@ fn split_view(cx: &mut PageContext) -> El {
     let theme = cx.theme;
     section(
         "Split view",
+        "View several pages side by side",
         theme,
         [
             setting(cx, &SPLIT_LIMIT, limit),

@@ -32,6 +32,82 @@ fn capture_scale() -> f32 {
         .filter(|scale: &f32| *scale >= 1.0)
         .unwrap_or(DEFAULT_SCALE)
 }
+
+#[test]
+fn modal_actions_follow_the_panel_corners_and_stay_clear_of_content() {
+    for (fixture_key, panel, cancel, submit, last) in [
+        (
+            "reset-settings",
+            "reset-settings-dialog",
+            "reset-settings-cancel",
+            "reset-settings-confirm",
+            "dialog-message",
+        ),
+        (
+            "spaces-new",
+            "space-creator",
+            "space-cancel",
+            "space-save",
+            "space-profile-description",
+        ),
+        (
+            "spaces-new-shared",
+            "space-creator",
+            "space-cancel",
+            "space-save",
+            "space-profile-description",
+        ),
+        (
+            "spaces-edit",
+            "space-editor",
+            "space-cancel",
+            "space-save",
+            "space-delete",
+        ),
+    ] {
+        for (_, size) in SIZES {
+            let mut ui = elaris_ui::Runtime::new(
+                fixture(fixture_key),
+                crate::ui::view,
+                size,
+                elaris_ui::Env::new(true, 2.0),
+            );
+            ui.frame(1.0);
+            let elements = ui.elements();
+            let find = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("{fixture_key} missing {key} at {size:?}"))
+            };
+            let surface = find(panel);
+            let [left, top, width, height] = surface.rect;
+            let [x, y, w, h] = find(cancel).rect;
+            let [sx, sy, sw, sh] = find(submit).rect;
+            let inset = x - left;
+            let close = |a: f32, b: f32| {
+                assert!(
+                    (a - b).abs() <= 0.5,
+                    "{fixture_key} at {size:?}: {a} != {b}"
+                )
+            };
+            close(w, sw);
+            close(y, sy);
+            close(h, sh);
+            close(sx - x - w, elaris_ui::tok::space::S2);
+            close(inset, left + width - sx - sw);
+            close(inset, top + height - y - h);
+            close(surface.radius, inset + h / 2.0);
+            assert!(surface.border_color.is_some());
+            let content = find(last);
+            assert!(
+                content.rect[1] + content.rect[3] <= y - inset + 0.5,
+                "{fixture_key} at {size:?}"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "writes screenshots to $ELARIS_SETTINGS_SHOTS"]
 fn settings_screenshots() {
@@ -62,6 +138,13 @@ fn settings_screenshots() {
                 "gallery-focus",
                 "onboarding-import",
                 "onboarding-import-selected",
+                "onboarding-result",
+                "onboarding-result-repeat",
+                "onboarding-result-partial",
+                "onboarding-result-denied",
+                "onboarding-result-ardia",
+                "import-result",
+                "import-result-partial",
                 "onboarding-look",
                 "onboarding-look-horizontal",
                 "onboarding-preferences",
@@ -73,6 +156,9 @@ fn settings_screenshots() {
                 "tabs",
                 "tab-switcher",
                 "horizontal-tabs",
+                "horizontal-spaces",
+                "horizontal-browser-menu",
+                "sidebar-browser-menu",
                 "horizontal-bookmarks",
                 "horizontal-bookmarks-menu",
                 "horizontal-site-hover",
@@ -102,7 +188,14 @@ fn settings_screenshots() {
                 "sidebar-player-live",
                 "sidebar-player-stack",
                 "sidebar-player-stack-hover",
+                "tab-awake-audio",
+                "tab-awake-edits",
+                "tab-awake-prompt",
+                "tab-awake-title",
+                "tab-awake-camera",
+                "tab-awake-many",
                 "confirm",
+                "reset-settings",
                 "clear-data",
                 "quit",
                 "peek",
@@ -113,6 +206,7 @@ fn settings_screenshots() {
                 "form-suggestions",
                 "extension-sidebar",
                 "library",
+                "library-edit",
                 "library-selection",
                 "visits",
                 "tab-archive",
@@ -137,6 +231,11 @@ fn settings_screenshots() {
                 "folders-panel",
                 "folders-search",
                 "split-menu",
+                "context-menu-tab",
+                "context-menu-other-tab",
+                "context-menu-split",
+                "context-menu-folder",
+                "context-menu-sidebar",
                 "split-drag",
                 "split-picker",
                 "split-undo",
@@ -174,6 +273,8 @@ fn settings_screenshots() {
                 "containers-settings",
                 "spaces",
                 "spaces-new",
+                "spaces-new-shared",
+                "spaces-new-icons",
                 "spaces-edit",
                 "spaces-delete",
                 "spaces-swipe",
@@ -194,7 +295,7 @@ fn settings_screenshots() {
                     _ => size,
                 };
                 let state = if key.starts_with("onboarding-") {
-                    use crate::app::onboarding::{Step, tests::setup_at};
+                    use crate::app::onboarding::{Step, tests::setup_at, tests::setup_landed};
                     let mut state =
                         AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
                     let mut setup = setup_at(match key {
@@ -210,6 +311,9 @@ fn settings_screenshots() {
                     }
                     if key.ends_with("-selected") {
                         setup.selected = Some(setup.sources[1].source);
+                    }
+                    if key.starts_with("onboarding-result") {
+                        setup = setup_landed(state.bookmark_import.show_result(key));
                     }
                     if key.starts_with("onboarding-swipe-") {
                         use elaris_core::settings::SidebarSide;
@@ -296,6 +400,14 @@ fn settings_screenshots() {
                         "Set Profile",
                     );
                 }
+                if key == "context-menu-split" {
+                    runtime.frame(0.0);
+                    crate::ui::components::menu::open_submenu(
+                        &mut runtime,
+                        "sidebar-context-menu",
+                        "Split View",
+                    );
+                }
                 if key.starts_with("gallery") {
                     runtime.set_system_reduced_motion(true);
                     runtime.frame(0.0);
@@ -347,6 +459,17 @@ fn settings_screenshots() {
                 }
                 if key.starts_with("sleeping-") || key == "horizontal-sleeping-hover" {
                     hover_sleeping_tab(&mut runtime, key);
+                }
+                if key.starts_with("tab-awake-") {
+                    // The app's poll times the preview.
+                    runtime.poll = Some(crate::app::poll);
+                    let id = runtime.state.browser.tabs().last().unwrap().id();
+                    let ([x, y, w, h], _) =
+                        runtime.presented(&format!("tab-{}", id.raw())).unwrap();
+                    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+                    for _ in 0..60 {
+                        runtime.frame(0.016);
+                    }
                 }
                 if key == "gallery-hover" {
                     let ([x, y, w, h], _) = runtime
@@ -503,6 +626,11 @@ fn site_panel(state: &AppState, cx: &mut elaris_ui::Cx<AppState>) -> elaris_ui::
 }
 
 pub(super) fn fixture(key: &'static str) -> AppState {
+    if key.starts_with("import-result") {
+        let mut state = fixture("settings-bookmarks");
+        state.bookmark_import.show_result(key);
+        return state;
+    }
     if key.starts_with("containers-") {
         let root = tempfile::tempdir().unwrap();
         let host = crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path()))
@@ -550,7 +678,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
     }
     let route = match key {
         "new-tab-default" | "new-tab-review" => "elaris://newtab",
-        "library" | "library-empty" | "library-selection" => "elaris://bookmarks",
+        "library" | "library-empty" | "library-selection" | "library-edit" => "elaris://bookmarks",
         "tab-archive" | "visits" | "visits-empty" | "confirm" | "clear-data" => "elaris://history",
         "page-downloads-empty" | "page-downloads" => "elaris://downloads",
         "page-downloads-filtered" => "elaris://downloads?q=report",
@@ -567,6 +695,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
         "sidebar-address-idle" => "google.com",
+        "horizontal-browser-menu" | "sidebar-browser-menu" => "https://example.com/",
         "site-shields-summary" | "site-shields" => "https://news.example.com/",
         "http-authentication" => "https://accounts.example.com/",
         "form-suggestions" | "extension-sidebar" => "example.com",
@@ -591,6 +720,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "folders-style"
         | "spaces"
         | "spaces-new"
+        | "spaces-new-shared"
+        | "spaces-new-icons"
         | "spaces-edit"
         | "spaces-delete"
         | "spaces-swipe"
@@ -721,6 +852,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 });
         }
         "confirm" => state.history_page.confirming = Some(crate::app::HistoryConfirm::Clear),
+        "reset-settings" => {
+            state.show_settings_category("settings-advanced");
+            state.settings_reset_confirm = true;
+        }
         "clear-data" => state.open_clear_data(),
         "peek" => {
             state.browser.peek = Some(crate::browser::peek::PeekState {
@@ -813,6 +948,26 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
             state.browser.activate_tab(active);
         }
+        // Set up from the bits Ladybird sends, so the labels are the ones a real tab gets.
+        _ if key.starts_with("tab-awake-") => {
+            let (url, title, blockers) = match key {
+                "tab-awake-audio" => ("https://radio.example.org/", "Radio", 0),
+                "tab-awake-edits" => ("https://forms.example.org/", "Application form", 1 << 13),
+                "tab-awake-prompt" => ("https://maps.example.org/", "Maps", 1 << 14),
+                "tab-awake-title" => ("https://mail.example.org/", "(3) Inbox", 1 << 15),
+                "tab-awake-camera" => ("https://meet.example.org/", "Team call", 1 << 18),
+                _ => (
+                    "https://chat.example.org/",
+                    "Team chat",
+                    (1 << 11) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 17),
+                ),
+            };
+            let id = state.browser.open_tab(url).unwrap();
+            let tab = state.browser.tab_mut(id).unwrap();
+            tab.title = title.into();
+            tab.playing_audio = matches!(key, "tab-awake-audio" | "tab-awake-many");
+            tab.kept_awake = elaris_memory_saver::AwakeReason::from_ladybird(blockers);
+        }
         "sidebar-collapsed" => state.sidebar.collapsed = true,
         "sidebar-address-idle" => {
             state.set_address_bar(elaris_core::settings::AddressBarPosition::Sidebar);
@@ -840,6 +995,29 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             {
                 state.browser.open_tab(route).unwrap();
             }
+        }
+        "horizontal-browser-menu" | "sidebar-browser-menu" => {
+            if key.starts_with("horizontal-") {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            }
+            let other = state
+                .browser
+                .create_space("Work", None, None, state.browser.active_profile())
+                .unwrap();
+            state.browser.set_space_icon(other, Some("folder".into()));
+            state.open_keyed_dropdown("toolbar-menu");
+            state.open_menu_submenu = Some(("browser-menu-space".into(), 0));
+        }
+        "horizontal-spaces" => {
+            state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            let other = state
+                .browser
+                .create_space("Elaris", None, None, state.browser.active_profile())
+                .unwrap();
+            state.browser.set_space_icon(other, Some("flask".into()));
+            state.browser.focus_space(other);
+            state.browser.open_tab("elaris://settings").unwrap();
+            state.open_keyed_dropdown("toolbar-spaces");
         }
         "horizontal-start" | "horizontal-empty" => {
             state.discard_startup_tab();
@@ -985,6 +1163,11 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
         }
         "library" => seed_bookmarks(&mut state),
+        "library-edit" => {
+            seed_bookmarks(&mut state);
+            let id = state.bookmarks().links().next().unwrap().id;
+            state.edit_bookmark(id, crate::app::BookmarkEditorOrigin::Page);
+        }
         "library-selection" => {
             seed_bookmarks(&mut state);
             let bookmarks = state.bookmarks();
@@ -1082,8 +1265,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.place_split(first, 0);
             state.browser.place_split(second, 1);
         }
-        "spaces" | "spaces-new" | "spaces-edit" | "spaces-delete" | "spaces-swipe"
-        | "spaces-pull" | "spaces-pull-part" => {
+        "spaces" | "spaces-new" | "spaces-new-shared" | "spaces-new-icons" | "spaces-edit"
+        | "spaces-delete" | "spaces-swipe" | "spaces-pull" | "spaces-pull-part" => {
             let home = state.browser.spaces().first();
             let dir = tempfile::tempdir().unwrap();
             let registry = elaris_core::profiles::ProfileRegistry::open(
@@ -1118,7 +1301,14 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             state.browser.focus_space(work);
             let tx = &mut elaris_ui::Tx::default();
             match key {
-                "spaces-new" => state.open_space_editor(None, tx),
+                "spaces-new" | "spaces-new-shared" | "spaces-new-icons" => {
+                    state.open_space_editor(None, tx);
+                    state.spaces_ui.editor.as_mut().unwrap().separate_profile =
+                        key != "spaces-new-shared";
+                    if key == "spaces-new-icons" {
+                        state.open_keyed_dropdown(AppState::SPACE_ICON_PICKER);
+                    }
+                }
                 "spaces-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-delete" => {
                     state.open_space_editor(Some(work), tx);
@@ -1232,6 +1422,27 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
             let newtab = state.browser.tabs()[0].id();
             state.browser.activate_tab(newtab);
+        }
+        "context-menu-tab"
+        | "context-menu-other-tab"
+        | "context-menu-split"
+        | "context-menu-folder"
+        | "context-menu-sidebar" => {
+            let active = state.browser.open_tab("https://example.com/").unwrap();
+            let other = state.browser.open_tab("https://example.org/").unwrap();
+            let filed = state.browser.open_tab("https://example.net/").unwrap();
+            let folder = state.browser.create_folder(&[filed], "Reading").unwrap();
+            state.browser.activate_tab(active);
+            if key == "context-menu-split" {
+                state.browser.split = crate::browser::split::Split::of(&[active, other], 0.5);
+            }
+            let point = elaris_ui::PointerPress { x: 60.0, y: 60.0 };
+            match key {
+                "context-menu-folder" => state.open_folder_menu(folder, point),
+                "context-menu-sidebar" => state.open_context_menu(None, point),
+                "context-menu-other-tab" => state.open_context_menu(Some(other), point),
+                _ => state.open_context_menu(Some(active), point),
+            }
         }
         "split-menu" | "split-drag" | "split-undo" => {
             use crate::browser::split::{PaneDrop, Split};

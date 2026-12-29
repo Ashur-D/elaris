@@ -73,13 +73,16 @@ bool vulkan_usable(Optional<Gfx::GpuDeviceIdentity> const& preferred_device) {
     if (context.is_error())
         return false;
     auto const& vulkan = context.value();
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(vulkan.physical_device, &properties);
     if (vulkan.command_pool != VK_NULL_HANDLE)
         vkDestroyCommandPool(vulkan.logical_device, vulkan.command_pool, nullptr);
     if (vulkan.logical_device != VK_NULL_HANDLE)
         vkDestroyDevice(vulkan.logical_device, nullptr);
     if (vulkan.instance != VK_NULL_HANDLE)
         vkDestroyInstance(vulkan.instance, nullptr);
-    return !preferred_device.has_value() || vulkan.is_preferred_device;
+    return properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU &&
+           (!preferred_device.has_value() || vulkan.is_preferred_device);
 }
 
 } // namespace Elaris

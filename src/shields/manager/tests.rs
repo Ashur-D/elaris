@@ -24,6 +24,25 @@ fn bundled_privacy_rules_follow_trackers_without_downloads() {
 }
 
 #[test]
+fn aggressive_mode_keeps_the_full_tracker_list_without_payment_exceptions() {
+    let home = tempfile::tempdir().unwrap();
+    let mut manager = Manager::read_only(home.path()).unwrap();
+    let trackers = BTreeSet::from([ContentBlockList::EasyPrivacy]);
+    let list = builtin(ContentBlockList::EasyPrivacy);
+    let rule = "||m.stripe.com^$third-party,domain=~stripe.network\n";
+    store::save(home.path(), &list, rule, 0, None).unwrap();
+
+    assert_eq!(
+        manager.cached(&trackers, true),
+        format!("{}{rule}", elaris_core::shields::AGGRESSIVE_PRIVACY_RULES)
+    );
+    assert_eq!(
+        manager.cached(&trackers, false),
+        format!("{}{rule}", elaris_core::shields::PRIVACY_RULES)
+    );
+}
+
+#[test]
 fn custom_lists_are_profile_local_and_private_access_is_read_only() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("first");

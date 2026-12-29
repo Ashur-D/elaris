@@ -298,7 +298,9 @@ impl State {
                 return (self.panel == Panel::Sources).then_some(Command::Sources);
             }
             _ if self.document != document => return None,
-            Event::Tree { nodes } => return self.update_tree(nodes),
+            Event::Tree { nodes } if self.panel == Panel::Elements => {
+                return self.update_tree(nodes);
+            }
             Event::Picked { node } => {
                 self.picking = false;
                 self.hover = 0;
@@ -365,6 +367,7 @@ impl Browser {
     }
 
     pub(crate) fn toggle_devtools(&mut self, id: TabId, context: bool) {
+        self.exit_reader(id);
         let Some(tab) = self
             .tab_mut(id)
             .filter(|tab| !tab.is_internal() && !tab.asleep)

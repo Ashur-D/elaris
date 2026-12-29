@@ -86,7 +86,14 @@ fn equal_strength_washes_keep_even_lightness_around_the_wheel() {
 fn mixed_chrome_stays_legible_at_the_edges_of_the_wheel() {
     let settings = Settings::default();
     follow_compositor_blur(true);
-    for dark in [false, true] {
+    for (dark, srgb, intensity) in [false, true]
+        .into_iter()
+        .flat_map(|dark| {
+            [false, true].map(|srgb| [1, 50, 100].map(|intensity| (dark, srgb, intensity)))
+        })
+        .flatten()
+    {
+        SRGB_DESKTOP.set(srgb);
         for hue in (0..360).step_by(10) {
             let mix = SpaceTheme {
                 colors: [0, 95, 200].map(|offset| ThemePoint {
@@ -98,15 +105,15 @@ fn mixed_chrome_stays_legible_at_the_edges_of_the_wheel() {
                 } else {
                     ThemeMode::Light
                 },
-                intensity: 100,
+                intensity,
                 ..Default::default()
             };
             let theme = for_mix(&settings, mix, !dark);
             for stop in theme.wash.unwrap().colors {
-                let background = if dark {
+                let background = if dark && !srgb {
                     paint(stop, Color::WHITE)
                 } else {
-                    srgb_over(stop, Color::BLACK)
+                    srgb_over(stop, if dark { Color::WHITE } else { Color::BLACK })
                 };
                 for layer in [Color::TRANSPARENT, theme.address_field, theme.tab_active] {
                     let bg = paint(theme.press, paint(layer, background));
@@ -117,13 +124,14 @@ fn mixed_chrome_stays_legible_at_the_edges_of_the_wheel() {
                     ] {
                         assert!(
                             contrast(ink, bg) >= minimum,
-                            "dark={dark}, hue={hue}, {ink:?} on {bg:?}"
+                            "dark={dark}, srgb={srgb}, intensity={intensity}, hue={hue}, {ink:?} on {bg:?}"
                         );
                     }
                 }
             }
         }
     }
+    SRGB_DESKTOP.set(false);
     follow_compositor_blur(false);
 }
 
@@ -475,7 +483,8 @@ fn wayland_tabs_stay_readable_even_when_the_compositor_skips_blur() {
     }
 
     follow_compositor_blur(true);
-    for dark in [true, false] {
+    for (dark, srgb) in [(true, true), (true, false), (false, true), (false, false)] {
+        SRGB_DESKTOP.set(srgb);
         let mut last_alpha = 0.0;
         for tint_opacity in 0..=100 {
             let settings = Settings {
@@ -485,7 +494,9 @@ fn wayland_tabs_stay_readable_even_when_the_compositor_skips_blur() {
             };
             let t = for_settings(&settings, dark);
             let desktop = if dark { Color::WHITE } else { Color::BLACK };
-            for window in [paint(t.window, desktop), srgb_over(t.window, desktop)] {
+            // Only a desktop known to blend in sRGB is spared the linear case.
+            let linear = (!srgb).then(|| paint(t.window, desktop));
+            for window in linear.into_iter().chain([srgb_over(t.window, desktop)]) {
                 check_rows(&t, window, paint);
                 check_rows(&t, window, srgb_over);
             }
@@ -493,6 +504,7 @@ fn wayland_tabs_stay_readable_even_when_the_compositor_skips_blur() {
             last_alpha = t.window.a;
         }
     }
+    SRGB_DESKTOP.set(false);
     follow_compositor_blur(false);
 }
 

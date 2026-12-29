@@ -20,7 +20,7 @@ use std::{cell::Cell, rc::Rc};
 
 /// Lets the hosted layer extend beneath the window's opaque edge where its corner curve differs
 /// from the renderer's analytic clip by less than a device pixel.
-const CLIP_OVERLAP_PX: f32 = 1.0;
+const CLIP_OVERLAP_PX: f64 = 1.0;
 
 fn masked_corners([top_left, top_right, bottom_right, bottom_left]: [f32; 4]) -> usize {
     usize::from(top_left != 0.0)
@@ -85,6 +85,73 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
     CGRect { origin: CGPoint { x, y }, size: CGSize { width: w, height: h } }
 }
 
+#[derive(PartialEq)]
+struct SurfacePlacement {
+    frame: CGRect,
+    rounded: CGRect,
+    content: CGRect,
+    radius: f64,
+    corners: usize,
+    continuous: bool,
+}
+
+impl SurfacePlacement {
+    fn new(draw: &crate::native_surface::SurfaceDraw, scale: f64) -> Self {
+        let ([x, y, w, h], radii) = if draw.fade[3] != 0 {
+            let [l, t, r, b] = draw.clip;
+            ([l, t, r - l, b - t], crate::render::unpack_clip_radii(draw.fade[3]))
+        } else {
+            (draw.rect, draw.radii)
+        };
+        let radius = f64::from(super::clamp_radius(radii.map(f32::abs), w, h)) / scale;
+        let bleed = if radius > 0.0 { CLIP_OVERLAP_PX / scale } else { 0.0 };
+        let [x, y, w, h] = [x, y, w, h].map(|v| f64::from(v) / scale);
+        let [left, top, width, height] = draw.rect.map(|v| f64::from(v) / scale);
+        Self {
+            frame: rect(x, y, w, h),
+            rounded: rect(-bleed, -bleed, w + 2.0 * bleed, h + 2.0 * bleed),
+            content: rect(left - x + bleed, top - y + bleed, width, height),
+            radius,
+            corners: masked_corners(radii),
+            continuous: radii.iter().any(|&r| r < 0.0),
+        }
+    }
+}
+
+#[test]
+fn hosted_surface_covers_the_antialiased_cutout_without_moving_its_content() {
+    let mut draw = crate::native_surface::SurfaceDraw {
+        surface: crate::NativeSurface::new(), fit: crate::SurfaceFit::Fill, before_instance: 0,
+        rect: [20.0, 12.0, 200.0, 100.0], radii: [28.0; 4],
+        clip: [24.0, 16.0, 216.0, 108.0], fade: [0; 4], opacity: 1.0,
+    };
+    for scale in [1.0, 2.0] {
+        let p = SurfacePlacement::new(&draw, scale);
+        assert!(!p.continuous);
+        assert_eq!(p.corners, 0b1111);
+        assert_eq!(p.frame, rect(20.0 / scale, 12.0 / scale, 200.0 / scale, 100.0 / scale));
+        assert_eq!(p.rounded, rect(-1.0 / scale, -1.0 / scale, 202.0 / scale, 102.0 / scale));
+        assert_eq!(p.radius, 28.0 / scale);
+        assert_eq!(p.content.origin.x + p.rounded.origin.x, 0.0);
+        assert_eq!(p.content.origin.y + p.rounded.origin.y, 0.0);
+        assert_eq!(p.content.size, p.frame.size);
+    }
+    draw.fade[3] = crate::render::pack_clip_radii(draw.clip, [0.0, 0.0, -28.0, -28.0]);
+    let p = SurfacePlacement::new(&draw, 2.0);
+    assert!(p.continuous);
+    assert_eq!(p.corners, 0b1100);
+    assert_eq!(p.frame, rect(12.0, 8.0, 96.0, 46.0));
+    assert_eq!(p.content, rect(-1.5, -1.5, 100.0, 50.0));
+}
+
+struct HostedLayer {
+    key: usize,
+    bounds: Retained<AnyObject>,
+    clip: Retained<AnyObject>,
+    layer: Retained<AnyObject>,
+    placement: SurfacePlacement,
+}
+
 pub(super) struct Slot {
     pub(super) view: Retained<AnyObject>,
     pub(super) material: SystemMaterial,
@@ -121,7 +188,7 @@ pub(crate) struct Materials {
     /// Surfaces' own layers (`NativeSurface::set_layer`) are on: the frame presents with them.
     layers_on: bool,
     /// The surface layers in the host, by key, with an outer layer to clip remote content.
-    layers: Vec<(usize, Retained<AnyObject>, Retained<AnyObject>, ([f64; 9], usize))>,
+    layers: Vec<HostedLayer>,
 }
 
 impl Materials {
@@ -339,72 +406,64 @@ impl Materials {
             let key = d.surface.key();
             if kept.contains(&key) { continue; }
             kept.push(key);
-            let (clip_rect, clip_radii) = if d.fade[3] != 0 {
-                let radii = crate::render::unpack_clip_radii(d.fade[3]);
-                ([d.clip[0], d.clip[1], d.clip[2] - d.clip[0], d.clip[3] - d.clip[1]], radii)
+            let placement = SurfacePlacement::new(d, scale);
+            let at = self.layers.iter().position(|entry| entry.key == key);
+            let old = at.map(|i| &self.layers[i]);
+            let changed_layer = old.is_none_or(|entry| !std::ptr::eq(&*entry.layer, &*layer));
+            let changed_place = old.is_none_or(|entry| entry.placement != placement);
+            let (bounds, clip) = if let Some(entry) = old {
+                (entry.bounds.clone(), entry.clip.clone())
             } else {
-                (d.rect, d.radii)
-            };
-            let radius = (clip_radii.into_iter().fold(0.0f32, |max, r| max.max(r.abs())) - CLIP_OVERLAP_PX)
-                .max(0.0)
-                .min(clip_rect[2].min(clip_rect[3]) * 0.5);
-            let place = [
-                f64::from(clip_rect[0]) / scale,
-                f64::from(clip_rect[1]) / scale,
-                f64::from(clip_rect[2]) / scale,
-                f64::from(clip_rect[3]) / scale,
-                f64::from(radius) / scale,
-                f64::from(d.rect[0] - clip_rect[0]) / scale,
-                f64::from(d.rect[1] - clip_rect[1]) / scale,
-                f64::from(d.rect[2]) / scale,
-                f64::from(d.rect[3]) / scale,
-            ];
-            let at = self.layers.iter().position(|(k, ..)| *k == key);
-            let changed_layer = at.is_none_or(|i| !std::ptr::eq(Retained::as_ptr(&self.layers[i].2), Retained::as_ptr(&layer)));
-            let mask = masked_corners(clip_radii);
-            let changed_place = at.is_none_or(|i| self.layers[i].3 != (place, mask));
-            let clip = at.map(|i| self.layers[i].1.clone()).unwrap_or_else(|| {
                 // CALayerHost can expose black corners when it masks remote contents directly.
                 // SAFETY: CALayer is a valid Objective-C class and `new` returns a retained layer.
-                unsafe { msg_send![AnyClass::get(c"CALayer").expect("QuartzCore"), new] }
-            });
+                unsafe {
+                    let class = AnyClass::get(c"CALayer").expect("QuartzCore");
+                    let bounds: Retained<AnyObject> = msg_send![class, new];
+                    let clip: Retained<AnyObject> = msg_send![class, new];
+                    let _: () = msg_send![&*bounds, setMasksToBounds: true];
+                    let _: () = msg_send![&*clip, setMasksToBounds: true];
+                    let _: () = msg_send![&*bounds, addSublayer: &*clip];
+                    (bounds, clip)
+                }
+            };
             if changed_layer || changed_place {
                 // SAFETY: CALayer calls on the main thread; the remote layer and its clip are retained here.
                 unsafe {
                     if changed_layer {
-                        if let Some(i) = at {
-                            let _: () = msg_send![&*self.layers[i].2, removeFromSuperlayer];
+                        if let Some(entry) = old {
+                            let _: () = msg_send![&*entry.layer, removeFromSuperlayer];
                         }
                         // Match the flipped host's origin so a resize keeps remote content fixed.
                         let _: () = msg_send![&*layer, setAnchorPoint: CGPoint { x: 0.0, y: 0.0 }];
                         let _: () = msg_send![&*clip, addSublayer: &*layer];
                     }
-                    let _: () = msg_send![&*layer, setFrame: rect(place[5], place[6], place[7], place[8])];
-                    let parent: *mut AnyObject = msg_send![&*clip, superlayer];
+                    let _: () = msg_send![&*layer, setFrame: placement.content];
+                    let parent: *mut AnyObject = msg_send![&*bounds, superlayer];
                     if !std::ptr::eq(parent, host_layer) {
-                        let _: () = msg_send![host_layer, addSublayer: &*clip];
+                        let _: () = msg_send![host_layer, addSublayer: &*bounds];
                     }
-                    let _: () = msg_send![&*clip, setFrame: rect(place[0], place[1], place[2], place[3])];
-                    let _: () = msg_send![&*clip, setMasksToBounds: true];
-                    let _: () = msg_send![&*clip, setMaskedCorners: mask];
-                    let _: () = msg_send![&*clip, setCornerRadius: place[4]];
-                    let _: () = msg_send![&*clip, setCornerCurve: kCACornerCurveContinuous];
-                    let _: () = msg_send![&*clip, setHidden: false];
+                    let _: () = msg_send![&*bounds, setFrame: placement.frame];
+                    let _: () = msg_send![&*clip, setFrame: placement.rounded];
+                    let _: () = msg_send![&*clip, setMaskedCorners: placement.corners];
+                    let _: () = msg_send![&*clip, setCornerRadius: placement.radius];
+                    let curve = if placement.continuous { kCACornerCurveContinuous } else { kCACornerCurveCircular };
+                    let _: () = msg_send![&*clip, setCornerCurve: curve];
                 }
             }
             // Paint order, so material views stack between the surfaces as their elements do.
             // SAFETY: a CALayer setter on the main thread.
-            unsafe { let _: () = msg_send![&*clip, setZPosition: order as f64]; }
+            unsafe { let _: () = msg_send![&*bounds, setZPosition: order as f64]; }
+            let entry = HostedLayer { key, bounds, clip, layer, placement };
             match at {
-                Some(i) => self.layers[i] = (key, clip, layer, (place, mask)),
-                None => self.layers.push((key, clip, layer, (place, mask))),
+                Some(i) => self.layers[i] = entry,
+                None => self.layers.push(entry),
             }
         }
-        self.layers.retain(|(key, clip, _, _)| {
-            let keep = kept.contains(key);
+        self.layers.retain(|entry| {
+            let keep = kept.contains(&entry.key);
             if !keep {
                 // SAFETY: removes the clipping layer this struct added to the host.
-                unsafe { let _: () = msg_send![&**clip, removeFromSuperlayer]; }
+                unsafe { let _: () = msg_send![&*entry.bounds, removeFromSuperlayer]; }
             }
             keep
         });

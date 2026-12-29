@@ -13,6 +13,7 @@ mod extension_sidebar;
 mod fetch;
 mod find;
 mod navigation;
+mod reader;
 mod sleep;
 mod spaces;
 mod tabs;

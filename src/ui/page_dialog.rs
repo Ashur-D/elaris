@@ -122,18 +122,18 @@ fn build(state: &AppState, tab: &Tab, theme: &Theme, scope: Option<&str>, layer:
         });
         body = body.child(widgets::field_frame(theme, response).h(theme::TOOLBAR_FIELD_HEIGHT));
     }
-    let mut actions = widgets::dialog_footer(&kit);
-    if !alert {
+    let cancel = (!alert).then(|| {
         let cancel = controls::settings_button(if before_unload { "Stay" } else { "Cancel" })
             .on_press(move |state: &mut AppState| answer(state, id, request_id, false))
             .build(&kit);
-        actions = actions.child(if prompt { cancel } else { cancel.autofocus() });
-    }
+        if prompt { cancel } else { cancel.autofocus() }
+    });
     let accept = controls::settings_button(if before_unload { "Leave" } else { "OK" })
         .variant(ButtonVariant::Submit)
         .on_press(move |state: &mut AppState| answer(state, id, request_id, true))
         .build(&kit);
-    actions = actions.child(if alert { accept.autofocus() } else { accept });
+    let accept = if alert { accept.autofocus() } else { accept };
+    let actions = widgets::dialog_actions(&kit, cancel.into_iter().chain([accept]));
     let dialog = Dialog::new(format!("page-dialog-{}", id.raw()), title).instance(request_id);
     let dialog = match scope {
         Some(host) => dialog.scope(host),

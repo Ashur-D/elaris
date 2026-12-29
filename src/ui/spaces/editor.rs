@@ -5,13 +5,21 @@ use elaris_ui::tok::{space, type_};
 use elaris_ui::{Align, El, ScrollSpec, TextStyle, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Kit};
 
-use super::fields;
+use super::{fields, icon_picker};
 use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::theme::{self, Theme};
 
-/// The dialog's width inside its padding.
-const FIELD_WIDTH: f32 = 272.0;
+const PANEL_WIDTH: f32 = 304.0;
+const FIELD_WIDTH: f32 = PANEL_WIDTH - 2.0 * theme::DIALOG_ACTION_INSET;
+
+pub(super) fn field_height(state: &AppState) -> f32 {
+    if !state.making_space() && crate::ui::window::size(state)[1] < 408.0 {
+        theme::ACTION_HEIGHT
+    } else {
+        theme::FIELD_HEIGHT + space::S1
+    }
+}
 
 pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     let editor = state.spaces_ui.editor.as_ref()?;
@@ -27,6 +35,13 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     };
     let kit = theme.dialog_kit();
     let well = theme.dialog_well();
+    let height = field_height(state);
+    let compact = if creating {
+        crate::ui::window::size(state)[1] < 440.0
+    } else {
+        height == theme::ACTION_HEIGHT && !editor.confirm_delete
+    };
+    let action_height = height.min(theme::FIELD_HEIGHT);
     let empty = editor.name.text.is_empty();
     let name = fields::name(theme, editor)
         .placeholder("Space Name...", theme.text_muted.alpha(0.65))
@@ -34,10 +49,10 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
         .align(if empty { Align::Start } else { Align::Center })
         .align_y(Align::Center)
         .caret(theme.accent, theme.selection)
-        .h(40.0)
+        .h(height)
         .pl(if empty { 84.0 } else { space::S3 })
         .pr(space::S3)
-        .radius(20.0)
+        .radius(height / 2.0)
         .fill(well)
         .on_input_change(|state: &mut AppState, _| {
             if let Some(editor) = state.spaces_ui.editor.as_mut() {
@@ -51,12 +66,28 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     let mut body = col()
         .key("space-sections")
         .w_full()
-        .grow(1.0)
+        .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .gap(space::S3)
-        .pt(space::S2)
-        .child(
+        .gap(if compact { space::S2 } else { space::S3 })
+        .pt(if compact {
+            0.0
+        } else if creating {
+            20.0
+        } else {
+            space::S2
+        });
+    let icon = |size, menus| {
+        row().w_full().center().child(icon_picker::button(
+            state,
+            theme,
+            editor.icon.as_deref(),
+            size,
+            menus,
+        ))
+    };
+    if let Some(id) = editor.target {
+        body = body.child(
             text(title)
                 .role("heading")
                 .font(theme::DIALOG_TITLE)
@@ -64,12 +95,11 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
                 .color(theme.text)
                 .w_full(),
         );
-    if !editor.confirm_delete {
-        body = body
-            .child(name_row)
-            .child(symbol_picker(editor.icon.as_deref(), theme));
-    }
-    if let Some(id) = editor.target {
+        if !editor.confirm_delete {
+            body = body
+                .child(name_row)
+                .child(icon(theme::ICON_BUTTON, &mut menus));
+        }
         body = body.child(edit_options(
             state,
             theme,
@@ -78,7 +108,23 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             &mut menus,
         ));
     } else {
-        body = body.child(pickers(state, theme, &mut menus));
+        body = body
+            .grow(1.0)
+            .child(
+                icon(if compact { 48.0 } else { 80.0 }, &mut menus).pb(if compact {
+                    0.0
+                } else {
+                    space::S3
+                }),
+            )
+            .child(name_row)
+            .child(profile_options(
+                state,
+                theme,
+                &kit,
+                editor.separate_profile,
+                &mut menus,
+            ));
     }
     body = body.children(editor.error.as_ref().map(|error| {
         text(error.clone())
@@ -93,10 +139,8 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
         button
             .build(&kit)
             .key(key)
-            .w(0.0)
-            .grow(1.0)
-            .h(36.0)
-            .radius(18.0)
+            .h(action_height)
+            .radius(action_height / 2.0)
     };
     let (cancel, submit, key) = if editor.confirm_delete {
         (
@@ -115,37 +159,25 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             "space-save",
         )
     };
-    let actions = row()
-        .w_full()
-        .gap(space::S2)
-        .pt(space::S2)
-        .child(action(cancel, "space-cancel"))
-        .child(action(submit, key));
-    let height = if editor.confirm_delete {
-        208.0
-    } else if creating {
-        364.0
-    } else {
-        412.0
-    };
-    let panel = widgets::block_pointer(col())
+    let actions =
+        widgets::dialog_actions(&kit, [action(cancel, "space-cancel"), action(submit, key)]);
+    let panel = widgets::block_pointer(if creating { col().h(448.0) } else { col() })
         .key(if creating {
             "space-creator"
         } else {
             "space-editor"
         })
         .w_full()
-        .max_w(304.0)
-        .h(height)
+        .max_w(PANEL_WIDTH)
         .shrink()
         .min_h(0.0)
-        .padding(16.0)
-        .radius(theme::DIALOG_RADIUS)
+        .pt(theme::DIALOG_ACTION_INSET)
+        .radius(theme::DIALOG_ACTION_INSET + action_height / 2.0)
         .continuous_corners()
         .fill(theme.overlay_panel)
         .border(1.0, theme.overlay_border)
         .transition(theme::overlay_reveal(state.reduced_motion()))
-        .child(body)
+        .child(body.px(theme::DIALOG_ACTION_INSET))
         .child(actions);
     Some(
         col()
@@ -172,66 +204,65 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme) -> Option<El> {
     )
 }
 
-fn symbol_picker(current: Option<&str>, theme: &Theme) -> El {
-    let selected = super::symbol(current);
-    let mut choices = row()
-        .key("space-icons")
+fn profile_options(
+    state: &AppState,
+    theme: &Theme,
+    kit: &Kit,
+    separate: bool,
+    menus: &mut Vec<El>,
+) -> El {
+    let height = field_height(state);
+    let setting = |label| {
+        row()
+            .h(height)
+            .w_full()
+            .pl(14.0)
+            .pr(space::S2)
+            .center_y()
+            .justify_between()
+            .child(
+                text(label)
+                    .font(TextStyle::new(13.0, 500.0))
+                    .color(theme.text)
+                    .a11y_hidden(),
+            )
+    };
+    let switch = elaris_ui_kit::Switch::new(separate)
+        .label("Separate Profile")
+        .hide_label()
+        .on_toggle(AppState::toggle_separate_profile)
+        .build(kit)
+        .key("space-separate-profile");
+    let mut well = col()
         .w_full()
-        .center()
-        .gap(space::S1 / 2.0)
-        .role("radiogroup")
-        .label("Space icon")
-        .focus_group()
-        .directional_focus();
-    let symbols = super::SYMBOLS
-        .iter()
-        .map(|&(token, label, glyph)| (Some(token), label, Some(glyph)));
-    for (index, (token, label, glyph)) in std::iter::once((None, "No icon", None))
-        .chain(symbols)
-        .enumerate()
-    {
-        let chosen = match (selected, glyph) {
-            (Some(a), Some(b)) => std::ptr::eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        let color = if chosen { theme.text } else { theme.icon };
-        let mark = glyph.map_or_else(
-            || super::dot(theme::ICON, color),
-            |glyph| elaris_ui::icon(glyph, theme::ICON).color(color),
-        );
-        choices = choices.child(
-            el().key(format!("space-icon-{}", token.unwrap_or("none")))
-                .role("radio")
-                .label(label)
-                .help(label)
-                .checked(chosen)
-                .focus_selected(chosen)
-                .position_in_set(index + 1, super::SYMBOLS.len() + 1)
-                .focusable(true)
-                .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-                .radius(theme::ICON_BUTTON / 2.0)
-                .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-                .fill(if chosen {
-                    theme.press
-                } else {
-                    elaris_ui::Color::TRANSPARENT
-                })
-                .hover(theme.hover)
-                .press(theme.press)
-                .center()
-                .child(mark.inert().a11y_hidden())
-                .on_press(move |state: &mut AppState| {
-                    if let Some(editor) = state.spaces_ui.editor.as_mut() {
-                        editor.icon = token.map(str::to_owned);
-                    }
-                }),
-        );
+        .radius(height / 2.0)
+        .continuous_corners()
+        .fill(theme.dialog_well())
+        .child(setting("Separate Profile").child(switch));
+    if !separate {
+        well = well
+            .child(el().w_full().h(0.5).fill(theme.separator))
+            .child(
+                setting("Share Profile with...").child(fields::profile_picker(
+                    state,
+                    theme,
+                    112.0,
+                    crate::ui::components::menu::native_menus(),
+                    menus,
+                )),
+            );
     }
-    choices
+    col().w_full().gap(space::S2).child(well).child(
+        text("When on, this space gets its own profile with separate accounts, cookies, and browsing history.")
+            .key("space-profile-description")
+            .w_full()
+            .px(14.0)
+            .font(TextStyle::new(11.5, 400.0).lh(16.0))
+            .color(theme.text_muted)
+            .wrap(),
+    )
 }
 
-/// The profile and search engine fields, the same whether the space is being made or edited.
 fn pickers(state: &AppState, theme: &Theme, menus: &mut Vec<El>) -> El {
     let native = crate::ui::components::menu::native_menus();
     col()

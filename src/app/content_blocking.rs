@@ -3,10 +3,13 @@
 //! User-authored content-blocker subscriptions and rules.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
+use crate::profiles::{FilterOutcome, ProfileShared};
 use crate::shields::Job;
+use crate::tab::TabId;
 use elaris_core::context::ProfileId;
-use elaris_core::settings::SettingsChange;
 use elaris_ui::{FileDialogOptions, TextEdit, Tx};
 
 use super::AppState;
@@ -15,6 +18,25 @@ use super::AppState;
 pub(crate) enum Dialog {
     Subscription,
     CustomRules,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Edit {
+    Editor,
+    /// How many elements of the tab the change hides.
+    Hide(TabId, u32),
+    Restore(TabId),
+    Undo,
+}
+
+pub(super) struct FilterSave {
+    owner: ProfileId,
+    edit: Edit,
+    original: String,
+    filters: String,
+    /// The owner's, which this window may stop using before storage answers.
+    shared: Arc<ProfileShared>,
+    outcome: Receiver<FilterOutcome>,
 }
 
 impl AppState {
@@ -26,6 +48,7 @@ impl AppState {
 
     pub(crate) fn open_custom_content_blocker_rules(&mut self) {
         self.custom_filter_validation.cancel();
+        self.filter_editor_original = Some(self.settings.content_blocking.custom_filters.clone());
         self.custom_content_blocker_filters =
             TextEdit::new(self.settings.content_blocking.custom_filters.clone());
         self.content_blocking_error = None;
@@ -34,6 +57,7 @@ impl AppState {
 
     pub(crate) fn close_content_blocking_dialog(&mut self) {
         self.custom_filter_validation.cancel();
+        self.filter_editor_original = None;
         self.content_blocking_dialog = None;
         self.content_blocking_error = None;
     }
@@ -100,6 +124,9 @@ impl AppState {
     }
 
     pub(crate) fn save_custom_content_blocker_rules(&mut self, _tx: &mut Tx) {
+        if self.element_pending() {
+            return;
+        }
         let filters = self.custom_content_blocker_filters.text.clone();
         if filters.len() > elaris_core::settings::MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES {
             self.content_blocking_error = Some("Custom filters must not exceed 4 MiB.".to_owned());
@@ -110,14 +137,14 @@ impl AppState {
                 Some("Custom filters cannot contain a NUL character.".to_owned());
             return;
         }
-        let selection = self
-            .element_review()
-            .map(|review| (review.choices[review.index].clone(), review.restoring));
+        let added = self.element_review().map(|review| review.added());
         self.custom_filter_validation
             .request(filters, move |filters| {
-                let result = if let Some((rule, restoring)) = selection {
+                let result = if let Some(added) = added {
                     elaris_core::shields::prepare_rules(&filters).and_then(|prepared| {
-                        if restoring || prepared.rules.lines().any(|line| line == rule) {
+                        let applies =
+                            |rule: &String| prepared.rules.lines().any(|line| line == rule);
+                        if added.iter().all(applies) {
                             Ok(())
                         } else {
                             Err("The selected element filter could not be applied.".into())
@@ -147,7 +174,7 @@ impl AppState {
         polled: &crate::browser::Polled,
         tx: &mut Tx,
     ) -> bool {
-        let mut changed = self.poll_shields(tx);
+        let mut changed = self.poll_shields(tx) | self.poll_filter_save(tx);
         if polled.engine_restarted {
             self.sync_engine_content_blocking();
         }
@@ -160,6 +187,13 @@ impl AppState {
             && self.content_blocking_dialog == Some(Dialog::CustomRules)
         {
             match result {
+                Ok(())
+                    if self
+                        .element_review()
+                        .is_some_and(|review| !review.restoring) =>
+                {
+                    self.recheck_element();
+                }
                 Ok(()) => self.commit_custom_content_blocker_rules(filters, tx),
                 Err(error) => {
                     self.content_blocking_error = Some(format!("Invalid filter rule: {error}"));
@@ -170,80 +204,205 @@ impl AppState {
         changed
     }
 
-    fn commit_custom_content_blocker_rules(&mut self, filters: String, tx: &mut Tx) {
-        let review = self.element_review().map(|review| review.restoring);
-        let next = filters.clone();
-        // The filters that were there, when saving `filters` changes them.
-        let save = |state: &mut Self| {
-            if state.browser.private || state.settings.content_blocking.custom_filters == next {
-                return None;
-            }
-            let previous = std::mem::replace(
-                &mut state.settings.content_blocking.custom_filters,
-                next.clone(),
-            );
-            state.save_setting(SettingsChange::ContentBlockingCustomFilters(next));
-            Some(previous)
-        };
-        let owner = self
-            .browser
-            .active_tab()
-            .map_or(self.window_profile(), crate::tab::Tab::profile);
-        let previous = if review.is_some() {
-            self.cancel_shields_picker();
-            self.as_profile(owner, save).flatten()
+    pub(super) fn commit_custom_content_blocker_rules(&mut self, filters: String, tx: &mut Tx) {
+        let (owner, edit, original) = if let Some(review) = self.element_review() {
+            let Some(tab) = self
+                .browser
+                .active_tab()
+                .filter(|tab| self.picking_element(tab.id()))
+            else {
+                self.cancel_shields_picker();
+                return;
+            };
+            let edit = if review.restoring {
+                Edit::Restore(tab.id())
+            } else {
+                Edit::Hide(tab.id(), review.hides())
+            };
+            (tab.profile(), edit, review.original.clone())
+        } else if let Some(original) = &self.filter_editor_original {
+            (self.window_profile(), Edit::Editor, original.clone())
         } else {
-            save(self)
-        };
-        self.close_content_blocking_dialog();
-        let Some(previous) = previous else {
             return;
         };
-        if review.is_some() {
-            self.filters_changed_in(owner);
-        } else {
-            self.sync_engine_content_blocking();
+        if original == filters {
+            if !matches!(edit, Edit::Hide(..)) {
+                self.cancel_shields_picker();
+                self.close_content_blocking_dialog();
+            } else {
+                self.resume_shields_picker(tx);
+                self.toasts.show(tx, "This filter already exists");
+            }
+            return;
         }
-        let message = match review {
-            Some(true) => "Element filter removed",
-            Some(false) => "Element blocked. Restore it in Elaris Shields.",
-            None => "Custom filters saved",
+        self.write_filters(owner, edit, original, filters, tx);
+    }
+
+    fn write_filters(
+        &mut self,
+        owner: ProfileId,
+        edit: Edit,
+        original: String,
+        filters: String,
+        tx: &mut Tx,
+    ) {
+        let private = self.browser.private;
+        let result = if self.filter_save.is_some() || private && edit == Edit::Editor {
+            Err("Custom filters cannot be changed right now.".into())
+        } else if private {
+            self.shared
+                .shields
+                .replace_private_filters(&original, &filters)
+                .map(|()| None)
+        } else if self.settings_of(owner).content_blocking.custom_filters != original {
+            Err("Filters changed. Review the current rules before trying again.".into())
+        } else {
+            self.profile_storage(owner)
+                .ok_or_else(|| "Configuration storage is unavailable.".to_owned())
+                .and_then(|storage| storage.replace_filters(original.clone(), filters.clone()))
+                .map(Some)
         };
-        if review.is_none() {
+        match edit {
+            Edit::Hide(..) => self.resume_shields_picker(tx),
+            Edit::Restore(_) => {
+                self.dismiss_element_picker(tx);
+            }
+            Edit::Editor | Edit::Undo => {}
+        }
+        match result {
+            Ok(reply) => {
+                self.filter_undo = match edit {
+                    Edit::Hide(id, _) | Edit::Restore(id) => Some((id, None)),
+                    _ => None,
+                };
+                if let Some(reply) = reply {
+                    let shared = self
+                        .represented
+                        .get(&owner)
+                        .map_or(&self.shared, |services| services.shared());
+                    self.filter_save = Some(FilterSave {
+                        owner,
+                        edit,
+                        outcome: shared.await_filter_write(
+                            original.clone(),
+                            filters.clone(),
+                            reply,
+                        ),
+                        shared: Arc::clone(shared),
+                        original,
+                        filters,
+                    });
+                } else {
+                    self.filters_written(owner, edit, original, filters, tx);
+                }
+            }
+            Err(error) => self.filter_write_error(edit, error, tx),
+        }
+    }
+
+    fn filter_write_error(&mut self, edit: Edit, error: String, tx: &mut Tx) {
+        if edit == Edit::Editor && self.filter_editor_original.is_some() {
+            self.content_blocking_error = Some(error);
+        } else {
+            let message = if edit == Edit::Undo {
+                "Couldn’t undo the filter change"
+            } else {
+                "Couldn’t save the element filter"
+            };
+            self.toasts
+                .show(tx, crate::toast::Toast::new(message).detail(error));
+        }
+    }
+
+    fn poll_filter_save(&mut self, tx: &mut Tx) -> bool {
+        let Some(pending) = &self.filter_save else {
+            return false;
+        };
+        pending.shared.apply_filter_writes();
+        let outcome = match pending.outcome.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("Configuration storage stopped.".into()),
+            Ok(outcome) => outcome,
+        };
+        self.filters_saved(outcome, tx);
+        true
+    }
+
+    fn filters_saved(&mut self, outcome: FilterOutcome, tx: &mut Tx) {
+        let Some(FilterSave {
+            owner,
+            edit,
+            original,
+            filters,
+            ..
+        }) = self.filter_save.take()
+        else {
+            return;
+        };
+        let current = match outcome {
+            Ok(current) => current,
+            Err(error) => {
+                self.filter_undo = None;
+                self.filter_write_error(edit, error, tx);
+                return;
+            }
+        };
+        self.sync_shared_settings();
+        if !current {
+            self.filter_undo = None;
+            self.toasts
+                .show(tx, "Filters changed again. Check the saved rules.");
+            return;
+        }
+        self.send_shields_policy_of(owner);
+        self.filters_written(owner, edit, original, filters, tx);
+    }
+
+    /// Reports a finished filter change, with an undo for the ones the element picker makes.
+    fn filters_written(
+        &mut self,
+        owner: ProfileId,
+        edit: Edit,
+        original: String,
+        filters: String,
+        tx: &mut Tx,
+    ) {
+        let message = match edit {
+            Edit::Editor => {
+                if owner == self.window_profile()
+                    && self.filter_editor_original.as_ref() == Some(&original)
+                {
+                    if self.custom_content_blocker_filters.text == filters {
+                        self.close_content_blocking_dialog();
+                    } else {
+                        self.filter_editor_original = Some(filters);
+                    }
+                }
+                self.toasts.show(tx, "Custom filters saved");
+                return;
+            }
+            Edit::Undo => {
+                self.toasts.show(tx, "Filter change undone");
+                return;
+            }
+            Edit::Hide(_, 1) => "Element hidden".to_owned(),
+            Edit::Hide(_, count) => format!("{count} elements hidden"),
+            Edit::Restore(_) => "Element filter removed".to_owned(),
+        };
+        if !self.browser.private && self.profile_storage(owner).is_none() {
+            self.filter_undo = None;
             self.toasts.show(tx, message);
             return;
         }
-        self.toasts.show(
+        let toast = self.toasts.show_with_id(
             tx,
-            crate::toast::Toast::new(message).action("Undo", move |state, _| {
-                let undone = state.as_profile(owner, |state| {
-                    if state.settings.content_blocking.custom_filters != filters {
-                        return false;
-                    }
-                    state
-                        .settings
-                        .content_blocking
-                        .custom_filters
-                        .clone_from(&previous);
-                    state.save_setting(SettingsChange::ContentBlockingCustomFilters(
-                        previous.clone(),
-                    ));
-                    true
-                });
-                if undone == Some(true) {
-                    state.filters_changed_in(owner);
-                }
+            crate::toast::Toast::new(message).action("Undo", move |state, tx| {
+                state.filter_undo = None;
+                state.write_filters(owner, Edit::Undo, filters, original, tx);
             }),
         );
-    }
-
-    /// Applies the saved filters of `profile` to its pages here.
-    fn filters_changed_in(&mut self, profile: ProfileId) {
-        if let Ok(Some(owner)) = self.other_services(profile) {
-            super::shields::configure(&owner);
-            self.send_shields_policy_of(profile);
-        } else {
-            self.sync_engine_content_blocking();
+        if let Some((_, id)) = &mut self.filter_undo {
+            *id = Some(toast);
         }
     }
 }

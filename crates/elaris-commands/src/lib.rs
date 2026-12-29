@@ -205,6 +205,17 @@ mod tests {
     }
 
     #[test]
+    fn shift_i_inspects_the_page_and_option_shift_i_inspects_performance() {
+        assert_eq!(press('I', true), Some(Shortcut::ToggleDevTools));
+        assert_eq!(
+            press_alt('I', true),
+            Some(Shortcut::OpenPerformanceInspector)
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(press_alt('i', false), Some(Shortcut::ToggleDevTools));
+    }
+
+    #[test]
     fn every_binding_answers_to_its_own_chord() {
         // A chord shadowed by an earlier entry, or listed twice, fails here.
         for binding in DEFAULTS {
@@ -381,6 +392,18 @@ mod tests {
     }
 
     #[test]
+    fn element_picker_can_be_reassigned_without_taking_cut() {
+        assert_eq!(press('x', true), Some(Shortcut::ZapElement));
+        let (map, issues) = resolve(&overrides(&[("zap_element", &["mod+alt+x"])]));
+        assert!(issues.is_empty());
+        assert_eq!(shortcut_in(&map, Chord::new('x', true, false)), None);
+        assert_eq!(
+            shortcut_in(&map, Chord::new('x', false, true)),
+            Some(Shortcut::ZapElement)
+        );
+    }
+
+    #[test]
     fn menus_show_the_registry_chord() {
         let back = Shortcut::Back.binding().unwrap();
         assert_eq!(back.chord, Chord::new('[', false, false));
@@ -396,6 +419,6 @@ mod tests {
         assert_eq!(press('0', true), None);
         assert_eq!(press('q', false), None);
         assert_eq!(press('c', false), None);
-        assert_eq!(press('x', true), None);
+        assert_eq!(press('x', false), None);
     }
 }

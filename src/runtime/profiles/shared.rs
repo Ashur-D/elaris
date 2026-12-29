@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use super::Sharing;
@@ -24,6 +25,18 @@ thread_local! {
         std::cell::RefCell::new(ProfileShared::detached());
 }
 
+/// Whether saved filters took effect, false when others replaced them meanwhile, or why storage did
+/// not save them.
+pub(crate) type FilterOutcome = Result<bool, String>;
+
+/// A write of the custom filters that storage has yet to answer.
+struct FilterWrite {
+    original: String,
+    filters: String,
+    reply: Receiver<Result<(), String>>,
+    outcome: Sender<FilterOutcome>,
+}
+
 #[derive(Default)]
 pub(crate) struct ProfileShared {
     pub(crate) shields: crate::shields::Service,
@@ -32,6 +45,7 @@ pub(crate) struct ProfileShared {
     sharing: Arc<Sharing>,
     permissions: OnceLock<RwLock<SharedPermissions>>,
     settings_revision: AtomicU64,
+    filter_writes: Mutex<Vec<FilterWrite>>,
     permissions_revision: AtomicU64,
     saved_download_history: Mutex<Option<String>>,
     download_history_write_pending: AtomicBool,
@@ -67,6 +81,7 @@ impl ProfileShared {
 
     /// The profile's own settings and its site decisions as they are now.
     pub(super) fn preferences(&self) -> Preferences {
+        self.apply_filter_writes();
         let settings = self.settings.get().and_then(|shared| shared.read().ok());
         let permissions = self.permissions.get().and_then(|shared| shared.read().ok());
         Preferences {
@@ -78,10 +93,12 @@ impl ProfileShared {
     /// This profile's settings as its windows see them, shared ones included, with their revision.
     pub(crate) fn settings(&self, initial: Settings) -> (Settings, u64) {
         let own = self.settings.get_or_init(|| RwLock::new(initial));
+        self.apply_filter_writes();
         self.seen(&own.read().expect("shared settings poisoned"))
     }
 
     pub(crate) fn settings_since(&self, revision: u64) -> Option<(Settings, u64)> {
+        self.apply_filter_writes();
         if self.settings_revision() == revision {
             return None;
         }
@@ -93,6 +110,75 @@ impl ProfileShared {
             .expect("shared settings poisoned");
         let (settings, current) = self.seen(&own);
         (current != revision).then_some((settings, current))
+    }
+
+    /// Makes `filters` the profile's own in place of `original` once `reply` says that storage saved
+    /// them, whether or not the window that asked is still open. The window hears the outcome from
+    /// [`Self::apply_filter_writes`], which every read of the settings runs.
+    pub(crate) fn await_filter_write(
+        &self,
+        original: String,
+        filters: String,
+        reply: Receiver<Result<(), String>>,
+    ) -> Receiver<FilterOutcome> {
+        let (outcome, finished) = mpsc::channel();
+        self.filter_writes
+            .lock()
+            .expect("filter writes poisoned")
+            .push(FilterWrite {
+                original,
+                filters,
+                reply,
+                outcome,
+            });
+        finished
+    }
+
+    pub(crate) fn apply_filter_writes(&self) {
+        let mut writes = self.filter_writes.lock().expect("filter writes poisoned");
+        if writes.is_empty() {
+            return;
+        }
+        let mut answered = Vec::new();
+        for write in std::mem::take(&mut *writes) {
+            match write.reply.try_recv() {
+                Err(TryRecvError::Empty) => writes.push(write),
+                Err(TryRecvError::Disconnected) => {
+                    answered.push((write, Err("Configuration storage stopped.".to_owned())));
+                }
+                Ok(result) => answered.push((write, result)),
+            }
+        }
+        drop(writes);
+        if answered.is_empty() {
+            return;
+        }
+        for (write, result) in answered {
+            let outcome = result.map(|()| self.replace_filters(&write.original, write.filters));
+            if let Err(mpsc::SendError(Err(_))) = write.outcome.send(outcome) {
+                // The error can quote the filters, which name sites.
+                elaris_core::log::error!("shields", "a closed window's filters were not saved");
+            }
+        }
+        crate::engine::wake_all_windows();
+    }
+
+    fn replace_filters(&self, original: &str, filters: String) -> bool {
+        let mut current = false;
+        self.set_own_settings(&Settings::default(), |own| {
+            let mut next = own.clone();
+            let active = &mut next.content_blocking.custom_filters;
+            current = *active == original || *active == filters;
+            if current {
+                *active = filters;
+            }
+            next
+        });
+        if let Some(config) = self.read_settings(|own| own.content_blocking.clone()) {
+            self.shields
+                .submit(crate::shields::Job::Configure(config, false));
+        }
+        current
     }
 
     /// Both only grow, so the sum moves whenever either does.

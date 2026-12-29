@@ -70,7 +70,7 @@ pub(in crate::ui) fn button(state: &AppState, theme: &Theme, overlays: &mut Vec<
     let tab = state
         .browser
         .active_tab()
-        .filter(|tab| !tab.is_internal() && offered(tab))?;
+        .filter(|tab| !tab.is_internal() && !tab.reading() && offered(tab))?;
     let id = tab.id();
     let translated = tab.translation.translated;
     let trigger = controls::icon_button_frame(

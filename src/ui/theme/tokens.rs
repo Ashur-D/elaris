@@ -32,6 +32,7 @@ pub(crate) const SETUP_TILE_WIDTH: f32 = 304.0;
 pub(crate) const SETUP_TILE_HEIGHT: f32 = 64.0;
 pub(crate) const SETUP_TILE_LOGO: f32 = 34.0;
 pub(crate) const SETUP_TRANSFER_LOGO: f32 = 84.0;
+pub(crate) const SETUP_RESULT_LOGO: f32 = 48.0;
 pub(crate) const SETUP_TRANSFER_GAP: f32 = 150.0;
 pub(crate) const SETUP_TRANSFER_DOTS: usize = 7;
 /// A new browser window's size.
@@ -301,38 +302,15 @@ pub(crate) const CONFIRM_TICK_DRAW: SpringPair =
     SpringPair::new(Spring::new(0.38, 0.0), Spring::new(0.18, 0.0));
 pub(crate) const TICK_STROKE: f32 = 1.5;
 
-/// The round back/forward indicator a history swipe slides in from the page's edge.
-pub(crate) const SWIPE_INDICATOR: f32 = 56.0;
-pub(crate) const SWIPE_INDICATOR_ICON: f32 = 24.0;
+pub(crate) const SWIPE_RADIUS: f32 = 29.25;
+pub(crate) const SWIPE_REACH: f32 = 80.0;
+pub(crate) const SWIPE_STRETCH: f32 = 7.0;
+pub(crate) const SWIPE_SNAP: Spring = Spring::new(0.10, 0.32);
+pub(crate) const SWIPE_REJOIN: Spring = Spring::new(0.15, 0.24);
+pub(crate) const SWIPE_COMMIT: Curve = Curve::tween(0.21, Easing::cubic(0.64, 0.38, 0.20, 0.63));
+pub(crate) const SWIPE_CANCEL: Curve = Curve::tween(0.22, Easing::EASE_OUT);
 /// Height of the page's bottom strip where the hovered-link bubble moves out from under the pointer.
 pub(crate) const HOVERED_LINK_DODGE_HEIGHT: f32 = 48.0;
-/// How far in from the edge it rests once the swipe is armed.
-pub(crate) const SWIPE_INDICATOR_INSET: f32 = space::S6;
-/// How much further it stretches, at most, as the fingers pull on past the commit distance.
-pub(crate) const SWIPE_INDICATOR_STRETCH: f32 = 28.0;
-/// How visible it is as the swipe starts, before it grows to full opacity.
-pub(crate) const SWIPE_INDICATOR_MIN_OPACITY: f32 = 0.35;
-/// Its scale as the swipe starts and just before arming; it pops to full size when releasing
-/// will navigate.
-pub(crate) const SWIPE_INDICATOR_START_SCALE: f32 = 0.7;
-pub(crate) const SWIPE_INDICATOR_REST_SCALE: f32 = 0.88;
-/// The ring that fills around it as the swipe nears the commit distance.
-pub(crate) const SWIPE_INDICATOR_RING: f32 = 2.5;
-/// The pop as it arms or disarms, and the accent that fills it.
-pub(crate) const SWIPE_INDICATOR_POP: Spring = Spring::new(0.3, 0.35);
-pub(crate) const SWIPE_INDICATOR_FILL: Anim = Anim::new(Curve::tween(0.14, Easing::EASE_OUT));
-/// How far a committed swipe carries it on into the page as it fades.
-pub(crate) const SWIPE_INDICATOR_CARRY: f32 = space::S6;
-/// A release: carrying on into the page, or back out past the edge.
-pub(crate) const SWIPE_INDICATOR_COMMIT: Spring = Spring::new(0.32, 0.0);
-pub(crate) const SWIPE_INDICATOR_CANCEL: Spring = Spring::new(0.26, 0.0);
-/// The accent light along the edge the swipe pulls from: its reach into the page, its reach up
-/// and down the edge, and its peak alpha.
-pub(crate) const SWIPE_GLOW_WIDTH: f32 = 120.0;
-pub(crate) const SWIPE_GLOW_HEIGHT: f32 = 280.0;
-pub(crate) const SWIPE_GLOW_ALPHA: f32 = 0.28;
-/// The share of that light it has just before arming.
-pub(crate) const SWIPE_GLOW_REST: f32 = 0.55;
 
 pub(in crate::ui) const HOVER_ENTER: Anim = Anim::new(Curve::tween(0.08, Easing::EASE_OUT));
 pub(in crate::ui) const HOVER_EXIT: Anim = Anim::new(Curve::tween(0.15, Easing::EASE_OUT));
@@ -408,8 +386,10 @@ pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
 pub(crate) const PAGE_SECTION_GAP: f32 = space::S6 + space::S1;
-pub(crate) const DIALOG_RADIUS: f32 = 36.0;
+pub(crate) const DIALOG_ACTION_INSET: f32 = space::S3 + space::S1;
+pub(crate) const DIALOG_RADIUS: f32 = DIALOG_ACTION_INSET + ACTION_HEIGHT / 2.0;
 pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
+pub(crate) const DIALOG_MESSAGE: elaris_ui::TextStyle = elaris_ui::tok::type_::BODY.lh(20.0);
 pub(crate) const DIALOG_TITLE: elaris_ui::TextStyle =
     elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
 
@@ -550,6 +530,7 @@ pub(crate) const CUSTOMIZE_ANCHOR_GAP: f32 = space::S2;
 
 /// The compact floating Find in Page bar.
 pub(crate) const FIND_WIDTH: f32 = 376.0;
+pub(crate) const ELEMENT_PICKER_WIDTH: f32 = 264.0;
 pub(crate) fn find_surface() -> Color {
     elaris_ui::oklch(0.465, 0.008, 95.0)
 }
@@ -670,6 +651,7 @@ pub(crate) const MENU_RADIUS: f32 = radius::LG;
 pub(crate) const MENU_INSET: f32 = PAGE_NAV_INSET;
 pub(crate) const MENU_ITEM_RADIUS: f32 = MENU_RADIUS - MENU_INSET;
 pub(crate) const MENU_MIN_WIDTH: f32 = 160.0;
+pub(crate) const BROWSER_MENU_WIDTH: f32 = 304.0;
 /// The gap between a menu and its trigger, and the rows' height and inner padding.
 pub(crate) const MENU_GAP: f32 = 6.0;
 /// Keep point-anchored menus inside Rune's anchored-overlay window margin when choosing a side.
@@ -802,6 +784,8 @@ pub(crate) const SPACE_CELL_MAX: f32 = 24.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
 pub(crate) const SPACE_DOT_SQUEEZED: f32 = 6.0;
+/// The dot of the space on screen, where its cell has room.
+pub(crate) const SPACE_DOT_OPEN: f32 = 8.0;
 pub(crate) const SPACE_DOT_PITCH: f32 = 14.0;
 pub(crate) const SPACE_PILL_HEIGHT: f32 = 24.0;
 /// How faint the mark of a space that is not on screen is drawn.
