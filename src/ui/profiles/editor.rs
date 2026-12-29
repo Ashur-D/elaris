@@ -100,7 +100,9 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
     let mut body = col()
         .w_full()
         .gap(theme::DIALOG_INSET)
-        .padding(theme::DIALOG_INSET)
+        .px(theme::DIALOG_INSET)
+        .pt(theme::DIALOG_INSET)
+        .pb(space::S1)
         .shrink()
         .min_h(0.0)
         .scroll(elaris_ui::ScrollSpec::default());
@@ -197,24 +199,25 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
                 .color(theme.text_muted),
         );
     }
-    let actions = widgets::actions([
-        controls::editor_cancel()
-            .on_press(AppState::close_profile_editor)
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
+            controls::editor_cancel()
+                .on_press(AppState::close_profile_editor)
+                .build(&kit)
+                .key("profile-cancel"),
+            controls::editor_submit(if container {
+                "Create Container"
+            } else if creating {
+                "Create Profile"
+            } else {
+                "Save"
+            })
+            .on_press_tx(AppState::save_profile)
             .build(&kit)
-            .key("profile-cancel"),
-        controls::editor_submit(if container {
-            "Create Container"
-        } else if creating {
-            "Create Profile"
-        } else {
-            "Save"
-        })
-        .on_press_tx(AppState::save_profile)
-        .build(&kit)
-        .key("profile-save"),
-    ])
-    .w_full()
-    .justify_end();
+            .key("profile-save"),
+        ],
+    );
     let panel = col()
         .key("profile-editor")
         .role("dialog")
@@ -228,7 +231,8 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .border(1.0, theme.overlay_border)
         .fill(theme.overlay_panel)
         .token_motion(kit.motion.overlay)
-        .child(body.child(intro).child(form).child(actions));
+        .child(body.child(intro).child(form))
+        .child(actions);
     overlays.push(
         el().key("profile-scrim")
             .absolute(0.0, 0.0)

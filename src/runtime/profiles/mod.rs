@@ -25,7 +25,7 @@ use elaris_core::profiles::{ProfileInfo, ProfileLease, ProfileRegistry, ProfileS
 
 use crate::storage::{Paths, Storage, UnsavedConfig};
 pub(crate) use permission_answer::PermissionAnswer;
-pub(crate) use shared::ProfileShared;
+pub(crate) use shared::{FilterOutcome, ProfileShared};
 pub(crate) use sharing::Sharing;
 
 /// How long opening a profile waits for its old storage worker to exit. The worker has finished its
@@ -238,6 +238,7 @@ impl Profiles {
             Arc::clone(&unsaved),
             held,
             (id == ProfileId::DEFAULT).then(|| Arc::clone(&self.global_privacy_control)),
+            Storage::last_history_clear(&self.default_paths, id),
         )?;
         let shared =
             ProfileShared::starting_with(unsaved.take_last_seen(), Arc::clone(&self.sharing));

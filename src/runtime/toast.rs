@@ -133,6 +133,7 @@ pub(crate) struct Shown {
 pub(crate) struct Toasts {
     next_id: u64,
     pub(crate) shown: Vec<Shown>,
+    quit_prompt: Option<u64>,
     /// Only the newest card is readable in a collapsed stack. Give each save its own turn.
     completion: Option<u64>,
     pub(crate) interrupted_download: Option<(ProfileId, DownloadId)>,
@@ -143,6 +144,26 @@ pub(crate) struct Toasts {
 }
 
 impl Toasts {
+    pub(crate) fn confirm_quit_shortcut(&mut self, tx: &mut Tx) -> bool {
+        if let Some(id) = self.quit_prompt.take() {
+            let active = self.shown.last().is_some_and(|shown| {
+                shown.id == id && shown.expires.is_some_and(|end| tx.clock() < end)
+            });
+            self.dismiss(id);
+            if active {
+                tx.animated();
+                return true;
+            }
+        }
+        let message = if cfg!(target_os = "macos") {
+            "Cmd+Q again to close"
+        } else {
+            "Ctrl+Q again to close"
+        };
+        self.quit_prompt = Some(self.show_with_id(tx, message));
+        false
+    }
+
     fn is_progress(&self, shown: &Shown) -> bool {
         shown.toast.download.is_some() && Some(shown.id) != self.completion
     }
@@ -291,8 +312,10 @@ impl Toasts {
     pub(crate) fn settle(&mut self, clock: f64) -> bool {
         let before = self.shown.len();
         let held = self.held();
-        self.shown
-            .retain(|shown| held || shown.expires.is_none_or(|expires| clock < expires));
+        self.shown.retain(|shown| {
+            (held && Some(shown.id) != self.quit_prompt)
+                || shown.expires.is_none_or(|expires| clock < expires)
+        });
         self.shown.len() != before
     }
 }

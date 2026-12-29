@@ -70,6 +70,7 @@ pub(super) fn results(
     };
     let results = col()
         .key(crate::ui::OMNIBOX_RESULTS)
+        .instant_entrances()
         .w_full()
         .max_h(list_height(results_limit, height))
         .continuous_corners()
@@ -329,7 +330,7 @@ pub(super) fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme
                         &icons::SEARCH
                     }
                     OpenTaskManager | OpenPerformanceInspector => &icons::ACTIVITY,
-                    ToggleDevTools => &icons::INSPECT,
+                    ToggleDevTools | ZapElement => &icons::INSPECT,
                     _ => &icons::KEYBOARD,
                 },
                 _ => &icons::KEYBOARD,

@@ -83,6 +83,7 @@ pub(super) fn perform_action(state: &mut AppState, action: Action, key_repeat: b
                 }),
             );
         }
+        Action::Edit(EditAction::Undo) if !key_repeat && state.undo_element(tx) => {}
         Action::Edit(edit) => {
             let page_edit = match edit {
                 EditAction::Cut => Some(crate::ui::viewport::PageEdit::Cut),

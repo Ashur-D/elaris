@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
-use elaris_bookmark_import::{Error, read_dia_export, read_file_labeled, recover_arc_tabs};
+use elaris_bookmark_import::{Error, Source, read_dia_export, read_file_labeled, recover_arc_tabs};
 use elaris_ui::{FileDialogOptions, Tx};
 
 use super::{AppState, Loaded};
+use crate::app::onboarding::Transfer;
 
 #[derive(Clone, Copy)]
 enum File {
@@ -91,12 +92,16 @@ impl AppState {
             }
             match result {
                 Ok(Some(path)) => {
-                    if let Some(setup) = state.setup.as_mut() {
-                        setup.transfer = None;
-                    }
+                    // Setup only offers Dia's export, so its import step shows how the file went.
+                    let from_setup = state.setup.as_mut().is_some_and(|setup| {
+                        setup.transfer = Some(Transfer::new(Source::Dia));
+                        true
+                    });
                     state
                         .bookmark_import
                         .start("File", true, destination, move || file.read(&path));
+                    state.bookmark_import.from_setup = from_setup;
+                    tx.wake_after(std::time::Duration::ZERO);
                 }
                 Ok(None) => {}
                 Err(error) => state.file_error(tx, error.to_string()),

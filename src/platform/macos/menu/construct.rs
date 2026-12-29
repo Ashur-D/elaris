@@ -57,6 +57,8 @@ fn menu(
             items.push(item.clone());
         } else if spec.title == "Enter Full Screen" {
             FULL_SCREEN_ITEM.with(|slot| *slot.borrow_mut() = Some(item.clone()));
+        } else if spec.title == "Quit Elaris" {
+            unsafe { item.setTarget(Some(target_object(target))) };
         }
         if !spec.key.is_empty() {
             set_modifiers(&item, spec.shift, spec.option, spec.control, true);
@@ -165,7 +167,7 @@ fn native_selector(title: &str) -> Sel {
         "Hide Elaris" => sel!(hide:),
         "Hide Others" => sel!(hideOtherApplications:),
         "Show All" => sel!(unhideAllApplications:),
-        "Quit Elaris" => sel!(terminate:),
+        "Quit Elaris" => sel!(quitElaris:),
         "Undo" => sel!(undo:),
         "Redo" => sel!(redo:),
         "Cut" => sel!(cut:),
@@ -247,6 +249,7 @@ pub(crate) fn install(app: elaris_ui::AppHandle<AppState>) {
             shortcut_item("Zoom In", Shortcut::ZoomIn),
             shortcut_item("Zoom Out", Shortcut::ZoomOut),
             shortcut_item("Reset Page Zoom", Shortcut::ResetZoom),
+            shortcut_item("Hide an Element…", Shortcut::ZapElement),
             shortcut_item("View Page Source", Shortcut::ViewSource),
             shortcut_item("Toggle Sidebar", Shortcut::ToggleSidebar),
             separator(),

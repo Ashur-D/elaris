@@ -14,6 +14,8 @@ const run = promisify(execFile);
 export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/main", from = "https://github.com/obliqueco/elaris.git", most = 14_000 } = {}) {
   const git = async (...args) => (await run("git", args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 5000 })).stdout;
   let rules;
+  let updated = 0;
+  let updating;
 
   async function matching(word) {
     try {
@@ -70,12 +72,27 @@ export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/
   }
 
   // Fetches main into a ref of Aris's own, so branches, files and other Git work in this checkout stay as they are.
-  async function update() {
+  function update() {
+    updating ??= download().finally(() => { updating = undefined; });
+    return updating;
+  }
+
+  const refresh = async () => { if (Date.now() - updated >= 60_000) await update(); };
+
+  async function download() {
     const own = "refs/aris/main";
     await run("git", ["-c", "credential.helper=", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance",
-      "--refmap=", from, `+main:${own}`], { cwd, timeout: 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+      "--refmap=", from, `+main:${own}`, "+refs/tags/v*:refs/aris/tags/v*"], { cwd, timeout: 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
     ref = own;
     rules = undefined;
+    updated = Date.now();
+  }
+
+  // What's on main but not in a release yet, newest first. Many fixes are pushed without a pull request.
+  async function commits(version) {
+    if (ref !== "refs/aris/main") return "";
+    const list = (await git("log", "--no-merges", "--format=%cs %an: %s", `refs/aris/tags/v${version}..${ref}`)).trim().split("\n").filter(Boolean);
+    return [`${list.length} commits${list.length > 80 ? ", newest 80 listed" : ""}`, ...list.slice(0, 80).map(line => line.slice(0, 200))].join("\n");
   }
 
   // The project's own instructions for contributors.
@@ -92,5 +109,5 @@ export function source({ cwd = new URL("../..", import.meta.url), ref = "origin/
     return files.filter(file => paths.some(path => `/${file.toLowerCase()}`.endsWith(`/${path}`))).slice(0, 3);
   }
 
-  return { search, update, project };
+  return { search, update, refresh, commits, project };
 }

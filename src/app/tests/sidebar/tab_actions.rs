@@ -275,7 +275,7 @@ fn multiple_sidebar_players_stack_until_hovered() {
     });
     settle(&mut runtime);
     assert_eq!(element_rect(&runtime, &front).unwrap(), card);
-    runtime.update(|_, tx| tx.focus("sidebar-settings", true));
+    runtime.update(|_, tx| tx.focus("toolbar-menu", true));
     settle(&mut runtime);
     assert_eq!(element_rect(&runtime, &back).unwrap(), card);
     assert!(element_rect(&runtime, &front).is_none());

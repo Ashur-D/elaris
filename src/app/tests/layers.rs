@@ -33,11 +33,11 @@ const SCREENS: &[(&str, usize)] = &[
 ];
 /// The same for what happens once, up to when it has settled.
 const ACTIONS: &[(&str, usize)] = &[
-    ("tabs-switch-60", 1),
+    ("tabs-switch-60", 0),
     ("tabs-open-60", 0),
     ("tabs-folder", 0),
-    ("omnibox-open-60", 1),
-    ("pages-switch", 2),
+    ("omnibox-open-60", 0),
+    ("pages-switch", 1),
 ];
 
 fn window(state: AppState) -> Runtime<AppState> {
@@ -63,6 +63,89 @@ fn most_layers(window: &mut Runtime<AppState>, frames: usize) -> usize {
         layers(window)
     });
     shown.max().unwrap_or(0)
+}
+
+#[test]
+fn switching_tabs_shows_the_new_page_on_the_first_frame() {
+    for (name, key) in [
+        ("tabs-switch-60", crate::ui::VIEWPORT),
+        ("pages-switch", "settings"),
+    ] {
+        let mut window = window(screen(name));
+        window.update(|state, _| act(name, state, 0));
+        window.frame(1.0 / 60.0);
+        assert_eq!(window.presented(key).unwrap().1, 1.0, "{name}: {key}");
+    }
+}
+
+#[test]
+fn opening_the_omnibox_shows_the_editor_and_results_on_the_first_frame() {
+    for position in AddressBarPosition::ALL {
+        let mut state = screen("omnibox-open-60");
+        state.set_address_bar(position);
+        let mut window = window(state);
+        window.update(|state, _| {
+            state.open_omnibox(crate::omnibox::Mode::New);
+            state.omnibox.input.replace_text("exa");
+        });
+        window.frame(1.0 / 60.0);
+        for key in [
+            "omnibox-input",
+            crate::ui::OMNIBOX_RESULTS,
+            "omnibox-result-0",
+        ] {
+            assert_eq!(window.presented(key).unwrap().1, 1.0, "{position:?}: {key}");
+        }
+        if position == AddressBarPosition::Toolbar {
+            assert!(window.presented("omnibox-launcher").is_none());
+            window.update(|state, _| state.omnibox.close());
+            window.frame(1.0 / 60.0);
+            assert!(window.presented("omnibox-input").is_none());
+            assert_eq!(window.presented("omnibox-launcher").unwrap().1, 1.0);
+        }
+    }
+}
+
+#[test]
+fn pressing_the_horizontal_address_shows_the_selected_url_immediately() {
+    let mut state = AppState::new(Some("https://example.org/"));
+    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    let mut window = window(state);
+    let [x, y, w, h] = window.presented("omnibox-launcher").unwrap().0;
+    window.pointer_down(x + w / 2.0, y + h / 2.0);
+    window.frame(1.0 / 60.0);
+    assert_eq!(window.presented("omnibox-input").unwrap().1, 1.0);
+    assert_eq!(window.presented("address-leading-icon").unwrap().1, 1.0);
+    assert!(window.presented("site-controls").is_none());
+    let input = &window.state.omnibox.input;
+    assert_eq!(input.range(), (0, input.text.len()));
+}
+
+#[test]
+fn the_compact_launcher_reveals_the_editor_with_the_panel() {
+    for reduced in [false, true] {
+        let mut state = AppState::new(Some("https://example.org/"));
+        state.set_address_bar(AddressBarPosition::CompactToolbar);
+        state.set_reduce_motion(reduced);
+        let mut window = window(state);
+        window.update(crate::app::open_from_launcher);
+        window.frame(1.0 / 60.0);
+        let panel = window.presented("omnibox-panel").unwrap().1;
+        assert_eq!(window.presented("omnibox-input").unwrap().1, panel);
+        if reduced {
+            assert_eq!(panel, 1.0);
+        } else {
+            assert!(panel > 0.0 && panel < 1.0);
+        }
+    }
+}
+
+#[test]
+fn opening_downloads_shows_the_header_on_the_first_frame() {
+    let mut window = window(AppState::new(None));
+    window.update(crate::ui::toggle_downloads);
+    window.frame(1.0 / 60.0);
+    assert_eq!(window.presented("downloads-header").unwrap().1, 1.0);
 }
 
 #[test]

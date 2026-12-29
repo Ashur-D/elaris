@@ -284,6 +284,12 @@ The completed site leads the suggestions, so Enter opens it; Tab, → or End acc
 Completion reads only the in-memory snapshots, so a site completes once it has been visited,
 bookmarked or opened, and no server is asked.
 
+An all-time history clear resets automatic suggestions for that profile. Bookmarks saved
+before the clear remain available in Bookmarks and explicit bookmark search, but no longer
+seed ordinary address-bar results or inline completions. A new visit can suggest the site
+again. On startup the profile reads the modification time of its existing session-clear
+marker, so this cutoff survives restarts without keeping a list of cleared sites.
+
 ### Native History
 
 `elaris://history` is a Elaris UI page. Command+Y on macOS and Control+H on Linux activate an existing

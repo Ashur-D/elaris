@@ -222,6 +222,16 @@ impl Browser {
         if id == self.active_space {
             return;
         }
+        if let Some(tab) = self
+            .active_tab()
+            .filter(|tab| self.belongs_to_shown_space(tab))
+            .map(Tab::id)
+        {
+            self.space_memory
+                .entry(self.active_space)
+                .or_default()
+                .last_tab = Some(tab);
+        }
         self.reset_input();
         self.park_split();
         self.dismiss_peek();
@@ -245,16 +255,6 @@ impl Browser {
     pub(crate) fn focus_space(&mut self, id: SpaceId) -> bool {
         if id == self.active_space || !self.spaces.contains(id) {
             return false;
-        }
-        let leaving = self.active_space;
-        let current = self
-            .selection
-            .active()
-            .and_then(|tab| self.tab(tab))
-            .filter(|tab| self.belongs_to_shown_space(tab))
-            .map(Tab::id);
-        if let Some(tab) = current {
-            self.space_memory.entry(leaving).or_default().last_tab = Some(tab);
         }
         self.enter_space(id);
         let shown = self.remembered_tab(id).or_else(|| {

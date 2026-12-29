@@ -35,7 +35,7 @@ pub(super) fn view(state: &AppState, theme: &Theme) -> Option<El> {
         content.inert().a11y_hidden()
     } else {
         viewport::page_hover(
-            viewport::page_surface(content, &panel.page.surface),
+            viewport::page_surface(content, &panel.page.surface, theme),
             &panel.page,
             theme,
         )

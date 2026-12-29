@@ -12,7 +12,6 @@ use super::items::{Action, action_from_id};
 use super::state::{MenuCommand, MenuState};
 use super::{
     ACTIVE_WINDOW, APP_HANDLES, FULL_SCREEN_ITEM, MENU_ITEMS, MENU_STATE, OPEN_TAB_COUNTS,
-    QUIT_PENDING,
 };
 use crate::app::AppState;
 use crate::shortcuts::Shortcut;
@@ -44,11 +43,6 @@ pub(crate) fn unregister_window(id: u64) {
     });
     OPEN_TAB_COUNTS.with(|counts| {
         counts.borrow_mut().remove(&id);
-    });
-    QUIT_PENDING.with(|pending| {
-        if let Some(pending) = pending.borrow_mut().as_mut() {
-            pending.remove(&id);
-        }
     });
     #[cfg(feature = "sparkle")]
     super::ACTIVE_DOWNLOAD_COUNTS.with(|counts| counts.borrow_mut().remove(&id));
@@ -152,6 +146,7 @@ fn menu_command(action: Action) -> Option<MenuCommand> {
         Action::Shortcut(
             Shortcut::ReloadBypassingCache
             | Shortcut::ViewSource
+            | Shortcut::ZapElement
             | Shortcut::ToggleDevTools
             | Shortcut::ZoomIn
             | Shortcut::ZoomOut

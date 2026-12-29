@@ -75,14 +75,16 @@ impl SiteControlEvent {
 pub(crate) enum SiteControlAction {
     CopyUrl,
     Reload,
+    Reader,
     DuplicateTab,
     Settings,
 }
 
 impl SiteControlAction {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::CopyUrl,
         Self::Reload,
+        Self::Reader,
         Self::DuplicateTab,
         Self::Settings,
     ];
@@ -91,6 +93,7 @@ impl SiteControlAction {
         match self {
             Self::CopyUrl => "Copy page URL",
             Self::Reload => "Reload page",
+            Self::Reader => "Show Reader View",
             Self::DuplicateTab => "Duplicate tab",
             Self::Settings => "Open settings",
         }
@@ -100,7 +103,7 @@ impl SiteControlAction {
     pub(crate) fn confirmation(self) -> Option<&'static str> {
         match self {
             Self::CopyUrl => Some("Copied"),
-            Self::DuplicateTab | Self::Reload | Self::Settings => None,
+            Self::DuplicateTab | Self::Reload | Self::Reader | Self::Settings => None,
         }
     }
 }
@@ -113,6 +116,8 @@ pub(crate) struct SiteControlPresentation {
     pub(crate) extensions: Option<Vec<std::sync::Arc<crate::tab::TabExtensionButton>>>,
     pub(crate) pins: elaris_core::pinned_extensions::PinnedExtensions,
     pub(crate) url: Option<String>,
+    /// What the Reader View action does now, or `None` where the page cannot use it.
+    pub(crate) reader: Option<&'static str>,
     pub(crate) origin: Option<String>,
     /// The committed page loaded over HTTPS. Ladybird's RequestServer fails any load whose
     /// certificate does not verify and offers no bypass, so this implies a validated certificate.
@@ -145,7 +150,7 @@ impl SiteControlPresentation {
             ShieldsAction::TogglePause => site.enabled && !site.excluded,
             ShieldsAction::ToggleLog => !self.private,
             ShieldsAction::Pick => site.picker,
-            ShieldsAction::Restore => site.hidden && !self.private,
+            ShieldsAction::Restore => site.hidden,
             ShieldsAction::Settings => true,
         }
     }
@@ -248,6 +253,7 @@ impl SiteControlPresentation {
                 .filter(|buttons| !private || !buttons.is_empty()),
             tab: state.browser.active_tab().map(|tab| tab.id()),
             url,
+            reader: crate::ui::reader::action(state).map(|(_, label)| label),
             origin,
             https_scheme,
             shields: state.site_shields(),
@@ -446,6 +452,12 @@ impl AppState {
             SiteControlAction::Reload => {
                 if let Some(tab) = site.tab {
                     self.browser.reload(tab);
+                }
+            }
+            SiteControlAction::Reader => {
+                if let Some(tab) = site.tab.filter(|_| site.reader.is_some()) {
+                    self.site_permissions_open = false;
+                    crate::ui::reader::toggle(self, tab, tx);
                 }
             }
             SiteControlAction::DuplicateTab => {

@@ -14,7 +14,7 @@ pub(super) static WINDOW_REGISTRY: OnceLock<Mutex<HashMap<u64, elaris_ui::Window
     OnceLock::new();
 
 thread_local! {
-    static PERFORMANCE_HANDLES: RefCell<HashMap<u64, elaris_ui::AppHandle<AppState>>> = RefCell::new(HashMap::new());
+    static APP_HANDLES: RefCell<HashMap<u64, elaris_ui::AppHandle<AppState>>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) struct PerformanceSource {
@@ -25,21 +25,26 @@ pub(crate) struct PerformanceSource {
     pub(crate) snapshot: Option<elaris_ui::performance::PerformanceSnapshot>,
 }
 
-pub(crate) fn register_performance_handle(id: u64, handle: elaris_ui::AppHandle<AppState>) {
+pub(crate) fn register_app_handle(id: u64, handle: elaris_ui::AppHandle<AppState>) {
     let revision = option_env!("ELARIS_COMMIT").filter(|revision| !revision.is_empty());
     if let Some(revision) = revision {
         handle.performance().set_build_revision(revision);
     }
-    PERFORMANCE_HANDLES.with(|handles| {
+    super::quit::cancel();
+    APP_HANDLES.with(|handles| {
         handles.borrow_mut().insert(id, handle);
     });
+}
+
+pub(super) fn app_handles() -> HashMap<u64, elaris_ui::AppHandle<AppState>> {
+    APP_HANDLES.with_borrow(Clone::clone)
 }
 
 pub(crate) fn with_performance_recorder<R>(
     id: u64,
     f: impl FnOnce(&elaris_ui::performance::PerformanceRecorder) -> R,
 ) -> Option<R> {
-    PERFORMANCE_HANDLES.with(|handles| {
+    APP_HANDLES.with(|handles| {
         handles
             .borrow()
             .get(&id)
@@ -51,7 +56,7 @@ pub(crate) fn performance_sources(
     selected_window_id: Option<u64>,
     known_revision: Option<u64>,
 ) -> Vec<PerformanceSource> {
-    PERFORMANCE_HANDLES.with(|handles| {
+    APP_HANDLES.with(|handles| {
         let mut sources = handles
             .borrow()
             .iter()
@@ -172,7 +177,8 @@ pub(crate) fn unregister_window(id: u64) {
             .expect("window profile registry poisoned")
             .remove(&id);
     }
-    PERFORMANCE_HANDLES.with(|handles| {
+    super::quit::window_closed(id);
+    APP_HANDLES.with(|handles| {
         handles.borrow_mut().remove(&id);
     });
     if let Some(windows) = PRIVATE_WINDOWS.get() {

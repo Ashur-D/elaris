@@ -767,6 +767,187 @@ fn settings_search_timing() {
 }
 
 #[test]
+fn sidebar_section_links_stay_still_and_reveal_only_offscreen_groups() {
+    let mut ui = runtime(settings_state("settings-bookmarks"));
+    let [_, y, _, h] = rect(&ui, "settings-bookmarks-nav").unwrap();
+    let [_, index, _, height] = rect(&ui, "settings-section-index").unwrap();
+    assert!(index >= y + h && index + height <= rect(&ui, "settings-keyboard-nav").unwrap()[1]);
+    let target = "settings-section-Import options";
+    let link = format!("jump-{target}");
+    let before = rect(&ui, target).unwrap();
+    let children = |ui: &Runtime<AppState>| {
+        let elements = ui.elements();
+        let parent = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some(&link))
+            .unwrap();
+        elements
+            .iter()
+            .filter(|e| e.parent == Some(parent))
+            .map(|e| (e.path.clone(), e.rect, e.text_color, e.opacity, e.moving))
+            .collect::<Vec<_>>()
+    };
+    let initial = children(&ui);
+    assert_eq!(initial.len(), 2);
+    let [x, y, w, h] = rect(&ui, &link).unwrap();
+    ui.pointer_move(x + w / 2.0, y + h / 2.0);
+    ui.pointer_down(x + w / 2.0, y + h / 2.0);
+    ui.pointer_up(x + w / 2.0, y + h / 2.0);
+    for _ in 0..20 {
+        ui.frame(0.016);
+        assert_eq!(rect(&ui, target), Some(before));
+        assert_eq!(children(&ui), initial);
+        assert!(
+            ui.elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some(target))
+                .unwrap()
+                .border_color
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn current_sidebar_section_follows_clicks_and_scrolling() {
+    let mut ui = runtime(settings_state("settings-general"));
+    let selected = |ui: &Runtime<AppState>| {
+        ui.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.fill.a > 0.0)
+            .filter_map(|e| Some(e.key?.strip_prefix("jump-settings-section-")?.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&ui), ["Browser"]);
+    let before = rect(&ui, "settings-section-Startup & quitting");
+    click(&mut ui, "jump-settings-section-Startup & quitting");
+    ui.update(|state, tx| {
+        state.settle_settings_highlight(tx.clock() + 60.0, tx);
+    });
+    ui.frame(0.016);
+    assert_eq!(rect(&ui, "settings-section-Startup & quitting"), before);
+    assert_eq!(selected(&ui), ["Startup & quitting"]);
+    assert!(rect(&ui, "setting-highlight").is_none());
+    let [x, y, w, h] = rect(&ui, SCROLL).unwrap();
+    for (delta, title) in [
+        (-200.0, "Downloads"),
+        (-2000.0, "Help & feedback"),
+        (2000.0, "Browser"),
+    ] {
+        ui.wheel(x + w / 2.0, y + h / 2.0, delta);
+        for _ in 0..40 {
+            ui.frame(0.016);
+        }
+        assert_eq!(selected(&ui), [title]);
+    }
+    click(&mut ui, "jump-settings-section-Profiles");
+    assert_eq!(selected(&ui), ["Profiles"]);
+    click(&mut ui, "settings-bookmarks-nav");
+    assert_eq!(selected(&ui), ["Import options"]);
+}
+
+#[test]
+fn jumping_to_a_section_taller_than_the_pane_reveals_its_heading() {
+    let mut ui = runtime_sized(settings_state("settings-layout"), (1280.0, 540.0));
+    let [_, top, _, height] = rect(&ui, SCROLL).unwrap();
+    let target = "settings-section-Sidebar";
+    let [_, start, _, h] = rect(&ui, target).unwrap();
+    assert!(h > height && start > top + height);
+    click(&mut ui, "jump-settings-section-Sidebar");
+    let y = rect(&ui, target).unwrap()[1];
+    assert!((top..top + height).contains(&y), "{y}");
+}
+
+#[test]
+fn main_page_links_open_the_destination_and_keep_browser_history() {
+    for width in [640.0, 1280.0] {
+        let mut ui = runtime_sized(settings_state("settings-general"), (width, 860.0));
+        let id = ui.state.browser.active_tab().unwrap().id();
+        let link = "related-settings-bookmarks";
+        if width == 640.0 {
+            ui.update(|_, tx| tx.focus(link, true));
+            ui.frame(0.016);
+            press_key(&mut ui, elaris_ui::Key::Enter);
+            ui.update(|_, tx| assert_eq!(tx.focused(), Some("settings-bookmarks-nav")));
+        } else {
+            click(&mut ui, link);
+        }
+        assert_eq!(ui.state.settings_category(), "settings-bookmarks");
+        assert_eq!(ui.state.browser.active_tab().unwrap().id(), id);
+        assert!(rect(&ui, "setting-import-open-tabs").is_some());
+        ui.update(|state, _| state.browser.go_back(id));
+        ui.frame(0.016);
+        assert_eq!(ui.state.settings_category(), "settings-general");
+    }
+}
+
+#[test]
+fn startup_explanation_follows_the_selected_mode() {
+    let mut ui = runtime(settings_state("settings-general"));
+    for (mode, detail) in [
+        (
+            elaris_core::settings::StartupMode::BlankWindow,
+            "Pinned tabs stay available.",
+        ),
+        (
+            elaris_core::settings::StartupMode::RestoreSession,
+            "Reopen the tabs you had open when you quit.",
+        ),
+    ] {
+        ui.update(|state, _| state.set_startup(mode));
+        ui.frame(0.016);
+        assert!(
+            ui.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_deref().is_some_and(|s| s.contains(detail)))
+        );
+    }
+}
+
+#[test]
+fn section_jumps_reveal_the_group_without_changing_page_or_filters() {
+    let mut state = settings_state("settings-layout");
+    state.site_filter.replace_text("example");
+    let mut ui = runtime(state);
+    let target = "settings-section-Pinned tabs";
+    let [_, top, _, height] = rect(&ui, SCROLL).unwrap();
+    assert!(rect(&ui, target).unwrap()[1] > top + height);
+    click(&mut ui, "jump-settings-section-Pinned tabs");
+    let y = rect(&ui, target).unwrap()[1];
+    assert!((top..top + height).contains(&y), "{y}");
+    assert_eq!(ui.state.settings_category(), "settings-layout");
+    assert_eq!(ui.state.site_filter.text, "example");
+    assert_eq!(ui.state.settings_highlight.as_ref().unwrap().0, target);
+    click(&mut ui, "settings-general-nav");
+    assert!(ui.state.settings_highlight.is_none());
+    assert!(rect(&ui, "jump-settings-section-Pinned tabs").is_none());
+    assert!(rect(&ui, "jump-settings-section-Downloads").is_some());
+}
+
+#[test]
+fn section_links_follow_conditional_rows_and_hide_while_searching() {
+    let mut ui = runtime(settings_state("settings-privacy"));
+    let key = "jump-settings-section-What to block";
+    assert!(rect(&ui, key).is_some());
+    ui.update(|state, _| state.settings.content_blocking.enabled = false);
+    ui.frame(0.016);
+    assert!(rect(&ui, key).is_none());
+    ui.update(|state, _| state.settings_search.replace_text("data"));
+    ui.frame(0.016);
+    assert!(rect(&ui, "settings-section-index").is_none());
+    assert!(rect(&ui, "settings-search-results").is_some());
+}
+
+#[test]
+fn keyboard_section_jump_focuses_the_first_control() {
+    let mut ui = runtime(settings_state("settings-general"));
+    ui.update(|_, tx| tx.focus("jump-settings-section-Startup & quitting", true));
+    ui.frame(0.016);
+    press_key(&mut ui, elaris_ui::Key::Enter);
+    ui.update(|_, tx| assert_eq!(tx.focused(), Some("settings-startup-field")));
+}
+
+#[test]
 fn category_navigation_leaves_search_and_preserves_filters() {
     let mut state = settings_state("settings-general");
     state.settings_search.text = "zoom".into();
@@ -1013,6 +1194,7 @@ fn a_profile_made_in_settings_is_set_on_the_space_on_screen() {
 
         ui.update(|state, tx| state.open_space_editor(None, tx));
         settle(&mut ui);
+        click(&mut ui, "space-separate-profile");
         click(&mut ui, "space-name");
         ui.paste("Reading");
         ui.frame(0.016);

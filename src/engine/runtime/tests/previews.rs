@@ -33,6 +33,75 @@ const TWO_COLOURS: &str = "<!doctype html><style>html{scrollbar-width:none}body{
 const ORANGE: [u8; 3] = [255, 128, 0];
 const BLUE: [u8; 3] = [0, 128, 255];
 
+#[test]
+#[ignore = "requires a built Ladybird bridge and helper processes"]
+fn canvas_can_cancel_ctrl_wheel_without_scrolling_the_document() {
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, tab, _) = static_page(
+        profile.path(),
+        r#"<!doctype html>
+        <style>body{height:300vh;margin:0}</style><canvas></canvas>
+        <script>
+        document.querySelector('canvas').addEventListener('wheel', e => {
+            if (e.ctrlKey && !e.metaKey && e.deltaY > 0) e.preventDefault();
+        }, {passive:false});
+        document.addEventListener('wheel', e => {
+            const result = e.defaultPrevented ? 'canvas' : 'page';
+            requestAnimationFrame(() => requestAnimationFrame(() =>
+                document.title = result + ':' + scrollY + ':' + innerWidth));
+        }, {passive:true});
+        requestAnimationFrame(() => document.title = 'ready');
+        </script>"#,
+    );
+    for (x, precise, expected) in [
+        (0.0, false, "ready"),
+        (100.0, false, "canvas:0:640"),
+        (400.0, true, "page:0:640"),
+        (100.0, true, "canvas:0:640"),
+        (400.0, false, "page:0:640"),
+    ] {
+        if x != 0.0 {
+            let mut wheel = crate::runtime::input::wheel(
+                [x, 60.0],
+                [0.0, -40.0],
+                precise,
+                Default::default(),
+                1.0,
+            );
+            wheel.modifiers = elaris::engine_api::modifier::CTRL;
+            assert!(
+                runtime
+                    .apply(Command::View(tab, ViewCommand::Mouse(wheel)))
+                    .is_none()
+            );
+        }
+        let mut answered = x == 0.0;
+        let mut titled = false;
+        let until = Instant::now() + Duration::from_secs(8);
+        while !answered || !titled {
+            assert!(
+                Instant::now() < until,
+                "waiting for {expected}: {answered}, {titled}"
+            );
+            runtime
+                .ladybird
+                .wait(Some(Duration::from_millis(20)))
+                .unwrap();
+            for update in runtime.handle_events() {
+                match update {
+                    Update::Tab(_, TabUpdate::Title(title)) if title == expected => titled = true,
+                    Update::Tab(_, TabUpdate::WheelResult { cancelled, .. }) => {
+                        assert_eq!(cancelled, x == 100.0);
+                        answered = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    runtime.close();
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "requires a built Ladybird bridge and Metal"]

@@ -41,10 +41,8 @@ const CPU_FRAMES_VARIABLE: &str = "ELARIS_CPU_FRAMES";
 const GPU_FRAMES_VARIABLE: &str = "ELARIS_GPU_FRAMES";
 
 /// Whether new tabs show their frames through the GPU. On macOS that is the default and
-/// `ELARIS_CPU_FRAMES=1` copies through the CPU instead. On Linux it is available only under
-/// Wayland, where the frames show in subsurfaces; other sessions use Ladybird's bitmap frames.
-/// `ELARIS_GPU_FRAMES=0` can disable the Wayland path. Either GPU path needs a Ladybird built with
-/// Vulkan dmabuf images.
+/// `ELARIS_CPU_FRAMES=1` copies through the CPU instead. Linux uses Wayland subsurfaces or
+/// Vulkan texture imports on X11. `ELARIS_GPU_FRAMES=0` disables both in development builds.
 pub(super) fn enabled() -> bool {
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     return false;
@@ -56,41 +54,17 @@ pub(super) fn enabled() -> bool {
         })
     }
     #[cfg(target_os = "linux")]
-    {
-        static ENABLED: OnceLock<bool> = OnceLock::new();
-        *ENABLED.get_or_init(|| {
-            let wanted = super::wayland::session()
-                && elaris_core::dev::var(GPU_FRAMES_VARIABLE).is_none_or(|value| value != "0")
-                && desktop_takes_gpu_frames();
-            #[cfg(feature = "ladybird-bridge")]
-            if wanted {
-                if let Some(presentation) = super::wayland::compositor_presentation() {
-                    elaris::ladybird::set_presentation_device(
-                        presentation.device,
-                        &presentation.modifiers,
-                    );
-                }
-                if !elaris::ladybird::gpu_frames_supported() {
-                    CPU_FALLBACK.store(true, Ordering::Release);
-                    return false;
-                }
-            }
-            wanted
-        })
-    }
+    return linux::frame_mode() == linux::FrameMode::Gpu;
 }
 
-/// Set only when Vulkan fails to start. Ladybird can still paint on the GPU and read pixels
-/// back for a view that needs bitmap frames.
 #[cfg(target_os = "linux")]
-static CPU_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) fn cpu_fallback() -> bool {
+    linux::frame_mode() == linux::FrameMode::Unavailable
+}
 
-/// Whether pages are painted on the CPU because the GPU path failed, not because it was off.
-pub(crate) fn cpu_fallback() -> bool {
-    #[cfg(target_os = "linux")]
-    return CPU_FALLBACK.load(Ordering::Acquire);
-    #[cfg(not(target_os = "linux"))]
-    false
+#[cfg(all(target_os = "linux", feature = "ladybird-bridge"))]
+pub(super) fn bitmaps_allowed() -> bool {
+    linux::frame_mode() == linux::FrameMode::Bitmap
 }
 
 /// Whether the desktop's GPU can be handed page frames. Without the proprietary NVIDIA driver it
@@ -188,6 +162,8 @@ pub(crate) struct GpuSurface {
     background: Arc<std::sync::Mutex<Option<[f32; 4]>>>,
     #[cfg(target_os = "linux")]
     linux: Arc<Mutex<Arc<Linux>>>,
+    #[cfg(target_os = "linux")]
+    presentation_failed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// What the Linux path remembers between frames.
@@ -207,7 +183,6 @@ struct Linux {
     refused: std::sync::atomic::AtomicBool,
     /// The view is showing a bitmap in Rune rather than a native GPU surface.
     bitmap: std::sync::atomic::AtomicBool,
-    /// Rune failed to import a frame after accepting its buffer, so the view needs bitmaps.
     rune_failed: std::sync::atomic::AtomicBool,
     /// Backing stores Rune imported for the current frame size.
     buffers: Mutex<std::collections::HashMap<RuneBufferKey, Arc<DmabufBuffer>>>,
@@ -441,6 +416,16 @@ struct RuneFrame {
 }
 
 #[cfg(target_os = "linux")]
+impl RuneFrame {
+    fn import_failed(&self) {
+        let state = self.linux.completion.state();
+        if self.serial > state.superseded {
+            self.linux.rune_failed.store(true, Ordering::Release);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 impl Drop for RuneFrame {
     fn drop(&mut self) {
         if !self.linux.completion.rune_finished(self.serial) {
@@ -478,6 +463,7 @@ impl GpuSurface {
     #[cfg(target_os = "linux")]
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
     pub(super) fn begin_view(&self) {
+        self.presentation_failed.store(false, Ordering::Release);
         self.set_hosted(false);
         self.native.clear();
         *self
@@ -495,6 +481,8 @@ impl GpuSurface {
             background: Arc::default(),
             #[cfg(target_os = "linux")]
             linux: Arc::default(),
+            #[cfg(target_os = "linux")]
+            presentation_failed: Arc::default(),
         }
     }
 
@@ -719,10 +707,6 @@ impl GpuSurface {
         #[cfg(target_os = "linux")]
         match self.show_dmabuf(frame)? {
             Shown::Rune => {}
-            Shown::RuneWaiting => {
-                super::wake_all_windows();
-                return Ok(Shown::RuneWaiting);
-            }
             other => return Ok(other),
         }
         // `Pixels::set` wakes the window for a new frame; pushing a surface frame does not, and
@@ -737,7 +721,6 @@ impl GpuSurface {
         use std::os::unix::fs::MetadataExt;
 
         let linux = self.linux();
-        let mut waiting = false;
 
         let GpuFrame {
             dmabuf,
@@ -794,13 +777,7 @@ impl GpuSurface {
                     }
                     return Ok(Shown::Subsurface);
                 }
-                // Wayland may accept a tiled layout that Rune cannot import.
-                super::wayland::Presented::Pending if attached || dmabuf.modifier != 0 => {
-                    return Ok(Shown::Waiting);
-                }
-                // Until the compositor makes the buffer, Rune keeps showing the page, so a
-                // compositor that never answers can't leave it blank or hold its stores.
-                super::wayland::Presented::Pending => waiting = true,
+                super::wayland::Presented::Pending => return Ok(Shown::Waiting),
                 // Rune shows this frame and those after it.
                 super::wayland::Presented::Failed => {
                     linux.refused.store(true, Ordering::Release);
@@ -824,7 +801,6 @@ impl GpuSurface {
                         stride: dmabuf.stride,
                         modifier: dmabuf.modifier,
                     };
-                    // If Rune cannot import the buffer, request bitmap frames.
                     let Ok(buffer) = DmabufBuffer::new_cropped(
                         plane,
                         dmabuf.size,
@@ -856,19 +832,13 @@ impl GpuSurface {
         };
         let read = Dmabuf::new(buffer).on_read(move |result| {
             if let Err(error) = result {
-                // The frame never shows, but the store must still go back to Ladybird. Dropping
-                // `frame` wakes the engine, which then switches the view to bitmaps.
                 elaris_core::log::warn!("engine", "a GPU frame could not be shown: {error}");
-                frame.linux.rune_failed.store(true, Ordering::Release);
+                frame.import_failed();
             }
             drop(frame);
         });
         self.native.push_dmabuf(read, serial)?;
-        Ok(if waiting {
-            Shown::RuneWaiting
-        } else {
-            Shown::Rune
-        })
+        Ok(Shown::Rune)
     }
 }
 
@@ -1492,8 +1462,6 @@ mod completion_tests {
         assert_eq!(completion.completed(), 3);
     }
 
-    /// While a subsurface buffer is being made, Rune draws the page's frames; Wayland never sees
-    /// them, so it must not hold them back.
     #[test]
     fn frames_rune_drew_alone_complete_without_wayland() {
         let completion = Completion::default();
@@ -1520,9 +1488,6 @@ pub(super) enum Shown {
     Subsurface,
     /// To Rune, which draws it in the window's next frame.
     Rune,
-    /// Rune draws this frame while its first Wayland buffer is being made.
-    #[cfg(target_os = "linux")]
-    RuneWaiting,
     /// Nowhere yet: its subsurface buffer is still being made, and the subsurface keeps showing
     /// the previous frame.
     #[cfg(target_os = "linux")]

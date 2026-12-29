@@ -263,9 +263,17 @@ Native pages share the components in `src/ui/components/widgets.rs`.
 
 Each category in `src/ui/internal/settings/` registers its navigation item, summary, entries
 and section builder in `CATEGORIES`. Search and the screenshot suite both read this registry.
-The shell uses the shared page title for the content and a smaller heading for navigation.
-The selected category keeps its accent fill while its icon and label stay in place.
-Search temporarily removes the selection. Clearing the query restores the current category.
+Use the category summary for both the heading’s accessible description and links to that
+page from related settings. `row::page_link` opens another category in the same tab, so
+Back returns to the original page. Give a section a short hint about what its controls
+affect, or pass an empty hint if a caption or the controls already explain it.
+
+On wide screens the selected primary category lists its visible `settings-section-` groups
+directly beneath it. A section link scrolls only as far as needed to reveal the group.
+The sidebar highlights the chosen section until scrolling takes over. Only search results
+highlight their destination in the main pane. Keyboard activation also moves focus
+to its first control. Advanced, Experimental and About stay at the bottom of the sidebar.
+Search hides the outline and category selection until the query is cleared.
 
 Use `row::preference` for boolean settings. It derives the accessible name from the entry
 and reads the current value again on activation. Use `row::toggle` for switches that need
@@ -382,6 +390,9 @@ choices, `<select>` lists, the Downloads popover and the Settings dropdowns (`Dr
 category list is. Each highlight is concentric with the panel, so `MENU_ITEM_RADIUS` is
 `MENU_RADIUS - MENU_INSET`. Opening reveals the panel, and rows fade and move in from the edge
 nearest the trigger, using `OVERLAY_ROW_STAGGER` up to `OVERLAY_ROW_MAX_DELAY`.
+A row shows a shortcut only when pressing it runs the row's command on the row's target. Shortcuts
+mostly act on the active tab, so the menu of another tab, or of a folder, leaves them out
+(`MenuItem::shortcut_if`).
 Point-anchored context menus choose
 the side that fits, or the side with more room when the menu must scroll. Reduced motion removes
 the movement and stagger.
@@ -389,7 +400,8 @@ the movement and stagger.
 On macOS the tab, bookmarks bar, web page and internal page context menus are the system's own
 `NSMenu`, through Elaris UI's `Tx::popup_menu`. A menu opts in with `.native()` and keeps one builder: the
 rows become native items, the page header's Back, Forward and Reload become rows, group labels
-become disabled rows, and icons and shortcut hints are left out. Dismissing it runs `on_close`.
+become disabled rows, icons with an SF Symbol keep one, and shortcuts become key equivalents.
+Dismissing it runs `on_close`.
 Tests and the `linux-ui` preview keep the in-window panel described here, as do Linux and the
 other menus, popovers and dropdowns.
 

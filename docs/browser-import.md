@@ -2,6 +2,10 @@
 
 During setup, select a browser. Elaris imports the available local profiles separately, including bookmarks and folders, open tabs and up to 50,000 recent addresses per profile. All supported categories start on. Turn off anything you don’t want, then choose **Import**. With no browser or categories selected, choose **Skip**. Elaris reads the saved data without changing the original. Keep the original browser and a backup until you’ve checked the result.
 
+When the import ends, setup lists what was added, what was already in Elaris and what couldn’t be read, for each kind of item. If you finish setup first, a notice reports the result. Settings shows the same list after an import there.
+
+**Open tabs can come over, but being signed in can’t.** Sign in to your sites again in Elaris. Passwords, extensions and browser settings also stay in the original browser. Elaris has no password import, so keep that browser or your password manager to look them up.
+
 For individual options or file imports, open **Settings → Bookmarks**:
 
 1. Leave **Include open tabs** on to restore saved spaces and windows alongside your existing spaces. Turn it off to skip the session.

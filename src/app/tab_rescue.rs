@@ -185,11 +185,25 @@ impl AppState {
         true
     }
 
-    /// Whether the profile and container a closed page browsed with can still open here. It never
-    /// reopens with another login.
-    pub(super) fn login_available(&mut self, closed: &RecentlyClosedTab) -> bool {
-        self.represent_profile(closed.profile.raw())
-            .is_some_and(|profile| self.browser.site(profile, closed.container).is_some())
+    pub(super) fn can_reopen_in(&mut self, closed: &RecentlyClosedTab, space: SpaceId) -> bool {
+        self.browser
+            .restore_target(&closed.url, space, closed.profile)
+            .is_ok()
+            && self
+                .represent_profile(closed.profile.raw())
+                .is_some_and(|profile| self.browser.site(profile, closed.container).is_some())
+    }
+
+    /// Why `closed` cannot reopen now.
+    fn cannot_reopen_message(&self, closed: &RecentlyClosedTab) -> &'static str {
+        match self.reopen_space(closed) {
+            None => "Reopening this favourite needs a space with its profile",
+            Some(space) => self
+                .browser
+                .restore_target(&closed.url, space, closed.profile)
+                .err()
+                .unwrap_or("The profile or container of the closed page is unavailable"),
+        }
     }
 
     /// The newest close that can reopen: where it is in the closed list, its layout, and the space
@@ -210,7 +224,7 @@ impl AppState {
             };
             for closed in group.iter().filter(|closed| !closed.reopened.get()) {
                 if let Some(space) = self.reopen_space(closed)
-                    && self.login_available(closed)
+                    && self.can_reopen_in(closed, space)
                 {
                     return Some((at, layout, space));
                 }
@@ -231,16 +245,8 @@ impl AppState {
         }
         let Some((at, index, space)) = self.next_close() else {
             let latest = &self.recently_closed[0];
-            let homeless =
-                latest.section == TabSection::Favourite && self.reopen_space(latest).is_none();
-            self.toasts.show(
-                tx,
-                if homeless {
-                    "Reopening this favourite needs a space with its profile"
-                } else {
-                    "The profile or container of the closed page is unavailable"
-                },
-            );
+            let message = self.cannot_reopen_message(latest);
+            self.toasts.show(tx, message);
             return false;
         };
         if !self.enter_reopen_space(space, tx) {
@@ -278,16 +284,13 @@ impl AppState {
         };
         let current = self.browser.active_tab().map(Tab::id);
         let space = left.iter().find_map(|(_, entry)| {
-            self.login_available(entry)
-                .then(|| self.reopen_space(entry))
-                .flatten()
+            let space = self.reopen_space(entry)?;
+            self.can_reopen_in(entry, space).then_some(space)
         });
         if space.is_none() && self.browser.spaces().contains(first.space) {
             // Stay in the space on screen when nothing can come back to the other one.
-            self.toasts.show(
-                tx,
-                "The profile or container of the closed page is unavailable",
-            );
+            let message = self.cannot_reopen_message(first);
+            self.toasts.show(tx, message);
             return false;
         }
         let space = space.unwrap_or(first.space);

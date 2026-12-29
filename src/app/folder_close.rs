@@ -102,7 +102,7 @@ impl AppState {
             .map(Tab::id)
             .filter(|active| targets.contains(active))
         {
-            let pane = self.browser.split.and_then(|split| {
+            let pane = self.browser.displayed_split().and_then(|split| {
                 split
                     .panes()
                     .iter()
@@ -216,7 +216,11 @@ impl AppState {
             .map(|(_, entry)| entry)
             .filter(|entry| !entry.reopened.get())
             .collect();
-        if !left.is_empty() && !left.into_iter().any(|entry| self.login_available(entry)) {
+        if !left.is_empty()
+            && !left
+                .into_iter()
+                .any(|entry| self.can_reopen_in(entry, first.space))
+        {
             self.toasts.show(
                 tx,
                 format!("Couldn\u{2019}t reopen \u{201c}{}\u{201d}", snapshot.name()),

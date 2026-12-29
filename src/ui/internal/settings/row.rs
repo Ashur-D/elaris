@@ -3,14 +3,62 @@
 //! Rows built from an [`Entry`]: its title and description, a trailing control, and the brief
 //! highlight a search result leaves.
 
-use elaris_ui::{El, Key, TextEdit, Transition, Tx, col, el};
+use elaris_ui::tok::space;
+use elaris_ui::{El, Key, TextEdit, Transition, Tx, col, el, icon, row};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
+use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Entry;
+
+pub(super) fn page_link(cx: &PageContext, key: &str, title: Option<&str>) -> El {
+    let page = super::CATEGORIES
+        .iter()
+        .find(|cat| cat.nav.key == key)
+        .expect("registered settings page");
+    let key = page.nav.key;
+    let theme = cx.theme;
+    let chevron = icon(&icons::CHEVRON_RIGHT, theme::ICON).color(theme.icon);
+    let tile = title.is_none().then(|| {
+        row()
+            .size(theme::ICON_TILE, theme::ICON_TILE)
+            .center()
+            .radius(theme::FIELD_RADIUS)
+            .continuous_corners()
+            .fill(theme.overlay_control)
+            .child(icon(page.nav.icon, theme::ICON + space::S1).color(theme.icon))
+            .a11y_hidden()
+    });
+    let title = title.unwrap_or(page.nav.title);
+    row()
+        .key(format!("related-{key}"))
+        .w_full()
+        .center_y()
+        .gap(space::S3)
+        .role("button")
+        .label(title)
+        .description(page.summary)
+        .focusable(true)
+        .radius(theme::FIELD_RADIUS)
+        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+        .hover(theme.hover)
+        .press(theme.press)
+        .on_press_tx(move |state: &mut AppState, tx| super::nav::open_category(state, key, tx))
+        .children(tile)
+        .child(
+            widgets::inline_preference(cx, title, page.summary, chevron)
+                .w(0.0)
+                .grow(1.0)
+                .a11y_hidden(),
+        )
+}
+
+pub(super) fn related(cx: &PageContext, keys: &[&str]) -> El {
+    super::settings_rows(cx.theme, keys.iter().map(|key| page_link(cx, key, None)))
+}
 
 /// `entry`'s row with `control` trailing.
 pub(super) fn setting(cx: &PageContext, entry: &Entry, control: El) -> El {

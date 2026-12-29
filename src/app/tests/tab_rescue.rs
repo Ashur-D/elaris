@@ -441,6 +441,47 @@ fn closed_urls(state: &AppState) -> Vec<&str> {
 }
 
 #[test]
+fn an_unrestorable_address_does_not_block_older_tabs_or_create_an_empty_folder() {
+    for in_folder in [false, true] {
+        let (mut state, [_, docs, _]) = window();
+        state.close(docs);
+        let url = "blob:https://example.test/temporary";
+        let blob = state.browser.insert_tab(url.into(), ProfileId::DEFAULT);
+        if in_folder {
+            let folder = state.browser.create_folder(&[blob], "Files").unwrap();
+            state.close_folder(folder, &mut Tx::default());
+        } else {
+            state.close(blob);
+        }
+
+        rescue(&mut state);
+        assert_eq!(active_url(&state), "https://middle.test");
+        assert_eq!(closed_urls(&state), [url]);
+        rescue(&mut state);
+        assert!(state.browser.folders().is_empty());
+        assert_eq!(closed_urls(&state), [url]);
+    }
+}
+
+#[test]
+fn already_open_settings_do_not_block_reopening_an_older_tab() {
+    let (mut state, [_, docs, _]) = window();
+    state.close(docs);
+    let settings = state.browser.open_tab("elaris://settings").unwrap();
+    state.close(settings);
+    let replacement = state.browser.open_tab("elaris://settings").unwrap();
+
+    rescue(&mut state);
+    assert_eq!(active_url(&state), "https://middle.test");
+    assert!(state.browser.tab(replacement).is_some());
+    assert_eq!(closed_urls(&state), ["elaris://settings"]);
+    state.browser.navigate(replacement, "example.test").unwrap();
+    rescue(&mut state);
+    assert_eq!(active_url(&state), "elaris://settings");
+    assert!(state.recently_closed().is_empty());
+}
+
+#[test]
 fn a_tab_of_a_deleted_container_does_not_block_older_closes() {
     let (_root, mut state, id) = window_with_container();
     let docs = state.browser.open_tab("docs.test").unwrap();
@@ -772,4 +813,62 @@ fn a_page_a_large_undo_cannot_reopen_stays_ahead_of_older_history() {
     assert_eq!(left[0], "https://last.test");
     assert!(left[1..].iter().all(|url| *url == "https://older.test"));
     crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn undo_stays_put_and_says_why_when_a_closed_address_cannot_reopen() {
+    let (mut state, [a, b, c]) = window();
+    for tab in [b, c] {
+        state.close(tab);
+    }
+    for _ in 0..2 {
+        let url = "blob:https://example.test/temporary";
+        state.browser.insert_tab(url.into(), ProfileId::DEFAULT);
+    }
+    state.close_others(a);
+    let work = state
+        .browser
+        .create_space("Work", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    state.switch_space(work, &mut Tx::default());
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), work);
+    assert_eq!(state.browser.tabs().len(), 1);
+    assert_eq!(state.recently_closed().len(), 4);
+    let shown = &state.toasts.shown.last().unwrap().toast.message;
+    assert_ne!(
+        shown,
+        "The profile or container of the closed page is unavailable"
+    );
+}
+
+#[test]
+fn a_close_that_finishes_in_another_space_still_undoes_in_its_own() {
+    use crate::engine::{Engine, Update};
+    let (mut state, [a, b, c]) = window();
+    let home = state.browser.active_space();
+    let work = state
+        .browser
+        .create_space("Work", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    for tab in [b, c] {
+        state.browser.tab_mut(tab).unwrap().engine.pending_load = None;
+    }
+    state.close_others(a);
+    state.switch_space(work, &mut Tx::default());
+    let current = state.browser.open_tab("work.test").unwrap();
+    state.activate(current);
+    for tab in [b, c] {
+        fake.updates.send(Update::CloseDecision(tab, true)).unwrap();
+        let polled = state.browser.poll();
+        state.poll_tab_close(&polled, &mut Tx::default());
+    }
+    assert_eq!(state.browser.active_tab().unwrap().id(), current);
+    assert_eq!(state.browser.space_tab_count(home), 1);
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), home);
+    assert_eq!(state.browser.space_tab_count(home), 3);
+    assert_eq!(state.browser.space_tab_count(work), 1);
 }

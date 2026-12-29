@@ -1,7 +1,7 @@
 # Using Elaris
 
-This guide describes the released version, 0.3.0 (public beta, December 2026). Features under
-"Coming after 0.3.0" are not in a release yet. Cmd/Ctrl means Command on macOS and Ctrl on Linux.
+This guide describes the released version, 0.4.0 (public beta, December 2026). Features under
+"Coming after 0.4.0" are not in a release yet. Cmd/Ctrl means Command on macOS and Ctrl on Linux.
 Alt is Option on macOS.
 
 ## Basics and common questions
@@ -11,9 +11,9 @@ Alt is Option on macOS.
 - **Which systems?** Apple Silicon Macs on macOS 14.4 or newer, and 64-bit Linux (x86-64 and ARM64) with glibc 2.39 or newer and a Vulkan driver. No Intel Mac, Windows, iOS or Android version, and no announced dates for them.
 - **Where do I download it?** https://github.com/obliqueco/elaris/releases. macOS: open the DMG and drag Elaris to Applications. Linux: AppImage, .deb, .rpm or tarball. No Flatpak or AUR package yet.
 - **How do I update?** Settings → About → Software updates. On .deb or .rpm installs, install the newer package file or use APT or DNF.
-- **The Linux AppImage won't update from 0.2.0.** Known problem: Restart to update closes Elaris without installing. Close Elaris, download the 0.3.0 AppImage from the releases page, replace the old file and run chmod +x on it. Tabs and settings carry over. macOS, .deb and .rpm are not affected.
+- **The Linux AppImage won't update from 0.2.0.** Known problem: Restart to update closes Elaris without installing. Close Elaris, download the newest AppImage from the releases page, replace the old file and run chmod +x on it. Tabs and settings carry over. macOS, .deb and .rpm are not affected.
 - **MP4 videos don't play on Linux, but WebM does.** Install the system codecs, then reopen Elaris. Ubuntu 24.04: sudo apt install libavcodec60. Fedora 44: sudo dnf install libavcodec-free.
-- **Can I import from my browser?** Yes, during setup or in Settings → Bookmarks & import: Arc, Dia, Ardia, Safari, Chrome, Firefox, Brave, Edge, Vivaldi, Opera, Chromium, Helium, Zen, LibreWolf, Waterfox and Floorp. Bookmarks, open tabs and history can come over. Passwords, sign-ins, extensions and split layouts cannot.
+- **Can I import from my browser?** Yes, during setup or in Settings → Bookmarks & import: Arc, Dia, Ardia, Safari, Chrome, Firefox, Brave, Edge, Vivaldi, Opera, Chromium, Helium, Zen, LibreWolf, Waterfox and Floorp. Bookmarks, open tabs and history can come over. Each browser profile is imported separately, and saved windows or workspaces become spaces, up to 16 profiles and 16 spaces in a window. Passwords, sign-ins, extensions and split layouts cannot.
 - **Does it have a password manager or autofill?** No. macOS Passwords autofill is a requested feature (issue 745).
 - **Do passkeys work?** Elaris can create and use its own passkeys, a security key, or a phone by QR code with Bluetooth on. Passkeys from iCloud Keychain and other browsers are not available, and Elaris passkeys don't sync.
 - **Does it sync between devices?** No. Profiles, bookmarks and settings stay on the device.
@@ -22,6 +22,8 @@ Alt is Option on macOS.
 - **Does it collect data?** No telemetry, analytics or automatic crash reports.
 - **How do I report a bug or suggest something?** Ask Aris to file it, use /issue, or use Send feedback in the sidebar. Security problems go only to https://github.com/obliqueco/elaris/security/advisories/new.
 - **How do I build it?** Clone the repository, then ./elaris setup --ui --run for the interface only or ./elaris setup --run for the full browser. See SETUP.md and CONTRIBUTING.md.
+- **Does it have developer tools?** Yes, since 0.4.0: a docked panel with Elements, Console, Sources and Network. Ctrl+Shift+I on Linux, Cmd+Option+I on macOS. The Performance Inspector is now Ctrl+Shift+Alt+I on Linux and Cmd+Shift+I on macOS.
+- **The PDF Save button does nothing.** That was 0.3.0. Update to 0.4.0; if it still happens, say so on issue 841.
 - **A site is broken.** Reload. Then open site controls in the address bar and turn Elaris Shields off for that site. If it still fails, it may be an engine limit; file an issue with the address, OS and version.
 
 ## Window layout
@@ -45,7 +47,8 @@ Alt is Option on macOS.
 
 ## Spaces, profiles and containers
 
-- **Spaces** are separate sets of tabs in one window, up to 16. Cmd/Ctrl+Alt+N makes one. Switch by swiping sideways with two fingers over the sidebar, clicking the dots, or Cmd/Ctrl+Alt+1 to 9. Cmd/Ctrl+Alt+Shift+N edits the space's name, profile and search engine.
+- **Spaces** are separate sets of tabs in one window, up to 16. Cmd/Ctrl+Alt+N makes one. Switch by swiping sideways with two fingers over the sidebar, clicking the dots, or Cmd/Ctrl+Alt+1 to 9. Cmd/Ctrl+Alt+Shift+N edits the space's name, icon, profile and search engine.
+- **Colours for a space:** right-click empty space in the sidebar or tab bar → Customize…. Drag the dot for a colour, mix up to three, choose light, system or dark, and set the tint, blur and grain. Each space keeps its own. Right-click the colour field to remove the mix.
 - **Profiles** keep separate history, bookmarks, cookies, sign-ins and settings, for example for work and personal. Create one in Settings → General → Profiles → New Profile. Each space can use its own profile.
 - **Site containers** give separate sign-ins while sharing one profile's bookmarks, history and settings, so you can use two accounts on one site. Create one in Settings → General → Site containers, then right-click a tab or link → Open in Container.
 - Use a space to organise tabs, a container for a second account, and a profile to keep everything apart.
@@ -54,12 +57,14 @@ Alt is Option on macOS.
 
 - **Split View** shows pages side by side. Cmd/Ctrl+\ adds a pane, Cmd/Ctrl+Shift+\ adds one below, or right-click a tab → Split View. Drag the divider to resize and double-click it to even out. Cmd/Ctrl+Alt+[ and ] move between panes. Cmd/Ctrl+Alt+\ exits. Two panes by default, up to four in Settings.
 - **Peek** previews a link without leaving the page. Shift-click a link, right-click → Peek Link, or press Cmd/Ctrl+P for an address or search. Escape closes it, Cmd/Ctrl+Alt+P opens it as a tab, Cmd/Ctrl+Alt+Shift+P opens it in split view.
-- **Mini window** is a small window for one page. Cmd+Option-click (macOS) or Ctrl+Alt-click (Linux) a link, or right-click → Open Link in Mini Window. Links from other apps can open in one too.
+- **Mini window** is a small window for one page. Cmd+Option-click (macOS) or Ctrl+Alt-click (Linux) a link, or right-click → Open Link in Mini Window. Links from other apps can open in one too. It has back, forward and reload buttons, and Open in Elaris moves the page to the main window.
 
 ## Pages
 
 - Find with Cmd/Ctrl+F, zoom with Cmd/Ctrl+= and Cmd/Ctrl+-, reset with Cmd/Ctrl+0. Zoom is remembered per site.
 - Right-click a page for Take Screenshot, Screenshot Full Page, Translate (when the page is in another language), View Page Source and, on video, Picture in Picture.
+- **PDFs** open in Elaris's own reader, with grouped markup tools.
+- **Media:** background players stack in the sidebar and expand when you hover over them.
 - **Site controls:** the button in the address bar shows connection security, permissions (camera, microphone, location, notifications), autoplay, dark mode, Shields and extensions for that site.
 
 ## Settings
@@ -71,7 +76,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 - Ask before quitting: on by default.
 - Default web browser: Make Default.
 - Show the Send feedback button: on by default.
-- Downloads: Download location; Hide the Downloads button at startup (it appears after the first download).
+- Downloads: Download location; Ask where to save each file before downloading (off by default); Hide the Downloads button at startup (it appears after the first download).
 - Profiles: create, edit, switch and delete profiles. Switching profiles: Same window (default) or Open a new window. Close previous window. Share settings across profiles. Ask which profile to use for each new tab. Open tabs of another profile in that profile's space.
 - Site containers: New Container, delete containers.
 
@@ -87,7 +92,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 ### Tabs & sidebar
 - Browser layout: Vertical (default) or Horizontal, with a Compact option.
 - Vertical only: Sidebar position Left (default) or Right. Address bar in the Sidebar (default), Toolbar or Compact. When the sidebar is hidden: Keep toolbar (default) or Fill window. Compact toolbar: Docked or Floating. Show the Space name. Pinned tabs as a List (default) or Grid.
-- Horizontal only: Tab style Separate (default) or Connected. Pinned tabs as Icons or Full tabs (default). When closing the last tab: Close the window (default) or Open a new tab. Empty window address bar width.
+- Horizontal only: Tab style Separate (default) or Connected. Pinned tabs as Icons or Full tabs (default). When closing the last tab: Close the window (default) or Open a new tab. Empty window address bar width. Bookmarks bar: Always hide (default), Always show or New Tab page only.
 - New Tab button: Top (default), Bottom or None.
 - When closing a pinned tab: Reset, hibernate and switch (default), Hibernate and switch, Reset and switch, Switch only, Reset only, or Close the tab.
 - Open pinned pages on launch: return to the original page instead of the last one. Off by default.
@@ -122,7 +127,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 - Open new tabs faster: uses more memory. Off by default.
 
 ### Bookmarks & import
-- Import from a browser, with Include open tabs and Include browsing history. Import a browser export file (HTML, Arc sidebar or Dia Markdown). Recover unpinned Arc tabs. Export bookmarks as HTML.
+- Import from a browser (all its profiles, kept separate), with Include open tabs and Include browsing history. Import a browser export file (HTML, Arc sidebar or Dia Markdown). Recover unpinned Arc tabs. Export bookmarks as HTML.
 
 ### Keyboard shortcuts
 - Click a shortcut and press new keys. Backspace removes it, Escape cancels. Reset All restores the defaults.
@@ -166,19 +171,14 @@ Cmd/Ctrl+Shift+N. They don't save history or tabs, and cookies clear when the la
 
 Open Task Manager (right-click the sidebar → Task Manager) to see what each tab uses and end a process. Set Memory Saver to Maximum, close unused tabs, and turn off Glass or turn on Reduce motion if the window feels slow.
 
-## Coming after 0.3.0 (built, not released)
+## Coming after 0.4.0 (built, not released)
 
-No release date is announced. Don't tell people to use these in 0.3.0.
-- Ask where to save each file before downloading.
-- Developer tools (inspect element, network). In 0.3.0 only View Page Source and the Performance Inspector exist.
-- Colour mixes for each space with the new Customize panel, and space icons. In 0.3.0 spaces show as dots.
-- A Bookmarks bar row in Settings, including showing it only on the New Tab page. In 0.3.0 use the right-click menu or shortcut.
-- Importing every profile of a browser separately, with saved windows as spaces. In 0.3.0 the most recent profile is imported into the current space.
-- Rebinding Ctrl+Tab and Ctrl+Page Up or Page Down.
-- A redesigned PDF reader.
-- Several media players stack in the sidebar and expand when you hover over them.
-- Opening the address bar while a page is full screen.
+No release date is announced. The commits on main list everything. The main ones:
+- Ctrl+scroll reaches canvas apps like Figma and tldraw instead of zooming the page (issue 909).
+- Clearer marking of the active space on glass (issue 901).
+- Shields can suggest pausing for a session when a page is blocked.
+- Experimental webpage themes for each tab.
 
 ## Requested, not available
 
-Reader View (issue 330), a full New Tab page in the vertical layout (809), macOS Passwords autofill (745), search suggestions (333), AUR package (772), Windows (752). Known bug: the PDF viewer's Save button doesn't save the file (841).
+Reader View (issue 330), a full New Tab page in the vertical layout (809), macOS Passwords autofill (745), search suggestions (333), AUR package (772), Windows (752).

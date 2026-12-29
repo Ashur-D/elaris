@@ -2249,6 +2249,132 @@ fn shields_choices_go_to_the_pages_profile() {
     crate::app::unregister_window(state.window_id);
 }
 
+/// Picks an element of a Work page and saves its filter while the Work storage is stalled.
+fn with_a_stalled_filter_save(
+    host: &crate::profiles::Profiles,
+) -> (
+    AppState,
+    crate::tab::TabId,
+    std::sync::Arc<crate::profiles::ProfileServices>,
+    std::sync::mpsc::Sender<()>,
+) {
+    use crate::engine::{Command, ViewCommand};
+    let (mut state, tab, fake) = with_a_loaded_work_page(host);
+    let work = state.browser.tab(tab).unwrap().profile();
+    let services = host.services(work).unwrap();
+    crate::app::shields::configure(&services);
+    let resume = services.storage().stall();
+    let mut tx = elaris_ui::Tx::default();
+    state.start_shields_picker(&mut tx);
+    state.pick_shields_element(tab, [20., 30.]);
+    let request = fake
+        .commands
+        .try_iter()
+        .find_map(|command| match command {
+            Command::View(_, ViewCommand::PickElement { request_id, .. }) => Some(request_id),
+            _ => None,
+        })
+        .unwrap();
+    let mut polled = crate::browser::Polled::default();
+    let path = r#"{"path":[{"nth":1,"tag":"img","id":"ad"},{"nth":1,"tag":"body"},{"nth":1,"tag":"html"}]}"#;
+    polled.picked_elements.push((tab, request, path.into()));
+    assert!(state.poll_shields_picker(&polled, &mut tx));
+    let filters = state.custom_content_blocker_filters.text.clone();
+    state.commit_custom_content_blocker_rules(filters, &mut tx);
+    assert!(state.filter_save.is_some());
+    (state, tab, services, resume)
+}
+
+/// Waits until the other windows of the profile have the filter of [`with_a_stalled_filter_save`].
+#[track_caller]
+fn assert_profile_gets_the_filter(
+    services: &crate::profiles::ProfileServices,
+    resume: std::sync::mpsc::Sender<()>,
+) {
+    let shared = services.shared();
+    let config = || {
+        shared
+            .settings(elaris_core::settings::Settings::default())
+            .0
+            .content_blocking
+    };
+    assert_eq!(config().custom_filters, "", "storage has not saved it yet");
+    drop(resume);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while config().custom_filters != "work.example###ad" {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the profile never got the filter"
+        );
+        std::thread::yield_now();
+    }
+    let config = config();
+    while !shared
+        .shields
+        .policy(&config, false)
+        .rules
+        .to_str()
+        .unwrap()
+        .contains("work.example###ad")
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the other windows never got the filter"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_window_closed_while_saving_an_element_filter_still_gives_it_to_the_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path())).unwrap();
+    let (mut state, _, services, resume) = with_a_stalled_filter_save(&host);
+
+    crate::app::window_closed(&mut state, &mut elaris_ui::Tx::default());
+
+    assert_profile_gets_the_filter(&services, resume);
+}
+
+#[test]
+fn a_profile_retired_while_saving_an_element_filter_still_gets_it() {
+    for close_window in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let host = crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path()))
+            .unwrap();
+        let (mut state, tab, services, resume) = with_a_stalled_filter_save(&host);
+        let mut tx = elaris_ui::Tx::default();
+        state.browser.close_tab(tab);
+        state.persist_session_if_changed();
+        assert!(!state.represented.contains_key(&services.id()));
+
+        if close_window {
+            crate::app::window_closed(&mut state, &mut tx);
+            assert_profile_gets_the_filter(&services, resume);
+            continue;
+        }
+        drop(resume);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while state.filter_save.is_some() {
+            assert!(std::time::Instant::now() < deadline, "the save never ended");
+            state.poll_content_blocker_results(&crate::browser::Polled::default(), &mut tx);
+        }
+        let filters = |shared: &crate::profiles::ProfileShared| {
+            shared.read_settings(|own| own.content_blocking.custom_filters.clone())
+        };
+        assert_eq!(
+            filters(services.shared()).as_deref(),
+            Some("work.example###ad")
+        );
+        assert_eq!(state.settings.content_blocking.custom_filters, "");
+        let notice = &state.toasts.shown.last().unwrap().toast;
+        assert_eq!(notice.message, "Element hidden");
+        assert!(notice.action.is_none());
+        assert!(state.filter_undo.is_none());
+    }
+}
+
 #[test]
 fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     use crate::engine::{Command, ViewCommand};
@@ -2260,7 +2386,18 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     let services = host.services(work).unwrap();
     let mut settings = elaris_core::settings::Settings::default();
     settings.content_blocking.custom_filters = "! work".into();
-    services.shared().publish_settings(&settings);
+    let publish = |settings: &elaris_core::settings::Settings| {
+        services
+            .storage()
+            .save_setting(
+                elaris_core::settings::SettingsChange::ContentBlockingCustomFilters(
+                    settings.content_blocking.custom_filters.clone(),
+                ),
+            )
+            .unwrap();
+        services.shared().publish_settings(settings);
+    };
+    publish(&settings);
     state.settings.content_blocking.custom_filters = "! home".into();
     let home = state.browser.active_space();
     let mut tx = elaris_ui::Tx::default();
@@ -2275,8 +2412,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         })
         .unwrap();
     let mut polled = crate::browser::Polled::default();
-    let path =
-        r#"[{"index":1,"tag":"IMG","id":"ad"},{"index":1,"tag":"BODY"},{"index":1,"tag":"HTML"}]"#;
+    let path = r#"{"path":[{"nth":1,"tag":"img","id":"ad"},{"nth":1,"tag":"body"},{"nth":1,"tag":"html"}]}"#;
     polled.picked_elements.push((tab, request, path.into()));
     assert!(state.poll_shields_picker(&polled, &mut tx));
 
@@ -2289,8 +2425,18 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
     let confirm = |state: &mut AppState, tx: &mut elaris_ui::Tx| {
         state.save_custom_content_blocker_rules(tx);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while state.element_review().is_some() {
+        while state.element_review().is_some() || state.filter_save.is_some() {
             state.poll_content_blocker_results(&crate::browser::Polled::default(), tx);
+            for command in fake.commands.try_iter() {
+                if let Command::View(id, ViewCommand::RecheckElement { request_id, depth }) =
+                    command
+                {
+                    assert_eq!((id, depth), (tab, 0));
+                    let mut reply = crate::browser::Polled::default();
+                    reply.picked_elements.push((id, request_id, path.into()));
+                    state.poll_shields_picker(&reply, tx);
+                }
+            }
             assert!(
                 std::time::Instant::now() < deadline,
                 "filter validation timed out"
@@ -2300,6 +2446,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
         assert_eq!(state.settings.content_blocking.custom_filters, "! home");
     };
     confirm(&mut state, &mut tx);
+    assert!(state.dismiss_element_picker(&mut tx));
     assert!(state.site_shields().unwrap().hidden);
     state.apply_shields(crate::shields::Action::Restore, &mut tx);
     assert_eq!(state.custom_content_blocker_filters.text, "! work\n");
@@ -2307,7 +2454,7 @@ fn picking_and_restoring_elements_edits_only_the_pages_profile_in_place() {
 
     // A second window changed Work's rules while the removal was being reviewed.
     settings.content_blocking.custom_filters = "! edited\nwork.example###ad".into();
-    services.shared().publish_settings(&settings);
+    publish(&settings);
     assert!(state.poll_shields_picker(&polled, &mut tx));
     assert!(state.element_review().is_none());
     assert!(state.content_blocking_dialog.is_none());

@@ -31,12 +31,12 @@ use elaris_ui::{Align, El, PointerPress, Side, Stagger, Vec2, col, el, row, text
 use elaris_ui_kit::popover as kit_popover;
 
 use crate::app::AppState;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::{self, MenuStyle, Theme};
 
 pub(crate) use dropdown::Dropdown;
 pub(crate) use highlight::poll as poll_highlight;
 pub(crate) use item::MenuItem;
-pub(crate) use layout::layout_presets;
+pub(crate) use layout::{layout_presets, layout_tools};
 pub(crate) use native::{NativeMenus, enabled as native_menus, present as present_native};
 #[cfg(test)]
 pub(crate) use native::{forced as with_native, queued as queued_native, row_id as native_row};
@@ -63,6 +63,7 @@ pub(crate) struct Menu {
     trigger: Option<El>,
     entries: Vec<Entry>,
     open: bool,
+    context_style: bool,
     /// The window point a context menu opens at. Otherwise the menu opens beside its trigger.
     at: Option<(f32, f32)>,
     /// The window height, used to choose which side a point-anchored menu opens on.
@@ -86,6 +87,7 @@ pub(crate) struct Menu {
 
 pub(crate) enum Entry {
     Item(Box<MenuItem>),
+    Control(Box<El>, f32),
     Separator,
     /// A muted heading over the rows after it, stepped in by its levels.
     Label(String, usize),
@@ -100,6 +102,7 @@ pub(crate) const SEARCH_RESULTS: &str = "menu-search-results";
 
 pub(crate) struct Submenu {
     title: String,
+    icon: Option<&'static elaris_ui::Icon>,
     entries: Vec<Entry>,
     search: Option<El>,
 }
@@ -108,9 +111,20 @@ impl Submenu {
     pub(crate) fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            icon: None,
             entries: Vec::new(),
             search: None,
         }
+    }
+
+    pub(crate) fn icon(mut self, glyph: &'static elaris_ui::Icon) -> Self {
+        self.icon = Some(glyph);
+        self
+    }
+
+    pub(crate) fn group_label(mut self, title: &str) -> Self {
+        self.entries.push(Entry::Label(title.into(), 0));
+        self
     }
 
     pub(crate) fn item(mut self, item: MenuItem) -> Self {
@@ -162,7 +176,7 @@ pub(crate) fn context_menu(
         .open(point.is_some())
         .window_height(window_height);
     match point {
-        Some(point) => menu.at(point.x, point.y),
+        Some(point) => menu.context_style().at(point.x, point.y),
         None => menu,
     }
 }
@@ -174,6 +188,7 @@ impl Menu {
             trigger: None,
             entries: Vec::new(),
             open: false,
+            context_style: false,
             at: None,
             window_height: None,
             side: Side::Bottom,
@@ -191,6 +206,17 @@ impl Menu {
 
     pub(crate) fn trigger(mut self, trigger: El) -> Self {
         self.trigger = Some(trigger);
+        self
+    }
+
+    pub(crate) fn context_style(mut self) -> Self {
+        self.context_style = true;
+        self
+    }
+
+    pub(crate) fn control(mut self, control: El, height: f32) -> Self {
+        self.entries
+            .push(Entry::Control(Box::new(control.h(height)), height));
         self
     }
 
@@ -302,7 +328,17 @@ impl Menu {
     }
 
     /// Adds the menu to `layer` when open and returns the trigger in its place.
-    pub(crate) fn build(mut self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+    pub(crate) fn build(self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
+        let style = theme.menu_style(self.context_style);
+        self.build_styled(state, style, layer)
+    }
+
+    pub(crate) fn build_styled(
+        mut self,
+        state: &AppState,
+        style: MenuStyle<'_>,
+        layer: &mut Vec<El>,
+    ) -> El {
         if let (Some(current), true, Some(at)) = (self.native.take(), native::enabled(), self.at) {
             if self.open {
                 let menus = &state.native_menus;
@@ -311,7 +347,7 @@ impl Menu {
             return self.trigger.take().unwrap_or_else(el);
         }
         if let (Some((_, y)), Some(window_height)) = (self.at, self.window_height) {
-            self.side = self.point_side(y, window_height);
+            self.side = self.point_side(y, window_height, style);
         }
         let mut entries = std::mem::take(&mut self.entries);
         let submenu = self
@@ -331,7 +367,7 @@ impl Menu {
                 &key,
                 min_width,
                 state,
-                theme,
+                style,
                 (origin, side),
             );
             highlight::track(if fixed_width {
@@ -341,19 +377,20 @@ impl Menu {
             })
         });
         layer
-            .extend(submenu.map(|(index, items)| submenu::panel(&key, index, items, state, theme)));
+            .extend(submenu.map(|(index, items)| submenu::panel(&key, index, items, state, style)));
         trigger
     }
 
     /// Matches Rune's fit placement: keep the preferred bottom side when it fits, otherwise use
     /// the top when it fits, then use whichever side has more room for a scrolling menu.
-    fn point_side(&self, y: f32, window_height: f32) -> Side {
+    fn point_side(&self, y: f32, window_height: f32, style: MenuStyle<'_>) -> Side {
         let rows_height: f32 = self
             .entries
             .iter()
             .map(|entry| match entry {
-                Entry::Separator => 1.0 + 2.0 * theme::MENU_SEPARATOR_GAP,
-                Entry::Item(_) | Entry::Label(..) | Entry::Submenu(..) => theme::MENU_ROW_HEIGHT,
+                Entry::Control(_, height) => *height,
+                Entry::Separator => 1.0 + 2.0 * style.separator_gap,
+                Entry::Item(_) | Entry::Label(..) | Entry::Submenu(..) => style.row_height,
             })
             .sum();
         let header_height = if self.header.is_some() {
@@ -361,19 +398,19 @@ impl Menu {
                 + 2.0 * theme::MENU_HEADER_PADDING
                 + theme::MENU_NAV_HEIGHT
                 + theme::MENU_NAV_GAP
-                + 2.0 * theme::MENU_INSET
+                + 2.0 * style.inset
         } else {
             0.0
         };
         let (rows_height, search_height) = if self.search.is_some() {
             (
-                rows_height.min(theme::MENU_SEARCH_ROWS * theme::MENU_ROW_HEIGHT),
-                theme::FIELD_HEIGHT + theme::MENU_INSET,
+                rows_height.min(theme::MENU_SEARCH_ROWS * style.row_height),
+                theme::FIELD_HEIGHT + style.inset,
             )
         } else {
             (rows_height, 0.0)
         };
-        let height = rows_height + header_height + search_height + 2.0 * theme::MENU_INSET;
+        let height = rows_height + header_height + search_height + 2.0 * style.inset;
         let above = (y - theme::MENU_WINDOW_MARGIN).max(0.0);
         let below = (window_height - y - theme::MENU_WINDOW_MARGIN).max(0.0);
         if height <= below || (height > above && below >= above) {
@@ -405,14 +442,13 @@ pub(crate) fn panel(
     key: &str,
     min_width: f32,
     state: &AppState,
-    theme: &Theme,
+    style: MenuStyle<'_>,
     placement: (Vec2, Side),
 ) -> El {
+    let theme = style.theme;
     let (origin, side) = placement;
     let reduced = state.reduced_motion();
-    let reserve_icon = entries
-        .iter()
-        .any(|entry| matches!(entry, Entry::Item(item) if item.has_icon()));
+    let slot = item::Slot::for_entries(&entries, style);
     let items = entries
         .iter()
         .filter(|entry| matches!(entry, Entry::Item(_)))
@@ -426,27 +462,26 @@ pub(crate) fn panel(
     let mut item_index = 0;
     for (index, entry) in entries.into_iter().enumerate() {
         rows.push(match entry {
+            Entry::Control(control, _) => *control,
             Entry::Item(item) => {
                 let delay = stagger
                     .delay(item_index, items)
                     .min(theme::OVERLAY_ROW_MAX_DELAY);
                 item_index += 1;
-                item.build(key, index, (delay, side), reserve_icon, state, theme)
+                item.build(key, index, (delay, side), slot, state, style)
             }
             Entry::Separator => el()
                 .key(format!("{key}-sep{index}"))
                 .h(1.0)
-                .mt(theme::MENU_SEPARATOR_GAP)
-                .mb(theme::MENU_SEPARATOR_GAP)
-                .ml(theme::MENU_ROW_PADDING)
-                .mr(theme::MENU_ROW_PADDING)
+                .my(style.separator_gap)
+                .mx(style.row_padding)
                 .fill(theme.separator)
                 .a11y_hidden(),
             Entry::Label(label, levels) => row()
                 .key(format!("{key}-label{index}"))
-                .h(theme::MENU_ROW_HEIGHT)
-                .px(theme::MENU_ROW_PADDING)
-                .pl(theme::MENU_ROW_PADDING + levels as f32 * theme::MENU_INDENT)
+                .h(style.row_height)
+                .px(style.row_padding)
+                .pl(style.row_padding + levels as f32 * theme::MENU_INDENT)
                 .center_y()
                 .child(
                     text(label)
@@ -454,9 +489,7 @@ pub(crate) fn panel(
                         .color(theme.text_muted)
                         .a11y_hidden(),
                 ),
-            Entry::Submenu(nested) => {
-                submenu::trigger_row(key, index, &nested, reserve_icon, state, theme)
-            }
+            Entry::Submenu(nested) => submenu::trigger_row(key, index, &nested, slot, state, style),
         });
     }
     let rows_key = if search.is_some() {
@@ -471,13 +504,14 @@ pub(crate) fn panel(
             .items_stretch()
             .shrink()
             .min_h(0.0)
-            .gap(theme::MENU_INSET)
+            .gap(style.inset)
             .child(field)
-            .child(rows.max_h(theme::MENU_SEARCH_ROWS * theme::MENU_ROW_HEIGHT)),
+            .child(rows.max_h(theme::MENU_SEARCH_ROWS * style.row_height)),
         None => rows,
     };
+    let radius = style.panel_radius(header.is_some());
     let (fill, content) = match header {
-        None => (theme.overlay_panel, rows),
+        None => (style.panel, rows),
         Some((band, lead)) => (
             theme.overlay_header,
             col().items_stretch().shrink().min_h(0.0).child(band).child(
@@ -486,16 +520,16 @@ pub(crate) fn panel(
                     .items_stretch()
                     .shrink()
                     .min_h(0.0)
-                    .padding(theme::MENU_INSET)
-                    .radius(theme::MENU_ITEM_RADIUS)
+                    .padding(style.inset)
+                    .radius(radius - style.inset)
                     .continuous_corners()
-                    .fill(theme.overlay_panel)
+                    .fill(style.panel)
                     .child(lead)
                     .child(rows),
             ),
         ),
     };
-    surface(
+    let panel = surface(
         key,
         "menu",
         min_width,
@@ -503,7 +537,14 @@ pub(crate) fn panel(
         fill,
         theme,
         content,
-    )
+    );
+    if !style.context {
+        return panel;
+    }
+    panel
+        .padding(style.inset)
+        .radius(radius)
+        .outline(0.5, 0.0, theme.overlay_shadow)
 }
 
 /// Escape closes the topmost open menu, popover or dropdown. A menu that opened on a press rarely

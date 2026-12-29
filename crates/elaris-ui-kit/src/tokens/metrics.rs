@@ -490,6 +490,8 @@ pub struct Metrics {
     // Overlays (#2362, #2364).
     /// [`Dialog`](crate::Dialog) radius, header padding, and title style; else [`DialogMetrics::kit`].
     pub dialog: Option<DialogMetrics>,
+    pub dialog_header_gap: Option<f32>,
+    pub dialog_border: Option<Color>,
     /// Compact [`Menu`](crate::Menu), [`Select`](crate::Select), and [`PopupList`](crate::PopupList)
     /// row height and radius; else [`PopupRowMetrics::kit`].
     pub popup_row: Option<PopupRowMetrics>,

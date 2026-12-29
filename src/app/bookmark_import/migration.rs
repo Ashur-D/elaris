@@ -7,7 +7,7 @@ use elaris_bookmark_import::{BrowserProfile, BrowserSpace, TabKind, restore_root
 use elaris_session::spaces::MAX_SPACES;
 use elaris_ui::Tx;
 
-use super::{AppState, IncomingTab, Loaded, Report, TabSection};
+use super::{AppState, IncomingTab, Loaded, Report, TabSection, Tally};
 use crate::profiles::ProfileServices;
 
 pub(super) type Destinations = HashMap<String, Arc<ProfileServices>>;
@@ -52,6 +52,7 @@ impl AppState {
             self.bookmark_import.work.request(data, move |mut data| {
                 let mut destinations = Destinations::new();
                 if migration.profiles.len() > MAX_SPACES {
+                    data.report.missing_profiles();
                     data.report.warnings.push(format!(
                         "Only the first {MAX_SPACES} profiles were imported."
                     ));
@@ -96,6 +97,7 @@ impl AppState {
         }
         data.report.profiles = owners.len();
         if owners.len() != expected {
+            data.report.missing_profiles();
             data.report
                 .warnings
                 .push("Some profiles couldn’t be opened.".into());
@@ -126,6 +128,7 @@ impl AppState {
             self.restore_space(space, id, &mut data.report);
         }
         if full {
+            data.report.tabs.incomplete = true;
             data.report.warnings.push(format!(
                 "This window holds {MAX_SPACES} spaces. Some spaces weren’t imported."
             ));
@@ -158,8 +161,7 @@ impl AppState {
             })
             .collect();
         let added = self.browser.append_in_space(id, pages, true);
-        report.tabs += added;
-        report.skipped += count - added;
+        report.tabs.absorb(Tally::of(added, count - added));
         report.spaces += 1;
     }
 }
@@ -175,12 +177,15 @@ fn save_profiles(writes: Vec<(Arc<ProfileServices>, BrowserProfile)>) -> Report 
                 restore_roots(tree, &profile.bookmarks, now)
             }) {
                 Ok(summary) => {
-                    report.bookmarks += summary.added;
-                    report.skipped += summary.skipped;
+                    let saved = Tally::of(summary.added, summary.skipped);
+                    report.bookmarks.absorb(saved);
                 }
-                Err(reason) => report
-                    .warnings
-                    .push(format!("Couldn’t save bookmarks. {reason}")),
+                Err(reason) => {
+                    report.bookmarks.incomplete = true;
+                    report
+                        .warnings
+                        .push(format!("Couldn’t save bookmarks. {reason}"));
+                }
             }
         }
         if !profile.history.is_empty() {
@@ -192,10 +197,13 @@ fn save_profiles(writes: Vec<(Arc<ProfileServices>, BrowserProfile)>) -> Report 
                 .collect();
             match storage.history().import(visits) {
                 Ok(added) => {
-                    report.history += added;
-                    report.skipped += count.saturating_sub(added);
+                    let saved = Tally::of(added, count.saturating_sub(added));
+                    report.history.absorb(saved);
                 }
-                Err(_) => report.warnings.push("Couldn’t save history.".into()),
+                Err(_) => {
+                    report.history.incomplete = true;
+                    report.warnings.push("Couldn’t save history.".into());
+                }
             }
         }
     }

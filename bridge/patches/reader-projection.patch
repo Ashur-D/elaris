@@ -1,0 +1,162 @@
+--- a/Services/WebContent/ConnectionFromClient.cpp
++++ b/Services/WebContent/ConnectionFromClient.cpp
+@@ -71,6 +71,7 @@
+ #include <LibWeb/HTML/LocalNavigable.h>
+ #include <LibWeb/HTML/LocalTraversableNavigable.h>
+ #include <LibWeb/HTML/NavigableContainer.h>
++#include <LibWeb/HTML/Numbers.h>
+ #include <LibWeb/HTML/RemoteNavigable.h>
+ #include <LibWeb/HTML/Scripting/DevToolsConsole.h>
+ #include <LibWeb/HTML/Scripting/Environments.h>
+@@ -2694,6 +2695,139 @@
+     async_did_get_debugger_object_properties(page_id, request_id, {}, properties.release_value());
+ }
+
++// The rendered article text of the top document for Elaris's Reader View. Never includes shadow trees, nested
++// documents, form values or other attributes, and gives up rather than return part of a page over its limits.
++struct ReaderProjection {
++    Web::Layout::ForcedReadScope const& read;
++    size_t remaining_nodes { 65536 };
++    size_t remaining_bytes { 1024 * 1024 };
++
++    bool append(Web::DOM::Node const& parent, JsonArray& output, unsigned depth = 0)
++    {
++        if (depth >= 48)
++            return !parent.has_children();
++        for (auto const* node = parent.first_child(); node; node = node->next_sibling()) {
++            if (!remaining_nodes)
++                return false;
++            --remaining_nodes;
++            auto const* box = node->layout_node(read);
++            // Visibility can be overridden by a descendant. Opacity hides the entire subtree.
++            bool visible = false;
++            if (box && box->has_style_or_parent_with_style()) {
++                auto const* styled = as_if<Web::Layout::NodeWithStyle>(*box);
++                auto const& style = styled ? *styled : *box->parent();
++                if (style.opacity() == 0 || style.content_visibility() == Web::CSS::ContentVisibility::Hidden)
++                    continue;
++                visible = style.visibility() == Web::CSS::Visibility::Visible;
++            }
++            JsonObject row;
++            auto set = [&](StringView key, Utf16View value) {
++                if (value.length_in_code_units() > remaining_bytes)
++                    return false;
++                auto text = MUST(String::from_utf16_with_replacement_character(value));
++                if (text.bytes().size() > remaining_bytes)
++                    return false;
++                remaining_bytes -= text.bytes().size();
++                row.set(key, move(text));
++                return true;
++            };
++            if (auto const* text = as_if<Web::DOM::Text>(*node)) {
++                if (!visible)
++                    continue;
++                if (!set("text"sv, text->data().utf16_view()))
++                    return false;
++                output.must_append(move(row));
++                continue;
++            }
++            auto const* element = as_if<Web::HTML::HTMLElement>(*node);
++            if (!element || element->local_name().view().length_in_code_units() > 64)
++                continue;
++            auto tag = MUST(String::from_utf16_with_replacement_character(element->local_name().view()));
++            if (tag.bytes().size() > 64
++                || tag.is_one_of("head"sv, "script"sv, "style"sv, "noscript"sv, "template"sv, "iframe"sv, "object"sv,
++                    "embed"sv, "form"sv, "input"sv, "textarea"sv, "select"sv, "button"sv, "dialog"sv, "nav"sv, "aside"sv,
++                    "footer"sv, "audio"sv, "video"sv, "canvas"sv))
++                continue;
++            auto attribute = [&](Utf16FlyString const& name) {
++                return element->get_attribute(name);
++            };
++            if (attribute("hidden"_utf16_fly_string).has_value() || attribute("inert"_utf16_fly_string).has_value()
++                || element->is_content_editable())
++                continue;
++            if (auto hidden = attribute("aria-hidden"_utf16_fly_string); hidden.has_value() && hidden->equals_ignoring_ascii_case(u"true"sv))
++                continue;
++            String role;
++            if (auto value = attribute("role"_utf16_fly_string); value.has_value() && value->length_in_code_units() <= 64)
++                role = MUST(String::from_utf16_with_replacement_character(*value)).to_ascii_lowercase();
++            if (role.is_one_of("navigation"sv, "complementary"sv, "contentinfo"sv, "dialog"sv, "menu"sv, "toolbar"sv,
++                    "search"sv, "button"sv, "textbox"sv))
++                continue;
++            if (tag == "img"sv) {
++                if (auto alt = attribute("alt"_utf16_fly_string); visible && alt.has_value() && alt->length_in_code_units() <= 2048
++                    && !role.is_one_of("none"sv, "presentation"sv) && !set("text"sv, *alt))
++                    return false;
++            } else if (tag != "a"sv && role.is_one_of("article"sv, "main"sv)) {
++                tag = role;
++            }
++            JsonArray content;
++            if (!append(*element, content, depth + 1))
++                return false;
++            if (content.is_empty() && !row.has("text"sv) && !(visible && tag.is_one_of("br"sv, "li"sv)))
++                continue;
++            if (tag == "a"sv) {
++                if (auto href = attribute("href"_utf16_fly_string); href.has_value()) {
++                    if (href->length_in_code_units() > 4096)
++                        row.set("href"sv, String {});
++                    else if (!set("href"sv, *href))
++                        return false;
++                }
++            } else if (tag.is_one_of("ol"sv, "li"sv)) {
++                bool ordered = tag == "ol"sv;
++                if (ordered && attribute("reversed"_utf16_fly_string).has_value()) {
++                    if (remaining_bytes < 4)
++                        return false;
++                    remaining_bytes -= 4;
++                    row.set("reversed"sv, true);
++                }
++                if (auto value = attribute(ordered ? "start"_utf16_fly_string : "value"_utf16_fly_string); value.has_value()) {
++                    if (value->length_in_code_units() > remaining_bytes)
++                        return false;
++                    remaining_bytes -= value->length_in_code_units();
++                    if (auto number = Web::HTML::parse_integer(*value); number.has_value())
++                        row.set(ordered ? "start"sv : "value"sv, *number);
++                }
++            }
++            if (tag.bytes().size() > remaining_bytes)
++                return false;
++            remaining_bytes -= tag.bytes().size();
++            // A custom element can wrap the entire article. Retain only its light DOM.
++            row.set("tag"sv, tag.contains('-') ? "div"_string : move(tag));
++            if (!content.is_empty())
++                row.set("children"sv, move(content));
++            output.must_append(move(row));
++        }
++        return true;
++    }
++};
++
++static String reader_projection(Web::Page& page)
++{
++    auto document = page.local_top_level_document();
++    if (!document)
++        return {};
++    document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
++    Web::Layout::ForcedReadScope read { *document };
++    auto base = document->base_url().serialize();
++    JsonArray nodes;
++    if (base.bytes().size() > 8192 || !ReaderProjection { read }.append(*document, nodes))
++        return {};
++    JsonObject projection;
++    projection.set("base"sv, move(base));
++    projection.set("nodes"sv, move(nodes));
++    auto json = projection.serialized();
++    return json.bytes().size() <= 4 * MiB ? move(json) : String {};
++}
++
+ void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, u64 request_id, Optional<Web::UniqueNodeID> node_id, String url)
+ {
+     auto page = this->page(page_id);
+@@ -2702,6 +2836,11 @@
+         return;
+     }
+
++    if (!node_id.has_value() && url == "elaris:reader"sv) {
++        async_did_resolve_dom_node_url(page_id, request_id, reader_projection(page->page()));
++        return;
++    }
++
+     auto* document = [&]() -> Web::DOM::Document* {
+         if (node_id.has_value()) {
+             if (auto* node = Web::DOM::Node::from_unique_id(*node_id))

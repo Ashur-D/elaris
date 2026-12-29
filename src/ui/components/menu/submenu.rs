@@ -8,11 +8,11 @@ use std::time::Duration;
 use elaris_ui::tok::type_;
 use elaris_ui::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, el, icon, row, text};
 
-use super::{Entry, Submenu, surface};
+use super::{Entry, Submenu, item::Slot, surface};
 use crate::app::AppState;
 use crate::ui::{
     icons,
-    theme::{self, Theme},
+    theme::{self, MenuStyle},
 };
 
 const SWITCH_DELAY: Duration = Duration::from_millis(50);
@@ -65,6 +65,7 @@ pub(super) fn active(
             *index,
             Submenu {
                 title: nested.title.clone(),
+                icon: nested.icon,
                 entries: std::mem::take(&mut nested.entries),
                 search: nested.search.take(),
             },
@@ -95,50 +96,89 @@ pub(super) fn trigger_row(
     menu: &str,
     index: usize,
     nested: &Submenu,
-    reserve_icon: bool,
+    slot: Slot,
     state: &AppState,
-    theme: &Theme,
+    style: MenuStyle<'_>,
 ) -> El {
-    let title = nested.title.clone();
+    let theme = style.theme;
+    let mut trigger = row()
+        .h(style.row_height)
+        .px(style.row_padding)
+        .gap(theme::MENU_ICON_GAP)
+        .center_y();
+    if let Some(glyph) = nested.icon {
+        trigger = trigger.child(
+            icon(glyph, theme::MENU_ICON)
+                .color(theme.icon)
+                .a11y_hidden(),
+        );
+    } else if slot != Slot::None {
+        trigger = trigger.child(el().w(theme::MENU_ICON).a11y_hidden());
+    }
+    let trigger = trigger
+        .child(
+            text(nested.title.clone())
+                .font(type_::BODY)
+                .color(style.text)
+                .single_line()
+                .a11y_hidden(),
+        )
+        .child(el().grow(1.0));
+    bind_trigger(trigger, menu, index, nested.title(), state, style)
+}
+
+impl Submenu {
+    pub(crate) fn header(
+        self,
+        key: &str,
+        trigger: El,
+        state: &AppState,
+        style: MenuStyle<'_>,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let trigger = bind_trigger(trigger, key, 0, self.title(), state, style);
+        if is_open(state, key, 0) {
+            layer.push(panel(key, 0, self, state, style));
+        }
+        trigger
+    }
+}
+
+fn bind_trigger(
+    trigger: El,
+    menu: &str,
+    index: usize,
+    title: &str,
+    state: &AppState,
+    style: MenuStyle<'_>,
+) -> El {
+    let theme = style.theme;
     let expanded = is_open(state, menu, index);
     let menu = menu.to_owned();
     let hover = menu.clone();
     let press = menu.clone();
     let target = format!("{}-menu", panel_key(&menu, index));
     // Crossing another trigger on the way to the open panel shouldn't switch menus.
-    let mut trigger = row().hover_safe_corridor(target.clone());
+    let mut trigger = trigger.hover_safe_corridor(target.clone());
     if !expanded && state.open_menu_submenu.is_some() {
         trigger = trigger.hover_delays(SWITCH_DELAY, Duration::ZERO);
     }
     trigger
         .key(row_key(&menu, index))
         .role("menuitem")
-        .label(title.clone())
+        .label(title)
         .has_popup(HasPopup::Menu)
         .expanded(expanded)
-        .h(theme::MENU_ROW_HEIGHT)
-        .px(theme::MENU_ROW_PADDING)
-        .gap(theme::MENU_ICON_GAP)
-        .center_y()
-        .radius(theme::MENU_ITEM_RADIUS)
+        .radius(style.row_radius())
         .continuous_corners()
         .fill(if expanded {
-            theme.hover
+            style.hover
         } else {
             elaris_ui::Color::TRANSPARENT
         })
-        .hover(theme.hover)
-        .focus_highlight(theme.hover)
+        .hover(style.hover)
+        .focus_highlight(style.hover)
         .focusable(true)
-        .children(reserve_icon.then(|| el().w(theme::MENU_ICON).a11y_hidden()))
-        .child(
-            text(title)
-                .font(type_::BODY)
-                .color(theme.text)
-                .single_line()
-                .a11y_hidden(),
-        )
-        .child(el().grow(1.0))
         .child(
             icon(&icons::CHEVRON_RIGHT, theme::MENU_ICON)
                 .color(theme.text_muted)
@@ -166,7 +206,7 @@ pub(super) fn panel(
     index: usize,
     nested: Submenu,
     state: &AppState,
-    theme: &Theme,
+    style: MenuStyle<'_>,
 ) -> El {
     let anchor = row_key(menu, index);
     let return_to = anchor.clone();
@@ -179,10 +219,11 @@ pub(super) fn panel(
         &key,
         theme::MENU_MIN_WIDTH,
         state,
-        theme,
+        style,
         (surface::origin(side, Align::Start), side),
     )
-    .anchored_fit(anchor.clone(), side, Align::Start, 0.0)
+    .anchored_fit(anchor.clone(), side, Align::Start, style.submenu_gap)
+    .offset(0.0, if style.context { -style.inset } else { 0.0 })
     .hover_safe_corridor(anchor.clone())
     .on_hover_change(move |state: &mut AppState, inside, tx| {
         if !inside {

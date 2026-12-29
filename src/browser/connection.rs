@@ -382,6 +382,7 @@ impl Browser {
         self.close_all_sidebars();
         for tab in &mut self.tabs {
             tab.error = Some(error.clone());
+            tab.forget_reader();
             tab.awaiting_close = false;
             tab.page_dialog = None;
             tab.authentication = None;

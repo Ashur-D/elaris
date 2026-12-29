@@ -1,0 +1,7 @@
+--- a/Libraries/LibWebView/ViewImplementation.cpp
++++ b/Libraries/LibWebView/ViewImplementation.cpp
+@@ -2161,3 +2161,4 @@
+         if (mouse_event->type == Web::MouseEvent::Type::MouseWheel && event_result != Web::EventResult::Cancelled
++            && !(mouse_event->modifiers & Web::UIEvents::Mod_Ctrl)
+             && Web::wheel_step_zooms_the_browser(mouse_event->modifiers, mouse_event->wheel_delta_precision)) {
+             if (mouse_event->wheel_delta_y < 0)

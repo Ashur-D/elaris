@@ -50,10 +50,10 @@ pub(in crate::ui) fn address_bar(
         .min_w(0.0)
         .grow(1.0)
         .h(theme::TOOLBAR_FIELD_HEIGHT)
-        .px(if editing {
-            theme::TOOLBAR_EDIT_PADDING
-        } else if horizontal {
+        .px(if horizontal {
             theme::HORIZONTAL_FIELD_INSET
+        } else if editing {
+            theme::TOOLBAR_EDIT_PADDING
         } else {
             theme::ROW_PADDING
         })
@@ -81,6 +81,9 @@ pub(in crate::ui) fn address_bar(
         bar = bar
             .frame_motion(Spring::NONE)
             .transition(Transition::none());
+        if editing {
+            bar = bar.pl(theme::TOOLBAR_EDIT_PADDING);
+        }
     }
     if state.compact_toolbar() {
         // Shrunk, the field is a small, fully rounded pill.
@@ -208,11 +211,21 @@ pub(in crate::ui) fn address_bar(
                     |entry| super::results::glyph_for(state, entry, theme),
                 );
             el().key("address-leading-icon")
+                .transition(Transition::none())
+                .mount_together()
                 .size(theme::ICON, theme::ICON)
                 .center()
                 .child(glyph)
         })
     });
+    let mut input = editor(state, suggestions, theme).transition(Transition::none());
+    if horizontal {
+        let mut slot = address_slot().instant_changes();
+        if !contained {
+            slot = slot.pr(theme::TOOLBAR_EDIT_PADDING - theme::HORIZONTAL_FIELD_INSET);
+        }
+        input = slot.child(input);
+    }
     bar = bar
         .fill(if horizontal && !hangs && !state.compact_tabs() {
             field
@@ -239,7 +252,7 @@ pub(in crate::ui) fn address_bar(
             [radius; 4]
         })
         .children(prefix)
-        .child(editor(state, suggestions, theme))
+        .child(input)
         .children(container_chip(state, theme));
     overlays.push(dismiss_layer(state));
     if let Some(bounds) = bounds.filter(|_| hangs) {
@@ -254,6 +267,16 @@ pub(in crate::ui) fn container_chip(state: &AppState, theme: &Theme) -> Option<E
     Some(crate::ui::profiles::container_chip(info, theme).key(CONTAINER_CHIP))
 }
 
+fn address_slot() -> El {
+    row()
+        .key("omnibox-launcher")
+        .w(0.0)
+        .min_w(0.0)
+        .grow(1.0)
+        .h_full()
+        .center_y()
+}
+
 /// The idle bar: the page's address and the controls that sit in it.
 fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &mut Vec<El>) -> El {
     let tab = state.browser.active_tab();
@@ -266,13 +289,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
     let activity = tab
         .map(|tab| permission_prompt::address_indicators(tab, theme))
         .unwrap_or_default();
-    let launcher = row()
-        .key("omnibox-launcher")
-        .w(0.0)
-        .min_w(0.0)
-        .grow(1.0)
-        .h_full()
-        .center_y();
+    let launcher = address_slot();
     let bar = bar
         .role("button")
         .label("Search or type a URL")
@@ -364,8 +381,16 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         let copy_link = address
             .filter(|_| !state.horizontal_tabs())
             .map(|url| sidebar::copy_link(state, url, theme, reduced));
+        let launcher = if state.horizontal_bar() {
+            launcher.instant_changes()
+        } else {
+            launcher.transition(Transition::none()).mount_together()
+        };
         bar.children(tab.map(|_| {
-            let button = sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0);
+            let button = sidebar::site_controls(theme, theme::CLOSE_BUTTON)
+                .press_scale(1.0)
+                .transition(Transition::none())
+                .mount_together();
             if state.horizontal_bar() {
                 button
                     .radius(theme::HORIZONTAL_CONTROL_RADIUS)
@@ -414,6 +439,7 @@ fn dismiss_layer(state: &AppState) -> El {
         theme::HEADER_HEIGHT
     };
     el().key("address-results-dismiss")
+        .transition(Transition::none())
         .absolute(0.0, top)
         .w_full()
         .h_full()
