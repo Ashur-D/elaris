@@ -52,10 +52,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             "Results",
             "",
             cx.theme,
-            [text("No shortcut matches the filter.")
-                .font(type_::BODY)
-                .color(cx.theme.text_muted)
-                .wrap()],
+            [super::row::unmatched(
+                cx,
+                "No matching shortcuts",
+                "shortcut-filter",
+                |state, _| state.shortcut_filter.clear(),
+            )],
         ));
     }
     sections

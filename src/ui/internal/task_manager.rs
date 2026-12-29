@@ -107,7 +107,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
             )
             .child(
                 Button::new("Clear Search")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Neutral)
                     .on_press_tx(AppState::clear_task_manager_search)
                     .build(kit),
             ),

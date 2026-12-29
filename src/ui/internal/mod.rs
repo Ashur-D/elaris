@@ -60,6 +60,11 @@ pub(crate) struct PageContext<'a> {
 }
 
 impl PageContext<'_> {
+    /// Focus the field's first focusable child in this pane, keeping the editor key for Find.
+    fn search_target(&self, field: &str) -> String {
+        format!("{field}-pane-{}", self.side)
+    }
+
     pub(crate) fn narrow(&self) -> bool {
         self.width < theme::PAGE_MIN_WIDTH
     }
