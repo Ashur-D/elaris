@@ -78,7 +78,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 - Ask before quitting: on by default.
 - Default web browser: Make Default.
 - Show the Send feedback button: on by default.
-- Downloads: Download location; Ask where to save each file before downloading (off by default); Hide the Downloads button at startup (it appears after the first download).
+- Downloads: Download location; Ask where to save each file before downloading (off by default); Show the Downloads button only after a download (off by default; starts hidden each time you open Elaris).
 - Profiles: create, edit, switch and delete profiles. Switching profiles: Same window (default) or Open a new window. Close previous window. Share settings across profiles. Ask which profile to use for new tabs. Open other profiles' tabs in their own space.
 - Site containers: New Container, delete containers.
 
@@ -132,7 +132,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 - Import from a browser (all its profiles, kept separate), with Include open tabs and Include browsing history. Import a browser export file (HTML, Arc sidebar or Dia Markdown). Recover unpinned Arc tabs. Export bookmarks as HTML.
 
 ### Keyboard shortcuts
-- Click a shortcut and press new keys. Backspace removes it, Escape cancels. Reset All restores the defaults.
+- Click a shortcut and press new keys. Backspace removes it, Escape cancels. Reset All Shortcuts restores the defaults.
 
 ### Advanced
 - Configuration file: Open File, Reload. Configuration folder: Reveal. config.toml is in ~/Library/Application Support/Elaris on macOS and ~/.config/elaris on Linux.

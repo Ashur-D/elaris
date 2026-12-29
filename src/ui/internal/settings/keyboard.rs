@@ -68,7 +68,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 }
 
 /// How to change a shortcut, what the last change did, or what conflicts in `config.toml`,
-/// beside Reset All.
+/// beside Reset All Shortcuts.
 fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
     let theme = cx.theme;
     let recorder = &cx.state.shortcut_recorder;
@@ -103,7 +103,7 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
             cx,
         ),
     };
-    let reset = Button::new("Reset All")
+    let reset = Button::new("Reset All Shortcuts")
         .variant(ButtonVariant::Neutral)
         .disabled(cx.state.settings.keybindings.is_empty())
         .on_press(|state: &mut AppState| state.reset_all_shortcuts())
