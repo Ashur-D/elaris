@@ -48,6 +48,7 @@ pub(crate) struct TabDragState {
     pub(super) new_tab: Option<[f32; 4]>,
     /// The scroll viewport publishes its current offset and range without rebuilding the view.
     pub(super) scroll: Live<[f32; 2]>,
+    pub(super) scroll_hz: f64,
     pub(super) last_scroll_tick: Option<f64>,
 }
 
@@ -78,6 +79,7 @@ impl Default for TabDragState {
             strip_end: None,
             new_tab: None,
             scroll: Live::new([0.0; 2]),
+            scroll_hz: 60.0,
             last_scroll_tick: None,
         }
     }
@@ -583,6 +585,9 @@ impl TabDragState {
 
     pub(crate) fn set_incoming_visual(&mut self, visual: Option<DragVisual>) -> bool {
         let changed = self.incoming_visual != visual;
+        if changed && visual.is_none() {
+            self.last_scroll_tick = None;
+        }
         self.incoming_visual = visual;
         changed
     }

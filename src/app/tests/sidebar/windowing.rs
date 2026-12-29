@@ -57,6 +57,45 @@ fn begin_drag(window: &mut Runtime<AppState>, key: &str, to: [f32; 2]) {
 }
 
 #[test]
+fn edge_scrolling_starts_at_the_displays_pace_each_time_the_drag_reaches_the_edge() {
+    for hz in [60.0, 120.0, 144.0, 165.0, 240.0] {
+        let mut window = regular_tabs(90);
+        window.state.browser.set_display(hz.into());
+        window.poll = Some(crate::app::poll);
+        let key = format!("tab-{}", window.state.browser.tabs()[1].id().raw());
+        let [x, y, w, h] = window.presented("tabs-scroll").unwrap().0;
+        let middle = [x + w / 2.0, y + h / 2.0];
+        begin_drag(&mut window, &key, middle);
+        let step = crate::ui::theme::TAB_DRAG_SCROLL_MAX / hz as f32;
+        for _ in 0..2 {
+            window.pointer_move(middle[0], y + h);
+            let mut previous = window.state.tab_drag.scroll_live().get()[0];
+            for (frame, pressure) in [1.0, 1.0, 0.5, 1.0].into_iter().enumerate() {
+                if frame >= 2 {
+                    let inset = (1.0 - pressure) * crate::ui::theme::TAB_DRAG_SCROLL_EDGE;
+                    window.pointer_move(middle[0], y + h - inset);
+                }
+                window.frame(1.0 / hz);
+                let current = window.state.tab_drag.scroll_live().get()[0];
+                let expected = step * pressure * pressure;
+                assert!(
+                    (current - previous - expected).abs() < 0.05,
+                    "{hz} Hz frame {frame}: {previous} to {current}, expected {expected}"
+                );
+                previous = current;
+            }
+            window.pointer_move(middle[0], middle[1]);
+            window.frame(1.0 / hz);
+            assert!((window.state.tab_drag.scroll_live().get()[0] - previous).abs() < 0.05);
+            window.frame(0.2);
+            assert!((window.state.tab_drag.scroll_live().get()[0] - previous).abs() < 0.05);
+        }
+        window.cancel_pointer();
+        settle(&mut window);
+    }
+}
+
+#[test]
 fn dragging_at_the_edge_scrolls_past_the_original_window_and_cancel_preserves_order() {
     let mut window = regular_tabs(180);
     window.poll = Some(crate::app::poll);
