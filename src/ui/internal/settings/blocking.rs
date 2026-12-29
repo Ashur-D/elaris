@@ -65,7 +65,12 @@ pub(super) const CUSTOM_RULES: Entry = Entry::new(
     "Block or allow requests, or hide parts of a page. One rule per line.",
 )
 .keywords(&[
-    "filters", "adblock", "block", "custom", "write", "own", "advanced",
+    "filters",
+    "adblock",
+    "block",
+    "custom",
+    "write your own rules",
+    "advanced",
 ])
 .when(blocking_on);
 

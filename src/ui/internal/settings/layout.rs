@@ -143,8 +143,8 @@ const AUTO_ARCHIVE: Entry = Entry::new(
     "cleanup",
     "idle",
     "history",
-    "haven't used",
-    "haven’t used",
+    "you haven't used",
+    "you haven’t used",
 ]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
     "link-routes",

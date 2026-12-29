@@ -1413,7 +1413,7 @@ fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
             .map(|hit| hit.target)
             .collect()
     };
-    assert!(targets("write own rules").contains(&"setting-custom-filter-rules".to_owned()));
+    assert!(targets("write your own rules").contains(&"setting-custom-filter-rules".to_owned()));
     assert!(targets("open pinned pages").contains(&"setting-pinned-restore-home".to_owned()));
-    assert!(targets("haven't used").contains(&"setting-auto-archive".to_owned()));
+    assert!(targets("archive tabs you haven't used").contains(&"setting-auto-archive".to_owned()));
 }
