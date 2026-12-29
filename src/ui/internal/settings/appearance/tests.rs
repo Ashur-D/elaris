@@ -217,26 +217,27 @@ fn each_space_remembers_its_own_grain() {
     state.set_space_grain_enabled(true);
     assert_eq!(state.space_grain(), (true, 20));
 
-    // Neither a removed theme nor older grain leaves its strength behind.
-    for newer in [None, themed(5, false)] {
-        state.set_space_theme(themed(80, false));
-        state.set_space_grain_enabled(false);
-        state.set_space_theme(newer);
-        state.set_space_theme(themed(0, false));
-        state.settings.grain = 45;
-        state.set_space_grain_enabled(true);
-        assert_eq!(state.space_grain(), (true, 45));
-    }
+    // Previewing another strength, then cancelling, keeps the one to bring back.
+    state.set_space_grain_enabled(false);
+    state.open_customize();
+    state.apply_customize(crate::ui::customize::Change::Noise(60));
+    state.apply_customize(crate::ui::customize::Change::Cancel);
+    assert_eq!(state.space_grain(), (false, 0));
+    state.set_space_grain_enabled(true);
+    assert_eq!(state.space_grain(), (true, 20));
 
-    // A dial left at 0% has no strength to bring back, so the profile's is used.
-    state.set_space_theme(themed(0, false));
-    state.settings.grain = 45;
-    state.set_space_grain_enabled(true);
-    assert_eq!(state.space_grain(), (true, 45));
-    state.set_space_theme(themed(0, false));
-    state.settings.grain = 0;
-    state.set_space_grain_enabled(true);
-    assert_eq!(state.space_grain(), (true, SpaceTheme::default().noise));
+    // A space whose grain was never turned off here starts from the profile's strength.
+    let third = state
+        .browser
+        .create_space("Third", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    state.browser.focus_space(third);
+    for (profile, expected) in [(45, 45), (0, SpaceTheme::default().noise)] {
+        state.set_space_theme(themed(0, false));
+        state.settings.grain = profile;
+        state.set_space_grain_enabled(true);
+        assert_eq!(state.space_grain(), (true, expected));
+    }
 
     state.browser.focus_space(first);
     assert_eq!(state.space_grain(), (false, 0));
@@ -292,4 +293,25 @@ fn grain_stays_the_profiles_without_a_space_theme_or_with_webpage_themes() {
     assert!(!(super::SPACE_THEME.visible)(&state));
     state.set_webpage_themes(false);
     assert_eq!(state.space_theme(), saved);
+}
+
+#[test]
+fn cancelling_a_grain_drag_keeps_the_strength_to_turn_back_on_at() {
+    let mut ui = appearance(1280.0, true);
+    ui.update(|state, _| {
+        state.set_space_theme(themed(70, false));
+        state.set_space_grain_enabled(false);
+    });
+    ui.frame(0.016);
+    let [x, y, w, h] = rect(&ui, "grain-slider");
+    ui.pointer_move(x + w / 2.0, y + h / 2.0);
+    ui.pointer_down(x + w / 2.0, y + h / 2.0);
+    ui.frame(0.016);
+    assert_eq!(ui.state.space_grain(), (true, 50));
+    press(&mut ui, Key::Escape);
+    ui.pointer_up(x + w / 2.0, y + h / 2.0);
+    ui.frame(0.016);
+    assert_eq!(ui.state.space_grain(), (false, 0));
+    ui.update(|state, _| state.set_space_grain_enabled(true));
+    assert_eq!(ui.state.space_grain(), (true, 70));
 }

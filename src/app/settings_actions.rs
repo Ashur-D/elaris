@@ -694,12 +694,8 @@ impl super::AppState {
     }
 
     pub(crate) fn set_space_theme(&mut self, theme: Option<SpaceTheme>) {
-        let space = self.browser.active_space();
-        // Newer grain, or no theme at all, replaces the strength kept for turning grain back on.
-        if theme.is_none_or(|mix| mix.noise > 0) {
-            self.space_grain.remove(&space);
-        }
-        self.browser.set_space_theme(space, theme);
+        self.browser
+            .set_space_theme(self.browser.active_space(), theme);
     }
 
     /// The theme saved on the active space, or `None` while webpages choose the theme.
@@ -727,7 +723,8 @@ impl super::AppState {
         let space = self.browser.active_space();
         let grain = if enabled {
             self.space_grain
-                .remove(&space)
+                .get(&space)
+                .copied()
                 .or(Some(self.settings.grain).filter(|grain| *grain > 0))
                 .unwrap_or(SpaceTheme::default().noise)
         } else {
