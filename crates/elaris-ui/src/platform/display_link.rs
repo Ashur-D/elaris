@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::{CVDisplayLink, CVGetCurrentHostTime, CVGetHostClockFrequency, CVOptionFlags, CVReturn, CVTime, CVTimeFlags, CVTimeStamp, CVTimeStampFlags};
-use winit::{platform::macos::MonitorHandleExtMacOS, window::Window};
+use winit::{monitor::MonitorHandle, platform::macos::MonitorHandleExtMacOS, window::Window};
 
 use super::display_link_machine::{DisplayLinkCore, LinkEffect, ThermalState, pacing_of, power_poll_due, tick_is_fresh};
 pub(crate) use super::display_link_machine::Opportunity;
@@ -144,6 +144,21 @@ pub(crate) fn pacing(link: Option<&DisplayLink>, moving: bool) -> crate::frame::
     pacing_of(link.map(|link| link.core.state()), failure(), moving)
 }
 
+/// Keep the link and the window's output sample together, including when chrome is idle.
+pub(crate) fn monitor_timing(
+    monitor: Option<&MonitorHandle>,
+    link: Option<&mut DisplayLink>,
+) -> (Option<u32>, Option<f64>) {
+    let display = monitor.map(MonitorHandleExtMacOS::native_id).filter(|&id| id != 0);
+    let hz = link.and_then(|link| {
+        link.follow_display(display, monitor);
+        link.refresh_hz()
+    }).or_else(|| {
+        monitor?.refresh_rate_millihertz().filter(|&rate| rate > 0).map(|rate| f64::from(rate) / 1000.0)
+    });
+    (display, hz)
+}
+
 /// Reads macOS Low Power Mode and thermal pressure (`NSProcessInfo`), applying to both
 /// built-in and external displays.
 fn power_state() -> (bool, ThermalState) {
@@ -198,6 +213,7 @@ impl DisplayLink {
     pub(crate) fn display_id(&self) -> Option<u32> { self.display }
 
     pub(crate) fn refresh_hz(&self) -> Option<f64> {
+        self.display?;
         reported_refresh_hz(
             self.callback.period_ns.load(Ordering::Relaxed),
             self.callback.period_known.load(Ordering::Relaxed),
@@ -256,24 +272,24 @@ impl DisplayLink {
         Self::new(window, wake)
     }
 
-    /// AppKit monitor lookup is only needed on creation and display/visibility changes.
     pub(crate) fn update_display(&mut self, window: &Window) {
-        let monitor = window.current_monitor();
-        let display = monitor.as_ref().map(|m| m.native_id());
+        monitor_timing(window.current_monitor().as_ref(), Some(self));
+        self.refresh_power_state(crate::time::now());
+    }
+
+    fn follow_display(&mut self, display: Option<u32>, monitor: Option<&MonitorHandle>) {
         let changed = display != self.display;
         if changed {
-            if let Some(display) = display { self.link.set_current_cg_display(display); }
-            self.display = display;
+            self.display = display.filter(|&id| self.link.set_current_cg_display(id) == 0);
+            self.callback.period_known.store(false, Ordering::Relaxed);
         }
-        if (changed || !self.core.hardware_running())
-            && let Some(ns) = nominal_period_ns(self.link.nominal_output_video_refresh_period())
-                .or_else(|| monitor.as_ref().and_then(|m| m.refresh_rate_millihertz()).and_then(millihertz_period_ns))
-        {
-            self.callback.period_ns.store(ns, Ordering::Relaxed);
-            self.callback.period_known.store(true, Ordering::Relaxed);
-            self.core.set_period(Duration::from_nanos(ns));
-        }
-        self.refresh_power_state(crate::time::now());
+        if self.display.is_none() || (!changed && self.core.hardware_running()) { return; }
+        let period = nominal_period_ns(self.link.nominal_output_video_refresh_period())
+            .or_else(|| monitor?.refresh_rate_millihertz().and_then(millihertz_period_ns));
+        let Some(ns) = period else { return };
+        self.callback.period_ns.store(ns, Ordering::Relaxed);
+        self.callback.period_known.store(true, Ordering::Relaxed);
+        self.core.set_period(Duration::from_nanos(ns));
     }
 
     fn refresh_power_state(&mut self, now: Instant) {
@@ -364,6 +380,11 @@ impl DisplayLink {
         let mut core = self.core.clone();
         core.set_period(Duration::from_nanos(self.callback.period_ns.load(Ordering::Relaxed)));
         core.tick_after(now)
+    }
+
+    pub(crate) fn with_prefer_display_rate(mut self, enabled: bool) -> Self {
+        self.core.set_prefer_display_rate(enabled);
+        self
     }
 
     pub(crate) fn with_ambient_period(mut self, period: Option<Duration>) -> Self {

@@ -8,6 +8,8 @@ pub(crate) mod overlay;
 #[cfg(x11)]
 pub(crate) mod pointer;
 pub(crate) mod query;
+#[cfg(x11)]
+pub(crate) mod refresh;
 pub(crate) mod transient;
 pub(crate) mod window_menu;
 pub(crate) mod wm_state;

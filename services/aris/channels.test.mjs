@@ -99,6 +99,61 @@ test("only a direct, fresh owner instruction can deliver a literal message; Disc
   assert.equal(chatCalls.length, 2);
 });
 
+test("the owner's conversational ping goes straight to contributors once, with a silent receipt", async () => {
+  const { prompt, respond, sent, replies, fetched, chatCalls } = server();
+  const message = prompt("aris, ready now? you can ping me in contributors right?");
+  await respond(message);
+  await respond(message);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].id, "300");
+  assert.equal(sent[0].content, "<@owner>");
+  assert.deepEqual(sent[0].allowedMentions, { parse: [], users: ["owner"], repliedUser: false });
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].content, /Pinged you in <#300>.*Open message/);
+  assert.deepEqual(replies[0].allowedMentions, { parse: [], repliedUser: false });
+  assert.deepEqual(fetched, []);
+  assert.deepEqual(chatCalls, []);
+});
+
+test("only the owner can be notified, even in a note containing other mentions", async () => {
+  const { say, sent, replies, general, chatCalls } = server();
+  await say("Aris, can you ping me in #contributors please?");
+  await say("<@123> ping me in <#300>: Check <@555> <@&666> @everyone @here", general, "owner",
+    { mentions: { users: new Map([["123", {}]]) } });
+  await say("mention me here", general, "owner", { mentions: { users: new Map(), repliedUser: { id: "123" } } });
+  assert.deepEqual(sent.map(s => s.content), ["<@owner>", "<@owner> Check <@555> <@&666> @everyone @here"]);
+  assert.equal(replies.at(-1).content, "<@owner>");
+  for (const data of [...sent, replies.at(-1)]) {
+    assert.deepEqual(data.allowedMentions, { parse: [], users: ["owner"], repliedUser: false });
+  }
+  assert.deepEqual(chatCalls, []);
+});
+
+test("self-pings cannot be delegated, inferred from chat, replayed or sent to a quiet or unavailable channel", async () => {
+  const { say, general, staff, sent, replies, prompt, respond } = server();
+  await say("Aris ping me in contributors", general, "other", { member: { displayName: "owner" } });
+  await say("Aris ping me", general, "other");
+  await say("Aris don't ping me in contributors");
+  await say("Aris how do I get you to ping me in contributors?");
+  await say("Aris, explain this: `ping me in contributors`");
+  await say("Aris ping <@555> in contributors");
+  await say("ping me in contributors");
+  await say("Aris ping me in #logs");
+  const missed = prompt("Aris ping me in contributors");
+  await respond.catchUp([missed], missed.createdTimestamp - 1);
+  staff.rights = [P.ViewChannel];
+  await say("Aris ping me in contributors");
+  assert.match(replies.at(-1).content, /can’t send/);
+  delete staff.rights;
+  await say("Aris shush", staff);
+  await say("Aris ping me in contributors");
+  assert.match(replies.at(-1).content, /quiet in that channel until <t:\d+:T>/);
+  await say("Aris shush");
+  await say("Aris ping me in off-topic");
+  assert.ok(replies.every(data => !data.allowedMentions?.users));
+  assert.deepEqual(sent, []);
+});
+
 test("a private channel's feedback cannot be moved out, and missing send permission fails before collection", async () => {
   const { say, staff, sent, fetched, replies, general } = server();
   await say("Aris, summarize feedback from this channel and send it to general", staff);

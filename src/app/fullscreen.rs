@@ -21,10 +21,18 @@ enum Phase {
 
 impl AppState {
     pub(crate) fn on_window_geometry(&mut self, geometry: WindowGeometry, tx: &mut Tx) -> bool {
+        #[cfg(target_os = "macos")]
+        if geometry.display_id.is_some() || geometry.refresh_hz.is_some() {
+            self.browser
+                .set_display(elaris::engine_api::DisplayMetadata {
+                    id: geometry.display_id,
+                    refresh_rate: geometry.refresh_hz.unwrap_or(60.0),
+                });
+        }
         #[cfg(target_os = "linux")]
         self.browser
             .set_display(elaris::engine_api::DisplayMetadata {
-                id: geometry.wayland_output,
+                id: geometry.wayland_output.or(geometry.x11_crtc),
                 refresh_rate: geometry
                     .refresh_millihertz
                     .map_or(60.0, |mhz| f64::from(mhz) / 1000.0),

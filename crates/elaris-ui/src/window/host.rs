@@ -698,6 +698,13 @@ impl Host {
             logical_position,
             centered,
             placement: None,
+            #[cfg(target_os = "macos")]
+            pacing_config: PacingConfig {
+                ambient_period,
+                unfocused_period,
+                prefer_display_rate: macos_window.prefer_display_rate,
+                focused: true,
+            },
             macos_window,
             windows_window,
             exclude_from_capture,
@@ -714,8 +721,6 @@ impl Host {
             frame_reports,
             observability,
             frame_presented,
-            #[cfg(target_os = "macos")]
-            pacing_config: PacingConfig { ambient_period, unfocused_period, focused: true },
             life: Life::Unopened,
             keeps_loop,
             geometry,
@@ -853,6 +858,7 @@ impl Host {
 pub(in crate::window) struct PacingConfig {
     pub(in crate::window) ambient_period: Option<std::time::Duration>,
     pub(in crate::window) unfocused_period: Option<std::time::Duration>,
+    prefer_display_rate: bool,
     pub(in crate::window) focused: bool,
 }
 
@@ -863,6 +869,7 @@ impl PacingConfig {
         pacing: crate::platform::display_link::DisplayLink,
     ) -> crate::platform::display_link::DisplayLink {
         pacing
+            .with_prefer_display_rate(self.prefer_display_rate)
             .with_ambient_period(self.ambient_period)
             .with_unfocused_period(self.unfocused_period)
             .with_focused(self.focused)

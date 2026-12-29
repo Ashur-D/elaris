@@ -307,7 +307,7 @@ impl FrameHost for CpuWindowFrame<'_> {
         l.backoff_step(BackoffEvent::Lapsed);
         l.backoff_step(BackoffEvent::Presented);
         if self.host.frame_reports.wanted() {
-            self.host.frame_reports.set_refresh(l.window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|hz| hz as f64 / 1000.0));
+            self.host.frame_reports.set_refresh(crate::window::host::draw::display_hz(l));
         }
     }
 
@@ -499,7 +499,7 @@ impl FrameHost for CpuWindowFrame<'_> {
             NextCpuFrame::Idle => {}
             NextCpuFrame::RequestRedraw => l.request_redraw(),
             NextCpuFrame::Backoff => {
-                let refresh_millihertz = l.window.current_monitor().and_then(|m| m.refresh_rate_millihertz());
+                let refresh_millihertz = l.window.current_monitor().and_then(|m| crate::window::displays::refresh_millihertz(&l.window, &m));
                 l.backoff_step(BackoffEvent::At(crate::time::now() + cpu_frame_interval(refresh_millihertz)));
             }
         }

@@ -16,10 +16,59 @@ fn sample_state(
 ) -> WindowGeometry {
     WindowGeometry {
         physical_size, scale_factor, has_output, maximized, full_screen,
+        #[cfg(target_os = "macos")]
+        display_id: None,
+        #[cfg(target_os = "macos")]
+        refresh_hz: None,
         #[cfg(target_os = "linux")]
         wayland_output: None,
         #[cfg(target_os = "linux")]
+        x11_crtc: None,
+        #[cfg(target_os = "linux")]
         refresh_millihertz: None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn idle_geometry_tracks_equal_rate_screen_moves_and_mode_changes_without_a_frame() {
+    let app = crate::App::new(crate::AppSpec::new("displays", (640.0, 480.0), Vec::<WindowGeometry>::new, |_, _| crate::el()))
+        .on_window_geometry(|samples, geometry, _| {
+            samples.push(geometry);
+            false
+        });
+    let mut host = TypedWindowApp::from_app(app, Arc::new(|| {}));
+    let mut watch = GeometryWatch::default();
+    let mut window = sample((1280, 960), 2.0, true);
+    window.display_id = Some(1);
+    window.refresh_hz = Some(60.0);
+    deliver_creation_geometry(&mut host, &mut watch, || window);
+    for (id, rate) in [(2, 120.0), (3, 120.0), (3, 119.88), (1, 60.0)] {
+        window.display_id = Some(id);
+        window.refresh_hz = Some(rate);
+        assert!(queue_idle_geometry(&mut host, &mut watch, || window));
+        host.shared.drain_window(&mut host.rt, |_| {});
+        assert_eq!(host.rt.state.last(), Some(&window));
+        assert!(!queue_idle_geometry(&mut host, &mut watch, || window));
+    }
+    assert_eq!(host.rt.state.len(), 5);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn x11_crtc_and_refresh_only_changes_invalidate_the_output_timing_at_idle() {
+    let mut watch = GeometryWatch::default();
+    let mut window = sample((800, 600), 1.0, true);
+    window.x11_crtc = Some(62);
+    window.refresh_millihertz = Some(60_316);
+    watch.observe(window, true);
+    for (crtc, rate) in [(62, 144_759), (63, 144_759), (63, 120_633)] {
+        let before = window.output_timing();
+        window.x11_crtc = Some(crtc);
+        window.refresh_millihertz = Some(rate);
+        assert_ne!(window.output_timing(), before);
+        assert_eq!(watch.observe(window, false), Some(window));
+        assert_eq!(watch.observe(window, false), None);
     }
 }
 

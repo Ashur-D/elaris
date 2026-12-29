@@ -147,6 +147,11 @@ impl Browser {
         self.display.refresh_rate
     }
 
+    #[cfg(elaris_ui = "macos")]
+    pub(crate) fn display_id(&self) -> Option<u32> {
+        self.display.id
+    }
+
     /// Paces this window's pages to the display it is on: open ones change now, and later ones
     /// open at it.
     #[cfg_attr(
