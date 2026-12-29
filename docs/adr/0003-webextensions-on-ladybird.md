@@ -11,7 +11,7 @@ The pre-removal implementation and compatibility research are preserved in git h
 
 ## Decision
 
-Elaris uses Ladybird’s native WebExtensions implementation. The [bridge](../../bridge/README.md) enables it for ordinary Spaces in the default profile and excludes private windows and other profiles. Elaris-specific integration must remain outside Ladybird’s source tree and use upstream APIs.
+Elaris uses Ladybird’s native WebExtensions implementation. The [bridge](../../bridge/README.md) enables extensions in the default profile’s default container across all Spaces. In that profile’s private windows, each extension needs an explicit grant. Named containers and other profiles remain isolated. Elaris-specific integration must remain outside Ladybird’s source tree and use upstream APIs.
 
 ## Consequences
 
