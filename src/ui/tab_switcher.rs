@@ -118,8 +118,9 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
         return;
     };
     let active = state.browser.active_tab();
+    let same_origin = switcher.origin == active.map(Tab::id);
     if let Some(target) = target.filter(|&id| {
-        switcher.origin == active.map(Tab::id)
+        same_origin
             && switcher.candidates.contains(&id)
             && state
                 .browser
@@ -134,7 +135,7 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
         state.downloads_open = false;
         state.choose_open_tab(target);
         crate::app::focus_opened_tab(state, tx);
-    } else {
+    } else if same_origin {
         tx.focus(
             switcher.previous_focus.as_deref().unwrap_or(VIEWPORT),
             false,
@@ -589,6 +590,19 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_active_tab_during_a_cycle_keeps_the_new_focus() {
+        let (mut runtime, _) = runtime();
+        cycle(&mut runtime, false);
+        runtime.update(|state, tx| {
+            crate::app::new_tab(state, tx);
+            assert!(reconcile(state, tx));
+        });
+        runtime.frame(0.0);
+        assert!(runtime.state.tab_switcher.is_none());
+        runtime.update(|_, tx| assert_eq!(tx.focused(), Some("omnibox-input")));
+    }
+
+    #[test]
     fn switcher_reconciles_replaced_members_even_when_tab_count_stays_equal() {
         let (mut runtime, ids) = runtime();
         cycle(&mut runtime, false);
@@ -639,6 +653,7 @@ mod tests {
         release(&mut runtime);
         assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[2]);
     }
+
     #[test]
     fn switching_away_and_back_restores_a_new_tabs_omnibox() {
         let (mut runtime, ids) = runtime();
