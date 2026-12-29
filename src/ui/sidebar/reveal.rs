@@ -50,8 +50,6 @@ struct View {
     height: f32,
     offset: f32,
     shown: bool,
-    /// Where the list started in the window, below the favourites.
-    start: Option<f32>,
     /// The collapsed folder whose header stood for the row, and how far below the top of the list
     /// the row or header was while it showed whole.
     covering: Option<FolderId>,
@@ -160,34 +158,21 @@ pub(crate) fn measure_row(state: &mut AppState) {
     let reveal = &mut state.sidebar.reveal;
     if !reveal.entering && reveal.listed.is_some() && reveal.listed == reveal.space {
         let view = &mut reveal.view;
-        view.start = state.tab_drag.sidebar_viewport().map(|rect| rect[1]);
         view.row = view
             .active
             .and_then(|place| state.tab_drag.row_top(place.tab, view.covering));
     }
 }
 
-/// How much lower the destination list starts than the one laid out. A shared grid moves
-/// both lists together on resize, but only spaces of the same profile can share a grid.
-fn list_shift(state: &AppState, space: SpaceId, start: Option<f32>) -> f32 {
+/// A space may never have been laid out, or its favourites may have changed while away.
+pub(super) fn list_shift(state: &AppState, space: SpaceId) -> f32 {
     let Some(listed) = state.sidebar.reveal.listed else {
         return 0.0;
     };
-    if listed == space
-        || (!state.browser.separate_favourites()
-            && state.browser.space_profile(listed) == state.browser.space_profile(space))
-    {
+    if listed == space || state.horizontal_tabs() {
         return 0.0;
     }
-    start
-        .zip(state.tab_drag.sidebar_viewport())
-        .map_or(0.0, |(start, rect)| start - rect[1])
-}
-
-/// A taller favourites grid moves the viewport itself so a reveal stops below the grid.
-pub(super) fn preview_inset(state: &AppState, space: SpaceId) -> f32 {
-    let view = state.sidebar.reveal.left.get(&space);
-    list_shift(state, space, view.and_then(|view| view.start)).max(0.0)
+    super::tabs::favourites_height(state, space) - super::tabs::favourites_height(state, listed)
 }
 
 /// Scrolls the preview a swipe pulls in to where the list of `space` will open. Its folders show
@@ -195,7 +180,7 @@ pub(super) fn preview_inset(state: &AppState, space: SpaceId) -> f32 {
 pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let empty = View::default();
     let view = state.sidebar.reveal.left.get(&space).unwrap_or(&empty);
-    let shift = list_shift(state, space, view.start);
+    let shift = list_shift(state, space);
     // Only a shorter grid needs a scroll adjustment. The inset handles a taller one.
     let scroll = (-shift).max(0.0);
     let Some(tab) = state
@@ -279,7 +264,7 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         keep_visible_on_resize(at, key, tx);
         return false;
     }
-    let height = state.tab_drag.list_height() - list_shift(state, space, last.start);
+    let height = state.tab_drag.list_height() - list_shift(state, space);
     // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
     // either.
     let cut_off = laid_out

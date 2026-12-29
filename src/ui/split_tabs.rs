@@ -3,6 +3,7 @@
 //! One item per split in every tab bar: which tabs it holds, which one leads it, how far it folds,
 //! and the parts the sidebar and the strip share: the badges on a pane's icon.
 
+use elaris_session::spaces::SpaceId;
 use elaris_ui::{Anim, El, Tx, el, icon};
 
 use crate::app::AppState;
@@ -83,12 +84,6 @@ pub(crate) fn units_and_joined_panes(
     if state.browser.splits().next().is_none() {
         return (items.iter().copied().map(Unit::Item).collect(), 0);
     }
-    let tabs: HashMap<_, _> = state
-        .browser
-        .shown_tabs()
-        .iter()
-        .map(|tab| (tab.id(), tab))
-        .collect();
     let present: HashSet<_> = items
         .iter()
         .filter_map(|item| match item {
@@ -99,17 +94,7 @@ pub(crate) fn units_and_joined_panes(
     let mut groups = Vec::new();
     let mut group_of = HashMap::new();
     let mut joined = 0;
-    for split in state.browser.splits() {
-        let panes: Vec<_> = split.tabs().collect();
-        let folder = tabs.get(&panes[0]).and_then(|tab| tab.folder());
-        if panes.len() < 2
-            || !panes.iter().all(|id| {
-                tabs.get(id)
-                    .is_some_and(|tab| tab.section() == section && tab.folder() == folder)
-            })
-        {
-            continue;
-        }
+    for panes in space_splits(state, state.browser.active_space(), section) {
         joined += panes.len() - 1;
         if !panes.iter().all(|id| present.contains(id)) {
             continue;
@@ -134,6 +119,29 @@ pub(crate) fn units_and_joined_panes(
         }
     }
     (units, joined)
+}
+
+/// The splits shown whole in a section, including when previewing another space.
+pub(crate) fn space_splits(
+    state: &AppState,
+    space: SpaceId,
+    section: TabSection,
+) -> impl Iterator<Item = Vec<TabId>> {
+    let browser = &state.browser;
+    let profile = browser.space_profile(space);
+    browser.splits().filter_map(move |split| {
+        let panes: Vec<_> = split.tabs().collect();
+        let folder = browser.tab(*panes.first()?)?.folder();
+        let whole = panes.len() >= 2
+            && panes.iter().all(|id| {
+                browser.tab(*id).is_some_and(|tab| {
+                    tab.section() == section
+                        && tab.folder() == folder
+                        && browser.tab_in_space(tab, space, profile)
+                })
+            });
+        whole.then_some(panes)
+    })
 }
 
 /// The tabs of the split holding `id`, in pane order, when every one of them sits in `section`

@@ -312,6 +312,65 @@ fn a_swipe_between_spaces_with_more_or_fewer_favourites_previews_the_list_where_
 }
 
 #[test]
+fn a_swipe_uses_the_favourites_left_after_tabs_close_in_another_space() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    window.update(|state, _| {
+        state.set_separate_favourites(true);
+        for (index, &tab) in tabs[..9].iter().enumerate() {
+            state
+                .browser
+                .move_tab_to(tab, TabSection::Favourite, index)
+                .unwrap();
+        }
+    });
+    run(&mut window);
+    settle_mid_list(&mut window, &tabs);
+    let before = row_top(&window, tabs[60]).unwrap();
+    switch(&mut window, work);
+    window.update(|state, _| {
+        for &tab in &tabs[..8] {
+            state.browser.close_tab(tab);
+        }
+    });
+    run(&mut window);
+    let previewed = swipe(&mut window, -1.0, tabs[60]);
+    let landed = row_top(&window, tabs[60]).unwrap();
+    assert!(landed < before - 1.0);
+    assert!((previewed - landed).abs() < 1.0, "{previewed} vs {landed}");
+}
+
+#[test]
+fn a_first_swipe_counts_a_favourite_split_as_one_tile() {
+    let mut state = AppState::new(Some("home.example"));
+    let work = state
+        .browser
+        .create_space("Work", None, None, state.browser.active_profile())
+        .unwrap();
+    state.set_separate_favourites(true);
+    let tabs = fill(&mut state, "home");
+    for (index, &tab) in tabs[..5].iter().enumerate() {
+        state
+            .browser
+            .move_tab_to(tab, TabSection::Favourite, index)
+            .unwrap();
+    }
+    state.activate(tabs[0]);
+    state.place_split_tab(tabs[1], 1);
+    state.activate(tabs[5]);
+    state.browser.focus_space(work);
+    state.browser.open_tab("work.example").unwrap();
+    let mut window = window(state);
+    let previewed = swipe(&mut window, -1.0, tabs[5]);
+    let landed = row_top(&window, tabs[5]).unwrap();
+    assert!((previewed - landed).abs() < 1.0, "{previewed} vs {landed}");
+    run(&mut window);
+    assert_eq!(
+        window.presented("favourites-grid").unwrap().0[3],
+        crate::ui::theme::FAVOURITE_TILE_HEIGHT
+    );
+}
+
+#[test]
 fn a_swipe_accounts_for_favourites_shared_only_within_a_profile() {
     let (mut window, [(_, tabs), (work, _)]) = two_spaces();
     window.update(|state, _| {

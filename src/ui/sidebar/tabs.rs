@@ -120,25 +120,51 @@ pub(crate) fn folder_icon_open(
     }
 }
 
+fn content_width(state: &AppState) -> f32 {
+    (state.sidebar.width - super::leading_padding(state) - super::trailing_padding(state)).max(0.0)
+}
+
 fn ghost_tabs(
     state: &AppState,
     space: SpaceId,
     section: TabSection,
 ) -> impl Iterator<Item = TabId> {
+    let profile = state.browser.space_profile(space);
     state
         .browser
         .tabs()
         .iter()
-        .filter(move |tab| tab.space() == space && tab.section() == section)
+        .filter(move |tab| {
+            tab.section() == section && state.browser.tab_in_space(tab, space, profile)
+        })
         .map(Tab::id)
 }
 
+/// Space above the list occupied by the grid, its divider and the gaps around the divider.
+pub(super) fn favourites_height(state: &AppState, space: SpaceId) -> f32 {
+    let count = ghost_tabs(state, space, TabSection::Favourite).count();
+    if count == 0 {
+        return 0.0;
+    }
+    let joined: usize = crate::ui::split_tabs::space_splits(state, space, TabSection::Favourite)
+        .map(|panes| panes.len() - 1)
+        .sum();
+    let columns = super::drag::favourite_columns(content_width(state));
+    let rows = (count - joined).div_ceil(columns) as f32;
+    let pinned = state.browser.space_root(TabSection::Pinned, space);
+    let clear = pinned.is_empty()
+        && ghost_tabs(state, space, TabSection::Regular)
+            .next()
+            .is_some();
+    rows * theme::FAVOURITE_TILE_HEIGHT
+        + (rows - 1.0) * theme::FAVOURITE_GAP
+        + sections::divider_height(clear)
+        + 2.0 * theme::SIDEBAR_GAP
+}
+
 fn ghost_grid(state: &AppState, section: TabSection) -> Option<(usize, f32)> {
-    (section == TabSection::Pinned && state.pinned_grid()).then(|| {
-        super::drag::pinned_tiles(
-            state.sidebar.width - super::leading_padding(state) - super::trailing_padding(state),
-        )
-    })
+    (section == TabSection::Pinned && state.pinned_grid())
+        .then(|| super::drag::pinned_tiles(content_width(state)))
 }
 
 fn ghost_line_key(first: TabId, grid: bool) -> String {
@@ -206,10 +232,9 @@ pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &
     let regular = rows("ghost-regular-rows", TabSection::Regular);
     let mut page = col().w_full().gap(theme::TAB_GAP);
     let new_tab = state.settings.new_tab_position;
-    let profile = state.browser.space_profile(space);
-    let has_favourites = state.browser.tabs().iter().any(|tab| {
-        tab.section() == TabSection::Favourite && state.browser.tab_in_space(tab, space, profile)
-    });
+    let has_favourites = ghost_tabs(state, space, TabSection::Favourite)
+        .next()
+        .is_some();
     // The real list opens with this divider when nothing is above its tabs.
     if pinned.is_none() && !has_favourites && regular.is_some() {
         page = page.child(divider(state, "ghost-regular-divider", true, theme));
@@ -230,7 +255,7 @@ pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &
         page = page.child(new_tab_button(theme));
     }
     let inset = if key == "space-ghost" {
-        super::reveal::preview_inset(state, space)
+        super::reveal::list_shift(state, space).max(0.0)
     } else {
         0.0
     };
