@@ -292,8 +292,6 @@ pub(crate) struct AppState {
     /// Motion glyphs stay mounted until their current SMIL run has finished.
     pub(crate) animated_icon_runs: HashMap<String, crate::ui::components::animated_icon::Run>,
     pub(crate) animated_icon_sequence: u64,
-    /// A pointer row and deadline; waits for pointer-driven focus changes to commit first.
-    pub(crate) context_menu_hover: Option<(String, f64)>,
     pub(crate) context_menu_highlight: Option<String>,
     /// The menu key and row index for the open in-window submenu.
     pub(crate) open_menu_submenu: Option<(String, usize)>,
