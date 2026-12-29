@@ -1,0 +1,47 @@
+--- a/Services/WebContent/PageClient.h
++++ b/Services/WebContent/PageClient.h
+@@ -467,6 +467,7 @@
+     u64 m_next_delete_all_cookies_request_id { 1 };
+     u64 m_next_text_fragment_generation_id { 1 };
+     HashMap<u64, GC::Ref<Web::DOM::Range>> m_pending_text_fragment_generation_ranges;
++    RefPtr<Web::HTML::SessionHistoryEntry> m_pending_text_fragment_entry;
+     HashMap<u64, GC::Ref<Web::WebIDL::Promise>> m_pending_delete_all_cookies_promises;
+     bool m_has_focus { true };
+     bool m_is_closed { false };
+--- a/Services/WebContent/PageClient.cpp
++++ b/Services/WebContent/PageClient.cpp
+@@ -1441,6 +1441,7 @@
+ {
+     // Only the latest context menu can request a URL; release ranges from earlier requests.
+     m_pending_text_fragment_generation_ranges.clear();
++    m_pending_text_fragment_entry = range ? range->start_container()->document().latest_entry() : nullptr;
+     if (!range)
+         return {};
+
+@@ -1455,6 +1456,7 @@
+     if (!range.has_value())
+         return {};
+
++    auto entry = move(m_pending_text_fragment_entry);
+     auto navigable = page().hosted_focused_navigable();
+     GC::Ptr<Web::DOM::Document> document;
+     if (navigable)
+@@ -1462,7 +1464,17 @@
+     if (!document || &(*range)->start_container()->document() != document.ptr() || &(*range)->end_container()->document() != document.ptr())
+         return {};
+
+-    return document->generate_text_fragment_url(**range, document->url());
++    // A same-document navigation can change the entry without invalidating the range.
++    if (!entry || !entry->step_value().has_value() || entry != document->latest_entry()
++        || entry != navigable->active_session_history_entry() || entry->url() != document->url())
++        return {};
++
++    auto url = document->url();
++    if (auto const& directive = entry->directive_state()->value(); directive.has_value()) {
++        auto fragment = MUST(String::formatted("{}:~:{}", url.fragment().value_or(""sv), *directive));
++        url.set_fragment(fragment.bytes_as_string_view());
++    }
++    return document->generate_text_fragment_url(**range, url);
+ }
+
+ void PageClient::page_did_request_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, GC::Ptr<Web::DOM::Range> selected_text_range)

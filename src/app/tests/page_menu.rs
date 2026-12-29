@@ -110,6 +110,8 @@ fn link(url: &str) -> PageMenu {
         can_inspect_element: false,
         editable: false,
         selection: String::new(),
+        has_highlight_range: false,
+        highlight_url: None,
         media: None,
         extensions: Vec::new(),
     }
@@ -1070,6 +1072,53 @@ fn a_link_opens_beside_its_page_in_split_view() {
 }
 
 #[test]
+fn copy_has_the_page_copy_its_selection_as_the_shortcut_does() {
+    let selected_link = PageMenu {
+        has_highlight_range: true,
+        ..link("https://target.example/")
+    };
+    let page = PageMenu {
+        selection: "Two paragraphs on one line".to_owned(),
+        ..link("")
+    };
+    for menu in [
+        PageMenu {
+            editable: true,
+            ..page.clone()
+        },
+        page,
+        PageMenu {
+            highlight_url: Some("https://user:secret@source.example/#:~:text=private".into()),
+            ..selected_link.clone()
+        },
+        selected_link,
+    ] {
+        let (mut runtime, fake, tab) = window(false);
+        let clipboard = elaris_ui::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
+        open_menu(&mut runtime, &fake, tab, menu);
+        assert!(
+            !labels(&runtime)
+                .iter()
+                .any(|label| label == "Copy Link to Highlight")
+        );
+        choose(&mut runtime, "Copy");
+        let copies = fake
+            .commands
+            .try_iter()
+            .filter(|command| {
+                matches!(command, Command::View(id, ViewCommand::Edit(elaris::engine_api::Edit::Copy)) if *id == tab)
+            })
+            .count();
+        assert_eq!(copies, 1);
+        assert!(
+            clipboard.text().is_none(),
+            "the page's own copy is the only one"
+        );
+    }
+}
+
+#[test]
 fn selected_text_searches_in_a_new_tab() {
     let (mut runtime, fake, tab) = window(false);
     let mut menu = link("");
@@ -1089,6 +1138,120 @@ fn selected_text_searches_in_a_new_tab() {
         active.url,
         "https://www.google.com/search?q=Rust%20programming%20language%20for%20everyone"
     );
+}
+
+#[test]
+fn a_highlight_copies_the_engine_range_on_the_document_even_during_a_pending_load() {
+    for (target, selection) in [("", "own"), ("https://target.example/b", "")] {
+        let (mut runtime, fake, tab) = window(false);
+        let clipboard = elaris_ui::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
+        let page = "https://source.example/a?q=1&utm_source=x#part:~:custom=value";
+        poll(
+            &mut runtime,
+            &fake,
+            vec![Update::Tab(
+                tab,
+                TabUpdate::NavigationCommitted(page.into()),
+            )],
+        );
+        runtime
+            .state
+            .browser
+            .navigate(tab, "https://next.example/")
+            .unwrap();
+        let menu = PageMenu {
+            selection: selection.into(),
+            has_highlight_range: true,
+            highlight_url: Some(format!("{page}&text=before-,brown")),
+            ..link(target)
+        };
+        open_menu(&mut runtime, &fake, tab, menu);
+        choose(&mut runtime, "Copy Link to Highlight");
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("https://source.example/a?q=1#part:~:custom=value&text=before-,brown")
+        );
+        assert!(runtime.state.toasts.shown.is_empty());
+    }
+}
+
+#[test]
+fn a_highlight_needs_a_shareable_engine_result_even_for_noneditable_text() {
+    for url in [
+        None,
+        Some("https://user:secret@source.example/a#:~:text=private"),
+        Some("https://user@source.example/a#:~:text=private"),
+        Some("about:blank#:~:text=private"),
+    ] {
+        let (mut runtime, fake, tab) = window(false);
+        let menu = PageMenu {
+            selection: "private".into(),
+            has_highlight_range: url.is_some(),
+            highlight_url: url.map(str::to_owned),
+            ..link("")
+        };
+        open_menu(&mut runtime, &fake, tab, menu);
+        let rows = labels(&runtime);
+        assert!(rows.iter().any(|row| row == "Copy"));
+        assert!(
+            !rows.iter().any(|row| row == "Copy Link to Highlight"),
+            "{url:?}"
+        );
+    }
+}
+
+#[test]
+fn a_native_highlight_cannot_copy_after_navigation_or_over_a_newer_menu() {
+    use crate::ui::components::menu::queued_native;
+    for navigate in [false, true] {
+        let (mut runtime, fake, tab) = window(false);
+        let clipboard = elaris_ui::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
+        let menu = PageMenu {
+            has_highlight_range: true,
+            highlight_url: Some("https://source.example/#:~:text=old".into()),
+            ..link("https://target.example/")
+        };
+        open_menu(&mut runtime, &fake, tab, menu);
+        let stale = queued_native(&mut runtime);
+        if navigate {
+            let commit = TabUpdate::NavigationCommitted("https://next.example/".into());
+            poll(&mut runtime, &fake, vec![Update::Tab(tab, commit)]);
+        } else {
+            runtime.update(|state, _| state.dismiss_page_menu());
+            runtime.frame(1.0);
+            open_menu(
+                &mut runtime,
+                &fake,
+                tab,
+                PageMenu {
+                    request: 8,
+                    ..link("")
+                },
+            );
+        }
+        runtime.update(|state, tx| stale.answer(state, Some("Copy Link to Highlight"), tx));
+        runtime.frame(1.1);
+        assert!(clipboard.text().is_none());
+        assert_eq!(runtime.state.page_menu_answers(tab, 8), !navigate);
+    }
+}
+
+#[test]
+fn a_link_to_a_highlight_that_is_not_copied_says_so() {
+    let (mut runtime, fake, tab) = window(false);
+    let clipboard = elaris_ui::clipboard::memory();
+    clipboard.fail_writes(Some("busy"));
+    runtime.use_clipboard(&clipboard);
+    let mut menu = link("");
+    menu.selection = "text".to_owned();
+    menu.has_highlight_range = true;
+    menu.highlight_url = Some("https://source.example/#:~:text=before-,text".into());
+    open_menu(&mut runtime, &fake, tab, menu);
+    choose(&mut runtime, "Copy Link to Highlight");
+    runtime.frame(1.1);
+    assert_eq!(runtime.state.toasts.shown.len(), 1);
 }
 
 #[test]

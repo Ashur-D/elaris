@@ -426,7 +426,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.clipboard = &copy;
         handle->bridge->callback(handle->bridge->context, &event);
     };
-    handle->view->on_menu = [handle](WebView::ContextMenuRequest menu) {
+    handle->view->on_menu = [handle](WebView::ContextMenuRequest menu, Optional<URL::URL> highlight) {
         if (!handle->bridge->callback)
             return;
         handle->menu_target =
@@ -434,6 +434,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->menu_image_copyable = menu.kind == WebView::ContextMenuKind::Image && menu.image_can_be_copied;
         auto url = handle->menu_target.has_value() ? to_utf8(handle->menu_target->url) : std::string{};
         auto selection = menu.selected_text.value_or(String{}).to_byte_string();
+        auto highlight_url = highlight.has_value() ? to_utf8(*highlight) : std::string{};
         ByteString extension_menus;
         if (!menu.extension_menus.is_empty()) {
             AK::JsonArray extensions;
@@ -466,8 +467,10 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.press = handle->view->menu_press();
         event.text = url.c_str();
         event.selection = selection.characters();
+        event.destination = highlight_url.empty() ? nullptr : highlight_url.c_str();
         event.value = (menu.kind == WebView::ContextMenuKind::Image ? 1 : 0) | (menu.is_editable ? 2 : 0) |
-                      (handle->menu_image_copyable ? 128 : 0) | (menu.can_inspect_element ? 256 : 0);
+                      (handle->menu_image_copyable ? 128 : 0) | (menu.can_inspect_element ? 256 : 0) |
+                      (menu.makes_link_to_highlight ? 512 : 0);
         if (menu.kind == WebView::ContextMenuKind::Media && menu.media.has_value()) {
             // Bits 4 to 64: the menu is for media, and what state that media is in.
             event.value |= 4;

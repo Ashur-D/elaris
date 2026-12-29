@@ -38,13 +38,19 @@ pub(crate) struct PageMenuState {
 impl PageMenuState {
     /// Opens the menu the engine built for tab `id`, if it answers the pending press. The menu of
     /// any other press leaves the pending one waiting.
-    pub(crate) fn receive(&mut self, id: TabId, menu: PageMenu) -> bool {
+    pub(crate) fn receive(&mut self, id: TabId, mut menu: PageMenu) -> bool {
         let answered = self
             .anchor
             .take_if(|(owner, _, press)| *owner == id && *press == menu.press);
         let Some((owner, point, _)) = answered else {
             return false;
         };
+        menu.highlight_url = menu.highlight_url.filter(|url| {
+            opens_elsewhere(url)
+                && reqwest::Url::parse(url).is_ok_and(|address| {
+                    address.username().is_empty() && address.password().is_none()
+                })
+        });
         self.reader_deadline = None;
         self.current = Some((owner, point, menu));
         true
@@ -170,27 +176,6 @@ fn search_text(selection: &str) -> Option<(String, String)> {
         quoted.push('…');
     }
     Some((query, quoted))
-}
-
-/// Builds a URL text fragment for a selection on a link. Existing fragments are replaced because
-/// a text fragment directive belongs at the end of the URL fragment.
-fn link_to_highlight(url: &str, selection: &str) -> Option<String> {
-    let text = selection.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() {
-        return None;
-    }
-
-    let mut result = crate::clean_link::for_copy(url.split('#').next()?);
-    result.push_str("#:~:text=");
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            result.push(char::from(byte));
-        } else {
-            use std::fmt::Write as _;
-            write!(result, "%{byte:02X}").expect("writing to a String cannot fail");
-        }
-    }
-    Some(result)
 }
 
 /// Runs `action` while tab `id` is still the active one, returns focus to the page, then closes
@@ -355,6 +340,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     let id = *id;
     let request = info.request;
     let page_actions = state.page_menu.has_page_actions();
+    let selected = !info.selection.is_empty() || info.has_highlight_range;
     if state.page_menu.reader_deadline.is_some() {
         return;
     }
@@ -398,7 +384,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
                 )
             }));
         }
-        if !info.url.is_empty() || !info.selection.is_empty() || info.editable {
+        if !info.url.is_empty() || selected || info.editable {
             menu = menu.separator();
         }
     }
@@ -513,18 +499,32 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         );
         menu = translation_items(menu, tab);
     }
-    if !info.selection.is_empty() {
+    if selected {
         if page_actions {
             menu = menu.separator();
         }
-        let text = info.selection.clone();
-        menu = menu.item(item(id, "Copy", move |_, tx| tx.copy(&text)).icon(&icons::COPY));
-        if !info.url.is_empty()
-            && let Some(url) = link_to_highlight(&info.url, &info.selection)
-        {
-            menu = menu.item(item(id, "Copy Link to Highlight", move |_, tx| {
-                tx.copy(&url)
-            }));
+        // The page copies its own selection: the menu's text has no line breaks or formatting.
+        menu = menu.item(
+            item(id, "Copy", move |s, _| {
+                s.browser.send(id, ViewCommand::Edit(Edit::Copy))
+            })
+            .icon(&icons::COPY),
+        );
+        if let Some(url) = &info.highlight_url {
+            let url = crate::clean_link::for_copy(url);
+            menu = menu.item(
+                item(id, "Copy Link to Highlight", move |s, tx| {
+                    if !s.page_menu.answers(id, request) {
+                        return;
+                    }
+                    tx.copy_then(url.clone(), |s: &mut AppState, copied, tx| {
+                        if copied.is_err() {
+                            s.toasts.show(tx, "Couldn't copy the link");
+                        }
+                    });
+                })
+                .icon(&icons::LINK),
+            );
         }
         if let Some((query, quoted)) = search_text(&info.selection) {
             let engine = state.page_search_label(id);
@@ -548,13 +548,13 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         }
     }
     if info.editable {
-        if !info.selection.is_empty() {
+        if selected {
             menu = menu.separator();
         }
         menu = menu.item(item(id, "Paste", move |_, tx| super::paste(id, false, tx)));
     }
     if info.url.is_empty() {
-        if info.editable || !info.selection.is_empty() {
+        if info.editable || selected {
             menu = menu.separator();
         }
         menu = menu.item(item(id, "Select All", move |s, _| {

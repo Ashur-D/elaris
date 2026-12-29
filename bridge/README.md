@@ -81,9 +81,23 @@ On shutdown the bridge releases the disk-backed cookie jars before deferred sess
 so even a restart within the 30-second write interval sees the latest cookies.
 On a fresh start the cookie jar discards session cookies, not persistent cookies. The native
 `cargo test --locked --features ladybird-bridge --test ladybird_forms` fixture uses a loopback
-server to exercise HTTP authentication, datalist selection and both restart paths.
+server to exercise HTTP authentication, datalist selection, links to selected text and both restart paths.
 It also checks the Global Privacy Control signal after restart in ordinary and private views,
 comparing page JavaScript with the headers on navigation, page fetch and dedicated worker fetch.
+
+For **Copy Link to Highlight**, the [WebContent patch](patches/highlight-directives.patch)
+records the history entry with the range. If that committed entry still matches the active
+document, it restores the hidden directives on a copy of the URL for Ladybird's generator.
+The generator replaces text directives and keeps the others. The page sees only the stripped
+URL. Rebuild WebContent with the bridge and drop the patch once Ladybird passes the entry's
+directives to its generator.
+
+The bridge pairs the generated link with the menu before a native popup snapshots its rows.
+If the URL is still pending after 100 ms or generation fails, the menu opens without that
+command. Elaris rejects URLs with credentials and applies its usual tracking cleanup.
+Link menus omit the selected text, so a separate range flag keeps **Copy** available
+even when no highlight URL can be shared. **Copy** asks the page for the original
+selection so line breaks and formatting survive.
 
 The pinned engine exposes `globalPrivacyControl` on `Navigator` only. A dedicated worker
 shares its page's loader settings, so enabling GPC adds `Sec-GPC: 1` to its script load
