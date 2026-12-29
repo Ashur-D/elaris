@@ -895,44 +895,70 @@ fn a_floating_sidebar_that_shrinks_from_under_a_resting_pointer_leaves() {
 }
 
 #[test]
-fn clicking_a_floating_sidebar_snaps_it_into_the_open_sidebar() {
-    let mut state = AppState::new(Some("one.example"));
-    state.sidebar.collapsed = true;
-    state.settings.collapsed_toolbar = false;
-    let mut runtime = peeking_runtime(state);
-    assert!(element_rect(&runtime, "sidebar-peek").is_some());
-    let toggle = element_rect(&runtime, "toggle-sidebar").expect("the floating toggle is shown");
-    let (x, y) = (toggle[0] + toggle[2] / 2.0, toggle[1] + toggle[3] / 2.0);
+fn clicking_a_floating_sidebar_docks_it_without_sliding_it_in_again() {
+    each_layout(|side, toolbar| {
+        for reduced in [false, true] {
+            let mut state = collapsed(side, toolbar);
+            state.settings.reduce_motion = reduced;
+            let mut runtime = peeking_runtime(state);
+            let source = runtime.presented("sidebar-body").unwrap().0;
+            let surface = |r: &elaris_ui::Runtime<AppState>| {
+                r.elements()
+                    .into_iter()
+                    .find(|el| el.key.as_deref() == Some("sidebar-surface"))
+                    .unwrap()
+            };
+            let page_width =
+                |r: &elaris_ui::Runtime<AppState>| r.presented("page-layout").unwrap().0[2];
+            let before = page_width(&runtime);
+            let (x, y) = runtime.find("toggle-sidebar").unwrap();
+            runtime.pointer_move(x, y);
+            runtime.pointer_down(x, y);
+            runtime.frame(0.0);
+            runtime.pointer_up(x, y);
+            runtime.frame(1.0 / 60.0);
 
-    runtime.pointer_move(x, y);
-    runtime.pointer_down(x, y);
-    runtime.frame(0.0);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0 / 60.0);
-
-    assert!(!runtime.state.sidebar.collapsed);
-    assert!(element_rect(&runtime, "sidebar-peek").is_none());
-    let target_y = crate::ui::theme::HEADER_HEIGHT;
-    let opened = runtime
-        .presented("sidebar-surface")
-        .expect("the pinned surface is presented")
-        .0;
-    assert_eq!(opened[1], target_y, "the pinned surface opens in place");
-    let sidebar_width = runtime
-        .presented("sidebar")
-        .expect("the sidebar is presented")
-        .0[2];
-    assert_eq!(
-        sidebar_width, runtime.state.sidebar.width,
-        "the sidebar opens fully"
-    );
-
-    runtime.frame(0.1);
-    let settled = runtime
-        .presented("sidebar-surface")
-        .expect("the pinned surface remains presented")
-        .0;
-    assert_eq!(settled[1], target_y, "the sidebar does not keep moving");
+            assert!(!runtime.state.sidebar.collapsed);
+            assert!(element_rect(&runtime, "sidebar-peek").is_none());
+            assert_eq!(surface(&runtime).visible[2], source[2]);
+            if !reduced {
+                assert_eq!(surface(&runtime).fill.a, 1.0);
+            }
+            let body = runtime.presented("sidebar-body").unwrap().0;
+            let start = page_width(&runtime);
+            runtime.frame(0.1);
+            let middle = page_width(&runtime);
+            if !reduced {
+                assert_eq!(
+                    surface(&runtime).fill.a,
+                    1.0,
+                    "the panel covers the moving page"
+                );
+            }
+            settle(&mut runtime);
+            let end = page_width(&runtime);
+            assert_eq!(
+                surface(&runtime).fill.a,
+                0.0,
+                "the dock shows the window material"
+            );
+            assert!(end < before);
+            if reduced {
+                assert_eq!(start, end);
+            } else {
+                for axis in 0..2 {
+                    assert!(
+                        (body[axis] - source[axis]).abs() <= runtime.state.page_inset(),
+                        "{side:?} toolbar={toolbar}: {source:?} -> {body:?}"
+                    );
+                }
+                assert!(
+                    before >= start && start > middle && middle > end,
+                    "{side:?} toolbar={toolbar}: {before} -> {start} -> {middle} -> {end}"
+                );
+            }
+        }
+    });
 }
 
 #[test]

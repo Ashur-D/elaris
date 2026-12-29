@@ -54,7 +54,7 @@ impl FolderId {
 /// Live identities and popup relationships span windows, including during handoff.
 #[derive(Default)]
 struct LiveTabs {
-    ids: HashSet<TabId>,
+    windows: HashMap<TabId, Option<u64>>,
     openers: Vec<(TabId, TabId)>,
 }
 
@@ -77,16 +77,31 @@ impl TabId {
     }
 
     pub fn next() -> Self {
+        Self::next_in(None)
+    }
+
+    pub fn next_in(window: Option<u64>) -> Self {
         let id = Self(NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed));
-        live_tabs().ids.insert(id);
+        live_tabs().windows.insert(id, window);
         id
+    }
+
+    /// A wake destination only. A tab between windows is live but has no destination.
+    pub fn window(self) -> Option<u64> {
+        live_tabs().windows.get(&self).copied().flatten()
+    }
+
+    pub fn set_window(self, window: Option<u64>) {
+        if let Some(current) = live_tabs().windows.get_mut(&self) {
+            *current = window;
+        }
     }
 
     pub fn release(self) {
         let mut live = live_tabs();
         live.openers
             .retain(|&(popup, opener)| popup != self && opener != self);
-        live.ids.remove(&self);
+        live.windows.remove(&self);
     }
 
     pub fn set_opener(self, opener: TabId) {
@@ -101,7 +116,7 @@ impl TabId {
     }
 
     pub fn is_live(self) -> bool {
-        live_tabs().ids.contains(&self)
+        live_tabs().windows.contains_key(&self)
     }
 }
 

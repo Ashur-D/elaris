@@ -39,6 +39,11 @@ pub(super) fn view(state: &AppState, theme: &Theme) -> Option<El> {
             &panel.page,
             theme,
         )
+        .children(viewport::ime_cursor(
+            state,
+            &panel.page,
+            "sidebar-ime-caret",
+        ))
     };
     let close = floating_icon_button(
         "extension-sidebar-close",

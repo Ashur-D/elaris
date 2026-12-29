@@ -21,12 +21,6 @@ fn signed_in(who: &str) -> String {
     )
 }
 
-/// What the ordinary session reports after a restart. Elaris runs Ladybird headless, and a headless
-/// Ladybird keeps the ordinary session's IndexedDB, service workers and Cache Storage in memory
-/// only, because another process may share its profile.
-const ORDINARY_RESTARTED: &str = "sent=who=ordinary local=ordinary database=null workers=0 \
-                                  controller=none cache=none token=network";
-
 /// `SENT` is the Cookie header this page's own request carried. The sign-in cookie is HttpOnly,
 /// so the network is the only place it can be seen.
 const PAGE: &str = r#"<!doctype html><script>
@@ -65,6 +59,22 @@ async function run() {
         await service.register(`/site/${who}.js`, {scope: '/site/'});
         const active = (await service.ready).active.scriptURL.split('/').pop();
         return `signed in with ${active}`;
+    }
+    if (path === '/site/hold') {
+        // Exercise more than one loaded database for the same origin during the blocked clear.
+        (await finished(indexedDB.open('second', 1))).close();
+        // A deleted cache stays usable until its last handle goes away.
+        window.held = await caches.open('held');
+        await held.put('/held', new Response('held'));
+        if (await caches.delete('held'))
+            return await (await held.match('/held')).text();
+    }
+    if (path === '/site/delete') {
+        const [registration] = await service.getRegistrations();
+        const deleted = await caches.delete('site').catch(() => false);
+        const unregistered = await registration.unregister().catch(() => false);
+        if (deleted || unregistered)
+            return `deleted=${deleted} unregistered=${unregistered}`;
     }
     const cached = await caches.match('/site/token');
     return [
@@ -111,6 +121,9 @@ fn answer(request: &str) -> String {
     } else {
         if let Some(who) = path.strip_prefix("/site/sign-in/") {
             sign_in = format!("Set-Cookie: who={who}; Path=/; Max-Age=86400; HttpOnly\r\n");
+            if who == "ordinary" {
+                sign_in.push_str("Set-Cookie: session=ordinary; Path=/restore; HttpOnly\r\n");
+            }
         }
         ("text/html", PAGE.replace("SENT", &format!("{sent:?}")))
     };
@@ -230,9 +243,22 @@ impl Browser {
     }
 }
 
+// A regular file in place of the directory makes unlink fail even when CI runs as root.
+fn block_removal(directory: &Path) -> impl FnOnce() {
+    assert!(directory.read_dir().unwrap().next().is_some());
+    let saved = directory.with_extension("saved");
+    std::fs::rename(directory, &saved).unwrap();
+    std::fs::write(directory, []).unwrap();
+    move || {
+        std::fs::remove_file(directory).unwrap();
+        std::fs::rename(saved, directory).unwrap();
+    }
+}
+
 fn run_phase(phase: &str, base: &Path, origin: String) {
     let paths = Paths::for_profile_root(&base.join("app"));
     let engine_profile = paths.profile_dir.clone();
+    let database = engine_profile.join("data/Ladybird.db");
     let registry = ProfileRegistry::open(paths).unwrap();
     let profile = registry.acquire(ProfileId::DEFAULT).unwrap();
     if phase == "seed" {
@@ -281,6 +307,30 @@ fn run_phase(phase: &str, base: &Path, origin: String) {
     assert_ne!(work_roots.cache, personal_roots.cache);
 
     let ordinary_tab = browser.open(&ordinary);
+    if phase == "restart" {
+        browser.expect(&ordinary, ordinary_tab, &signed_in("ordinary"));
+        // Drop the last view and application without a grace period, as a direct bridge user can.
+        return;
+    }
+    let site_data = elaris::engine_api::BrowsingData {
+        site_data: true,
+        ..Default::default()
+    };
+    if phase == "contended" {
+        // Cookies and local storage still use SQLite. The exclusive stores must stay in memory.
+        browser.expect(
+            &ordinary,
+            ordinary_tab,
+            "sent=who=ordinary local=ordinary database=null workers=0 controller=none cache=none token=network",
+        );
+        let error = browser
+            .runtime
+            .clear_on_quit(vec![(None, site_data)])
+            .unwrap_err();
+        assert!(error.contains("could not clear"), "{error}");
+        browser.runtime.close();
+        return;
+    }
     let work_tab = browser.open(&work);
     let personal_tab = browser.open(&personal);
     let sessions = [
@@ -322,7 +372,11 @@ fn run_phase(phase: &str, base: &Path, origin: String) {
         assert_eq!(
             reports,
             [
-                ORDINARY_RESTARTED.to_owned(),
+                if phase == "cleared" {
+                    EMPTY.to_owned()
+                } else {
+                    signed_in("ordinary")
+                },
                 signed_in("work"),
                 signed_in("personal"),
             ]
@@ -330,19 +384,97 @@ fn run_phase(phase: &str, base: &Path, origin: String) {
         browser.close(&work, &[work_tab]);
     }
     browser.close(&personal, &[personal_tab]);
+    if phase == "reopen" {
+        // A competing SQLite writer must not turn an incomplete clear into a successful quit.
+        let files = database.parent().unwrap().join("ServiceWorkers");
+        let scripts = files.join("Scripts");
+        let caches = files.join("Caches");
+        let writer = rusqlite::Connection::open(database).unwrap();
+        let holder = browser.open(&ordinary);
+        assert_eq!(browser.visit(&ordinary, holder, "hold"), "held");
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        ordinary.handle.send(Command::Close(holder));
+        assert!(deliver(&mut browser.runtime, &browser.fake).is_empty());
+        assert_eq!(
+            browser.visit(&ordinary, ordinary_tab, "delete"),
+            signed_in("ordinary")
+        );
+        let error = browser
+            .runtime
+            .clear_on_quit(vec![(None, site_data)])
+            .unwrap_err();
+        assert!(error.contains("could not clear"), "{error}");
+        writer.execute_batch("ROLLBACK").unwrap();
+
+        let restore_scripts = block_removal(&scripts);
+        // Fail between the name and item deletes. A retry needs the cache to stay named.
+        writer
+            .execute_batch(
+                "CREATE TRIGGER fail_items BEFORE DELETE ON ServiceWorkerCacheItems
+             BEGIN SELECT RAISE(ABORT, 'induced cache item failure'); END;",
+            )
+            .unwrap();
+        assert!(
+            browser
+                .runtime
+                .clear_on_quit(vec![(None, site_data)])
+                .is_err()
+        );
+        let names: i64 = writer
+            .query_row("SELECT COUNT(*) FROM ServiceWorkerCaches", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(names, 1);
+        writer.execute_batch("DROP TRIGGER fail_items").unwrap();
+
+        // SQL commits before file cleanup. Further clears must still find unreferenced files.
+        let restore_caches = block_removal(&caches);
+        let mut clear = || browser.runtime.clear_on_quit(vec![(None, site_data)]);
+        let result = clear();
+        let remaining: i64 = writer
+            .query_row("SELECT COUNT(*) FROM ServiceWorkerCacheItems", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0, "unnamed cache survived clear");
+        let registrations: i64 = writer
+            .query_row(
+                "SELECT COUNT(*) FROM ServiceWorkerRegistrations",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(registrations, 0);
+        assert!(
+            result.is_err(),
+            "clear succeeded with worker files still on disk"
+        );
+        restore_scripts();
+        assert!(
+            clear().is_err(),
+            "clear succeeded with cache bodies still on disk"
+        );
+        assert!(scripts.read_dir().unwrap().next().is_none());
+        restore_caches();
+        clear().unwrap();
+        assert!(caches.read_dir().unwrap().next().is_none());
+    }
     browser.runtime.close();
 }
 
 /// Two containers of one profile and the ordinary session visit one origin, sign in as different
-/// people, and keep their own cookies, storage and service worker. After a restart both containers
-/// still have all of it, and the ordinary session has its cookies and local storage. Every phase
-/// is a fresh process, because the ordinary session closes only with its engine. An engine without
-/// service workers fails the test rather than skipping them.
+/// people, and keep their own cookies, storage and service worker across a process restart and
+/// an immediate restart of the engine in the same process.
 #[test]
 fn site_containers_keep_one_origins_sign_ins_storage_and_workers_apart() {
     if let Ok(phase) = std::env::var(PHASE) {
         let base = PathBuf::from(std::env::var_os(HOME).unwrap());
-        run_phase(&phase, &base, std::env::var(ORIGIN).unwrap());
+        let origin = std::env::var(ORIGIN).unwrap();
+        if phase == "reopen" {
+            run_phase("restart", &base, origin.clone());
+        }
+        run_phase(&phase, &base, origin);
         std::fs::write(base.join(phase), "").unwrap();
         return;
     }
@@ -351,7 +483,13 @@ fn site_containers_keep_one_origins_sign_ins_storage_and_workers_apart() {
     let base = home.path().canonicalize().unwrap();
     let server = CacheServer::serve(std::net::SocketAddr::from(([127, 0, 0, 1], 0)), answer);
     let origin = format!("http://{}", server.address);
-    for phase in ["seed", "reopen"] {
+    let profile = Paths::for_profile_root(&base.join("app")).profile_dir;
+    for phase in ["seed", "contended", "reopen", "cleared"] {
+        let _owner = (phase == "contended").then(|| {
+            let file = std::fs::File::open(profile.join("data/FileSystem/Lock")).unwrap();
+            file.try_lock().unwrap();
+            file
+        });
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST, "--nocapture"])
             .env(PHASE, phase)
@@ -374,5 +512,17 @@ fn site_containers_keep_one_origins_sign_ins_storage_and_workers_apart() {
         assert!(status.success(), "{phase} failed");
         // A filter that matches no test also exits successfully.
         assert!(base.join(phase).exists(), "{phase} never ran");
+        if phase == "seed" || phase == "contended" {
+            // A fresh start without ownership must not discard the owner's session cookies.
+            let db = rusqlite::Connection::open(profile.join("data/Ladybird.db")).unwrap();
+            let count: i64 = db
+                .query_row(
+                    "SELECT COUNT(*) FROM Cookies WHERE NOT persistent",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "{phase}");
+        }
     }
 }

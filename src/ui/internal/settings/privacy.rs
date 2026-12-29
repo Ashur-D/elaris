@@ -19,16 +19,24 @@ use super::section;
 
 const GPC: Entry = Entry::new(
     "global-privacy-control",
-    "Ask websites not to sell or share your personal information",
-    "Send the Global Privacy Control signal in all profiles and private windows. Restart Elaris to apply.",
+    "Ask sites not to sell or share your personal data",
+    "Send the Global Privacy Control signal, even in private windows. Restart Elaris to apply changes.",
 )
-.keywords(&["gpc", "sec-gpc", "do not sell", "website privacy", "my personal information"]);
+.keywords(&[
+    "gpc",
+    "sec-gpc",
+    "do not sell",
+    "website privacy",
+    "websites",
+    "my personal information",
+]);
 const NOTICE: Entry = Entry::new(
     "privacy-notice",
     "How Elaris handles your data",
-    "See what stays on this device, what gets shared and how private windows work.",
+    "See what Elaris saves, what it shares and how private windows work.",
 )
 .keywords(&[
+    "privacy notice",
     "private browsing",
     "private windows",
     "incognito",
@@ -38,13 +46,13 @@ const NOTICE: Entry = Entry::new(
 const CLEAR_DATA: Entry = Entry::new(
     "clear-browsing-data",
     "Clear browsing data",
-    "Pick a time range and what to delete. Removing cookies can sign you out of websites.",
+    "Choose a time range and what to delete. Clearing cookies can sign you out.",
 )
 .keywords(&["delete", "cookies", "cache", "history", "wipe"]);
 const CLEAR_ON_QUIT: Entry = Entry::new(
     "clear-on-quit",
-    "Clear on quit",
-    "Automatically delete selected browsing data each time you quit Elaris.",
+    "Clear data on quit",
+    "Automatically delete selected browsing data when you quit Elaris.",
 )
 .keywords(&[
     "cookies",
@@ -64,6 +72,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &GPC,
     &blocking::BLOCKING,
     &blocking::MODE,
+    &blocking::UPDATES,
     &blocking::filter(ContentBlockList::EasyList),
     &blocking::filter(ContentBlockList::EasyPrivacy),
     &blocking::filter(ContentBlockList::CookieNotices),
@@ -71,6 +80,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &blocking::filter(ContentBlockList::German),
     &blocking::filter(ContentBlockList::French),
     &blocking::filter(ContentBlockList::Spanish),
+    &blocking::EXCEPTIONS,
     &blocking::SUBSCRIPTION,
     &blocking::FILTER_FILE,
     &blocking::CUSTOM_RULES,
@@ -81,12 +91,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let mut sections = vec![
         browsing_data(cx),
         website_privacy(cx),
-        super::row::related(cx, &["settings-sites"]),
         blocking::content_blocking(cx),
     ];
     sections.extend(blocking::filter_lists(cx));
     sections.extend(blocking::custom_filters(cx));
     sections.push(notice(cx));
+    sections.push(super::row::related(cx, &["settings-sites"]));
     sections
 }
 
@@ -107,20 +117,15 @@ fn website_privacy(cx: &mut PageContext) -> El {
         described(
             cx,
             &GPC,
-            "Manage Global Privacy Control in a regular window of the default profile. Restart Elaris to apply.",
+            "Change Global Privacy Control in a regular window of the default profile, then restart Elaris.",
             text(value).font(type_::BODY).color(cx.theme.text_muted),
         )
     };
-    section(
-        "Website privacy",
-        "The request Elaris sends to sites",
-        cx.theme,
-        [row],
-    )
+    section("Website privacy", "All profiles", cx.theme, [row])
 }
 
 fn notice(cx: &mut PageContext) -> El {
-    let control = Button::new("Read")
+    let control = Button::new("Read Notice")
         .variant(ButtonVariant::Neutral)
         .on_press_tx(app::open_privacy_notice)
         .build(&cx.kit)
@@ -137,7 +142,7 @@ fn browsing_data(cx: &mut PageContext) -> El {
     if let Some(dialog) = cx.state.clear_data {
         clear_data::dialog(dialog, cx);
     }
-    let open = Button::new("Clear data…")
+    let open = Button::new("Clear Data…")
         .variant(ButtonVariant::Neutral)
         .on_press(AppState::open_clear_data)
         .build(&cx.kit)
@@ -160,11 +165,11 @@ fn browsing_data(cx: &mut PageContext) -> El {
     let expanded = cx.state.clear_on_quit_expanded;
     let chosen = &cx.state.settings.clear_on_quit;
     let summary = if cx.state.previous_quit_cleanup_incomplete() {
-        "The last cleanup may not have finished. You can clear data manually above.".to_owned()
+        "The last cleanup may be incomplete. Use Clear Data to try again.".to_owned()
     } else if expanded {
-        "Clear the selected data each time you quit. Force quitting may skip this.".to_owned()
+        "Elaris clears the selected data when you quit. Force quitting may skip this.".to_owned()
     } else if chosen.is_empty() {
-        "Off. Choose which data to delete automatically each time you quit.".to_owned()
+        "Off. Choose what to delete when you quit Elaris.".to_owned()
     } else {
         chosen
             .iter()
@@ -173,9 +178,9 @@ fn browsing_data(cx: &mut PageContext) -> El {
             .join(", ")
     };
     let choose = Button::new(if expanded {
-        "Hide options"
+        "Hide Options"
     } else {
-        "Show options"
+        "Show Options"
     })
     .variant(ButtonVariant::Neutral)
     .on_press(|state: &mut AppState| state.clear_on_quit_expanded = !state.clear_on_quit_expanded)
@@ -187,12 +192,7 @@ fn browsing_data(cx: &mut PageContext) -> El {
     if expanded {
         rows.extend(clear_on_quit(cx));
     }
-    section(
-        "Browsing data",
-        "History, cookies and cached files",
-        cx.theme,
-        rows,
-    )
+    section("Browsing data", "Clear now or on quit", cx.theme, rows)
 }
 
 fn clear_on_quit(cx: &mut PageContext) -> [El; 4] {
@@ -203,17 +203,13 @@ fn clear_on_quit(cx: &mut PageContext) -> [El; 4] {
             move |s| s.settings.clear_on_quit.contains(&kind),
             move |state, _, _| state.toggle_clear_on_quit(kind),
         );
-        let description = match kind {
-            BrowsingDataKind::History => "Removes visited pages, not bookmarks or open tabs.",
-            BrowsingDataKind::SiteData => {
-                "Signs you out of websites and removes saved website data."
-            }
-            BrowsingDataKind::Cache => "Removes local copies of previously loaded content.",
-            BrowsingDataKind::DownloadHistory => {
-                "Removes finished download records, not files on disk."
-            }
-        };
-        widgets::switch_setting(cx, kind.label(), description, control).key(kind.key())
+        widgets::switch_setting(
+            cx,
+            kind.label(),
+            clear_data::description(kind, app::ClearRange::AllTime),
+            control,
+        )
+        .key(kind.key())
     })
 }
 

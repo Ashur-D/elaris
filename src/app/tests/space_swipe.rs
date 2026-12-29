@@ -336,6 +336,114 @@ fn page_x(window: &Runtime<AppState>, id: SpaceId) -> Option<f32> {
         .map(|(rect, _)| rect[0])
 }
 
+fn swipe_window() -> (Runtime<AppState>, SpaceId, SpaceId) {
+    let mut state = AppState::new(Some("https://first.example"));
+    state.settings.webpage_themes = true;
+    let first = state.browser.active_space();
+    let second = state
+        .browser
+        .create_space("Work", None, None, state.browser.active_profile())
+        .unwrap();
+    state.browser.focus_space(second);
+    state.browser.open_tab("https://second.example").unwrap();
+    state.browser.focus_space(first);
+    let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::default());
+    window.poll = Some(crate::app::poll);
+    for _ in 0..10 {
+        window.frame(0.016);
+    }
+    (window, first, second)
+}
+
+#[test]
+fn motion_without_a_new_touch_cannot_take_over_a_released_swipe() {
+    let (mut window, first, second) = swipe_window();
+    let home = page_x(&window, first).unwrap();
+    let width = window.state.sidebar.width;
+    for (direction, to) in [(-1.0, second), (1.0, first)] {
+        drag(&mut window, &[(direction * width * 1.2, 0.0)]);
+        let held = page_x(&window, to).unwrap();
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+        window.wheel_event(pad(direction * 18.0, 0.0, GesturePhase::Moved));
+        window.frame(0.016);
+        assert_eq!(window.state.browser.active_space(), to);
+        assert!(!window.state.spaces_ui.swiping());
+        let moving = page_x(&window, to).unwrap();
+        assert!((moving - held) * direction > 0.0 && (home - moving) * direction > 0.0);
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+        window.frame(1.0);
+        assert!((page_x(&window, to).unwrap() - home).abs() < 0.5);
+    }
+}
+
+#[test]
+fn a_second_swipe_moves_the_pages_without_cutting_the_first_slide_short() {
+    for direction in [-1.0, 1.0] {
+        let (mut window, first, second) = swipe_window();
+        let third = window
+            .state
+            .browser
+            .create_space("Reading", None, None, window.state.browser.active_profile())
+            .unwrap();
+        let home = page_x(&window, first).unwrap();
+        let width = window.state.sidebar.width;
+        drag(&mut window, &[(-width * 1.2, 0.0)]);
+        let held = page_x(&window, second).unwrap();
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Began).momentum(true));
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended).momentum(true));
+        drag(&mut window, &[(direction * 12.0, 0.0)]);
+        assert_eq!(window.state.browser.active_space(), second);
+        assert!(window.state.spaces_ui.swiping());
+        let caught = page_x(&window, second).unwrap();
+        assert!((caught - held).abs() < 35.0, "{held} -> {caught}");
+        window.wheel_event(pad(direction * width * 1.2, 0.0, GesturePhase::Moved));
+        window.frame(0.016);
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+        window.frame(1.0);
+        let to = if direction < 0.0 { third } else { first };
+        assert_eq!(window.state.browser.active_space(), to);
+        assert!((page_x(&window, to).unwrap() - home).abs() < 0.5);
+        window.update(|state, tx| {
+            state.sidebar.width = width + 42.0;
+            tx.instant();
+        });
+        window.frame(0.016);
+        assert!((page_x(&window, to).unwrap() - home).abs() < 0.5);
+    }
+}
+
+#[test]
+fn an_instant_update_on_lift_does_not_land_the_space_strip() {
+    let (mut window, first, second) = swipe_window();
+    let home = page_x(&window, first).unwrap();
+    let width = window.state.sidebar.width;
+    for (delta, to, reduced) in [
+        (-0.4, first, false),
+        (-1.2, second, false),
+        (1.2, first, false),
+        (-1.2, second, true),
+    ] {
+        window.set_system_reduced_motion(reduced);
+        drag(&mut window, &[(delta * width, 0.0)]);
+        let held = page_x(&window, to).unwrap();
+        assert!((held - home).abs() > 40.0);
+        window.update(|_, tx| tx.instant());
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+        window.frame(0.016);
+        assert_eq!(window.state.browser.active_space(), to);
+        let remaining = |window: &Runtime<AppState>| (page_x(window, to).unwrap() - home).abs();
+        if !reduced {
+            let start = remaining(&window);
+            assert!(start > (held - home).abs() * 0.5, "{held} -> {start}");
+            window.frame(0.032);
+            assert!(remaining(&window) < start && remaining(&window) > 1.0);
+            window.frame(1.0);
+        }
+        assert!(remaining(&window) < 0.5);
+    }
+}
+
 /// Letting go past half a page carries on from where the fingers were: the pages never jump,
 /// and the new one comes to rest in place.
 #[test]

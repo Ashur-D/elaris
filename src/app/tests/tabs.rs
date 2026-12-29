@@ -494,9 +494,11 @@ fn tab_menu_mutes_and_unmutes_the_tab() {
     runtime.poll = Some(crate::app::poll);
     runtime.frame(0.0);
     for (label, muted) in [("Mute Tab", true), ("Unmute Tab", false)] {
-        runtime
-            .state
-            .open_context_menu(Some(tab), elaris_ui::PointerPress { x: 120.0, y: 160.0 });
+        // The test opens the menu outside an input handler. Schedule the view update
+        // explicitly rather than depending on an unrelated hover poll to rebuild it.
+        runtime.update(|state, _| {
+            state.open_context_menu(Some(tab), elaris_ui::PointerPress { x: 120.0, y: 160.0 })
+        });
         for _ in 0..35 {
             runtime.frame(1.0 / 60.0);
         }

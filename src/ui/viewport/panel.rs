@@ -89,6 +89,13 @@ impl<'a> Panel<'a> {
                     && !tab.surface.graphics_error()
             })
             .map(|tab| &*tab.surface);
+        if let Some(surface) = surface {
+            surface.set_toolbar_visible(
+                state.compact_toolbar()
+                    && state.browser.fullscreen_tab().is_none()
+                    && id == state.browser.selection.active(),
+            );
+        }
         let corners = self.corners;
         let (mut pane, continuous) =
             pane_content(pane.corners(corners), child, surface, corners, theme);

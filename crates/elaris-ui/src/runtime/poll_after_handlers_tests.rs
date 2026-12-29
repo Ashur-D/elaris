@@ -6,6 +6,34 @@ use super::*;
 use crate::window::covered_step;
 use crate::{Cx, El, Env, Key, KeyEvent, Latest, Mods, Spring, col, el, text_input};
 
+#[test]
+fn a_queued_drag_is_pending_only_until_the_handler_runs() {
+    #[derive(Default)]
+    struct App {
+        polls: Vec<(bool, bool)>,
+    }
+    fn view(_: &App, _: &mut Cx<App>) -> El {
+        el().size(200.0, 100.0).on_drag(|_: &mut App, _, tx| assert!(!tx.drag_pending()))
+    }
+    let mut rt = Runtime::new(App::default(), view, (200.0, 100.0), Env::default());
+    rt.poll = Some(|app, _, tx| {
+        app.polls.push((tx.input_waiting(), tx.drag_pending()));
+        false
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.polls, [(false, false)]);
+    for step in 0..3 {
+        rt.state.polls.clear();
+        match step {
+            0 => rt.pointer_down(10.0, 10.0),
+            1 => rt.pointer_move(60.0, 10.0),
+            _ => rt.pointer_up(60.0, 10.0),
+        };
+        rt.frame(0.0);
+        assert_eq!(rt.state.polls, [(true, true), (true, false)]);
+    }
+}
+
 /// Reporter's case (#2391): `.on_press(|s| s.queued.push(1))` (no `&mut Tx`, no `request_poll`)
 /// is drained by `poll` in that same frame before commit, in 1 commit, keeping `CommitWhy::INPUT`
 /// so transitions animate under `motion_needs_cause`, and leaving `wake_deadline()` at `None`.

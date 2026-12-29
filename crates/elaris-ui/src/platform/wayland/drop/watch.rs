@@ -83,6 +83,7 @@ impl WakePool {
 }
 
 struct WatchTurns {
+    receiving_drag: bool,
     count: u64,
     stopped: bool,
 }
@@ -176,20 +177,29 @@ impl watch_loop::Driver for WaylandWatchDriver {
         };
         self.wake.wake();
         let state = lock.lock().unwrap_or_else(|e| e.into_inner());
-        cond.wait_timeout_while(state, Duration::from_millis(100), |s| s.count == before && !s.stopped).ok();
+        cond.wait_timeout_while(state, Duration::from_millis(100), |s| s.count == before && !s.stopped && !s.receiving_drag).ok();
     }
 }
 
 impl WaylandWatch {
     pub(in crate::platform::wayland) fn spawn(conn: Connection, wake: WakePool) -> Option<Self> {
         let stop = Arc::new(StopSignal::new()?);
-        let turns = Arc::new((Mutex::new(WatchTurns { count: 0, stopped: false }), Condvar::new()));
+        let turns = Arc::new((Mutex::new(WatchTurns { count: 0, stopped: false, receiving_drag: false }), Condvar::new()));
         let mut driver = WaylandWatchDriver { conn, stop: stop.clone(), turns: turns.clone(), wake };
         let thread = std::thread::Builder::new()
             .name("rune-wayland-drop".into())
             .spawn(move || watch_loop::run(&mut driver))
             .ok()?;
         Some(Self { stop, turns, thread: Some(thread) })
+    }
+
+    /// During a local drag, keep reading new surface offers even while the UI
+    /// thread is presenting a frame. The socket poll still sleeps between reads.
+    #[cfg(target_os = "linux")]
+    pub(super) fn receiving_drag(&self, active: bool) {
+        let (lock, cond) = &*self.turns;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).receiving_drag = active;
+        cond.notify_all();
     }
 
     pub(in crate::platform::wayland) fn turned(&self) {

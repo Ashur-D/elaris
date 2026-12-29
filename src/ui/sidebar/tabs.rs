@@ -14,6 +14,9 @@ use elaris_session::spaces::SpaceId;
 
 mod context_menu;
 mod drag_handler;
+#[cfg(target_os = "linux")]
+pub(crate) use drag_handler::finish_tab_drag;
+pub(crate) use drag_handler::move_tab_drag;
 mod favicon_border;
 mod folder;
 mod holder;
@@ -37,7 +40,9 @@ pub(in crate::ui) use icon::{
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) use overlay::floating_drag_preview;
-pub(in crate::ui) use placeholder::{clear_at_once, drop_boxes, outgoing_slot, slot_shows_box};
+pub(in crate::ui) use placeholder::{
+    clear_at_once, drop_boxes, measure_slot, outgoing_slot, slot_shows_box,
+};
 pub(in crate::ui) use row::{
     activate_pressed, close_pressed, end_button, spoken_label, with_owner_badge, with_owner_mark,
 };
@@ -80,8 +85,19 @@ pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
     );
 }
 
-pub(crate) fn reveal_folder(folder: crate::tab::FolderId, tx: &mut elaris_ui::Tx) {
-    tx.scroll_into_view_in("tabs-scroll", format!("folder-line-{}", folder.raw()));
+pub(crate) fn reveal_folder(
+    state: &AppState,
+    folder: crate::tab::FolderId,
+    tx: &mut elaris_ui::Tx,
+) {
+    if state.horizontal_tabs() {
+        tx.scroll_into_view_in(
+            crate::ui::horizontal_tabs::SCROLL,
+            format!("strip-folder-line-{}", folder.raw()),
+        );
+    } else {
+        tx.scroll_into_view_in("tabs-scroll", format!("folder-line-{}", folder.raw()));
+    }
 }
 
 pub(in crate::ui) fn covering_folder(state: &AppState, tab: &Tab) -> Option<crate::tab::FolderId> {
@@ -407,7 +423,8 @@ pub(super) fn view(
         .tab_drag
         .preview_items(state.browser.shown_tabs(), TabSection::Favourite);
     let has_favourites = !favourite_items.is_empty();
-    let has_pinned = !state.browser.section_root(TabSection::Pinned).is_empty()
+    let pins = state.browser.section_root(TabSection::Pinned);
+    let has_pinned = !pins.is_empty()
         || !state
             .tab_drag
             .preview_items(state.browser.shown_tabs(), TabSection::Pinned)
@@ -431,6 +448,37 @@ pub(super) fn view(
     let reorder_motion = theme::spatial_motion(reduced_motion, theme::TAB_REORDER_MOTION);
     let new_tab_position = state.settings.new_tab_position;
     let fold = theme::spatial_motion(reduced_motion, theme::TAB_FOLD_MOTION);
+    // Borrow an existing row for an incoming card. Adding a row here displaces the
+    // very slots the pointer is targeting and makes the whole list jump on release.
+    let incoming_spot = pin_spot && !state.tab_drag.is_dragging();
+    let empty_pin = !private && pins.is_empty();
+    let replace_new = new_tab_position == NewTabPosition::Top
+        || (new_tab_position == NewTabPosition::Bottom && !has_regular_tabs);
+    let replace_divider = !replace_new && has_regular_tabs;
+    let with_spot = |item: El, replace: bool, fixed: bool| {
+        if !replace || !empty_pin {
+            return item;
+        }
+        // Keep the slot mounted. Its two labels must never cross-fade through each other.
+        col()
+            .w_full()
+            .instant_changes()
+            .transition(elaris_ui::Transition::none())
+            .child(if incoming_spot {
+                item.opacity(0.).inert().a11y_hidden()
+            } else {
+                item
+            })
+            .children(incoming_spot.then(|| {
+                placeholder::pin_spot(has_pinned, reorder_motion, theme)
+                    .absolute(0., 0.)
+                    .h_full()
+            }))
+            .on_layout_tx(move |state: &mut AppState, rect, tx| {
+                state.tab_drag.set_incoming_pin(rect, fixed);
+                tx.live_only();
+            })
+    };
     let mut scroll_content = col()
         .key("tabs-scroll-content")
         .w_full()
@@ -444,6 +492,41 @@ pub(super) fn view(
     {
         scroll_content = scroll_content.child(header);
     }
+    // The first pin lands directly under the heading, which can be above
+    // the borrowed button. Keep both press targets stable during the handoff.
+    if let Some((id, borrowed)) = state.tab_drag.pin_capture(incoming_spot, pins) {
+        let capture = |key, slot: El| {
+            tab_drag_handler(
+                slot.key(key)
+                    .a11y_hidden()
+                    .transition(elaris_ui::Transition::none()),
+                id,
+                move |state| state.browser.split_members(id),
+            )
+        };
+        if let Some([x, y, w, h]) = borrowed {
+            overlays.push(capture(
+                "borrowed-pin-capture",
+                elaris_ui::el().absolute(x, y).size(w, h),
+            ));
+        }
+        let height = if borrowed.is_some_and(|r| r[3] == 0.) {
+            0.
+        } else {
+            theme::ROW_HEIGHT
+        };
+        scroll_content = scroll_content.child(
+            col()
+                .key("first-pin-anchor")
+                .paint_order(1)
+                .w_full()
+                .h(0.)
+                .child(capture(
+                    "first-pin-capture",
+                    elaris_ui::el().absolute(0., 0.).w_full().h(height),
+                )),
+        );
+    }
     // Grow each section with its spacing. A stack gap would survive the fold and
     // snap shut only once the departing row disappeared.
     let block = |key: &'static str, item: El| col().key(key).w_full().child(item).fold_glide(fold);
@@ -452,14 +535,18 @@ pub(super) fn view(
     let section_divider = || {
         block(
             "tabs-divider",
-            divider(state, "tabs-divider-content", has_regular_tabs, theme),
+            with_spot(
+                divider(state, "tabs-divider-content", has_regular_tabs, theme),
+                replace_divider,
+                false,
+            ),
         )
         .pb(theme::TAB_GAP)
     };
     if !pinned_divider && !has_favourites && has_regular_tabs {
         scroll_content = scroll_content.child(section_divider());
     }
-    if has_pinned || pin_spot {
+    if (has_pinned || pin_spot) && !incoming_spot {
         scroll_content = scroll_content.child(
             section_rows(state, TabSection::Pinned, active, theme, reduced_motion)
                 .pb(if pinned_emptied { 0.0 } else { theme::TAB_GAP })
@@ -470,8 +557,24 @@ pub(super) fn view(
         scroll_content = scroll_content.child(section_divider());
     }
     if new_tab_position == NewTabPosition::Top {
-        scroll_content =
-            scroll_content.child(block("new-tab-slot", new_tab_button(theme)).pb(theme::TAB_GAP));
+        scroll_content = scroll_content.child(
+            block(
+                "new-tab-slot",
+                with_spot(new_tab_button(theme), true, false),
+            )
+            .pb(theme::TAB_GAP),
+        );
+    }
+    if empty_pin && !has_regular_tabs && !replace_new && !state.tab_drag.is_dragging() {
+        scroll_content = scroll_content.child(with_spot(
+            col()
+                .key("empty-pin-slot")
+                .w_full()
+                .h(theme::ROW_HEIGHT)
+                .inert(),
+            true,
+            false,
+        ));
     }
     scroll_content = scroll_content.child(
         section_rows(state, TabSection::Regular, active, theme, reduced_motion).fold_glide(fold),
@@ -481,7 +584,8 @@ pub(super) fn view(
             state.tab_drag.set_new_tab_rect(Some(rect));
             tx.live_only();
         });
-        scroll_content = scroll_content.child(block("new-tab-slot", button).pt(theme::TAB_GAP));
+        scroll_content = scroll_content
+            .child(block("new-tab-slot", with_spot(button, replace_new, false)).pt(theme::TAB_GAP));
     }
 
     let scroll_live = state.tab_drag.scroll_live();
@@ -560,11 +664,15 @@ pub(super) fn view(
                 theme,
                 reduced_motion,
             ))
-            .child(land(divider(
-                state,
-                "favourites-divider",
-                has_regular_tabs && !pinned_divider,
-                theme,
+            .child(land(with_spot(
+                divider(
+                    state,
+                    "favourites-divider",
+                    has_regular_tabs && !pinned_divider,
+                    theme,
+                ),
+                replace_divider,
+                true,
             )))
             .gap(theme::SIDEBAR_GAP);
     } else if state.tab_drag.outgoing_tab(TabSection::Favourite).is_some() {

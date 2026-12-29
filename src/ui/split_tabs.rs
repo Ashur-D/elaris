@@ -274,7 +274,16 @@ pub(crate) fn folded_close(state: &AppState, tab: &Tab, theme: &Theme) -> Option
     let closable = section == TabSection::Regular
         || state.settings.pinned_close == elaris_core::settings::PinnedClose::Close;
     (closable && !(section == TabSection::Pinned && tab.left_pinned_page()))
-        .then(|| close_badge(tab.id(), theme))
+        .then(|| tab_badge(state, tab.id(), close_badge(tab.id(), theme)))
+}
+
+// A landing tab still takes drags, but the buttons hidden under the card do not.
+fn tab_badge(state: &AppState, id: TabId, badge: El) -> El {
+    if state.tab_drag.is_hidden(id) {
+        badge.inert()
+    } else {
+        badge
+    }
 }
 
 /// A small close button on a folded pane's top corner; it shows when the pane is hovered.
@@ -319,7 +328,7 @@ pub(crate) fn back_badge(state: &AppState, id: TabId, size: f32, theme: &Theme) 
             theme::TAB_REORDER_MOTION,
         ))
         .on_press(move |state: &mut AppState| state.reset_pinned(id));
-    track_part(badge, key)
+    tab_badge(state, id, track_part(badge, key))
 }
 
 /// A tab's icon with what belongs on it when only the icon shows.

@@ -1177,7 +1177,7 @@ fn live_document_survives_a_browser_transfer() {
         </script>"#,
     )
     .unwrap();
-    let engine = Engine::start(std::sync::Arc::new(|| {}), fixture.join("profile"), None).unwrap();
+    let engine = Engine::start(|_| {}, fixture.join("profile"), None).unwrap();
     let mut source = Browser::default();
     let mut destination = Browser::default();
     source.connect(engine.clone());

@@ -23,28 +23,7 @@ use elaris_core::settings::{
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
-use elaris_session::spaces::{SpaceTheme, ThemeMode, ThemePoint};
-
-fn webpage_theme(rgb: [u8; 3]) -> SpaceTheme {
-    let color = elaris_ui_kit::Hsv::from_srgb8(rgb);
-    let point = ThemePoint {
-        hue: color.h.round() as u16 % 360,
-        saturation: (color.s * 100.0).round() as u8,
-    };
-    let luminance = color.to_color().luminance();
-    SpaceTheme {
-        colors: [point; 3],
-        count: 1,
-        mode: if luminance < 0.18 {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        },
-        intensity: 100,
-        noise: 0,
-        noise_only: false,
-    }
-}
+use elaris_session::spaces::SpaceTheme;
 
 impl super::AppState {
     pub(crate) fn global_privacy_control(&self) -> bool {
@@ -702,12 +681,7 @@ impl super::AppState {
 
     pub(crate) fn space_theme(&self) -> Option<SpaceTheme> {
         if self.settings.webpage_themes {
-            let tab = self.browser.active_tab()?;
-            return tab
-                .theme_color
-                .or(tab.background_color)
-                .filter(|_| !tab.is_internal())
-                .map(webpage_theme);
+            return self.webpage_theme.for_tab(self.browser.active_tab()?);
         }
         self.browser
             .spaces()
@@ -1013,6 +987,8 @@ impl super::AppState {
     pub(crate) fn set_webpage_themes(&mut self, enabled: bool) {
         if self.settings.webpage_themes != enabled {
             self.settings.webpage_themes = enabled;
+            self.webpage_theme = Default::default();
+            self.webpage_tint = Default::default();
             self.save_setting(SettingsChange::WebpageThemes(enabled));
         }
     }
@@ -1184,6 +1160,13 @@ impl super::AppState {
         if self.browser.private || self.settings.content_blocking.enabled == enabled {
             return;
         }
+        if enabled && let Some(error) = self.shared.shields.failure() {
+            self.configuration_issue = Some(error.into());
+            // Retry loading with the current setting. Do not advertise or save protection
+            // that a live session cannot install.
+            self.sync_engine_content_blocking();
+            return;
+        }
         self.settings.content_blocking.enabled = enabled;
         self.sync_engine_content_blocking();
         self.save_setting(SettingsChange::ContentBlocking(enabled));
@@ -1208,7 +1191,7 @@ impl super::AppState {
     }
 
     pub(crate) fn sync_engine_content_blocking(&self) {
-        if self.browser.engine_ready()
+        if (self.browser.engine_ready() || self.shared.shields.started())
             && let Some(profile) = &self._profile
         {
             self.shared.shields.configure(
@@ -1342,7 +1325,7 @@ impl super::AppState {
     /// from any window or page of the profile, may have missed is read again instead.
     pub(super) fn apply_config_load(
         &mut self,
-        load: ConfigLoad,
+        mut load: ConfigLoad,
         writes: u64,
         tx: &mut elaris_ui::Tx,
     ) {
@@ -1357,7 +1340,9 @@ impl super::AppState {
         let page_key = crate::ui::viewport::page_focus_key(&self.browser);
         #[cfg(target_os = "macos")]
         let dock_tag_changed = self.settings.show_dock_tag != load.settings.show_dock_tag;
-        self.shared.load_settings(&load.settings);
+        if let Some(error) = self.shared.load_settings(&load.settings) {
+            load.issues.push(error.into());
+        }
         let (settings, _) = self.shared.settings(load.settings);
         self.prepare_chrome(&settings);
         self.settings = settings;

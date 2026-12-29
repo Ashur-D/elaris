@@ -30,13 +30,13 @@ const SLIDER_TRAVEL: f32 = theme::PAGE_CONTROL_WIDTH - SLIDER_KNOB;
 const PAGE_STYLE: Entry = Entry::new(
     "page-style",
     "Page style",
-    "Leave a border around the page or let it fill the window.",
+    "Add a border or let the page fill the window.",
 )
 .keywords(&["card", "rounded", "corners", "frame"]);
 const FORCE_DARK: Entry = Entry::new(
     "force-dark",
-    "Force dark mode",
-    "Darken websites that don\u{2019}t have a dark theme of their own.",
+    "Force dark mode on websites",
+    "Darken sites that don’t have their own dark theme.",
 )
 .keywords(&["night", "dark", "theme", "invert"]);
 const ACCENT: Entry = Entry::new(
@@ -45,10 +45,17 @@ const ACCENT: Entry = Entry::new(
     "Each space can use its own colour for buttons and switches.",
 )
 .keywords(&["color", "highlight", "blue"]);
+const SPACE_THEME: Entry = Entry::new(
+    "space-theme",
+    "Remove space theme",
+    "Use the profile’s window effects in this space.",
+)
+.keywords(&["reset", "customize", "tint", "blur", "grain"])
+.when(|state| state.space_theme().is_some());
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
-    "Let a blurred view of your desktop show through the window.",
+    "Show a blurred view of the desktop through the window.",
 )
 .keywords(&["blur", "translucent", "transparent", "vibrancy"])
 .when(|_| theme::glass_supported());
@@ -56,14 +63,14 @@ const GLASS: Entry = Entry::new(
 const GLASS_STYLE: Entry = Entry::new(
     "glass-style",
     "Glass style",
-    "Applies to the window and sidebar. Floating panels use Liquid Glass on macOS 26+.",
+    "Applies to the window and sidebar. Liquid Glass requires macOS 26 or later.",
 )
 .keywords(&["frosted", "liquid"])
 .when(glass_on);
 const TRANSPARENCY: Entry = Entry::new(
     "glass-transparency",
     "Transparency",
-    "How much of your desktop shows through the window.",
+    "Higher values show more of the desktop.",
 )
 .keywords(&["opacity", "tint", "glass"])
 .when(glass_on);
@@ -76,14 +83,14 @@ const GRAIN: Entry = Entry::new(
 const GRAIN_INTENSITY: Entry = Entry::new(
     "grain-intensity",
     "Grain intensity",
-    "How strong the paper-like texture looks.",
+    "Higher values make the texture more visible.",
 )
 .keywords(&["noise", "strength"])
 .when(grain_on);
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
-    "Changes tabs and menus. Websites keep their own fonts.",
+    "Change the font in tabs and menus without affecting websites.",
 )
 .keywords(&["typeface", "text", "family"]);
 const REDUCE_MOTION: Entry = Entry::new(
@@ -103,7 +110,7 @@ fn accent_color_control(selected: Accent, theme: &Theme) -> El {
     let mut choices = row()
         .key("accent-colour-options")
         .role("radiogroup")
-        .label("Accent colour")
+        .label(ACCENT.title)
         .focus_group()
         .w(theme::PAGE_CONTROL_WIDTH)
         .gap(ACCENT_GAP)
@@ -153,6 +160,8 @@ fn grain_on(state: &AppState) -> bool {
 pub(super) const ENTRIES: &[&Entry] = &[
     &ACCENT,
     &FONT,
+    &REDUCE_MOTION,
+    &SPACE_THEME,
     &GLASS,
     #[cfg(not(elaris_ui = "linux"))]
     &GLASS_STYLE,
@@ -161,7 +170,6 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &GRAIN_INTENSITY,
     &PAGE_STYLE,
     &FORCE_DARK,
-    &REDUCE_MOTION,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
@@ -192,13 +200,13 @@ fn page(cx: &mut PageContext) -> El {
             tx.animated();
         })
     });
-    let styles = visual::group("page-style-options", "Page style", styles);
+    let styles = visual::group("page-style-options", PAGE_STYLE.title, styles);
     section(
         "Websites",
         "Page borders and dark mode",
         theme,
         [
-            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs use edge-to-edge pages. Choose Separate under Tab style in Tabs & sidebar to change this."), styles, PageStyle::ALL.len()),
+            visual::setting(cx, &PAGE_STYLE, state.connected_tabs().then_some("Connected tabs require edge-to-edge pages. To change this, go to Tabs & sidebar → Tab style and choose Separate."), styles, PageStyle::ALL.len()),
             preference(
                 cx,
                 &FORCE_DARK,
@@ -249,7 +257,7 @@ fn glass_style(cx: &PageContext) -> El {
             .position(|style| *style == cx.state.settings.glass_style),
     )
     .width(Some(theme::PAGE_CONTROL_WIDTH))
-    .label("Glass style")
+    .label(GLASS_STYLE.title)
     .on_pick(|state: &mut AppState, index, _| state.set_glass_style(GlassStyle::ALL[index]))
     .build(&cx.kit)
 }
@@ -272,35 +280,29 @@ fn material(cx: &mut PageContext) -> El {
             AppState::set_grain,
         ));
     }
-    rows.push(preference(
-        cx,
-        &REDUCE_MOTION,
-        |s| s.settings.reduce_motion,
-        AppState::set_reduce_motion,
-    ));
     if let Some(mix) = state.space_theme() {
-        let reset = crate::ui::components::controls::settings_button("Remove space theme")
+        let reset = crate::ui::components::controls::settings_button("Remove Space Theme")
             .on_press(|s: &mut AppState| s.set_space_theme(None))
             .build(&cx.kit);
         super::captioned_section(
             cx,
             "Window effects",
-            &GLASS,
+            &SPACE_THEME,
             Some(if mix.noise_only {
-                "This space uses its own noise level instead of the profile default."
+                "This space uses its own grain intensity instead of the profile default."
             } else {
-                "This space uses its own tint, blur and noise instead of the profile defaults below."
+                "This space uses its own tint, blur and grain instead of the profile defaults below."
             }),
             Some(reset),
             rows,
         )
     } else {
-        section(
-            "Window effects",
-            "Transparency, texture and motion",
-            cx.theme,
-            rows,
-        )
+        let hint = if theme::glass_supported() {
+            "Glass and grain"
+        } else {
+            "Texture"
+        };
+        section("Window effects", hint, cx.theme, rows)
     }
 }
 
@@ -341,7 +343,7 @@ fn interface(cx: &mut PageContext) -> El {
     } else {
         vec![state.settings.font.clone()]
     };
-    let font = Dropdown::setting(AppState::FONT_PICKER, "Interface font")
+    let font = Dropdown::setting(AppState::FONT_PICKER, FONT.title)
         .options(families.into_iter().map(|family| (family.clone(), family)))
         .current(state.settings.font.clone())
         .search(search)
@@ -353,7 +355,7 @@ fn interface(cx: &mut PageContext) -> El {
         .build(state, cx.theme, cx.overlays);
     section(
         "Interface",
-        "Colours and text in the browser",
+        "Colour, font and motion",
         cx.theme,
         [
             setting(
@@ -362,6 +364,12 @@ fn interface(cx: &mut PageContext) -> El {
                 accent_color_control(cx.state.accent(), cx.theme),
             ),
             setting(cx, &FONT, font),
+            preference(
+                cx,
+                &REDUCE_MOTION,
+                |s| s.settings.reduce_motion,
+                AppState::set_reduce_motion,
+            ),
         ],
     )
 }

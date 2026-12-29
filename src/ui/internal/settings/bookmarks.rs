@@ -14,10 +14,20 @@ use super::entry::Entry;
 use super::row::{preference, setting};
 use super::section;
 
-const KEYWORDS: &[&str] = &["bookmarks", "favorites", "favourites", "migrate", "switch"];
+const KEYWORDS: &[&str] = &[
+    "import from a browser",
+    "bookmarks",
+    "favorites",
+    "favourites",
+    "migrate",
+    "switch",
+];
+const PROFILES: &str = "Import all available profiles and keep them separate.";
 
 macro_rules! browser_entries {
     ($($browser:ident => $id:literal, $description:expr;)+) => {
+        const BROWSERS: &[Source] = &[$(Source::$browser,)+];
+
         const fn browser_entry(source: Source) -> &'static Entry {
             match source {
                 $(Source::$browser => {
@@ -38,53 +48,65 @@ macro_rules! browser_entries {
 }
 
 browser_entries! {
-    Arc => "import-arc", "Keeps spaces by profile. Favorites and pins also become bookmarks.";
-    Dia => "import-dia", "Close private windows first. Dia can share tabs from all open windows.";
-    Ardia => "import-ardia", "Bookmarks and saved tabs. History stays in Ardia.";
-    Helium => "import-helium", "All available Helium profiles, kept separate.";
-    Chrome => "import-chrome", "All available Chrome profiles, kept separate.";
-    Safari => "import-safari", "Includes the Favorites bar. Safari may require Full Disk Access.";
-    Firefox => "import-firefox", "All available Firefox profiles, kept separate.";
-    Brave => "import-brave", "All available Brave profiles, kept separate.";
-    Edge => "import-edge", "All available Edge profiles, kept separate.";
-    Vivaldi => "import-vivaldi", "All available Vivaldi profiles, kept separate.";
-    Opera => "import-opera", "All available Opera profiles, kept separate.";
-    Chromium => "import-chromium", "All available Chromium profiles, kept separate.";
-    Zen => "import-zen", "Keeps workspaces and folders by profile.";
-    LibreWolf => "import-librewolf", "All available LibreWolf profiles, kept separate.";
-    Waterfox => "import-waterfox", "All available Waterfox profiles, kept separate.";
-    Floorp => "import-floorp", "All available Floorp profiles, kept separate.";
+    Arc => "import-arc", "Keep spaces grouped by profile. Favourites and pinned tabs also become bookmarks.";
+    Ardia => "import-ardia", "Import bookmarks and saved tabs. History stays in Ardia.";
+    Brave => "import-brave", PROFILES;
+    Chrome => "import-chrome", PROFILES;
+    Chromium => "import-chromium", PROFILES;
+    Dia => "import-dia", "Close private Dia windows first. Dia can share tabs from all open windows.";
+    Edge => "import-edge", PROFILES;
+    Firefox => "import-firefox", PROFILES;
+    Floorp => "import-floorp", PROFILES;
+    Helium => "import-helium", PROFILES;
+    LibreWolf => "import-librewolf", PROFILES;
+    Opera => "import-opera", PROFILES;
+    Safari => "import-safari", "Include the Favourites bar. Safari may require Full Disk Access.";
+    Vivaldi => "import-vivaldi", PROFILES;
+    Waterfox => "import-waterfox", PROFILES;
+    Zen => "import-zen", "Keep workspaces and folders grouped by profile.";
 }
 
 const TABS: Entry = Entry::new(
     "import-open-tabs",
     "Include open tabs",
-    "Restores saved windows and workspaces as spaces. Sign-ins stay in your old browser.",
+    "Reopen saved windows and workspaces as spaces. You’ll need to sign in again.",
 );
 const HISTORY: Entry = Entry::new(
     "import-browsing-history",
     "Include browsing history",
-    "Up to 50,000 recent pages per profile. Applies to your next import only.",
+    "Copy up to 50,000 recent addresses per profile on the next browser import only.",
 );
 const FILE: Entry = Entry::new(
     "import-bookmarks-file",
-    "Import a browser export",
+    "Import bookmarks or tabs",
     "Choose HTML, Chromium or Safari bookmarks, an Arc sidebar or a Dia Markdown export.",
 )
 .keywords(&[
-    "html", "json", "plist", "chrome", "chromium", "firefox", "safari", "arc", "open", "dia",
-    "markdown", "md",
+    "html",
+    "json",
+    "plist",
+    "chrome",
+    "chromium",
+    "firefox",
+    "safari",
+    "arc",
+    "open",
+    "dia",
+    "markdown",
+    "md",
+    "import a browser export",
+    "from a file",
 ]);
 const ARC_TABS: Entry = Entry::new(
     "import-arc-tabs",
     "Recover unpinned Arc tabs",
-    "Choose StorableSidebar.json to save unpinned links as bookmarks by space, without opening them.",
+    "Choose StorableSidebar.json to bookmark unpinned tabs by space without opening them.",
 )
 .keywords(&["arc", "recover", "today", "tabs", "spaces"]);
 const EXPORT: Entry = Entry::new(
     "export-bookmarks",
     "Export bookmarks",
-    "Save your bookmarks as an HTML file that Chrome, Safari, Firefox and others can import.",
+    "Save bookmarks as an HTML file you can import into another browser.",
 )
 .keywords(&["html", "backup", "save", "download"]);
 
@@ -103,13 +125,13 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     );
     let options = section(
         "Import options",
-        "What to bring over with your bookmarks",
+        "Tabs and history",
         cx.theme,
         [tabs, history],
     );
     let mut sections = vec![options];
     let mut available: Vec<_> = import_status(cx, false).into_iter().collect();
-    for source in Source::ALL {
+    for &source in BROWSERS {
         let entry = browser_entry(source);
         if (entry.visible)(cx.state) {
             available.push(setting(cx, entry, source_control(cx, source)));
@@ -118,7 +140,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     if !available.is_empty() {
         sections.push(section(
             "Import from a browser",
-            "Browsers found on this computer",
+            "On this device",
             cx.theme,
             available,
         ));
@@ -141,12 +163,7 @@ fn from_file(cx: &PageContext) -> El {
     let rows = [setting(cx, &FILE, choose), setting(cx, &ARC_TABS, recover)]
         .into_iter()
         .chain(import_status(cx, true));
-    section(
-        "Import from a file",
-        "Use a copy you exported earlier",
-        cx.theme,
-        rows,
-    )
+    section("Import from a file", "Bookmarks and tabs", cx.theme, rows)
 }
 
 fn export(cx: &PageContext) -> El {
@@ -157,7 +174,7 @@ fn export(cx: &PageContext) -> El {
         .key("bookmark-export");
     section(
         "Export",
-        "Take your bookmarks to another browser",
+        "HTML bookmarks file",
         cx.theme,
         [setting(cx, &EXPORT, save)],
     )

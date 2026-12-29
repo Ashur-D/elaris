@@ -12,6 +12,57 @@ use std::path::PathBuf;
 
 const ORIGIN: &str = "https://example.test";
 
+#[test]
+fn the_chosen_default_opens_its_space_and_new_windows_without_reassigning_tabs() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = Paths::for_profile_root(root.path());
+    let host = crate::profiles::host(paths.clone()).unwrap();
+    let home = ProfileId::DEFAULT;
+    let work = host.create("Work").unwrap();
+    let mut state = AppState::new(Some(ORIGIN));
+    state.represent_profile(work.raw()).unwrap();
+    let space = state
+        .browser
+        .create_space("Office", None, None, work)
+        .unwrap();
+    let saved = state.session_snapshot();
+    state.set_default_profile(Some(work));
+    assert_eq!(state.window_profile(), home);
+    host.services(home)
+        .unwrap()
+        .storage()
+        .flush_on_close()
+        .unwrap();
+    assert_eq!(
+        elaris_core::config::load_or_create(&paths.config_file)
+            .unwrap()
+            .settings
+            .default_profile,
+        Some(work)
+    );
+    let mut launch = AppState::new(None);
+    launch.open_start_page(None, Some(&saved));
+    assert_eq!(launch.browser.active_space(), space);
+    assert_eq!(launch.window_profile(), work);
+    assert_eq!(launch.browser.tabs().len(), 1);
+    assert_eq!(launch.browser.tabs()[0].profile(), home);
+    let fresh = state.related_window(None, false).unwrap();
+    assert_eq!(fresh.browser.active_tab().unwrap().profile(), work);
+    let explicit = AppState::new_window_for_profile(home).unwrap();
+    assert_eq!(explicit.browser.active_tab().unwrap().profile(), home);
+    let private = state.related_window(None, true).unwrap();
+    assert_eq!(private.browser.active_profile(), home);
+    assert!(private.browser.private);
+    launch.set_default_profile(None);
+    assert_eq!(
+        launch.app_setting(|settings| settings.default_profile),
+        None
+    );
+    for window in [private, explicit, fresh, launch, state] {
+        crate::app::unregister_window(window.window_id);
+    }
+}
+
 fn profile_window(services: std::sync::Arc<crate::profiles::ProfileServices>) -> AppState {
     AppState::launch(services, None).swap_remove(0)
 }
@@ -2206,6 +2257,261 @@ fn with_a_loaded_work_page(
 }
 
 #[test]
+fn shields_waits_only_for_the_new_profiles_views() {
+    use crate::engine::{Command, ViewCommand};
+    let root = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path())).unwrap();
+    let work = host.create("Work").unwrap();
+    let mut state = AppState::new(None);
+    let (engine, fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    state.represent_profile(work.raw()).unwrap();
+    state.browser.defer_profile_views(work, true);
+    state.browser.note_scale(1.0);
+    state.browser.note_dark(false);
+    state.browser.set_viewport([100.0, 50.0]);
+    let tab = state
+        .browser
+        .restore_tab_into(
+            "https://work.example/",
+            "",
+            false,
+            crate::tab::TabSection::Regular,
+            state.browser.active_space(),
+            work,
+        )
+        .unwrap();
+    state.activate(tab);
+    assert!(state.browser.tab_engine(tab).is_none());
+    assert!(
+        state
+            .browser
+            .profile_engine(state.window_profile())
+            .is_some()
+    );
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|cmd| matches!(cmd, Command::Open(id, ..) if id == tab))
+    );
+    let services = host.services(work).unwrap();
+    let shared = services.shared();
+    let mut settings = state.settings.clone();
+    settings.content_blocking.enabled = false;
+    shared.publish_settings(&settings);
+    crate::app::shields::configure(&services);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !shared.shields.ready() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    state.bind_profile(services.clone());
+    assert!(!shared.shields.poll(&mut state.shields, &mut Vec::new()));
+    // Reading preferences finishes a save just as this profile is about to open.
+    let (saved, reply) = std::sync::mpsc::channel();
+    let applied = shared.await_filter_write(String::new(), "||saved.example^".into(), reply);
+    saved.send(Ok(())).unwrap();
+    fake.commands.try_iter().for_each(drop);
+    while state.browser.tab_engine(tab).is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        state.poll_shields(&mut elaris_ui::Tx::default());
+        std::thread::yield_now();
+    }
+    assert_eq!(applied.try_recv().unwrap(), Ok(true));
+    let mut commands = fake.commands.try_iter();
+    assert!(commands.by_ref().take_while(|cmd| !matches!(cmd, Command::Open(id, ..) if *id == tab))
+        .any(|cmd| matches!(cmd, Command::InSession(_, crate::engine::SessionCommand::Shields(policy))
+            if policy.filters().unwrap().to_str().unwrap().contains("||saved.example^"))));
+    assert!(commands.any(|cmd| matches!(cmd, Command::Open(id, ..) if id == tab)));
+    assert!(
+        commands.any(|cmd| matches!(cmd, Command::View(id, ViewCommand::Load(_) | ViewCommand::Restore(_)) if id == tab))
+    );
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn shields_failed_startup_waits_for_disable_before_opening() {
+    check_shields_recovery(false);
+}
+
+#[test]
+fn shields_failed_deferred_profile_waits_for_repaired_rules_before_opening() {
+    check_shields_recovery(true);
+}
+
+fn check_shields_recovery(deferred: bool) {
+    use crate::engine::{Command, Engine, SessionCommand, ViewCommand};
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let mut state = AppState::new(Some("https://home.example/"));
+    let profile = if deferred {
+        host.create("Work").unwrap()
+    } else {
+        ProfileId::DEFAULT
+    };
+    let services = host.services(profile).unwrap();
+    let shared = services.shared();
+    let mut settings = shared.settings(Default::default()).0;
+    settings.content_blocking.lists.clear();
+    settings.content_blocking.custom_filters = "||blocked.example^".into();
+    shared.publish_settings(&settings);
+    let path = services.paths().application_dir.join("Shields");
+    std::fs::write(&path, "not a directory").unwrap();
+    let wait = || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !shared.shields.ready() {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    };
+    crate::app::shields::configure(&services);
+    wait();
+    assert!(shared.shields.failure().is_some());
+    let (engine, fake) = Engine::fake();
+    state.browser.note_scale(1.0);
+    state.browser.note_dark(false);
+    state.browser.set_viewport([100.0, 50.0]);
+    let add_page = |state: &mut AppState| {
+        state
+            .browser
+            .restore_tab_into(
+                "https://work.example/",
+                "",
+                false,
+                crate::tab::TabSection::Regular,
+                state.browser.active_space(),
+                profile,
+            )
+            .unwrap()
+    };
+    let tab = if deferred {
+        state.browser.connect(engine);
+        state.represent_profile(profile.raw()).unwrap();
+        let tab = add_page(&mut state);
+        state.activate(tab);
+        tab
+    } else {
+        crate::app::lifecycle::connect_engine(&mut state, engine);
+        state.browser.active_tab().unwrap().id()
+    };
+    let closed = add_page(&mut state);
+    state.browser.close_tab(closed);
+    let target = "https://latest.example/";
+    state.browser.navigate(tab, target).unwrap();
+    for _ in 0..2 {
+        state.poll_shields(&mut Tx::default());
+        state.browser.poll_noticed();
+        assert!(
+            !fake
+                .commands
+                .try_iter()
+                .any(|cmd| matches!(cmd, Command::Open(id, ..) if id == tab || id == closed)),
+            "opened before policy recovery"
+        );
+    }
+    if deferred {
+        std::fs::remove_file(path).unwrap();
+        crate::app::shields::configure(&services);
+    } else {
+        state.set_content_blocking(false);
+    }
+    wait();
+    for _ in 0..2 {
+        state.poll_shields(&mut Tx::default());
+        state.browser.poll_noticed();
+    }
+    let mut ready = false;
+    let mut opened = Vec::new();
+    let mut loaded = Vec::new();
+    for command in fake.commands.try_iter() {
+        match command {
+            Command::InSession(scope, SessionCommand::Shields(policy))
+                if deferred && scope.key.profile() == profile =>
+            {
+                ready = policy.enabled
+                    && policy
+                        .filters()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .contains("||blocked.example^");
+            }
+            Command::Shields(key, policy) if !deferred && key.profile() == profile => {
+                ready = !policy.enabled && policy.filters().is_ok();
+            }
+            Command::Open(id, ..) => {
+                assert!(ready);
+                opened.push(id);
+            }
+            Command::View(id, ViewCommand::Load(url) | ViewCommand::Restore(url)) => {
+                loaded.push((id, url))
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(opened, [tab]);
+    assert_eq!(loaded, [(tab, target.to_owned())]);
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn shields_cannot_be_enabled_when_the_profile_failed_to_load_its_filters() {
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let services = host.services(host.create("Work").unwrap()).unwrap();
+    let mut state = profile_window(services.clone());
+    let mut stale = profile_window(services.clone());
+    state.set_content_blocking(false);
+    let path = services.paths().application_dir.join("Shields");
+    std::fs::write(&path, "not a directory").unwrap();
+    state
+        .shared
+        .shields
+        .configure(services.lease(), &state.settings.content_blocking, false);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !state.shared.shields.ready() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let (engine, fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine.owned_by(state.engine_owner()));
+    state.set_content_blocking(true);
+    assert!(!state.settings.content_blocking.enabled);
+    assert!(state.configuration_issue.is_some());
+    assert!(!fake.commands.try_iter().any(|command| matches!(command,
+        crate::engine::Command::InSession(_, crate::engine::SessionCommand::Shields(policy)) if policy.enabled
+    )));
+    // The other window receives a reload before it sees the disable.
+    assert!(stale.settings.content_blocking.enabled);
+    stale.reload_configuration();
+    services.storage().flush_on_close().unwrap();
+    let (load, writes) = services
+        .storage()
+        .take_config_updates()
+        .reloads
+        .into_iter()
+        .next()
+        .unwrap();
+    let mut load = load.unwrap();
+    load.settings.content_blocking.enabled = true;
+    stale.apply_config_load(load, writes, &mut Tx::default());
+    assert!(!stale.settings.content_blocking.enabled);
+    assert!(stale.configuration_issue.is_some());
+    assert_eq!(
+        services
+            .shared()
+            .read_settings(|settings| settings.content_blocking.enabled),
+        Some(false)
+    );
+    crate::app::unregister_window(stale.window_id);
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
 fn shields_choices_go_to_the_pages_profile() {
     use crate::engine::{Command, SessionCommand};
     use crate::shields::Action;
@@ -2312,10 +2618,8 @@ fn assert_profile_gets_the_filter(
     while !shared
         .shields
         .policy(&config, false)
-        .rules
-        .to_str()
-        .unwrap()
-        .contains("work.example###ad")
+        .filters()
+        .is_ok_and(|rules| rules.to_str().unwrap().contains("work.example###ad"))
     {
         assert!(
             std::time::Instant::now() < deadline,
@@ -2574,6 +2878,114 @@ fn an_unfinished_quit_cleanup_is_noticed_from_a_space_of_another_profile() {
     state.follow_space_profile();
     assert_eq!(state.window_profile(), work);
     assert!(state.previous_quit_cleanup_incomplete());
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn shields_rejected_during_restart_keeps_views_pending_until_retry() {
+    use crate::engine::{Command, Engine};
+
+    let mut state = AppState::new(Some("https://home.example/"));
+    let profile = state.window_profile();
+    let (engine, fake) = Engine::fake();
+    state.browser.note_scale(1.0);
+    state.browser.note_dark(false);
+    state.browser.set_viewport([100.0, 50.0]);
+    state
+        .browser
+        .connect_with_pending_profiles(engine.clone(), &[profile]);
+
+    // The engine restarted after this frame checked for restarts, before the policy arrived.
+    engine.fake_restart();
+    state.poll_shields(&mut Tx::default());
+    assert!(!state.browser.can_open_views(profile));
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|cmd| matches!(cmd, Command::Shields(..) | Command::Open(..)))
+    );
+
+    assert!(state.browser.notice_restart());
+    state.poll_shields(&mut Tx::default());
+    assert!(state.browser.can_open_views(profile));
+    let mut commands = fake
+        .commands
+        .try_iter()
+        .filter(|cmd| matches!(cmd, Command::Shields(..) | Command::Open(..)));
+    assert!(matches!(commands.next(), Some(Command::Shields(..))));
+    assert!(matches!(commands.next(), Some(Command::Open(..))));
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn a_restarted_engine_waits_for_shields_writes_discovered_during_replay() {
+    use crate::engine::{Command, Engine};
+    use crate::shields::Job;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let services = host.services(ProfileId::DEFAULT).unwrap();
+    let shared = services.shared();
+    let mut state =
+        AppState::launch(services.clone(), Some("https://home.example/")).swap_remove(0);
+    state.settings.content_blocking.lists.clear();
+    shared.publish_settings(&state.settings);
+    shared
+        .shields
+        .configure(services.lease(), &state.settings.content_blocking, false);
+    let (done, ready) = mpsc::sync_channel(0);
+    assert!(shared.shields.submit(Job::Barrier(done)));
+    ready.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (engine, fake) = Engine::fake();
+    state.browser.note_scale(1.0);
+    state.browser.note_dark(false);
+    state.browser.set_viewport([100.0, 50.0]);
+    state.browser.connect(engine.clone());
+    fake.commands.try_iter().for_each(drop);
+
+    // Hold compilation until the restarted engine has tried to reopen its views.
+    let (wait, release) = mpsc::sync_channel(0);
+    assert!(shared.shields.submit(Job::Barrier(wait)));
+    let (saved, reply) = mpsc::channel();
+    let applied = shared.await_filter_write(String::new(), "||saved.example^".into(), reply);
+    saved.send(Ok(())).unwrap();
+    engine.fake_restart();
+    assert!(state.browser.notice_restart());
+    state.set_up_restarted_engine();
+    let polled = state.browser.poll_noticed();
+    assert!(polled.engine_restarted);
+    state.poll_content_blocker_results(&polled, &mut Tx::default());
+    state.sync_shared_settings();
+    assert_eq!(applied.try_recv().unwrap(), Ok(true));
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|cmd| matches!(cmd, Command::Open(..)))
+    );
+
+    release.recv_timeout(Duration::from_secs(10)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !shared.shields.ready() {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    state.poll_content_blocker_results(&Default::default(), &mut Tx::default());
+    let commands: Vec<_> = fake.commands.try_iter().collect();
+    let saved = commands.iter().position(|cmd| matches!(cmd, Command::Shields(_, policy)
+        if policy.enabled && policy.filters().unwrap().to_str().unwrap().contains("||saved.example^")))
+        .expect("the saved filters reach the engine");
+    let first_open = commands
+        .iter()
+        .position(|cmd| matches!(cmd, Command::Open(..)))
+        .expect("the page reopens");
+    assert!(
+        saved < first_open,
+        "the first view opened before its saved policy"
+    );
     crate::app::unregister_window(state.window_id);
 }
 

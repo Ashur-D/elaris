@@ -116,7 +116,9 @@ impl TabDragState {
             {
                 items.insert(
                     target.index.min(items.len()),
-                    PreviewItem::DropSlot(id, false),
+                    // Keep the slot keyed to the arriving tab, so the first press
+                    // can grab it while the landing animation is still playing.
+                    PreviewItem::DropSlot(id, true),
                 );
             }
             return items;
@@ -207,7 +209,7 @@ impl TabDragState {
                 }
                 self.incoming
                     .filter(|(_, target)| target.section == section)
-                    .map(|(id, target)| (target, PreviewItem::DropSlot(id, false)))
+                    .map(|(id, target)| (target, PreviewItem::DropSlot(id, true)))
             }
         };
         let mut rows: Vec<PreviewRow> = lines
@@ -247,7 +249,6 @@ impl TabDragState {
 
     /// The tab card the native overlay draws past the window edge. A folder or selection drag has
     /// none: its inline preview stays, since it can't move to another window.
-    #[cfg(target_os = "macos")]
     pub(crate) fn dragged_card(&self) -> Option<(DragVisual, [f32; 2])> {
         let Some(Gesture::Dragging(drag)) = &self.gesture else {
             return None;

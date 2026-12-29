@@ -5,8 +5,8 @@ use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, GrowthSpec, ScrollSpec, Transition, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, IconButton, IconButtonVariant};
 
-use super::filters::status;
-use super::{PageContext, hint, identity, note, panel};
+use super::filters::{pinned, status};
+use super::{PageContext, hint, identity, note};
 use crate::app::AppState;
 use crate::ui::components::{rule::hairline, widgets};
 use crate::ui::{EXTENSIONS_SCROLL, icons, theme};
@@ -17,27 +17,23 @@ pub(super) fn view(
     items: &[&InstalledExtension],
 ) -> El {
     if list.is_empty() {
-        return panel(cx.theme)
-            .py(theme::PAGE_SECTION_GAP)
-            .center()
-            .child(widgets::message(
-                &icons::EXTENSION,
-                "No extensions installed",
-                "Browse Firefox Add-ons or install a trusted file.",
-                cx.theme,
-            ))
-            .child(
-                row().center().child(
-                    Button::new("Discover extensions")
-                        .variant(ButtonVariant::Submit)
-                        .on_press_tx(|state: &mut AppState, tx| {
-                            state.discover_extensions();
-                            tx.focus(crate::ui::DISCOVER_SEARCH, false);
-                        })
-                        .build(&cx.kit)
-                        .key("extensions-browse"),
-                ),
-            );
+        let target = cx.search_target(crate::ui::DISCOVER_SEARCH);
+        return widgets::list_message(
+            &icons::EXTENSION,
+            "No extensions installed",
+            "Browse Firefox Add-ons or install an extension from a file you trust.",
+            cx,
+        )
+        .child(
+            Button::new("Discover Extensions")
+                .variant(ButtonVariant::Submit)
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    state.discover_extensions();
+                    tx.focus(&target, false);
+                })
+                .build(&cx.kit)
+                .key("extensions-browse"),
+        );
     }
     let state = cx.state;
     let page = &state.extensions_page;
@@ -49,23 +45,34 @@ pub(super) fn view(
         removal_dialog(cx, item);
     }
     if items.is_empty() {
-        return panel(cx.theme)
-            .center()
-            .pb(theme::PAGE_SECTION_GAP)
-            .child(widgets::message(
-                &icons::SEARCH,
-                "No matching extensions",
-                "Try another name or change the filter.",
-                cx.theme,
-            ))
-            .child(
-                Button::new("Clear filters")
-                    .on_press_tx(AppState::reset_extension_filters)
-                    .build(&cx.kit)
-                    .key("extensions-reset"),
-            );
+        let filtered = page.filter != crate::app::ExtensionFilter::All;
+        return widgets::list_message(
+            &icons::SEARCH,
+            "No matching extensions",
+            if filtered {
+                "Try another name or change the filter."
+            } else {
+                "Try part of an extension name or ID."
+            },
+            cx,
+        )
+        .child(
+            cx.clear_search_button(
+                if filtered {
+                    "Clear Filters"
+                } else {
+                    "Clear Search"
+                },
+                crate::ui::EXTENSIONS_SEARCH,
+                AppState::reset_extension_filters,
+            )
+            .key("extensions-reset"),
+        );
     }
-    let mut cards = col().w_full().gap(space::S3).child_exit(Transition::none());
+    let mut cards = col()
+        .w_full()
+        .gap(theme::PAGE_GROUP_GAP)
+        .child_exit(Transition::none());
     for item in items {
         cards = cards.child(card(cx, item));
     }
@@ -156,7 +163,12 @@ fn card(cx: &mut PageContext, item: &InstalledExtension) -> El {
             .child(controls)
             .child(disclosure)
     };
-    let mut card = panel(cx.theme)
+    let surface = if shown {
+        widgets::section_frame(cx.theme)
+    } else {
+        widgets::group(cx.theme)
+    };
+    let mut card = surface
         .key(format!("extension-{}", item.id))
         .role("group")
         .label(&item.name)
@@ -164,27 +176,21 @@ fn card(cx: &mut PageContext, item: &InstalledExtension) -> El {
         .child(
             col()
                 .w_full()
-                .padding(theme::PAGE_GROUP_PADDING)
+                .px(theme::PAGE_GROUP_PADDING)
+                .py(theme::PAGE_ROW_PADDING)
                 .gap(space::S2)
                 .child(heading)
                 .children(status(item).map(|message| notice(cx, item, message))),
         );
     if shown {
-        card = card
-            .child(widgets::separator(cx.theme))
-            .child(details(cx, item));
+        card = card.child(details(cx, item));
     }
     card
 }
 
 fn pin(cx: &PageContext, item: &InstalledExtension) -> El {
     let horizontal = cx.state.horizontal_tabs();
-    let pinned = !item.enabled
-        || if horizontal {
-            cx.state.is_extension_pinned(&item.id)
-        } else {
-            cx.state.pinned_extensions().in_address_bar(&item.id)
-        };
+    let pinned = pinned(cx.state, item);
     let label = if pinned {
         "Unpin"
     } else if horizontal {
@@ -207,11 +213,12 @@ fn pin(cx: &PageContext, item: &InstalledExtension) -> El {
     .label(format!("{label}: {}", item.name))
     .help(label)
     .pressed(pinned)
-    .on_press(move |state: &mut AppState| {
+    .on_press_tx(move |state: &mut AppState, tx| {
         if pinned {
             state.set_extension_pinned(&id, false);
         } else {
             state.set_address_pin(&id, &name, true);
+            crate::ui::toolbar::reveal_extension_pin(&id, tx);
         }
     })
     .build(&cx.kit)
@@ -266,9 +273,9 @@ fn details(cx: &mut PageContext, item: &InstalledExtension) -> El {
                 .color(theme.text),
         )
         .children(groups);
-    let mut body = col()
-        .w_full()
-        .padding(theme::PAGE_GROUP_PADDING)
+    let mut body = widgets::group(theme)
+        .px(theme::PAGE_GROUP_PADDING)
+        .py(theme::PAGE_ROW_PADDING)
         .gap(space::S3)
         .key(format!("extension-permissions-list-{}", item.id))
         .children((!item.removal_pending).then(|| private_access(cx, item)))
@@ -278,7 +285,7 @@ fn details(cx: &mut PageContext, item: &InstalledExtension) -> El {
             text(format!("ID: {}", item.id))
                 .font(type_::LABEL)
                 .color(theme.text_muted)
-                .wrap()
+                .wrap_anywhere()
                 .selectable(true),
         );
     if !item.removal_pending {
@@ -327,10 +334,10 @@ fn private_access(cx: &mut PageContext, item: &InstalledExtension) -> El {
         move |_| allowed,
         move |state, next, _| state.set_extension_private_browsing_allowed(&id, next),
     );
-    widgets::inline_preference(
+    widgets::switch_setting(
         cx,
         "Allow in private windows",
-        "This extension may see and change what you do in private windows.",
+        "This extension may read and change pages you visit in private windows.",
         switch,
     )
 }
@@ -377,10 +384,19 @@ fn removal_dialog(cx: &mut PageContext, item: &InstalledExtension) {
         .w_full()
         .min_h(0.0)
         .shrink()
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .gap(space::S3)
-        .child(row().w_full().child(identity(cx, &item.id, &item.name, &item.id)))
-        .child(note("This will delete the extension and its saved data from this browser. This can’t be undone.", cx.theme));
+        .child(
+            row()
+                .w_full()
+                .child(identity(cx, &item.id, &item.name, &item.id)),
+        )
+        .child(note(
+            "This deletes the extension and its saved data from Elaris. You can’t undo this.",
+            cx.theme,
+        ));
     let actions = widgets::dialog_actions(
         &kit,
         [

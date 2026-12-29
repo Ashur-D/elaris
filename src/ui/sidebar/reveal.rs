@@ -320,10 +320,7 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         tx.scroll_key_to(key, top);
     } else if asks {
         match covering {
-            Some(folder) if horizontal => {
-                tx.scroll_into_view_in(horizontal_tabs::SCROLL, super::tabs::folder_key(folder))
-            }
-            Some(folder) => reveal_folder(folder, tx),
+            Some(folder) => reveal_folder(state, folder, tx),
             None => reveal_tab(state, tab, tx),
         }
     }

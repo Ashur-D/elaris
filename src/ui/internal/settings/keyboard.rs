@@ -11,14 +11,13 @@ use elaris_ui_kit::{Button, ButtonVariant};
 use crate::app::AppState;
 use crate::shortcuts::{self, Conflict, Shortcut};
 use crate::ui::components::controls;
-use crate::ui::components::widgets::{inline_setting, row_title, setting_with};
+use crate::ui::components::keycap::keycap_row;
+use crate::ui::components::widgets::{self, inline_setting, row_title, setting_with};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
-use super::row::marked;
-use super::section;
-use crate::ui::components::keycap::keycaps;
+use super::row::highlight;
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let conflicts = shortcuts::conflicts(&cx.state.settings.keybindings);
@@ -43,9 +42,14 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
                 (colours, cx.compact, &keys),
                 || action(cx, *shortcut, name, title, &keys),
             );
-            marked(cx, format!("shortcut-{name}"), row)
+            let key = format!("shortcut-{name}");
+            let glow = highlight(cx, &key, [0.0; 2]);
+            widgets::padded_row().key(key).children(glow).child(row)
         });
-        sections.push(section(heading, "", cx.theme, rows));
+        let group = widgets::group(cx.theme)
+            .instant_changes()
+            .children(widgets::divided_rows(cx.theme, rows));
+        sections.push(super::section_content(heading, "", cx.theme, None, group));
     }
     if sections.len() == 1 {
         sections.push(super::section(
@@ -83,18 +87,18 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
             .role(if recorder.problem { "alert" } else { "status" }),
         (None, 1, Some(conflict)) => problem(&conflict.message, cx),
         (None, 0, _) => {
-            text("Click a shortcut, then press the new keys. Press Backspace to remove it or Escape to cancel.")
+            text("Select a shortcut and press the new keys. Use Backspace to remove it or Escape to cancel.")
                 .font(type_::BODY)
                 .color(theme.text_muted)
                 .wrap()
         }
         (None, 1, None) => problem(
-            "1 shortcut in config.toml can’t be used. It’s outlined in red below.",
+            "One shortcut in config.toml can’t be used. Choose new keys or reset it.",
             cx,
         ),
         (None, count, _) => problem(
             &format!(
-                "{count} shortcuts in config.toml can’t be used. They’re outlined in red below."
+                "{count} shortcuts in config.toml can’t be used. Choose new keys or reset them."
             ),
             cx,
         ),
@@ -199,10 +203,10 @@ fn action(cx: &PageContext, shortcut: Shortcut, name: &str, title: &str, keys: &
 /// for another action, which marks both.
 fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, keys: &Keys) -> El {
     let theme = cx.theme;
-    let (shown, content) = if let Some(chord) = keys.chord {
+    let (shown, field) = if let Some(chord) = keys.chord {
         (
             shortcuts::chord_label(chord),
-            keycaps(theme, &shortcuts::chord_keycaps(chord)),
+            keycap_row(theme, &shortcuts::chord_keycaps(chord)),
         )
     } else {
         let hint = if keys.recording {
@@ -210,9 +214,12 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, keys:
         } else {
             "None"
         };
-        (hint.to_owned(), hint_text(hint, theme.text_muted))
+        (
+            hint.to_owned(),
+            row().child(hint_text(hint, theme.text_muted)),
+        )
     };
-    let field = row()
+    let field = field
         .key(format!("shortcut-keys-{name}"))
         .min_w(theme::SHORTCUT_FIELD_WIDTH)
         .h(theme::SHORTCUT_FIELD_HEIGHT)
@@ -238,9 +245,8 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, keys:
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .role("button")
         .label(format!("{title}: {shown}"))
-        .help("Click, then press the new keys")
-        .on_press(move |state: &mut AppState| state.toggle_recording(shortcut))
-        .child(content);
+        .help("Select this shortcut and press the new keys")
+        .on_press(move |state: &mut AppState| state.toggle_recording(shortcut));
     if keys.recording {
         field
             .on_key(|state: &mut AppState, event, tx| tx.key_repeat() || state.record_key(event))

@@ -29,6 +29,7 @@ pub(crate) struct PreparedIcon {
     pub argb8888: Vec<u8>,
     pub buffer_scale: i32,
     pub offset: (i32, i32),
+    pub defer_commit: bool,
 }
 
 /// Maps a logical `(dx, dy)` hotspot offset to `wl_surface.offset` on v5+ or
@@ -100,7 +101,7 @@ pub(crate) fn prepare_icon(
         }
     };
     let argb8888 = rgba_to_premultiplied_argb8888(decoded.as_raw());
-    Some(PreparedIcon { width, height, argb8888, buffer_scale, offset: (-hx, -hy) })
+    Some(PreparedIcon { width, height, argb8888, buffer_scale, offset: (-hx, -hy), defer_commit: false })
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -122,7 +123,47 @@ pub(crate) mod shm {
     pub(crate) struct DragIconSurface {
         pub surface: WlSurface,
         buffer: WlBuffer,
+        offset: (i32, i32),
         pool: WlShmPool,
+    }
+
+    impl DragIconSurface {
+        #[cfg(target_os = "linux")]
+        pub(crate) fn set_pixels<D>(&mut self, shm: &WlShm, qh: &QueueHandle<D>, icon: &PreparedIcon)
+        where
+            D: Dispatch<WlShmPool, ()> + Dispatch<WlBuffer, ()> + 'static,
+        {
+            let Some((pool, buffer)) = upload(shm, qh, icon) else { return };
+            self.pool.destroy();
+            self.buffer.destroy();
+            self.pool = pool;
+            self.buffer = buffer;
+            self.offset = icon.offset;
+            if self.surface.version() >= 3 {
+                self.surface.set_buffer_scale(icon.buffer_scale);
+            }
+        }
+
+        pub(crate) fn set_visible(&self, visible: bool) {
+            let surface = &self.surface;
+            if !visible {
+                surface.attach(None, 0, 0);
+            } else {
+                match super::attach_placement(self.offset, surface.version()) {
+                    super::AttachPlacement::SurfaceOffset { dx, dy } => {
+                        surface.attach(Some(&self.buffer), 0, 0);
+                        if dx != 0 || dy != 0 {
+                            surface.offset(dx, dy);
+                        }
+                    }
+                    super::AttachPlacement::AttachOffset { dx, dy } => {
+                        surface.attach(Some(&self.buffer), dx, dy);
+                    }
+                }
+                surface.damage(0, 0, i32::MAX, i32::MAX);
+            }
+            surface.commit();
+        }
     }
 
     impl Drop for DragIconSurface {
@@ -173,7 +214,21 @@ pub(crate) mod shm {
         Some(fd)
     }
 
-    /// Uploads `icon` into a `wl_shm` buffer and commits a `wl_surface` ready for
+    fn upload<D>(shm: &WlShm, qh: &QueueHandle<D>, icon: &PreparedIcon) -> Option<(WlShmPool, WlBuffer)>
+    where
+        D: Dispatch<WlShmPool, ()> + Dispatch<WlBuffer, ()> + 'static,
+    {
+        let fd = create_shm_fd(&icon.argb8888)?;
+        let byte_len = i32::try_from(icon.argb8888.len()).ok()?;
+        let width = i32::try_from(icon.width).ok()?;
+        let height = i32::try_from(icon.height).ok()?;
+        let stride = width.checked_mul(4)?;
+        let pool = shm.create_pool(fd.as_fd(), byte_len, qh, ());
+        let buffer = pool.create_buffer(0, width, height, stride, Format::Argb8888, qh, ());
+        Some((pool, buffer))
+    }
+
+    /// Uploads `icon` into a `wl_shm` buffer and prepares a `wl_surface` for
     /// `wl_data_device.start_drag`.
     pub(crate) fn build_icon_surface<D>(
         compositor: &WlCompositor,
@@ -184,34 +239,15 @@ pub(crate) mod shm {
     where
         D: Dispatch<WlSurface, ()> + Dispatch<WlShmPool, ()> + Dispatch<WlBuffer, ()> + 'static,
     {
-        let fd = create_shm_fd(&icon.argb8888)?;
-        let byte_len = i32::try_from(icon.argb8888.len()).ok()?;
-        let width = i32::try_from(icon.width).ok()?;
-        let height = i32::try_from(icon.height).ok()?;
-        let stride = width.checked_mul(4)?;
-        let pool = shm.create_pool(fd.as_fd(), byte_len, qh, ());
-        let buffer = pool.create_buffer(0, width, height, stride, Format::Argb8888, qh, ());
+        let (pool, buffer) = upload(shm, qh, icon)?;
         let surface = compositor.create_surface(qh, ());
         if icon.buffer_scale > 1 && surface.version() >= 3 {
             surface.set_buffer_scale(icon.buffer_scale);
         }
-        match super::attach_placement(icon.offset, surface.version()) {
-            super::AttachPlacement::SurfaceOffset { dx, dy } => {
-                surface.attach(Some(&buffer), 0, 0);
-                if dx != 0 || dy != 0 {
-                    surface.offset(dx, dy);
-                }
-            }
-            super::AttachPlacement::AttachOffset { dx, dy } => {
-                surface.attach(Some(&buffer), dx, dy);
-            }
+        let drag = DragIconSurface { surface, buffer, pool, offset: icon.offset };
+        if !icon.defer_commit {
+            drag.set_visible(true);
         }
-        if surface.version() >= 4 {
-            surface.damage_buffer(0, 0, width, height);
-        } else {
-            surface.damage(0, 0, width, height);
-        }
-        surface.commit();
-        Some(DragIconSurface { surface, buffer, pool })
+        Some(drag)
     }
 }

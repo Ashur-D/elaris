@@ -94,11 +94,11 @@ frame that arrived just after Rune drew waited a whole refresh, and the next one
   requested size and scale. Each capture has its own generation, so a late snapshot cannot
   replace a newer preview or restore the previous layout's colours. The bridge sends at
   most 320 pixels across to Rust.
-- A paint after a wheel or scrolling key also refreshes the toolbar colour and preview. If the
-  previous capture is less than 200 ms old, the engine schedules one refresh for that tab at
-  the end of the interval. On macOS remote layers, further wheel input pushes the capture
-  back until a 120 ms pause, capped at one second since the last capture. This keeps the
-  Compositor from reading back the page five times a second during continuous scrolling.
+- A paint after wheel or keyboard scrolling schedules a preview and page-edge refresh.
+  Further input delays it until a 120 ms pause, at least 200 ms after the last capture.
+  During continuous scrolling the active compact toolbar still samples once per second
+  to follow the page colour. Other panes keep the normal thumbnail schedule, including
+  the one-second follow-up and retries.
   A static page needs no further paint. The first notification can
   predate the input, so a subsequent paint permits one trailing refresh at the same rate.
   Waiting for that paint schedules no wake. A remote layer supplies no bitmap dimensions,

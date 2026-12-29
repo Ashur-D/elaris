@@ -23,6 +23,7 @@ mod gpu;
 mod owner;
 #[cfg(feature = "ladybird-bridge")]
 mod runtime;
+mod tab_memory;
 #[cfg(feature = "ladybird-bridge")]
 mod thread;
 #[cfg(any(test, feature = "ladybird-bridge"))]
@@ -44,7 +45,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -56,11 +57,11 @@ use crate::tab::TabId;
 pub(crate) const THUMBNAIL_ASPECT: (u32, u32) = (16, 9);
 
 /// Wakes the UI so it reads new updates.
-pub(crate) type Notify = Arc<dyn Fn() + Send + Sync>;
+type Notify = fn(Option<TabId>);
 
-static WINDOW_WAKERS: Mutex<Option<HashMap<u64, Notify>>> = Mutex::new(None);
+static WINDOW_WAKERS: Mutex<Option<HashMap<u64, elaris_ui::Waker>>> = Mutex::new(None);
 
-pub(crate) fn register_window_waker(window: u64, notify: Notify) {
+pub(crate) fn register_window_waker(window: u64, notify: elaris_ui::Waker) {
     let mut slot = WINDOW_WAKERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -93,11 +94,34 @@ pub(crate) fn finish(last: impl FnOnce()) {
     last();
 }
 
+pub(crate) fn wake_window(window: u64) {
+    let notify = WINDOW_WAKERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .and_then(|wakers| wakers.get(&window).cloned());
+    if let Some(notify) = notify {
+        notify();
+    }
+}
+
 pub(crate) fn wake_all_windows() {
+    wake_for_tab(None);
+}
+
+pub(crate) fn wake_for_tab(tab: Option<TabId>) {
     let wakers = WINDOW_WAKERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(wakers) = wakers.as_ref() {
+        notify_windows(wakers, tab);
+    }
+}
+
+fn notify_windows(wakers: &HashMap<u64, elaris_ui::Waker>, tab: Option<TabId>) {
+    if let Some(notify) = tab.and_then(TabId::window).and_then(|id| wakers.get(&id)) {
+        notify();
+    } else {
         for notify in wakers.values() {
             notify();
         }
@@ -125,7 +149,7 @@ pub(crate) struct Surface {
     background: Arc<AtomicU32>,
     /// The top edge can differ from the right and bottom edges used for resize fills.
     top_edge: Arc<AtomicU32>,
-    pub(crate) preview_source: PreviewSource,
+    pub(crate) preview_source: Arc<PreviewSource>,
 }
 
 impl Default for Surface {
@@ -140,7 +164,7 @@ impl Default for Surface {
             frames: Arc::default(),
             background: Arc::default(),
             top_edge: Arc::default(),
-            preview_source: PreviewSource::default(),
+            preview_source: Arc::default(),
         }
     }
 }
@@ -183,13 +207,19 @@ impl Surface {
 
     pub(crate) fn request_preview_invalidation(&self) {
         self.top_edge.store(0, Ordering::Relaxed);
-        self.preview_source.0.fetch_add(1, Ordering::Relaxed);
+        self.preview_source.revision.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What the page painted at its edges as of its last sampled frame, for the pane to show
     /// wherever the page has yet to fill it, falling back to `fallback`.
     pub(crate) fn background_or(&self, fallback: elaris_ui::Color) -> elaris_ui::Color {
         Self::decode_color(self.background.load(Ordering::Relaxed), fallback)
+    }
+
+    pub(crate) fn set_toolbar_visible(&self, visible: bool) {
+        self.preview_source
+            .toolbar_visible
+            .store(visible, Ordering::Relaxed);
     }
 
     pub(crate) fn toolbar_background(&self, fallback: elaris_ui::Color) -> elaris_ui::Color {
@@ -301,29 +331,30 @@ impl PartialEq for ClearReply {
 static PROCESS_ENGINE: OnceLock<Result<(std::path::PathBuf, Engine), String>> = OnceLock::new();
 
 /// Identifies both an engine surface and the UI navigation requests sent to it.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct PreviewSource(Arc<AtomicU64>);
+#[derive(Debug, Default)]
+pub(crate) struct PreviewSource {
+    revision: AtomicU64,
+    toolbar_visible: AtomicBool,
+}
 
 impl PreviewSource {
     pub(super) fn revision(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
-    }
-
-    fn matches(&self, other: &Self, revision: u64) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) && self.revision() == revision
+        self.revision.load(Ordering::Relaxed)
     }
 }
 
 #[derive(Debug)]
 pub(crate) struct Thumbnail {
-    pub(crate) source: PreviewSource,
+    pub(crate) source: Arc<PreviewSource>,
     pub(crate) revision: u64,
     pub(crate) pixels: std::sync::Weak<Pixels>,
 }
 
 impl Thumbnail {
     pub(crate) fn get(&self, surface: &Surface) -> Option<Arc<Pixels>> {
-        if self.source.matches(&surface.preview_source, self.revision) {
+        if Arc::ptr_eq(&self.source, &surface.preview_source)
+            && self.source.revision() == self.revision
+        {
             self.pixels.upgrade()
         } else {
             None
@@ -338,6 +369,8 @@ pub(crate) use elaris_session::find::FindResult;
 #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
 #[derive(Clone)]
 pub(crate) struct Engine {
+    /// This browser can send profile settings but must defer views until Shields is ready.
+    pub(crate) waiting_for_shields: bool,
     commands: Sender<Command>,
     owner: Owner,
     /// The profile this owner's native session lives in, when it is not the engine's own.
@@ -401,6 +434,7 @@ impl Drop for CommandBatch<'_> {
 pub(crate) type ExtensionIcons = Arc<HashMap<String, Pixels>>;
 
 struct SharedUpdates {
+    tab_memory: tab_memory::TabMemory,
     extension_icons: Mutex<ExtensionIcons>,
     extension_bindings: Mutex<Option<elaris::ladybird::ExtensionBindings>>,
     /// Whether the first bindings of this run named a New Tab page.
@@ -595,7 +629,7 @@ impl Engine {
             Command::SetPermission(origin, kind, state) => {
                 SessionCommand::Permission(origin, kind, state)
             }
-            #[cfg(feature = "ladybird-bridge")]
+            #[cfg(any(test, feature = "ladybird-bridge"))]
             Command::SetPermissions(store) => SessionCommand::Permissions(store),
             other => return other,
         };
@@ -663,7 +697,7 @@ impl Engine {
     }
 
     /// This handle as the application's own interface uses it, for what is not any profile's:
-    /// the Task Manager and shutting the engine down. Windows hand it only
+    /// the Task Manager, Memory Saver and shutting the engine down. Windows hand it only
     /// to those paths. It carries the same owner, so a private window gains nothing persistent.
     pub(crate) fn application(&self) -> Self {
         Self {
@@ -759,6 +793,7 @@ impl Engine {
         lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
     ) -> Self {
         Self {
+            waiting_for_shields: false,
             owner: Owner {
                 profile,
                 ..self.owner
@@ -1156,12 +1191,14 @@ impl Engine {
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
             commands,
+            waiting_for_shields: false,
             owner: Owner::DEFAULT,
             lease: None,
             ownership: Arc::default(),
             application: false,
             generation: Arc::default(),
             updates: Arc::new(SharedUpdates {
+                tab_memory: Default::default(),
                 extension_icons: Mutex::default(),
                 extension_bindings: Mutex::default(),
                 first_new_tab: OnceLock::new(),

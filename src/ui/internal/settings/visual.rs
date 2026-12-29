@@ -90,7 +90,7 @@ pub(super) fn setting(
 
 fn pane_width(cx: &PageContext) -> f32 {
     if cx.side_nav {
-        cx.width - theme::SETTINGS_SIDEBAR_WIDTH - space::S2
+        cx.width - theme::PAGE_NAV_WIDTH - space::S2
     } else {
         cx.width
     }

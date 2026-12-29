@@ -92,6 +92,7 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/NowPlayingInfo.h>
 #include <LibWebView/PageBackingStores.h>
@@ -771,10 +772,18 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
         item.second->cookie_jar = WebView::CookieJar::create();
     }
     (void)close_private_downloads(*bridge);
-    WebView::Application::default_session().cookie_jar = WebView::CookieJar::create();
+    auto& ordinary = WebView::Application::default_session();
+    auto default_session = ordinary.make_weak_ptr();
+    ordinary.cookie_jar = WebView::CookieJar::create();
+    // Disconnecting clients drops their entry locks before their processes necessarily exit.
+    auto files = AK::move(ordinary.file_system_store);
     s_application->host = nullptr;
     delete bridge;
     s_application = nullptr;
+    // Deferred client cleanup can outlive the application and race an immediate restart.
+    if (auto session = default_session.strong_ref())
+        session->close_profile_stores();
+    WebView::FileSystemStore::close_after_writes(AK::move(files));
     s_download_directory_override.clear();
 }
 

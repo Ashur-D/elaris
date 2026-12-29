@@ -3,7 +3,6 @@
 //! Native sessions for the contexts a profile owns.
 use super::*;
 use elaris_core::context::{BrowsingContextId, ContainerId, NativeSessionId};
-use std::time::Instant;
 
 unsafe extern "C" {
     fn elaris_ladybird_open_session_with_cookies(
@@ -524,21 +523,12 @@ impl Ladybird {
 
     pub(super) fn close_session(&mut self, session: NativeSessionId) -> Result<(), String> {
         self.contexts.close_persistent(session, || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
+            self.owner.retire("session still draining", || {
                 // SAFETY: This session has no remaining Rust leases. The bridge remains live.
-                let status = unsafe {
+                Ok(unsafe {
                     elaris_ladybird_close_session(self.owner.raw.as_ptr(), session.0.get())
-                };
-                if status != 1 {
-                    return status_result(status);
-                }
-                if Instant::now() >= deadline {
-                    return Err("session still draining".into());
-                }
-                self.owner.pump()?;
-                std::thread::sleep(Duration::from_millis(4));
-            }
+                })
+            })
         })?;
         // SAFETY: The close call and its callbacks have returned.
         let state = unsafe { &mut *self.owner.callback.as_ptr() };

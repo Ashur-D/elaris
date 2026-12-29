@@ -11,8 +11,10 @@
 #include <LibWebCommon/Loader/SiteCompatibility.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FetchController.h>
+#include <LibWebView/FileSystemStore.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
 
@@ -1052,6 +1054,62 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     return removed;
 }
 
+// Hold the same two descriptors each worker receives across an immediate bridge restart.
+bool sync_writer_delays_profile_reuse(ElarisLadybird*& bridge, Events& events, char const* resources,
+                                      std::string const& profile) {
+    auto open_writer = [](AK::String const& name) -> Web::FileSystem::Response {
+        auto& store = WebView::Application::default_session().file_system_store;
+        if (!store)
+            return {};
+        auto key = "https://worker.example"_string;
+        Web::FileSystem::Request request;
+        request.path.append(""_string);
+        request.name = name;
+        request.flag = true;
+        if (store->handle_request(key, 1, {}, request).error != Web::FileSystem::Error::None)
+            return {};
+        request.operation = Web::FileSystem::Operation::OpenForSyncAccess;
+        request.path.append(name);
+        return store->handle_request(key, 1, {}, request);
+    };
+    auto first = open_writer("first"_string);
+    auto last = open_writer("last"_string);
+    if (!first.file.has_value() || !first.lock.has_value() || !last.file.has_value() || !last.lock.has_value()) {
+        std::cerr << "could not open both sync writers\n";
+        return false;
+    }
+
+    elaris_ladybird_destroy(bridge);
+    bridge = nullptr;
+    events = {};
+    if (!check(elaris_ladybird_create(resources, profile.c_str(), on_event, &events, &bridge), "restart with writers"))
+        return false;
+    first.file.clear();
+    first.lock.clear();
+    if (!check(elaris_ladybird_pump(bridge), "drain first writer"))
+        return false;
+    auto directory = AK::ByteString::formatted("{}/data/FileSystem", profile.c_str());
+    if (WebView::Application::default_session().indexed_db_store ||
+        !WebView::FileSystemStore::create(directory).is_error()) {
+        std::cerr << "reopened the profile while a sync writer still held its file\n";
+        return false;
+    }
+
+    // The last writer closes while no application is pumping its pipe notification.
+    elaris_ladybird_destroy(bridge);
+    bridge = nullptr;
+    events = {};
+    last.file.clear();
+    last.lock.clear();
+    if (!check(elaris_ladybird_create(resources, profile.c_str(), on_event, &events, &bridge), "restart after writers"))
+        return false;
+    if (!WebView::Application::default_session().indexed_db_store) {
+        std::cerr << "profile still locked after the last sync writer closed\n";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1093,7 +1151,8 @@ int main(int argc, char** argv) {
     bool passed = restored && site_compatibility_loads() && pdf_opens_and_saves(bridge, events, argv[3], downloads) &&
                   content_blocker_settings_apply(bridge) && custom_content_blocker_filters_apply(bridge) &&
                   shared_filters_match_rules(bridge, events, profile_dir) &&
-                  extension_lifecycle(bridge, events, argv[4], argv[1], profile_dir);
+                  extension_lifecycle(bridge, events, argv[4], argv[1], profile_dir) &&
+                  sync_writer_delays_profile_reuse(bridge, events, argv[1], profile_dir);
     elaris_ladybird_destroy(bridge);
     std::filesystem::remove_all(profile_dir);
     return passed ? 0 : 1;

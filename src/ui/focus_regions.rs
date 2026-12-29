@@ -47,7 +47,7 @@ pub(crate) fn cycle(state: &AppState, backwards: bool, tx: &mut Tx) -> bool {
             && let Some(tab) = state.browser.active_tab()
         {
             if let Some(folder) = tabs::covering_folder(state, tab) {
-                tabs::reveal_folder(folder, tx);
+                tabs::reveal_folder(state, folder, tx);
                 tx.focus_when_shown(tabs::folder_key(folder), true);
             } else {
                 tabs::reveal_tab(state, tab, tx);

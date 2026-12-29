@@ -61,8 +61,8 @@ profile, so picking needs one in the window.
 - **Undo** reverses the saved change. While the notice is in front and the
   page has focus, Ctrl+Z or Command+Z also works until you edit the page,
   including while the picker waits for the next element.
-  Later, choose **Restore hidden elements…** or remove the rule in Advanced
-  rules. If filters changed in another window or on disk, Elaris refuses
+  Later, choose **Restore hidden elements…** or remove the rule under
+  **Custom filter rules → Edit Rules…**. If filters changed in another window or on disk, Elaris refuses
   the stale edit. Reload the configuration before trying again.
 
 ## Lists and rules
@@ -90,9 +90,9 @@ for the network, CSS and redirect subset, limitations and offline benchmark.
   `data/ContentBlocking/Lists`. Originals are not removed. Other profiles do
   not import that data. A private-only start reads the Elaris cache without
   migration or network updates.
-- A worker per profile in `src/shields` loads saved rules before engine startup,
+- A worker per profile in `src/shields` prepares saved rules while Ladybird starts,
   then checks enabled subscriptions on startup and hourly, refreshing copies
-  at least 24 hours old. **Update now** bypasses the age check. Fetching and
+  at least 24 hours old. **Update Now** bypasses the age check. Fetching and
   validation do not run on the UI thread. A failed download or unusable response
   leaves the last good copy intact. Each source is replaced atomically in
   `Shields/` under the profile application directory. Limits: 64 MiB per list,
@@ -103,6 +103,9 @@ for the network, CSS and redirect subset, limitations and offline benchmark.
   the global loader and timer, binds snapshots to browsing sessions and uses
   Ladybird's existing adblock-rust matcher in native loaders and WebContent.
   There is no second request matcher or per-request round trip to Elaris.
-  A changed snapshot still incurs native compilation in the engine and
-  renderer processes; a switch or site change does not rebuild the rules.
+  The browser waits for each profile’s first policy before opening its pages.
+  The worker reuses an authenticated compiled snapshot for the same rules and
+  Ladybird revision. On a miss it compiles the new rules while open pages keep
+  their existing filters. Site switches and pauses reuse the current snapshot.
+  Filters added in private windows stay in memory.
   UI-only builds do not download or apply lists.

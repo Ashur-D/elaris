@@ -18,6 +18,13 @@ use crate::ui::{icons, viewport};
 pub(in crate::ui) const MIN_ZOOM: u16 = 30;
 pub(in crate::ui) const MAX_ZOOM: u16 = 500;
 
+const INDICATOR_PADDING: f32 = space::S1 + 2.0;
+
+pub(in crate::ui) fn zoom_indicator_width(zoom: u16) -> f32 {
+    elaris_ui::text::advance(&format!("{zoom}%"), type_::LABEL.features("'tnum' 1")).ceil()
+        + 2.0 * INDICATOR_PADDING
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ZoomAnchor {
     AddressBar,
@@ -154,7 +161,7 @@ fn zoom_control(
     } else {
         el().fill(if open { theme.press } else { theme.hover })
             .radius(radius::SM)
-            .px(space::S1 + 2.0)
+            .px(INDICATOR_PADDING)
     };
     let trigger = keyboard_reachable(pill)
         .key(key)
@@ -217,6 +224,7 @@ fn zoom_control(
             if !state.is_mini()
                 && state.browser.fullscreen_tab().is_none()
                 && !viewport::toolbar_shrunk(state)
+                && !crate::ui::omnibox::crowded_out(state)
                 && (!state.toolbar_hidden() || state.sidebar.peeking) =>
         {
             "zoom-indicator"

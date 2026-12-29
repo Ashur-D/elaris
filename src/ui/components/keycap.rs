@@ -9,12 +9,16 @@ use crate::ui::theme::{self, Theme};
 
 /// One cap per label, such as `["⇧", "⌘", "T"]` or `["Ctrl", "Shift", "T"]`.
 pub(in crate::ui) fn keycaps(theme: &Theme, caps: &[String]) -> El {
+    keycap_row(theme, caps).a11y_hidden()
+}
+
+pub(in crate::ui) fn keycap_row(theme: &Theme, caps: &[String]) -> El {
     row()
         .gap(space::S1)
         .center_y()
-        .a11y_hidden()
         .children(caps.iter().map(|cap| {
             text(cap.as_str())
+                .a11y_hidden()
                 .font(type_::LABEL)
                 .color(theme.text)
                 .single_line()

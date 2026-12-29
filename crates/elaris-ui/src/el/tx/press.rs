@@ -120,6 +120,10 @@ impl Tx {
     /// [`Tx::drag_repeat_after`]; false for the hand's moves and outside drag handlers.
     pub fn drag_repeat(&self) -> bool { self.drag_repeat }
 
+    /// In `poll`, whether a queued pointer drag has yet to reach its handler. Unlike
+    /// [`Tx::input_waiting`], this clears in the follow-up poll once the handler has run.
+    pub fn drag_pending(&self) -> bool { self.drag_pending }
+
     /// Cancel any active pointer capture, drag or hover once this handler finishes, delivering a
     /// cancelled [`Phase::Up`](crate::Phase::Up) ([`Drag::cancelled`](crate::Drag::cancelled))
     /// without re-entering the calling handler and clearing press, secondary, tint, autoscroll

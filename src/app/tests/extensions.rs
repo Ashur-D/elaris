@@ -848,6 +848,226 @@ fn pinning_an_extension_puts_its_button_on_the_toolbar_and_unpinning_keeps_the_r
     assert!(state.is_extension_pinned("a"));
 }
 
+/// A pin made with vertical tabs has no button in horizontal tabs once Extensions is off that bar.
+#[test]
+fn a_pin_without_a_button_in_this_layout_can_be_pinned_again() {
+    use elaris_core::settings::{TabLayout, ToolbarItem};
+    let mut state = AppState::new(Some("elaris://extensions"));
+    state.extensions_page.list = Some(vec![extension("a", true)]);
+    state.set_address_pin("a", "Extension a", true);
+    assert!(state.extension_pin_shown("a"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.edit_toolbar(|toolbar| {
+        toolbar.remove(ToolbarItem::Extensions, None);
+    });
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    window.frame(0.0);
+    window.frame(1.0);
+    const PIN: &str = "toolbar-pinned-extension-a";
+    let button = |window: &elaris_ui::Runtime<AppState>, label: &str| {
+        window
+            .elements()
+            .into_iter()
+            .find(|element| element.label.as_deref() == Some(label))
+            .map(|element| element.rect)
+    };
+    assert!(window.presented(PIN).is_none());
+
+    let [x, y, w, h] = button(&window, "Pin to toolbar: Extension a").expect("offers the pin");
+    window.pointer_move(x + w / 2.0, y + h / 2.0);
+    window.pointer_down(x + w / 2.0, y + h / 2.0);
+    window.pointer_up(x + w / 2.0, y + h / 2.0);
+    window.frame(0.0);
+    window.frame(1.0);
+    assert!(window.presented(PIN).is_some());
+    assert!(button(&window, "Unpin: Extension a").is_some());
+    assert_eq!(window.state.pinned_extensions().len(), 1);
+}
+
+/// The narrowest toolbar has room for one pin, so it scrolls to the one just added.
+#[test]
+fn pinning_in_a_crowded_toolbar_shows_the_new_button_and_keeps_the_order() {
+    use elaris_core::settings::{TabLayout, ToolbarItem};
+    let mut state = AppState::new(Some("elaris://extensions"));
+    state.extensions_page.list = Some(vec![extension("a", true), extension("b", true)]);
+    state.set_address_pin("a", "Extension a", true);
+    state.set_address_pin("b", "Extension b", true);
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_compact_tabs(true);
+    state.settings.hide_idle_downloads_button = false;
+    state.edit_toolbar(|toolbar| {
+        use ToolbarItem::*;
+        toolbar.start = vec![Back, Forward, Reload];
+        toolbar.end = vec![
+            NewTab, Spacer, Downloads, Bookmarks, Settings, History, Spaces, Profile, Menu,
+        ];
+    });
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (crate::ui::theme::WINDOW_MIN_SIZE.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    window.frame(0.0);
+    window.frame(1.0);
+    let label = "Pin to toolbar: Extension b";
+    let [x, y, w, h] = window
+        .elements()
+        .into_iter()
+        .find(|element| element.label.as_deref() == Some(label))
+        .expect("offers the pin")
+        .rect;
+    window.pointer_move(x + w / 2.0, y + h / 2.0);
+    window.pointer_down(x + w / 2.0, y + h / 2.0);
+    window.pointer_up(x + w / 2.0, y + h / 2.0);
+    window.frame(0.0);
+    window.frame(1.0);
+
+    let [left, _, room, _] = window.presented("horizontal-extension-pins").unwrap().0;
+    assert_eq!(room, crate::ui::theme::ICON_BUTTON, "room for one pin");
+    let inside = |id: &str| {
+        let key = format!("toolbar-pinned-extension-{id}");
+        window
+            .presented(&key)
+            .is_some_and(|([x, _, w, _], _)| x >= left - 0.5 && x + w <= left + room + 0.5)
+    };
+    assert!(inside("b"));
+    assert!(!inside("a"));
+    let pins = window.state.pinned_extensions();
+    let order: Vec<_> = pins.iter().map(|pin| pin.id.as_str()).collect();
+    assert_eq!(order, ["a", "b"]);
+}
+
+/// The Extensions menu names the bar that holds the pin.
+#[test]
+fn the_extensions_menu_unpins_from_where_the_pin_shows() {
+    use elaris_core::settings::{AddressBarPosition, TabLayout};
+    for (horizontal, address_pin, place) in [
+        (false, true, "address bar"),
+        (false, false, "toolbar"),
+        (true, true, "toolbar"),
+    ] {
+        crate::profiles::ProfileShared::reset_test_windows();
+        let mut state = AppState::new(Some("https://example.com/"));
+        state.set_address_bar(AddressBarPosition::Toolbar);
+        state.set_toolbar_pin("a", "Extension a", true);
+        if address_pin {
+            state.set_address_pin("a", "Extension a", true);
+        }
+        if horizontal {
+            state.set_tab_layout(TabLayout::Horizontal);
+        } else {
+            state.sidebar.collapsed = true;
+        }
+        let website = state.browser.active_tab().unwrap().id();
+        state.browser.tab_mut(website).unwrap().extensions = Some(vec![button(7, "a")]);
+        let mut window = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        window.frame(0.0);
+        window.frame(1.0);
+        let [x, y, w, h] = window.presented("manage-extensions").unwrap().0;
+        window.pointer_move(x + w / 2.0, y + h / 2.0);
+        window.pointer_down(x + w / 2.0, y + h / 2.0);
+        window.pointer_up(x + w / 2.0, y + h / 2.0);
+        window.frame(0.0);
+        window.frame(1.0);
+        let label = window
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("extensions-pin-a"))
+            .expect("lists the extension")
+            .label
+            .expect("has a label");
+        assert!(
+            label.starts_with("Unpin ") && label.ends_with(&format!(" from {place}")),
+            "horizontal={horizontal} address_pin={address_pin}: {label}"
+        );
+    }
+}
+
+/// A toolbar pin has its button in the sidebar's row, or in the toolbar a hidden sidebar leaves.
+#[test]
+fn a_toolbar_pin_shown_with_vertical_tabs_is_unpinned_rather_than_moved() {
+    use elaris_core::settings::{AddressBarPosition, ToolbarItem};
+    for hidden in [false, true] {
+        let mut page = Page::open();
+        page.answer(list(vec![extension("a", true)]));
+        page.runtime.update(|state, _| {
+            state.set_extension_pinned("a", true);
+            if hidden {
+                state.edit_toolbar(|toolbar| {
+                    toolbar.remove(ToolbarItem::Extensions, None);
+                });
+                state.set_address_bar(AddressBarPosition::Toolbar);
+                state.sidebar.collapsed = true;
+            }
+        });
+        for _ in 0..3 {
+            page.time += 1.0;
+            page.frame();
+        }
+        assert_eq!(page.runtime.state.collapsed_bar(), hidden);
+        assert!(
+            page.runtime
+                .presented("toolbar-pinned-extension-a")
+                .is_some(),
+            "hidden={hidden}"
+        );
+        let [x, y, w, h] = page
+            .runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.label.as_deref() == Some("Unpin: Extension a"))
+            .expect("offers to unpin")
+            .rect;
+        page.runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        page.runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+        page.runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+        page.frame();
+        assert!(!page.runtime.state.is_extension_pinned("a"));
+    }
+}
+
+#[test]
+fn the_pinned_filter_lists_the_extensions_the_page_offers_to_unpin() {
+    use elaris_core::settings::{TabLayout, ToolbarItem};
+    let mut page = Page::open();
+    page.answer(list(vec![extension("a", true), extension("b", false)]));
+    page.runtime.update(|state, _| {
+        state.set_extension_pinned("a", true);
+        state.set_extension_pinned("b", true);
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.extensions_page.filter = crate::app::extensions::ExtensionFilter::Pinned;
+    });
+    let listed = |page: &Page| {
+        let elements = page.runtime.elements();
+        ["extension-a", "extension-b"].map(|key| {
+            elements
+                .iter()
+                .any(|element| !element.exiting && element.key.as_deref() == Some(key))
+        })
+    };
+    page.frame();
+    assert_eq!(listed(&page), [true, true]);
+
+    page.runtime.update(|state, _| {
+        state.edit_toolbar(|toolbar| {
+            toolbar.remove(ToolbarItem::Extensions, None);
+        });
+    });
+    page.frame();
+    assert_eq!(listed(&page), [false, true]);
+}
+
 #[test]
 fn a_removed_extension_loses_its_pin() {
     let mut state = AppState::new(Some("elaris://extensions"));
@@ -914,7 +1134,7 @@ fn pins_are_the_default_profiles_in_a_space_of_another() {
     assert!(pinned(ProfileId::DEFAULT));
     assert!(!pinned(work));
     let site = crate::site_controls::SiteControlPresentation::from_state(&state);
-    assert!(site.pins.in_address_bar("a"));
+    assert!(site.pins.is_pinned("a"));
 
     // The engine lists the default profile's extensions, so a removed one loses its pin here too.
     state.extensions_page.list = Some(vec![extension("b", true)]);
@@ -922,6 +1142,34 @@ fn pins_are_the_default_profiles_in_a_space_of_another() {
     assert!(!state.is_extension_pinned("a"));
     assert!(!pinned(ProfileId::DEFAULT));
     crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn a_popup_opens_from_its_address_pin_in_a_space_of_another_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut state, _host, _work) = default_page_in_a_work_space(root.path());
+    let page = state.browser.active_tab().unwrap().id();
+    let (engine, fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    state.browser.tab_mut(page).unwrap().extensions = Some(vec![button(7, "a")]);
+    state.set_address_pin("a", "Same", true);
+    assert!(!state.settings.pinned_extensions.is_pinned("a"));
+    state.run_toolbar_extension("a", 7, true);
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1080.0, 720.0),
+        elaris_ui::Env::default(),
+    );
+    window.poll = Some(crate::app::poll);
+    fake.updates
+        .send(Update::ExtensionPopup(page, 73, "Same".into()))
+        .unwrap();
+    window.frame(0.0);
+    window.frame(1.0);
+    assert!(window.state.browser.extension_popup().is_some());
+    assert_eq!(window.state.extension_popup_pin(), Some("a"));
+    crate::app::unregister_window(window.state.window_id);
 }
 
 /// Another window can take a pin away after this one drew it. The button still belongs to the

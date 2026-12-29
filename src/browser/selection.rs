@@ -11,6 +11,10 @@ impl Browser {
         self.selection.active().and_then(|id| self.tab(id))
     }
 
+    pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
+        self.tab_mut(self.selection.active()?)
+    }
+
     pub(crate) fn clear_active_tab(&mut self) {
         self.leave_active_tab();
         self.reset_input();

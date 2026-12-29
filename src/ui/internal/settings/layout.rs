@@ -22,21 +22,22 @@ use super::{section, visual};
 
 const LAYOUT: Entry = Entry::new(
     "browser-layout",
-    "Browser layout",
-    "Choose where your tabs and address bar go.",
+    "Tabs and toolbar layout",
+    "Choose a preset, then adjust the details below.",
 )
 .keywords(&[
-    "toolbar",
+    "browser layout",
     "compact",
     "horizontal",
     "vertical",
     "dynamic",
     "preset",
+    "address bar",
 ]);
 pub(super) const CONNECTED_TABS: Entry = Entry::new(
     "horizontal-connected-tabs",
     "Tab style",
-    "Connected tabs curve into the toolbar and show pages edge to edge.",
+    "Connected tabs join the toolbar and show pages edge to edge.",
 )
 .keywords(&[
     "chrome",
@@ -49,15 +50,15 @@ pub(super) const CONNECTED_TABS: Entry = Entry::new(
 .when(|state| state.horizontal_tabs() && !state.compact_tabs());
 const HORIZONTAL_PINNED: Entry = Entry::new(
     "horizontal-pinned-tabs",
-    "Pinned tabs",
-    "Show pinned tabs as icons, or as full tabs with their titles.",
+    "Layout for pinned tabs",
+    "Show icons alone or include page titles.",
 )
-.keywords(&["favourites", "icons"])
+.keywords(&["favourites", "icons", "full tabs"])
 .when(horizontal);
 const SIDEBAR_PINNED: Entry = Entry::new(
     "sidebar-pinned-tabs",
-    "Pinned tabs",
-    "Use a list for titles or a grid to save space.",
+    "Layout for pinned tabs",
+    "Show titles in a list or just icons in a grid.",
 )
 .keywords(&["grid", "icons", "compact", "tiles", "rows"])
 .when(vertical);
@@ -71,28 +72,28 @@ const BOOKMARKS_BAR: Entry = Entry::new(
 const LAST_TAB: Entry = Entry::new(
     "close-last-tab",
     "When closing the last tab",
-    "Close the window along with its last tab, or keep it open on a new tab.",
+    "The window stays open if another space still has tabs.",
 )
 .keywords(&["quit", "window", "new tab", "keep open", "horizontal"])
 .when(horizontal);
 const EMPTY_ADDRESS_BAR: Entry = Entry::new(
     "empty-window-address-bar",
-    "Empty window address bar",
-    "How wide the address bar is when a window has no page open.",
+    "Address bar width",
+    "This only affects empty windows.",
 )
-.keywords(&["width", "centered", "full width"])
+.keywords(&["centred", "centered", "full width", "empty window"])
 .when(horizontal);
 const NEW_TAB_BUTTON: Entry = Entry::new(
     "new-tab-button",
     "New Tab button",
-    "Place it above or below the tab list. Hiding it keeps the keyboard shortcut available.",
+    "Place the button above or below your tabs, or hide it. The keyboard shortcut still works.",
 )
 .keywords(&["plus", "add tab", "top", "bottom"])
 .when(vertical);
 const PINNED_CLOSE: Entry = Entry::new(
     "pinned-close",
     "When closing a pinned tab",
-    "Keep the tab pinned or close it like a regular tab.",
+    "Keep the tab pinned, put it to sleep or close it like a regular tab.",
 )
 .keywords(&[
     "favourite",
@@ -104,54 +105,66 @@ const PINNED_CLOSE: Entry = Entry::new(
 ]);
 const PINNED_RESTORE: Entry = Entry::new(
     "pinned-restore-home",
-    "Return pinned tabs to their original page on launch",
-    "When off, they reopen on the last page you visited.",
+    "Open pinned pages at startup",
+    "Reopen the page you pinned instead of the last page you visited in that tab.",
 )
 .keywords(&[
     "favourite",
     "restore",
     "session",
     "startup",
-    "open",
-    "pinned pages",
+    "open pinned pages on launch",
+    "original page",
 ]);
 const PINNED_NEW_TAB: Entry = Entry::new(
     "pinned-other-sites",
     "Open other sites in a new tab",
-    "When you enter another site’s address in a pinned tab, it opens in a new tab.",
+    "Entering another site’s address in a pinned tab leaves that tab unchanged.",
 )
 .keywords(&["favourite", "navigate"]);
 const SEPARATE_FAVOURITES: Entry = Entry::new(
     "separate-favourites",
     "Separate favourites by space",
-    "Each favourite shows only in its own space. When off, spaces with the same profile share their favourites.",
+    "Show each favourite only in its own space instead of sharing it across the profile.",
 )
 .keywords(&["favourite", "favorite", "space", "profile", "shared"]);
 const FOLDER_DELETE: Entry = Entry::new(
     "confirm-folder-delete",
     "Ask before deleting a folder with tabs",
-    "Empty folders are always deleted straight away.",
+    "Empty folders are deleted without asking.",
 )
 .keywords(&["folder", "delete", "confirm", "close"]);
 const AUTO_ARCHIVE: Entry = Entry::new(
     "auto-archive",
     "Archive inactive tabs",
-    "Closes old tabs and keeps them in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
-).keywords(&[
+    "Close unused tabs and save them in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
+)
+.keywords(&[
     "automatically",
     "inactive",
     "cleanup",
     "idle",
     "history",
-    "you haven't used",
-    "you haven’t used",
+    "tabs you haven’t used",
+    "tabs you haven't used",
 ]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
     "link-routes",
-    "Open links in",
-    "Where links from Mail, Messages and other apps open. Add a rule to send a website somewhere else.",
+    "Default destination for links",
+    "Links from other apps open here unless a website rule matches. The first matching rule wins.",
 )
-.keywords(&["routing", "rules", "spaces", "mini", "domain", "default", "other apps"]);
+.keywords(&[
+    "open links in",
+    "routing",
+    "rules",
+    "spaces",
+    "mini",
+    "domain",
+    "mail",
+    "messages",
+    "default",
+    "other apps",
+]);
 const SWITCH_TO_LINK_TABS: Entry = Entry::new(
     "switch-to-link-tabs",
     "Switch to links opened in new tabs",
@@ -171,47 +184,49 @@ const PEEK_CLICK: Entry = Entry::new(
 const SPACE_NAME: Entry = Entry::new(
     "show-space-name",
     "Show the space name",
-    "Shows the current space and its menu above your tabs.",
+    "Keep the current space and its menu above your tabs.",
 )
 .when(vertical);
 const SIDEBAR_SIDE: Entry = Entry::new(
     "sidebar-position",
     "Sidebar position",
-    "Move your tabs and sidebar controls to the left or right of the page.",
+    "Place the sidebar on the left or right of the page.",
 )
 .keywords(&["left", "right", "edge"])
 .when(vertical);
 const ADDRESS_BAR: Entry = Entry::new(
     "address-bar",
     "Address bar",
-    "Keep it in the sidebar, above the page, or in a small toolbar over the page.",
+    "Use the sidebar, a full toolbar or a compact toolbar.",
 )
-.keywords(&["omnibox", "url", "compact", "toolbar", "sidebar"])
+.keywords(&[
+    "position", "omnibox", "url", "compact", "toolbar", "sidebar",
+])
 .when(vertical);
 const HIDDEN_SIDEBAR: Entry = Entry::new(
     "hidden-sidebar",
     "When the sidebar is hidden",
-    "Keep a toolbar with the address bar above the page, or let the page fill the window.",
+    "Keep the address bar above the page or let the page fill the window.",
 )
 .keywords(&["collapse", "toolbar", "full window", "reveal"])
 .when(hidden_sidebar_choice);
 const COMPACT_TOOLBAR_STYLE: Entry = Entry::new(
     "compact-toolbar-style",
     "Compact toolbar",
-    "Keep the toolbar in a row above the page, or float it over the page, shrinking as you scroll.",
+    "A docked toolbar stays above the page. A floating toolbar shrinks as you scroll.",
 )
 .keywords(&["floating", "docked", "address bar", "scroll", "shrink"])
 .when(compact_toolbar_choice);
 const SPLIT_LIMIT: Entry = Entry::new(
     "split-view-limit",
     "Maximum panes",
-    "Limit how many pages can share a single tab in split view.",
+    "Limit how many pages share a tab in split view.",
 )
 .keywords(&["split view", "grid", "side by side"]);
 const SPLIT_ALL_TITLES: Entry = Entry::new(
     "split-all-titles",
     "Pane titles",
-    "In split view, show every pane’s title or only the focused one’s. Icons replace titles when space is tight.",
+    "Show all page titles or just the active one. Icons replace titles when space is tight.",
 )
 .keywords(&["split view", "pane", "icons", "every", "focused"]);
 
@@ -233,29 +248,29 @@ fn compact_toolbar_choice(state: &AppState) -> bool {
 
 pub(super) const ENTRIES: &[&Entry] = &[
     &LAYOUT,
-    &HORIZONTAL_PINNED,
     &CONNECTED_TABS,
     &EMPTY_ADDRESS_BAR,
     &BOOKMARKS_BAR,
-    &LAST_TAB,
     &NEW_TAB_BUTTON,
-    &SIDEBAR_PINNED,
-    &FOLDER_DELETE,
+    &SIDEBAR_SIDE,
+    &ADDRESS_BAR,
+    &HIDDEN_SIDEBAR,
+    &COMPACT_TOOLBAR_STYLE,
+    &SPACE_NAME,
+    &LAST_TAB,
     &AUTO_ARCHIVE,
-    &SWITCH_TO_LINK_TABS,
-    &PEEK_CLICK,
-    &LINK_ROUTES,
+    &FOLDER_DELETE,
+    &HORIZONTAL_PINNED,
+    &SIDEBAR_PINNED,
     &PINNED_CLOSE,
     &PINNED_RESTORE,
     &PINNED_NEW_TAB,
     &SEPARATE_FAVOURITES,
-    &SIDEBAR_SIDE,
-    &SPACE_NAME,
-    &ADDRESS_BAR,
-    &HIDDEN_SIDEBAR,
-    &COMPACT_TOOLBAR_STYLE,
     &SPLIT_LIMIT,
     &SPLIT_ALL_TITLES,
+    &SWITCH_TO_LINK_TABS,
+    &PEEK_CLICK,
+    &LINK_ROUTES,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
@@ -291,7 +306,7 @@ fn layout(cx: &mut PageContext) -> El {
     // Rows below can arrange a layout no preset matches, and then none is marked.
     let custom = current
         .is_none()
-        .then_some("Custom: the choices below match no preset.");
+        .then_some("Your current layout is custom. No preset is selected.");
     let mut rows = vec![visual::pictures(
         cx,
         &LAYOUT,
@@ -317,52 +332,33 @@ fn layout(cx: &mut PageContext) -> El {
                 None,
             ));
         }
-        rows.extend([
-            visual::pictures(
-                cx,
-                &HORIZONTAL_PINNED,
-                None,
-                Some(settings.horizontal_full_pinned_tabs),
-                [(false, "Icons"), (true, "Full tabs")]
-                    .map(|(full, label)| (full, label, visual::pinned_sketch(state, theme, full)))
-                    .into(),
-                AppState::set_horizontal_full_pinned_tabs,
-                Some(theme::SIDEBAR_TOGGLE),
-            ),
-            visual::pictures(
-                cx,
-                &EMPTY_ADDRESS_BAR,
-                None,
-                Some(settings.horizontal_address_bar_full_width),
-                [(false, "Centered compact"), (true, "Full width")]
-                    .map(|(full, label)| {
-                        (
-                            full,
-                            label,
-                            visual::empty_address_sketch(state, theme, full),
-                        )
-                    })
-                    .into(),
-                AppState::set_horizontal_address_bar_full_width,
-                Some(theme::SIDEBAR_TOGGLE),
-            ),
-        ]);
+        rows.push(visual::pictures(
+            cx,
+            &EMPTY_ADDRESS_BAR,
+            None,
+            Some(settings.horizontal_address_bar_full_width),
+            [(false, "Centred"), (true, "Full width")]
+                .map(|(full, label)| {
+                    (
+                        full,
+                        label,
+                        visual::empty_address_sketch(state, theme, full),
+                    )
+                })
+                .into(),
+            AppState::set_horizontal_address_bar_full_width,
+            Some(theme::SIDEBAR_TOGGLE),
+        ));
         let bar = Dropdown::setting("settings-bookmarks-bar", BOOKMARKS_BAR.title)
             .options([
-                (BookmarksBar::Hidden, "Always hide"),
                 (BookmarksBar::Always, "Always show"),
                 (BookmarksBar::NewTab, "New Tab page only"),
+                (BookmarksBar::Hidden, "Always hide"),
             ])
             .current(settings.bookmarks_bar)
             .on_choose(AppState::set_bookmarks_bar)
             .build(state, theme, cx.overlays);
         rows.push(setting(cx, &BOOKMARKS_BAR, bar));
-        let last_tab = Dropdown::setting("settings-close-last-tab", LAST_TAB.title)
-            .options([(true, "Close the window"), (false, "Open a new tab")])
-            .current(settings.close_window_with_last_tab)
-            .on_choose(AppState::set_close_window_with_last_tab)
-            .build(state, theme, cx.overlays);
-        rows.push(setting(cx, &LAST_TAB, last_tab));
     } else {
         rows.push(visual::pictures(
             cx,
@@ -378,30 +374,8 @@ fn layout(cx: &mut PageContext) -> El {
             AppState::set_new_tab_position,
             Some(theme::TAB_REORDER_MOTION),
         ));
-        rows.push(visual::pictures(
-            cx,
-            &SIDEBAR_PINNED,
-            None,
-            Some(settings.pinned_tabs_grid),
-            [(false, "List"), (true, "Grid")]
-                .map(|(grid, label)| {
-                    (
-                        grid,
-                        label,
-                        visual::sidebar_pinned_sketch(state, theme, grid),
-                    )
-                })
-                .into(),
-            AppState::set_pinned_tabs_grid,
-            Some(theme::TAB_REORDER_MOTION),
-        ));
     }
-    section(
-        "Layout",
-        "How tabs and the toolbar fit together",
-        theme,
-        rows,
-    )
+    section("Layout", "Presets and controls", theme, rows)
 }
 
 /// What happens to tabs as they close, age or go with their folder.
@@ -409,12 +383,15 @@ fn tabs(cx: &mut PageContext) -> El {
     let state = cx.state;
     let theme = cx.theme;
     let settings = &state.settings;
-    let mut rows = vec![preference(
-        cx,
-        &FOLDER_DELETE,
-        |s| s.settings.confirm_folder_delete,
-        AppState::set_confirm_folder_delete,
-    )];
+    let mut rows = Vec::new();
+    if horizontal(state) {
+        let last_tab = Dropdown::setting("settings-close-last-tab", LAST_TAB.title)
+            .options([(true, "Close the window"), (false, "Open a new tab")])
+            .current(settings.close_window_with_last_tab)
+            .on_choose(AppState::set_close_window_with_last_tab)
+            .build(state, theme, cx.overlays);
+        rows.push(setting(cx, &LAST_TAB, last_tab));
+    }
     let archive = Dropdown::setting("archive-hours", AUTO_ARCHIVE.title)
         .options([
             (0, "Off"),
@@ -428,7 +405,49 @@ fn tabs(cx: &mut PageContext) -> El {
         .on_choose(AppState::set_archive_hours)
         .build(state, theme, cx.overlays);
     rows.push(setting(cx, &AUTO_ARCHIVE, archive));
-    section("Tabs", "What happens to old tabs and folders", theme, rows)
+    rows.push(preference(
+        cx,
+        &FOLDER_DELETE,
+        |s| s.settings.confirm_folder_delete,
+        AppState::set_confirm_folder_delete,
+    ));
+    section("Tabs", "Closing and archiving", theme, rows)
+}
+
+fn pinned_layout(cx: &PageContext) -> El {
+    let state = cx.state;
+    let theme = cx.theme;
+    if horizontal(state) {
+        visual::pictures(
+            cx,
+            &HORIZONTAL_PINNED,
+            None,
+            Some(state.settings.horizontal_full_pinned_tabs),
+            [(false, "Icons"), (true, "Full tabs")]
+                .map(|(full, label)| (full, label, visual::pinned_sketch(state, theme, full)))
+                .into(),
+            AppState::set_horizontal_full_pinned_tabs,
+            Some(theme::SIDEBAR_TOGGLE),
+        )
+    } else {
+        visual::pictures(
+            cx,
+            &SIDEBAR_PINNED,
+            None,
+            Some(state.settings.pinned_tabs_grid),
+            [(false, "List"), (true, "Grid")]
+                .map(|(grid, label)| {
+                    (
+                        grid,
+                        label,
+                        visual::sidebar_pinned_sketch(state, theme, grid),
+                    )
+                })
+                .into(),
+            AppState::set_pinned_tabs_grid,
+            Some(theme::TAB_REORDER_MOTION),
+        )
+    }
 }
 
 /// What clicking a page's link with a key held or the middle button does.
@@ -470,16 +489,17 @@ fn pinned_tabs(cx: &mut PageContext) -> El {
         PinnedClose::Reset => "Return to the pinned page and stay on this tab.",
         PinnedClose::Close => "Remove the pinned tab just like a regular tab.",
     };
-    let close = Dropdown::setting("settings-pinned-close", "When closing a pinned tab")
+    let close = Dropdown::setting("settings-pinned-close", PINNED_CLOSE.title)
         .options(PinnedClose::ALL.map(|option| (option, option.label())))
         .current(settings.pinned_close)
         .on_choose(AppState::set_pinned_close)
         .build(cx.state, cx.theme, cx.overlays);
     section(
         "Pinned tabs",
-        "What stays pinned as you browse",
+        "Layout and behaviour",
         cx.theme,
         [
+            pinned_layout(cx),
             described(cx, &PINNED_CLOSE, behavior, close),
             preference(
                 cx,
@@ -523,12 +543,6 @@ fn sidebar(cx: &mut PageContext) -> El {
         AppState::set_sidebar_side,
         Some(theme::SIDEBAR_TOGGLE),
     )];
-    rows.push(preference(
-        cx,
-        &SPACE_NAME,
-        |s| s.settings.show_space_name,
-        AppState::set_show_space_name,
-    ));
     if vertical(state) {
         rows.push(visual::pictures(
             cx,
@@ -573,7 +587,7 @@ fn sidebar(cx: &mut PageContext) -> El {
                 .position(|style| *style == settings.compact_toolbar_style),
         )
         .width(Some(theme::PAGE_CONTROL_WIDTH))
-        .label("Compact toolbar")
+        .label(COMPACT_TOOLBAR_STYLE.title)
         .on_pick(|state: &mut AppState, index, tx| {
             state.set_compact_toolbar_style(CompactToolbarStyle::ALL[index]);
             tx.instant();
@@ -581,12 +595,13 @@ fn sidebar(cx: &mut PageContext) -> El {
         .build(&cx.kit);
         rows.push(setting(cx, &COMPACT_TOOLBAR_STYLE, style));
     }
-    section(
-        "Sidebar",
-        "Where to keep your tabs and address bar",
-        theme,
-        rows,
-    )
+    rows.push(preference(
+        cx,
+        &SPACE_NAME,
+        |s| s.settings.show_space_name,
+        AppState::set_show_space_name,
+    ));
+    section("Sidebar", "Position and address bar", theme, rows)
 }
 
 fn split_view(cx: &mut PageContext) -> El {
@@ -603,7 +618,7 @@ fn split_view(cx: &mut PageContext) -> El {
     let theme = cx.theme;
     section(
         "Split view",
-        "View several pages side by side",
+        "Pane limit and titles",
         theme,
         [
             setting(cx, &SPLIT_LIMIT, limit),
@@ -612,7 +627,7 @@ fn split_view(cx: &mut PageContext) -> El {
                 &SPLIT_ALL_TITLES,
                 state
                     .compact_tabs()
-                    .then_some("The compact bar keeps only the focused tab’s title."),
+                    .then_some("Compact tabs always show only the active title."),
                 Some(state.settings.split_all_titles),
                 [(true, "All titles"), (false, "Focused title only")]
                     .map(|(all, label)| {

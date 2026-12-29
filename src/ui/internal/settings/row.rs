@@ -109,14 +109,18 @@ pub(super) fn with_detail(cx: &PageContext, entry: &Entry, detail: El, control: 
 
 /// Gives `row` the key search scrolls to, and the highlight while a search result has it open.
 pub(super) fn marked(cx: &PageContext, key: String, row: El) -> El {
+    let inset = [-theme::PAGE_GROUP_PADDING, -theme::PAGE_ROW_PADDING];
+    let glow = highlight(cx, &key, inset);
+    col().key(key).w_full().children(glow).child(row)
+}
+
+pub(super) fn highlight(cx: &PageContext, key: &str, [x, y]: [f32; 2]) -> Option<El> {
     let lit = cx
         .state
         .settings_highlight
         .as_ref()
-        .is_some_and(|(lit, _)| *lit == key);
-    let glow = lit.then(|| {
-        // Reaches the group's edges: the group pads its rows, and clips what overflows it.
-        let (x, y) = (-theme::PAGE_GROUP_PADDING, -theme::PAGE_ROW_PADDING);
+        .is_some_and(|(lit, _)| lit == key);
+    lit.then(|| {
         el().key("setting-highlight")
             .pin(Some(x), Some(y), Some(x), Some(y))
             .fill(cx.theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
@@ -127,8 +131,7 @@ pub(super) fn marked(cx: &PageContext, key: String, row: El) -> El {
             })
             .inert()
             .a11y_hidden()
-    });
-    col().key(key).w_full().children(glow).child(row)
+    })
 }
 
 /// The row in place of a list whose [`filter`] matches nothing, with a button that clears the

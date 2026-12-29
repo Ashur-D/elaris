@@ -10,6 +10,7 @@ use elaris_ui_kit::{Button, ButtonVariant};
 use super::{MATCHED_CARD, card, editor, light, share};
 use crate::app::AppState;
 use crate::ui::components::widgets;
+use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
@@ -65,11 +66,10 @@ pub(crate) fn section(cx: &mut PageContext) -> El {
 fn section_surface(theme: &Theme, content: El) -> El {
     widgets::section(
         "settings-section-Your Passport",
+        &icons::PERSON,
         "Your Passport",
         theme,
         widgets::surface(theme)
-            .fill(theme.settings_panel)
-            .border(1.0, theme.separator)
             .padding(theme::PAGE_GROUP_PADDING)
             .child(content),
     )
@@ -195,9 +195,9 @@ fn notice(cx: &PageContext) -> Option<El> {
         return None;
     }
     let copy = if cx.state.browser.private {
-        "Your Passport can't be changed in a private window."
+        "You can’t edit your Passport in a private window."
     } else {
-        "This Passport was saved by a newer version of Elaris, so it can't be changed here."
+        "A newer version of Elaris saved this Passport. Update Elaris to edit it."
     };
     Some(
         text(copy)

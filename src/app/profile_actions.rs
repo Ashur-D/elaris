@@ -6,7 +6,7 @@
 
 use elaris_core::context::ProfileId;
 use elaris_core::profiles::ProfileInfo;
-use elaris_core::settings::ProfileSwitchMode;
+use elaris_core::settings::{ProfileSwitchMode, SettingsChange};
 use elaris_ui::Tx;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,21 @@ impl AppState {
     /// Every profile, the default first, as last read. Empty when profiles are not open.
     pub(crate) fn profile_list(&self) -> &[ProfileInfo] {
         &self.profile_directory
+    }
+
+    pub(crate) fn set_default_profile(&mut self, profile: Option<ProfileId>) {
+        if self.browser.private || profile == self.app_setting(|settings| settings.default_profile)
+        {
+            return;
+        }
+        self.sync_profile_directory();
+        if profile.is_some_and(|id| !self.openable_profiles().any(|info| info.id == id)) {
+            self.profile_error = Some("That profile is no longer available.".into());
+            return;
+        }
+        self.save_app_setting(SettingsChange::DefaultProfile(profile), |settings| {
+            settings.default_profile = profile;
+        });
     }
 
     /// Reads the profiles again when any window changed them. Cheap when nothing did.
@@ -106,12 +121,15 @@ impl AppState {
             }
         } else if let Some(space) = self.browser.spaces().get(self.browser.active_space()) {
             let mut edit = space.clone();
+            if edit.profile != id.raw() {
+                edit.default_container = None;
+            }
             edit.profile = id.raw();
             edit.search_engine = super::space_actions::offered_engine(
                 edit.search_engine,
                 &self.space_search_settings(id),
             );
-            if let Err(error) = self.reprofile_space(edit) {
+            if let Err(error) = self.reprofile_space(edit, None) {
                 self.profile_switch_failed(error, tx);
             }
             self.retire_unused_profiles();
@@ -317,6 +335,9 @@ impl AppState {
                 .ok_or_else(|| "profiles are not open".to_owned())
                 .and_then(|host| host.delete(id).map_err(|error| error.to_string()))
         });
+        if result.is_ok() && self.app_setting(|settings| settings.default_profile) == Some(id) {
+            self.set_default_profile(None);
+        }
         self.profile_error = result.err();
         self.sync_profile_directory();
     }

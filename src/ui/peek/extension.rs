@@ -93,6 +93,7 @@ pub(super) fn panel(
             page,
             theme,
         )
+        .children(viewport::ime_cursor(state, page, "popup-ime-caret"))
     };
     let card = el()
         .size(width, height)

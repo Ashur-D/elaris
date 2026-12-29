@@ -743,6 +743,10 @@ pub(super) fn submit_and_present_window(
     };
     #[cfg(not(any(target_os = "macos", all(target_os = "windows", feature = "windows-system-material"))))]
     gpu.queue.present(frame);
+    #[cfg(target_os = "linux")]
+    if l.native.drag_serial.is_some() && let Some(target) = &l.native.drop_target {
+        target.present_drag_icon();
+    }
     present_stage.end();
     profile.mark_present_returned();
     // `frame` has been consumed by `queue.present`: mark released before any post-present polls.

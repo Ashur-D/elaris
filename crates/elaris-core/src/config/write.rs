@@ -541,6 +541,15 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         SettingsChange::AskNewTabProfile(value) => {
             ("general", "ask_new_tab_profile", value.to_string())
         }
+        SettingsChange::DefaultProfile(Some(profile)) => {
+            ("profiles", "default", profile.raw().to_string())
+        }
+        SettingsChange::DefaultProfile(None) => {
+            if let Some(table) = document.get_mut("profiles").and_then(Item::as_table_mut) {
+                table.remove("default");
+            }
+            return Ok(());
+        }
         SettingsChange::ProfileTabsInOwnSpace(value) => {
             ("general", "profile_tabs_in_own_space", value.to_string())
         }
@@ -680,7 +689,13 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         Value::from(value == "true")
     } else if matches!(
         key,
-        "tint_opacity" | "grain" | "max_panes" | "zoom" | "sidebar_width" | "archive_hours"
+        "tint_opacity"
+            | "grain"
+            | "max_panes"
+            | "zoom"
+            | "sidebar_width"
+            | "archive_hours"
+            | "default"
     ) {
         Value::from(
             value

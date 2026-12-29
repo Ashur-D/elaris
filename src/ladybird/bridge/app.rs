@@ -48,20 +48,39 @@ pub(super) struct Owner {
 
 impl Owner {
     fn retire_private(&self) -> Result<(), String> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
+        self.retire("previous private session is still draining", || {
             // SAFETY: The owner and its callback state remain alive on the engine thread.
             let status = unsafe { elaris_ladybird_reset_private_session(self.raw.as_ptr()) };
             self.check_callback()?;
+            Ok(status)
+        })
+    }
+
+    /// A pending close needs the event loop to drain clients and reap children. Wake on those
+    /// events, with a short timeout in case the last reference goes away without another event.
+    fn retire(
+        &self,
+        timeout: &str,
+        mut close: impl FnMut() -> Result<i32, String>,
+    ) -> Result<(), String> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let status = close()?;
             if status != 1 {
                 return status_result(status);
             }
             if std::time::Instant::now() >= deadline {
-                return Err("previous private session is still draining".into());
+                return Err(timeout.into());
             }
-            self.pump()?;
-            std::thread::sleep(Duration::from_millis(4));
+            self.wait(Some(Duration::from_millis(4)))?;
         }
+    }
+
+    fn wait(&self, timeout: Option<Duration>) -> Result<(), String> {
+        let micros = timeout.map_or(-1, |t| i32::try_from(t.as_micros()).unwrap_or(i32::MAX));
+        // SAFETY: `self.raw` is a live bridge owned on this thread.
+        status_result(unsafe { elaris_ladybird_wait(self.raw.as_ptr(), micros) })?;
+        self.check_callback()
     }
 
     fn pump(&self) -> Result<(), String> {
@@ -536,10 +555,7 @@ impl Ladybird {
     /// Runs Ladybird work, blocking until there is some, a [`Waker`] wakes it, or `timeout`
     /// passes. `None` waits until there is work or a wake.
     pub fn wait(&mut self, timeout: Option<Duration>) -> Result<(), String> {
-        let micros = timeout.map_or(-1, |t| i32::try_from(t.as_micros()).unwrap_or(i32::MAX));
-        // SAFETY: `self.owner.raw` is a live bridge owned on this thread.
-        status_result(unsafe { elaris_ladybird_wait(self.owner.raw.as_ptr(), micros) })?;
-        self.owner.check_callback()
+        self.owner.wait(timeout)
     }
 
     /// Whether every page sees a dark or light `prefers-color-scheme`, now and once created.

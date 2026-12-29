@@ -10,6 +10,8 @@ mod mix;
 pub(crate) use mix::{for_mix, mix_color};
 mod tokens;
 pub(crate) use tokens::*;
+mod webpage;
+pub(crate) use webpage::WebpageTint;
 #[cfg(test)]
 mod tests;
 

@@ -47,7 +47,7 @@ impl AppState {
         input.focus = input.text.len();
         self.folder_name_input = input;
         self.renaming_folder = Some(folder);
-        crate::ui::reveal_folder(folder, tx);
+        crate::ui::reveal_folder(self, folder, tx);
         tx.focus_when_shown(rename_key(folder), true);
     }
 

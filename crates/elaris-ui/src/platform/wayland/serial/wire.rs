@@ -139,6 +139,43 @@ pub(crate) fn has_pending_events(display_ptr: usize) -> bool {
     }).unwrap_or(false)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn retains_focus(window: &winit::window::Window) -> bool {
+    let Some((display, _)) = wayland_ids(window) else { return false };
+    LISTENERS.with_borrow(|listeners| listeners.get(&display).is_some_and(|l| l.retains_focus))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn held_pointer(display: usize, surface: SurfaceId) -> Option<CapturedSerial> {
+    LISTENERS.with_borrow_mut(|listeners| {
+        let listener = listeners.get_mut(&display)?;
+        listener.drain_pending();
+        listener.state.tracker.held_pointer(surface)
+    })
+}
+
+/// A fast drop may follow a synthetic data-device enter with no intervening motion.
+/// Only a fresh pointer enter on the same seat can locate it on another surface.
+#[cfg(target_os = "linux")]
+pub(crate) fn returned_focus(display: usize, press: CapturedSerial) -> Option<(SurfaceId, [f32; 2])> {
+    LISTENERS.with_borrow_mut(|listeners| {
+        let listener = listeners.get_mut(&display)?;
+        listener.queue.roundtrip(&mut listener.state).ok()?;
+        listener.state.tracker.returned_focus(press)
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pointer_drop(window: &winit::window::Window, allow_source_focus: bool) -> Option<super::WaylandDrop> {
+    let (display, surface) = wayland_ids(window)?;
+    LISTENERS.with_borrow_mut(|listeners| {
+        let listener = listeners.get_mut(&display)?;
+        // The compositor can deliver leave/enter in a later batch than the button release.
+        listener.queue.roundtrip(&mut listener.state).ok()?;
+        listener.state.tracker.pointer_drop(surface, allow_source_focus)
+    })
+}
+
 /// Non-blocking drain of the unwatched serial event queue for `window`'s display.
 pub(crate) fn drain_window(window: &winit::window::Window) {
     let Some((display_ptr, _)) = wayland_ids(window) else { return };
@@ -398,9 +435,10 @@ impl Dispatch<WlPointer, u32> for QueueState {
         }
         let seat = *seat_name;
         match event {
-            wl_pointer::Event::Enter { surface, .. } => {
+            wl_pointer::Event::Enter { surface, surface_x, surface_y, .. } => {
                 let _ = step(&mut state.tracker, SerialEvent::PointerEnter {
                     seat,
+                    point: [surface_x as f32, surface_y as f32],
                     surface: surface.id().protocol_id(),
                 });
             }
@@ -491,6 +529,8 @@ impl Dispatch<WlKeyboard, u32> for QueueState {
 }
 
 struct SerialListener {
+    #[cfg(target_os = "linux")]
+    retains_focus: bool,
     conn: Connection,
     globals: Option<GlobalList>,
     queue: EventQueue<QueueState>,
@@ -519,6 +559,10 @@ impl SerialListener {
         state.needs_flush = false;
         queue.flush().ok();
         Some(Self {
+            // Hyprland retains the source grab across window edges and reports the target
+            // only through the data device. No desktop/environment variable is required.
+            #[cfg(target_os = "linux")]
+            retains_focus: globals.contents().with_list(|list| list.iter().any(|g| g.interface == "hyprland_surface_manager_v1")),
             conn,
             globals: Some(globals),
             queue,

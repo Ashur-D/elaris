@@ -333,6 +333,24 @@ impl Storage {
             .map_err(|_| "Bookmarks storage worker has stopped".to_owned())?
     }
 
+    /// Publish an edit on the profile worker even if its window has gone away.
+    /// Finish any details handed off by closing windows before the next flush.
+    pub(crate) fn save_bookmark_edit(
+        &self,
+        tree: Bookmarks,
+        finish: impl FnOnce(Result<Bookmarks, String>) -> Option<Arc<Bookmarks>> + Send + 'static,
+    ) -> Result<(), String> {
+        let edit = move |file: &mut super::bookmarks::BookmarkFile| {
+            let saved = file.save(tree.encode_toml(), true);
+            if let Some(details) = finish(saved.map(|()| tree)) {
+                let _ = file.save(details.encode_toml(), false);
+            }
+        };
+        self.metrics
+            .enqueue(&self.commands, Command::EditBookmarks(Box::new(edit)))
+            .map_err(|_| "Bookmarks storage worker has stopped".to_owned())
+    }
+
     pub(crate) fn save_bookmark_details(&self, bookmarks: Arc<Bookmarks>) -> Result<(), String> {
         self.metrics
             .enqueue(&self.commands, Command::SaveBookmarkDetails(bookmarks))

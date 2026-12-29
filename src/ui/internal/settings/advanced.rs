@@ -24,61 +24,62 @@ use super::section;
 #[cfg(elaris_ui = "macos")]
 const DOCK_TAG: Entry = Entry::new(
     "dock-tag",
-    "Show build label on the Dock icon",
-    "Marks test versions of Elaris with DEV or ALPHA.",
+    "Show a build label on the Dock icon",
+    "Identify test versions of Elaris with a DEV or ALPHA badge.",
 )
 .keywords(&["dock", "icon", "badge", "dev", "alpha"]);
 #[cfg(elaris_ui = "linux")]
 const WINDOW_FRAME: Entry = Entry::new(
     "window-frame",
     "Window frame",
-    "Use Elaris’s title bar and borders or your system’s. Restart Elaris to apply.",
+    "Choose whether Elaris or the system draws the title bar and borders. Restart Elaris to apply changes.",
 )
 .keywords(&["decorations", "titlebar", "tiling", "csd", "ssd"]);
 const CONFIG_FILE: Entry = Entry::new(
     "config-file",
     "Configuration file",
-    "Edit config.toml directly, then reload your changes here.",
+    "Edit config.toml, then select Reload to apply your changes.",
 )
 .keywords(&["toml", "edit", "reload", "settings file"]);
 const CONFIG_FOLDER: Entry = Entry::new(
     "config-folder",
     "Configuration folder",
-    "Find config.toml and your other Elaris files.",
+    "Open the folder that contains this profile’s config.toml.",
 )
 .keywords(&["reveal", "finder", "directory", "show in folder"]);
 const RESET: Entry = Entry::new(
     "reset-settings",
-    "Reset all settings",
-    "Restore defaults, including keyboard shortcuts. Site permissions, search engines and custom filters are kept.",
+    "Reset settings and shortcuts",
+    "Site permissions, custom search engines and custom filters won’t change.",
 )
-.keywords(&["defaults", "restore", "factory"]);
+.keywords(&["defaults", "restore", "factory", "reset all settings"]);
 
 pub(super) const ENTRIES: &[&Entry] = &[
+    &CONFIG_FILE,
+    &CONFIG_FOLDER,
     #[cfg(elaris_ui = "macos")]
     &DOCK_TAG,
     #[cfg(elaris_ui = "linux")]
     &WINDOW_FRAME,
-    &CONFIG_FILE,
-    &CONFIG_FOLDER,
     &RESET,
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    let mut sections = vec![configuration(cx), reset(cx)];
-    // Platform sections lead the page; the configuration file follows.
-    #[cfg(elaris_ui = "linux")]
-    sections.insert(0, window_frame(cx));
-    #[cfg(elaris_ui = "macos")]
-    sections.insert(0, dock_icon(cx));
-    sections
+    vec![
+        configuration(cx),
+        #[cfg(elaris_ui = "macos")]
+        dock_icon(cx),
+        #[cfg(elaris_ui = "linux")]
+        window_frame(cx),
+        reset(cx),
+    ]
 }
 
 #[cfg(elaris_ui = "macos")]
 fn dock_icon(cx: &mut PageContext) -> El {
     section(
         "Dock",
-        "How to tell test builds apart",
+        "Test builds",
         cx.theme,
         [preference(
             cx,
@@ -94,7 +95,7 @@ fn window_frame(cx: &mut PageContext) -> El {
     use crate::app::LinuxDecorations;
     use elaris_core::settings::WindowDecorations;
 
-    let select = Dropdown::setting("settings-window-frame", "Window frame")
+    let select = Dropdown::setting("settings-window-frame", WINDOW_FRAME.title)
         .options(WindowDecorations::ALL.map(|mode| (mode, mode.label())))
         .current(cx.state.settings.window_decorations)
         .on_choose(AppState::set_window_decorations)
@@ -106,12 +107,11 @@ fn window_frame(cx: &mut PageContext) -> El {
         ),
         None if cfg!(target_os = "windows") => {
             "Automatic uses the Elaris frame. Choose System for \
-            the Windows title bar. Restart Elaris to apply."
+            the Windows title bar. Restart Elaris to apply changes."
                 .to_owned()
         }
-        None => "Automatic uses the system frame on tiling window managers, where Elaris \
-                 disables hover reveal and hides its window controls. Navigation stays available. \
-                 Restart Elaris to apply."
+        None => "Automatic uses the system frame on tiling desktops. With a system frame, \
+                 the toolbar stays visible. Restart Elaris to apply changes."
             .to_owned(),
     };
     if cx.state.restart_notice {
@@ -119,7 +119,7 @@ fn window_frame(cx: &mut PageContext) -> El {
     }
     section(
         "Window",
-        "Who draws the title bar and borders",
+        "Title bar and borders",
         cx.theme,
         [described(cx, &WINDOW_FRAME, &description, select)],
     )
@@ -158,7 +158,7 @@ fn configuration(cx: &mut PageContext) -> El {
         .variant(ButtonVariant::GhostMuted)
         .on_press(|state: &mut AppState| state.reload_configuration())
         .build(&cx.kit);
-    let reveal = Button::new("Reveal")
+    let reveal = Button::new("Open Folder")
         .variant(ButtonVariant::Neutral)
         .on_press(|state: &mut AppState| state.open_config_folder())
         .build(&cx.kit);
@@ -186,12 +186,7 @@ fn configuration(cx: &mut PageContext) -> El {
                 ),
         );
     }
-    section(
-        "Configuration",
-        "Change settings in a text editor",
-        cx.theme,
-        rows,
-    )
+    section("Configuration", "Manual edits", cx.theme, rows)
 }
 
 /// Putting every setting back is destructive, so it asks first.
@@ -205,7 +200,7 @@ fn reset(cx: &mut PageContext) -> El {
         .build(&cx.kit);
     section(
         "Reset",
-        "Return to the original settings",
+        "Profile defaults",
         cx.theme,
         [setting(cx, &RESET, control)],
     )
@@ -228,9 +223,9 @@ fn reset_dialog(cx: &mut PageContext) {
     let shared = if cx.state.shared_groups().is_empty() {
         ""
     } else {
-        " Settings you share across profiles are reset in all of them."
+        " Shared settings reset in every profile."
     };
-    Dialog::new("reset-settings", "Reset all settings?")
+    Dialog::new("reset-settings", "Reset settings?")
         .open(true)
         .fit()
         .width(theme::PAGE_DIALOG_WIDTH)
@@ -238,7 +233,7 @@ fn reset_dialog(cx: &mut PageContext) {
         .child(dialog_message(
             cx.theme,
             format!(
-                "Every setting returns to its default, including keyboard shortcuts.{shared} Site permissions, search engines and custom filters are kept."
+                "This restores default settings and keyboard shortcuts for this profile.{shared} Site permissions, custom search engines and custom filters are kept."
             ),
         ))
         .child(dialog_actions(&kit, [keep, confirm]))

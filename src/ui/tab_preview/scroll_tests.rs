@@ -172,7 +172,9 @@ fn overflow_updates_on_the_scrolling_frame_without_rebuilding() {
                     .folder()
                     .map(crate::ui::sidebar::tabs::folder_key)
                     .unwrap_or_else(|| horizontal_tabs::key(tab.id()));
-                let [left, _, width, _] = rect(window, &key);
+                let Some(([left, _, width, _], _)) = window.presented(&key) else {
+                    return false;
+                };
                 left >= x - 0.5 && left + width <= x + w + 0.5
             })
             .map(Tab::id)

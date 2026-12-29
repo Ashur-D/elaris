@@ -44,18 +44,7 @@ fn card(state: &AppState, theme: &theme::Theme, reduced: bool, peek: &peek::Peek
     content = paint_page(content, &page.surface, status, theme);
     if status.is_none() {
         content = super::viewport::page_hover(content, page, theme);
-    }
-    if status.is_none()
-        && state.browser.page_focused()
-        && let Some(rect) = page.ime_caret
-    {
-        let [x, y, w, h] = rect.map(|value| value as f32 / state.browser.scale());
-        content = content.child(
-            el().key("peek-ime-caret")
-                .absolute(x, y)
-                .size(w.max(1.0), h.max(1.0))
-                .ime_cursor(),
-        );
+        content = content.children(super::viewport::ime_cursor(state, page, "peek-ime-caret"));
     }
 
     let pose = opening_pose(

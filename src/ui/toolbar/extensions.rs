@@ -220,7 +220,14 @@ fn extension_row(state: &AppState, theme: &Theme, id: &str, name: &str, serial: 
     }
     let pinned = state.is_extension_pinned(id);
     let pin_label = if pinned {
-        format!("Unpin {name} from toolbar")
+        let in_address_bar = !state.horizontal_tabs()
+            && state.app_setting(|settings| settings.pinned_extensions.in_address_bar(id));
+        let place = if in_address_bar {
+            "address bar"
+        } else {
+            "toolbar"
+        };
+        format!("Unpin {name} from {place}")
     } else {
         format!("Pin {name} to toolbar")
     };
@@ -257,8 +264,11 @@ fn extension_row(state: &AppState, theme: &Theme, id: &str, name: &str, serial: 
         theme,
     );
     let id = id.to_owned();
-    line.child(pin.on_press(move |state: &mut AppState| {
+    line.child(pin.on_press_tx(move |state: &mut AppState, tx| {
         state.set_toolbar_pin(&pin_id, &name, !pinned);
+        if !pinned {
+            super::reveal_extension_pin(&pin_id, tx);
+        }
     }))
     .child(more.on_press_tx(move |state: &mut AppState, tx| {
         state.open_dropdown = None;

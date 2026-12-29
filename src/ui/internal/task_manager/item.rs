@@ -76,7 +76,7 @@ impl RowView<'_> {
         let sleep = hibernate.then(|| {
             let key = format!("{HIBERNATE}{}", id.raw());
             let sleep = move |state: &mut AppState| state.sleep_now(id);
-            if columns.narrow {
+            let button = if columns.narrow {
                 super::controls::icon_button(
                     &key,
                     "Hibernate",
@@ -91,7 +91,8 @@ impl RowView<'_> {
                     .on_press(sleep)
                     .build(kit)
                     .key(key)
-            }
+            };
+            button.help("Free memory now. The tab reloads when you return to it.")
         });
         let name = row()
             .grow(1.0)
@@ -187,11 +188,15 @@ impl RowView<'_> {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let note = [Some(tabs).filter(|tabs| !tabs.is_empty()), process.note()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let note = [
+            Some(tabs).filter(|tabs| !tabs.is_empty()),
+            process.note(),
+            process.spare.then(|| "Ready for the next site".to_owned()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
         let leading = process
             .tabs
             .iter()

@@ -8,7 +8,7 @@ mod rows;
 
 use elaris_core::processes::{self, Overview, Process};
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Align, El, Key, col, icon, row, text, text_input};
+use elaris_ui::{Align, El, Icon, Key, col, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::AppState;
@@ -18,11 +18,10 @@ use crate::ui::{
     theme::{self, Theme},
 };
 
-use super::layout::PageLayout;
+use super::layout::{PageLayout, inset, search_tools};
 use super::widgets;
 use super::{PageAction, PageContext};
 
-const SEARCH_WIDTH: f32 = 420.0;
 /// Shown for a figure a sleeping tab doesn't have.
 const NONE: &str = "—";
 
@@ -41,7 +40,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let (state, theme, kit) = (cx.state, cx.theme, &cx.kit);
     let page = &state.task_manager;
     let columns = Columns {
-        compact: cx.compact,
+        compact: cx.width - 2.0 * (inset(cx) + space::S1) < theme::PAGE_COMPACT_BREAKPOINT,
         narrow: cx.narrow(),
     };
     let end = Button::new("End Process")
@@ -50,28 +49,14 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .on_press(AppState::end_selected_process)
         .build(kit)
         .key("task-manager-end");
-    let toolbar = if cx.compact {
-        col()
-            .w_full()
-            .gap(space::S2)
-            .child(search(state, theme))
-            .child(row().w_full().justify_end().child(end))
-    } else {
-        row()
-            .w_full()
-            .gap(theme::PAGE_GROUP_PADDING)
-            .center_y()
-            .justify_between()
-            .child(search(state, theme))
-            .child(end)
-    };
+    let toolbar = search_tools(search(cx), end, cx.compact);
     let mut content = col()
         .key("task-manager-content")
         .w_full()
         .gap(if columns.narrow {
             space::S3
         } else {
-            theme::PAGE_SECTION_GAP
+            theme::PAGE_GROUP_GAP
         });
     if let Some(error) = &page.action_error {
         content = content.child(
@@ -85,38 +70,41 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let Some(overview) = &page.overview else {
         let message = match &page.load_error {
             Some(error) => widgets::list_message(&icons::INFO, "Processes unavailable", error, cx),
-            None => widgets::list_message(&icons::ACTIVITY, "Loading processes…", "", cx),
+            None => widgets::loading("Loading processes…", theme),
         };
-        return PageLayout::new(
-            TASK_MANAGER_SCROLL,
-            &icons::ACTIVITY,
-            content.child(message),
-        )
-        .description("What each page and browser process is using.")
-        .toolbar(toolbar);
+        return PageLayout::new(TASK_MANAGER_SCROLL, content.child(message)).toolbar(toolbar);
     };
     content = content.child(summary(overview, columns, theme));
     let rows = rows::Rows::new(state, overview);
-    if rows.is_empty() {
+    if rows.is_empty() && page.input.text.trim().is_empty() {
+        content = content.child(widgets::list_message(
+            &icons::ACTIVITY,
+            "No active processes",
+            "Open a website to see its CPU and memory use.",
+            cx,
+        ));
+    } else if rows.is_empty() {
         content = content.child(
             widgets::list_message(
                 &icons::SEARCH,
                 "No matching tabs or processes",
-                "Try another search.",
+                "Try a tab title, site, process name or process ID (PID).",
                 cx,
             )
             .child(
-                Button::new("Clear Search")
-                    .variant(ButtonVariant::Neutral)
-                    .on_press_tx(AppState::clear_task_manager_search)
-                    .build(kit),
+                cx.clear_search_button(
+                    "Clear Search",
+                    TASK_MANAGER_SEARCH,
+                    AppState::clear_task_manager_search,
+                )
+                .key("task-manager-empty-clear"),
             ),
         );
     } else {
         content = rows.append(content, cx, columns);
     }
-    PageLayout::new(TASK_MANAGER_SCROLL, &icons::ACTIVITY, content)
-        .description("What each page and browser process is using.")
+    PageLayout::new(TASK_MANAGER_SCROLL, content)
+        .description("CPU and memory use by tab, site and process.")
         .toolbar(toolbar)
 }
 
@@ -171,9 +159,9 @@ fn summary(overview: &Overview, columns: Columns, theme: &Theme) -> El {
     let totals = if columns.narrow {
         col()
     } else {
-        row().flex_wrap().center_y()
+        row().flex_wrap().center_y().justify_between()
     };
-    totals
+    let totals = totals
         .key("task-manager-summary")
         .w_full()
         .gap(if columns.compact {
@@ -182,6 +170,7 @@ fn summary(overview: &Overview, columns: Columns, theme: &Theme) -> El {
             theme::PAGE_SECTION_GAP
         })
         .px(columns.inset())
+        .py(theme::PAGE_ROW_PADDING)
         .role("status")
         .help("Total CPU and memory for all engine processes. Updates every second.")
         .child(figure("CPU", processes::format_cpu(overview.cpu)))
@@ -195,42 +184,46 @@ fn summary(overview: &Overview, columns: Columns, theme: &Theme) -> El {
             .font(type_::BODY)
             .color(theme.text_muted)
             .wrap(),
-        )
+        );
+    widgets::group(theme).child(totals)
 }
 
 /// A titled group whose heading carries the column labels.
-fn section(key: &'static str, title: &str, columns: Columns, theme: &Theme, group: El) -> El {
+fn section(
+    key: &'static str,
+    glyph: &'static Icon,
+    title: &str,
+    columns: Columns,
+    theme: &Theme,
+    group: El,
+) -> El {
     let label = |label: &str| {
         text(label.to_owned())
             .font(theme::PAGE_SECTION_TITLE)
             .color(theme.text_muted)
     };
-    let title = label(title).role("heading");
+    let title = widgets::section_heading(glyph, title, "", theme).px(columns.inset());
+    let metrics = row()
+        .child(columns.metric(label("CPU")))
+        .child(columns.metric(label("Memory")))
+        .children((!columns.compact).then(|| {
+            label("PID")
+                .align(Align::End)
+                .w(theme::TASK_MANAGER_PID_WIDTH)
+                .single_line()
+                .help("Process ID")
+        }));
     let heading = if columns.narrow {
-        col().gap(space::S1).child(title).child(
-            row()
-                .w_full()
-                .child(columns.metric(label("CPU")))
-                .child(columns.metric(label("Memory"))),
-        )
+        col()
+            .w_full()
+            .child(title)
+            .child(metrics.w_full().px(columns.inset()).pb(space::S1))
     } else {
-        row()
-            .center_y()
-            .child(title.grow(1.0))
-            .child(columns.metric(label("CPU")))
-            .child(columns.metric(label("Memory")))
-            .children((!columns.compact).then(|| {
-                label("PID")
-                    .align(Align::End)
-                    .w(theme::TASK_MANAGER_PID_WIDTH)
-                    .single_line()
-            }))
+        title.child(metrics)
     };
-    col()
+    widgets::section_frame(theme)
         .key(key)
-        .w_full()
-        .gap(theme::PAGE_SECTION_TITLE_GAP)
-        .child(heading.w_full().px(columns.inset()))
+        .child(heading)
         .child(group)
 }
 
@@ -322,56 +315,29 @@ fn name_and_note(name: &str, note: &str, strong: bool, columns: Columns, theme: 
         }))
 }
 
-fn search(state: &AppState, theme: &Theme) -> El {
-    let page = &state.task_manager;
-    let field = text_input(&page.input, type_::BODY)
-        .key(TASK_MANAGER_SEARCH)
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .color(theme.text)
-        .caret(theme.text, theme.selection)
-        .no_focus_ring()
-        .placeholder("Search processes", theme.text_muted)
-        .label("Search processes")
-        .on_edit(|state: &mut AppState| &mut state.task_manager.input)
-        .on_input_change(AppState::task_manager_search_changed)
-        .on_input_key(|_: &mut AppState, event, tx| {
-            if event.key == Key::Escape {
-                tx.focus(crate::ui::VIEWPORT, false);
-                true
-            } else {
-                false
-            }
-        });
-    let clear = (!page.input.text.is_empty()).then(|| {
-        controls::icon_button(
-            "task-manager-search-clear",
-            "Clear search",
-            &icons::CLOSE,
-            theme::CLOSE_BUTTON,
-            theme,
-        )
-        .focusable(true)
-        .on_press_tx(AppState::clear_task_manager_search)
+fn search(cx: &PageContext) -> El {
+    let page = &cx.state.task_manager;
+    let field = widgets::search_editor(
+        cx.theme,
+        &page.input,
+        TASK_MANAGER_SEARCH,
+        "Search tabs and processes",
+        |state| &mut state.task_manager.input,
+    )
+    .on_input_change(AppState::task_manager_search_changed)
+    .on_input_key(|_: &mut AppState, event, tx| {
+        if event.key == Key::Escape {
+            tx.focus(crate::ui::VIEWPORT, false);
+            true
+        } else {
+            false
+        }
     });
-    row()
-        .w_full()
-        .max_w(SEARCH_WIDTH)
-        .shrink()
-        .h(theme::FIELD_HEIGHT)
-        .center_y()
-        .px(theme::FIELD_PADDING)
-        .gap(space::S2)
-        .radius(theme::FIELD_RADIUS)
-        .fill(theme.address_field)
-        .border(1.0, theme.control_border)
-        .focus_within_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .child(
-            icon(&icons::SEARCH, theme::ICON)
-                .color(theme.icon)
-                .a11y_hidden(),
-        )
-        .child(field)
-        .children(clear)
+    cx.search_field(
+        field,
+        TASK_MANAGER_SEARCH,
+        "task-manager-search-clear",
+        !page.input.text.is_empty(),
+        AppState::clear_task_manager_search,
+    )
 }

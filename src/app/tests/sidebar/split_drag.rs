@@ -187,7 +187,7 @@ fn a_split_pair_stays_hidden_while_its_card_lands() {
             .elements()
             .into_iter()
             .find(|element| element.key.as_deref() == Some(key.as_str()) && !element.exiting)
-            .map(|element| element.opacity)
+            .map(|element| element.opacity * element.layer_opacity)
     };
     assert_eq!(
         opacity(format!("split-tab-group-{}", first.raw())),

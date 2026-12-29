@@ -469,6 +469,7 @@ impl RuntimeCore {
         if self.is_panicked() {
             return Some(false);
         }
+        one.drag_pending = self.frame.queue.has_drag();
         if !self.panic_recovery_enabled() {
             let changed = crate::tooling::perf_warn::timed("poll", || app.poll(clock, one));
             return Some(self.frame.record_poll(changed));

@@ -11,8 +11,8 @@ mod passkey;
 pub use bridge::schedule_resize;
 #[cfg(feature = "ladybird-bridge")]
 pub use bridge::{
-    Ladybird, Waker, WebView, display_address, gpu_frames_supported, request_gpu_frames,
-    set_presentation_device,
+    Ladybird, ShieldsRules, Waker, WebView, display_address, gpu_frames_supported,
+    request_gpu_frames, set_presentation_device,
 };
 
 #[derive(Clone, Copy, Debug, Default)]

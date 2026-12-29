@@ -323,3 +323,62 @@ fn a_tab_dropped_under_the_tab_list_lands_last() {
         );
     }
 }
+
+#[test]
+fn internal_pages_pin_where_the_drag_is_released_under_a_space_name() {
+    use elaris_core::settings::NewTabPosition;
+    use elaris_ui::{Env, Runtime};
+
+    for address in ["elaris://settings", "elaris://extensions"] {
+        // Onto the spot of a window with no pinned tabs, onto a pinned tab, and over the spot.
+        for (with_pinned, above, section) in [
+            (false, false, TabSection::Pinned),
+            (true, false, TabSection::Pinned),
+            (false, true, TabSection::Regular),
+        ] {
+            let mut state = AppState::new(Some("one.example"));
+            state.settings.new_tab_position = NewTabPosition::Top;
+            let space = state
+                .browser
+                .create_space("Work", None, None, elaris_core::context::ProfileId::DEFAULT)
+                .unwrap();
+            state.browser.focus_space(space);
+            let pinned = state.browser.open_tab("two.example").unwrap();
+            let tab = state.browser.open_tab(address).unwrap();
+            if with_pinned {
+                state
+                    .browser
+                    .move_tab_to(pinned, TabSection::Pinned, 0)
+                    .unwrap();
+            }
+            let mut runtime =
+                Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+            settle(&mut runtime);
+            let heading = format!("space-heading-{}", space.raw());
+            assert!(element_rect(&runtime, &heading).is_some());
+
+            let (x, y) = runtime.find(&format!("tab-{}", tab.raw())).unwrap();
+            runtime.pointer_move(x, y);
+            runtime.pointer_down(x, y);
+            runtime.frame(0.0);
+            runtime.pointer_move(x, y - 12.0);
+            settle(&mut runtime);
+            let target = if with_pinned {
+                format!("tab-{}", pinned.raw())
+            } else {
+                "pinned-drop-placeholder".to_owned()
+            };
+            let [_, top, _, height] = element_rect(&runtime, &target).unwrap();
+            let y = if above { top - 2.0 } else { top + height / 2.0 };
+            runtime.pointer_move(x, y);
+            runtime.frame(1.0 / 60.0);
+            runtime.pointer_up(x, y);
+            settle(&mut runtime);
+            assert_eq!(
+                runtime.state.browser.tab(tab).map(Tab::section),
+                Some(section),
+                "{address}, with a pinned tab: {with_pinned}, above the spot: {above}"
+            );
+        }
+    }
+}

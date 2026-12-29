@@ -198,10 +198,10 @@ impl Host {
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
+            self.wayland_serial_ready();
             self.wayland_drop_ready();
             self.wayland_backdrop_ready();
             self.wayland_primary_selection_ready();
-            self.wayland_serial_ready();
         }
         #[cfg(not(target_arch = "wasm32"))]
         crate::platform::ready_signal::ready();
@@ -363,6 +363,10 @@ impl Host {
         };
         let active_drag = key.active_drag;
         let has_targets = has_drop || has_drag_out || active_drag;
+        #[cfg(target_os = "linux")]
+        let has_targets = has_targets || self.win.as_ref().is_some_and(|w| {
+            crate::platform::wayland::serial::wire::retains_focus(&w.window)
+        });
         self.step_wayland_drop_binding(crate::platform::wayland::drop::binding::Event::TreeSynced {
             key,
             has_targets,

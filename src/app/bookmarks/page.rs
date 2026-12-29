@@ -8,15 +8,20 @@ use elaris_core::bookmarks::{Bookmark, BookmarkId, Bookmarks};
 use super::Page;
 
 impl Page {
+    pub(super) fn cached_rows(&self, revision: u64) -> Option<Rc<Rows>> {
+        let list = self.list.borrow();
+        let rows = list.rows.as_ref()?;
+        (rows.revision == revision
+            && rows.query == self.search.text.trim()
+            && rows.requested == self.folder)
+            .then(|| Rc::clone(rows))
+    }
+
     pub(crate) fn rows(&self, tree: &Bookmarks, revision: u64) -> Rc<Rows> {
-        let query = self.search.text.trim();
-        if let Some(rows) = &self.list.borrow().rows
-            && rows.revision == revision
-            && rows.query == query
-            && rows.requested == self.folder
-        {
-            return Rc::clone(rows);
+        if let Some(rows) = self.cached_rows(revision) {
+            return rows;
         }
+        let query = self.search.text.trim();
         let folder = tree
             .get(self.folder)
             .filter(|folder| folder.is_folder())

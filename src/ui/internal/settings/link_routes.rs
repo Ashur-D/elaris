@@ -39,7 +39,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
         .build(state, theme, cx.overlays);
     let mut rows = vec![setting(cx, &LINK_ROUTES, picker)];
     let add = (!state.route_editor.open).then(|| {
-        Button::new("Add rule")
+        Button::new("Add Rule")
             .on_press_tx(|state: &mut AppState, tx| state.edit_link_route(None, tx))
             .build(&cx.kit)
             .key("route-add")
@@ -57,7 +57,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
         let (site, scope) = if let Some(domain) = host.strip_prefix("*.") {
             (domain, "Subdomains only")
         } else if let Some(domain) = host.strip_prefix('.') {
-            (domain, "Includes subdomains")
+            (domain, "Site and subdomains")
         } else {
             (host.as_str(), "This site only")
         };
@@ -95,10 +95,11 @@ pub(super) fn view(cx: &mut PageContext) -> El {
             .center_y()
             .gap(space::S1)
             .children((i > 0).then(|| {
-                Button::new("Move up")
+                Button::new("Move Up")
                     .variant(ButtonVariant::GhostMuted)
                     .on_press(move |state: &mut AppState| state.move_route_up(&up))
                     .build(&cx.kit)
+                    .label(format!("Move the rule for {site} up"))
             }))
             .child(
                 Button::new("Edit")
@@ -106,13 +107,15 @@ pub(super) fn view(cx: &mut PageContext) -> El {
                     .on_press_tx(move |state: &mut AppState, tx| {
                         state.edit_link_route(Some(&edit), tx)
                     })
-                    .build(&cx.kit),
+                    .build(&cx.kit)
+                    .label(format!("Edit the rule for {site}")),
             )
             .child(
                 Button::new("Remove")
                     .variant(ButtonVariant::GhostMuted)
                     .on_press_tx(move |state: &mut AppState, tx| state.remove_route(&remove, tx))
-                    .build(&cx.kit),
+                    .build(&cx.kit)
+                    .label(format!("Remove the rule for {site}")),
             );
         let rule = if cx.compact {
             col().gap(space::S2).child(summary.w_full()).child(actions)
@@ -141,7 +144,7 @@ fn editor(cx: &mut PageContext) -> El {
     let field = text_input(&draft.input, type_::BODY)
         .key("route-host")
         .label("Website")
-        .placeholder("Type a domain or paste a link", theme.text_muted)
+        .placeholder("Enter a domain or paste a link", theme.text_muted)
         .single_line()
         .grow(1.0)
         .min_w(0.0)
@@ -229,9 +232,9 @@ fn editor(cx: &mut PageContext) -> El {
         })
         .build(&cx.kit);
     let save = Button::new(if draft.original.is_some() {
-        "Save changes"
+        "Save Changes"
     } else {
-        "Save rule"
+        "Save Rule"
     })
     .disabled(pattern.is_err())
     .on_press_tx(|state: &mut AppState, tx| {

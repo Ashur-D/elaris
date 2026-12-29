@@ -109,17 +109,31 @@ fn undo_writes_to_the_profile_it_was_removed_from() {
     let (mut state, tab, work) = crate::app::tests::bookmarks::with_a_work_tab(&dir);
     let list = work.shared().bookmarks(true);
     let url = "https://work.example/";
-    list.change(Some(work.storage()), |list| {
+    list.change(Some(work.storage()), |list, _| {
         list.add_link(BookmarkId::OTHER, "Work", url, 5)
     })
     .unwrap();
+    work.storage().flush_on_close().unwrap();
     let before = list.lock().clone();
+    let resume = work.storage().stall();
     state.remove_tab_bookmark(tab, url, &mut Tx::default());
+    let home_space = state.browser.active_space();
+    let work_space = state
+        .browser
+        .create_space("Work", None, None, work.id())
+        .unwrap();
+    state.browser.focus_space(work_space);
+    state.follow_space_profile();
+    drop(resume);
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut Tx::default()));
     assert_eq!(list.lock().links().count(), 0);
     // The user has moved to a page of the window's own profile.
-    let home = state.browser.tabs()[0].id();
-    state.activate(home);
+    state.browser.focus_space(home_space);
+    state.follow_space_profile();
     press_undo(&mut state);
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut Tx::default()));
     assert!(*list.lock() == before);
     assert_eq!(state.bookmarks().links().count(), 0);
 }
@@ -136,4 +150,57 @@ fn a_private_window_undoes_without_saving() {
     press_undo(&mut state);
     assert!(*state.bookmarks() == before);
     assert!(state.storage.is_none());
+}
+
+#[test]
+fn undo_after_a_write_conflict_can_retry_after_reload_without_losing_duplicates() {
+    use crate::storage::{Paths, Storage};
+
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Arc::new(Storage::open(Paths::for_profile_root(dir.path())).unwrap());
+    let mut state = AppState::new(None);
+    let mut tree = storage.take_bookmarks().unwrap();
+    let url = "https://duplicate.test/";
+    let first = tree.add_link(BookmarkId::BAR, "First", url, 1).unwrap();
+    tree.add_link(BookmarkId::OTHER, "Survivor", url, 2)
+        .unwrap();
+    storage.save_bookmarks(tree.encode_toml()).unwrap();
+    state.bookmarks.shared_list().apply_startup(tree);
+    state.storage = Some(storage.clone());
+    let mut tx = Tx::default();
+    let resume = storage.stall();
+    state.remove_bookmark_with_toast(first, &mut tx);
+    assert!(state.toasts.shown.is_empty());
+    drop(resume);
+    storage.flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
+    assert_eq!(messages(&state), ["Bookmark removed"]);
+    let external = format!("# edited\n{}", state.bookmarks().encode_toml());
+    std::fs::write(storage.bookmarks_path(), &external).unwrap();
+    press_undo(&mut state);
+    storage.flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
+    assert_eq!(state.bookmarks().links().count(), 1);
+    assert_eq!(
+        std::fs::read_to_string(storage.bookmarks_path()).unwrap(),
+        external
+    );
+    let retry = state.toasts.shown.last().unwrap();
+    assert_eq!(retry.toast.action.as_ref().unwrap().label, "Try Again");
+    let retry = retry.id;
+    state.reload_bookmark_file(&mut tx);
+    Toasts::run_action(&mut state, retry, &mut tx);
+    storage.flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
+    let tree = state.bookmarks();
+    assert_eq!(
+        tree.links()
+            .map(|link| link.title.as_str())
+            .collect::<Vec<_>>(),
+        ["First", "Survivor"]
+    );
+    assert_eq!(
+        std::fs::read_to_string(storage.bookmarks_path()).unwrap(),
+        tree.encode_toml()
+    );
 }

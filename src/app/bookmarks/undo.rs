@@ -13,6 +13,11 @@ use elaris_core::bookmarks::Removed;
 #[cfg(test)]
 mod tests;
 
+pub(super) enum PendingUndo {
+    Offer(Rc<Undo>),
+    Restore(Rc<Undo>),
+}
+
 pub(super) struct Undo {
     removed: Removed,
     owner: ProfileId,
@@ -53,29 +58,44 @@ impl AppState {
         list: &SharedBookmarks,
         tx: &mut Tx,
     ) {
-        let message = message(&removed);
-        let undo = Undo {
+        let undo = Rc::new(Undo {
             removed,
             owner,
             list: Arc::downgrade(list),
             reload: list.reload_revision.load(Ordering::Relaxed),
-        };
-        self.offer_bookmark_undo(message, "Undo", Rc::new(undo), tx);
+        });
+        if let Some(edit) = self.bookmarks.submitted_edit() {
+            edit.undo = Some(PendingUndo::Offer(undo));
+        } else {
+            self.offer_bookmark_undo(undo, None, tx);
+        }
     }
 
-    fn offer_bookmark_undo(
+    pub(super) fn offer_bookmark_undo(
         &mut self,
-        message: String,
-        label: &'static str,
         undo: Rc<Undo>,
+        error: Option<String>,
         tx: &mut Tx,
     ) {
+        let (message, label) = match error {
+            Some(error) => (error, "Try Again"),
+            None => (message(&undo.removed), "Undo"),
+        };
         let toast = Toast::new(message).action(label, move |state: &mut Self, tx| {
             match state.undo_bookmark_removal(&undo) {
-                Ok(0) => state.toasts.show(tx, "Already bookmarked again"),
-                Ok(_) => tx.animated(),
-                // Nothing was put back, so the only copy stays within reach.
-                Err(error) => state.offer_bookmark_undo(error, "Try Again", undo, tx),
+                Ok(count) => {
+                    if let Some(edit) = state.bookmarks.submitted_edit() {
+                        edit.undo = Some(PendingUndo::Restore(undo));
+                    }
+                    state.after_save(tx, move |state, tx| {
+                        if count == 0 {
+                            state.toasts.show(tx, "Already bookmarked again");
+                        } else {
+                            tx.animated();
+                        }
+                    });
+                }
+                Err(error) => state.offer_bookmark_undo(undo, Some(error), tx),
             }
         });
         self.toasts.show(tx, toast);
@@ -96,14 +116,12 @@ impl AppState {
         };
         let reloaded = !std::ptr::eq(undo.list.as_ptr(), Arc::as_ptr(&list))
             || list.reload_revision.load(Ordering::Relaxed) != undo.reload;
-        let restore = |bookmarks: &mut Bookmarks| Ok(bookmarks.restore(&undo.removed, reloaded));
-        match owner {
-            Some(owner) => {
-                let restored = list.change(Some(owner.storage()), restore)?;
-                list.changed();
-                Ok(restored)
-            }
-            None => self.change_bookmarks(restore),
-        }
+        let storage = match owner {
+            Some(owner) => Some(owner.storage().clone()),
+            None => self.storage.clone(),
+        };
+        self.edit_list(list, storage, |bookmarks, _| {
+            Ok(bookmarks.restore(&undo.removed, reloaded))
+        })
     }
 }

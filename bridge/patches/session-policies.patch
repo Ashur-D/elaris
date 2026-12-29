@@ -20,7 +20,7 @@
  #include <LibWebView/AuthenticationStore.h>
  #include <LibWebView/Export.h>
  #include <LibWebView/Forward.h>
-@@ -82,6 +88,28 @@
+@@ -82,6 +88,30 @@
      };
      HashMap<ByteString, Vector<RejectedCertificate>> rejected_certificates;
 
@@ -32,6 +32,8 @@
 +        // Holds the filters of the blocker for page processes, which cannot change it. No file without rules.
 +        IPC::File shared_engine;
 +        u64 size { 0 };
++        static ErrorOr<IPC::File> share(ReadonlyBytes);
++        ErrorOr<void> install(IPC::File, u64);
 +        ErrorOr<void> compile(ReadonlyBytes);
 +    };
 +    RefPtr<FilterSnapshot> filter_snapshot;
@@ -104,7 +106,7 @@
          send_content_blockers(*client);
      if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); !observed_urls.is_empty())
          client->async_set_urls_that_extensions_observe(Vector<String> { observed_urls });
-@@ -4788,10 +4794,80 @@
+@@ -4788,10 +4794,90 @@
      return m_content_blocker_list_buffer.has_value() && m_content_blocker_list_buffer->size() > 0;
  }
 
@@ -138,15 +140,25 @@
 +    page.async_set_content_blocking_policy(content_blocking_enabled_for(session), disabled_sites);
 +}
 +
++ErrorOr<IPC::File> BrowsingSession::FilterSnapshot::share(ReadonlyBytes rules)
++{
++    return create_read_only_file(rules);
++}
++
 +ErrorOr<void> BrowsingSession::FilterSnapshot::compile(ReadonlyBytes bytes)
 +{
 +    auto rules = TRY(Web::ContentBlocker::compile_rules(bytes));
 +    if (rules.is_empty())
 +        return {};
-+    shared_engine = TRY(create_read_only_file(rules));
-+    size = rules.size();
++    return install(TRY(share(rules)), rules.size());
++}
++
++ErrorOr<void> BrowsingSession::FilterSnapshot::install(IPC::File engine, u64 length)
++{
++    shared_engine = move(engine);
++    size = length;
 +    auto file = TRY(shared_engine.clone());
-+    auto mapping = TRY(Core::MappedFile::map_from_shared_memory(file.take_handle(), "content blocker rules"sv, rules.size()));
++    auto mapping = TRY(Core::MappedFile::map_from_shared_memory(file.take_handle(), "content blocker rules"sv, size));
 +    return blocker.set_compiled_rules(Core::ImmutableBytes::adopt_mapped_file(move(mapping)));
 +}
 +
@@ -187,7 +199,7 @@
  }
 
  void Application::content_blocker_settings_changed(Badge<ApplicationSettingsObserver>)
-@@ -4801,6 +4877,8 @@
+@@ -4801,6 +4887,8 @@
 
  void Application::apply_content_blocker_settings()
  {
@@ -196,7 +208,7 @@
      rebuild_content_blocker_list_paths();
      bool rules_changed = false;
 
-@@ -4813,11 +4891,13 @@
+@@ -4813,11 +4901,13 @@
      auto disabled_sites = m_settings->content_blocker_disabled_sites().values();
 
      WebContentClient::for_each_client([&](WebContentClient& client) {

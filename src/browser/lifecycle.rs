@@ -8,7 +8,7 @@ use super::Error;
 use crate::engine::{Command, Engine, ViewCommand};
 use crate::tab::{ExtensionPageWait, Site, Tab, TabId, TabSection};
 use elaris_core::address::url_for_address;
-use elaris_core::context::ProfileId;
+use elaris_core::context::{ContainerId, ProfileId};
 use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_session::spaces::SpaceId;
 use elaris_session::{PinnedPage, Restore, Session, SessionTab};
@@ -59,10 +59,13 @@ impl Browser {
 
     /// The extension page a New Tab of the active space opens on.
     pub(crate) fn extension_new_tab(&self) -> Option<String> {
-        if self
-            .active_tab()
-            .is_some_and(|tab| tab.container().is_some())
-        {
+        if self.space_container().map_or_else(
+            || {
+                self.active_tab()
+                    .is_some_and(|tab| tab.container().is_some())
+            },
+            |id| id != ContainerId::DEFAULT,
+        ) {
             return None;
         }
         self.extension_new_tab_of(self.active_profile())
@@ -114,23 +117,38 @@ impl Browser {
 
     /// Opens a tab at the end of the list loading `address`, and makes it active if no tab is.
     pub(crate) fn open_tab(&mut self, address: &str) -> Result<TabId, Error> {
-        if let Some(route) = InternalRoute::parse(address)
-            && let Some(id) = self.settings_for_route(&route)
-        {
-            self.navigate_internal(id, route)?;
-            return Ok(id);
+        let container = self.space_container();
+        if let Some(route) = InternalRoute::parse(address) {
+            if let Some(id) = self.settings_for_route(&route) {
+                self.navigate_internal(id, route)?;
+                return Ok(id);
+            }
+            if container.is_some() && !route.is_new_tab() {
+                return self.open_tab_as(address, self.active_profile());
+            }
         }
-        if let Some(page) = self.active_tab().filter(|page| page.container().is_some()) {
-            return self.restore_tab_into(
+        let profile = self.active_profile();
+        let site = match container {
+            Some(ContainerId::DEFAULT) => None,
+            Some(id) => Some(self.site(profile, id).ok_or(Error::Address(
+                "This space’s container is unavailable. Choose another in Edit Space.",
+            ))?),
+            None => self
+                .active_tab()
+                .filter(|page| page.container().is_some())
+                .map(Tab::site),
+        };
+        match site {
+            Some(site) => self.restore_tab_into(
                 address,
                 "",
                 false,
                 TabSection::Regular,
                 self.active_space,
-                page.site(),
-            );
+                site,
+            ),
+            None => self.open_tab_as(address, profile),
         }
-        self.open_tab_as(address, self.active_profile())
     }
 
     /// Opens `address` in a new tab of the active space, browsing with `profile`.
@@ -292,7 +310,7 @@ impl Browser {
             .map_err(Error::Address)?
         {
             RestoreTarget::Internal(route) => {
-                let mut tab = Tab::new_internal(TabId::next(), route);
+                let mut tab = Tab::new_internal(TabId::next_in(self.window.id), route);
                 tab.set_site(site);
                 tab.set_space(space);
                 Ok(tab)
@@ -428,7 +446,7 @@ impl Browser {
         (space, site): (SpaceId, Site),
         popup: Option<(TabId, u64)>,
     ) -> Tab {
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let mut tab = Tab::new(id, url);
         tab.set_site(site);
         tab.set_space(space);
@@ -531,13 +549,13 @@ impl Browser {
 
     /// A view's identity belongs to one engine session for life. Reopen the address
     /// under a fresh identity, leaving the old page's history, title, icon and storage behind.
-    pub(super) fn reopen_in_profile(&mut self, index: usize, profile: ProfileId) -> TabId {
+    pub(super) fn reopen_in_site(&mut self, index: usize, site: Site) -> TabId {
         let old = &self.tabs[index];
         self.decline_pending_install(old);
         let mut page = if let Some(route) = &old.internal {
-            let mut page = Tab::new_internal(TabId::next(), route.clone());
+            let mut page = Tab::new_internal(TabId::next_in(self.window.id), route.clone());
             page.set_space(old.space());
-            page.set_profile(profile);
+            page.set_site(site);
             page.omnibox_open = old.omnibox_open;
             page
         } else {
@@ -545,7 +563,7 @@ impl Browser {
                 old.url.clone(),
                 String::new(),
                 true,
-                (old.space(), profile.into()),
+                (old.space(), site),
                 None,
             );
             page.asleep = old.asleep;
@@ -659,12 +677,25 @@ impl Browser {
         tab.accessibility = None;
         destination.download_prompts_pending |= !tab.engine.download_prompts.is_empty();
         destination.insert_in_order(insertion, tab);
+        id.set_window(destination.window.id);
+        // A reply already queued may have woken only the previous window.
+        if destination.window.id.is_some() {
+            crate::engine::wake_for_tab(Some(id));
+        }
         if sync_accessibility {
             destination.send(id, ViewCommand::SetAccessibility(destination.accessibility));
         }
         destination.mark_session_changed();
         destination.apply_transferred_zoom(id, previous_zoom);
         destination.sync_tab_membership();
+        Ok(())
+    }
+
+    /// Check singleton pages before previewing a move and again when adopting the live tab.
+    pub(crate) fn check_transfer_page(&self, page: InternalPage) -> Result<(), Error> {
+        if page == InternalPage::Settings && self.internal_tab(page).is_some() {
+            return Err(Error::Address("Settings is already open in this window"));
+        }
         Ok(())
     }
 
@@ -689,9 +720,9 @@ impl Browser {
         }
         if internal
             && let Some(route) = source.tab(id).and_then(|tab| tab.internal.as_ref())
-            && self.settings_for_route(route).is_some()
+            && let Some(page) = route.page()
         {
-            return Err(Error::Address("Settings is already open in this window"));
+            self.check_transfer_page(page)?;
         }
         let compatible = match (&source.engine, &self.engine) {
             (Some(source), Some(target)) => source.same_runtime(target),

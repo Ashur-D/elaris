@@ -175,9 +175,6 @@ impl AppState {
         tx: &mut Tx,
     ) -> bool {
         let mut changed = self.poll_shields(tx) | self.poll_filter_save(tx);
-        if polled.engine_restarted {
-            self.sync_engine_content_blocking();
-        }
         for error in &polled.content_blocker_rules_errors {
             self.toasts
                 .show(tx, format!("Custom filters were not applied: {error}"));

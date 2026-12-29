@@ -211,6 +211,11 @@ fn bookmark_details_timings() {
         })
         .unwrap();
     state.bookmarks.page.search.text = "reading example".into();
+    state
+        .bookmarks
+        .page
+        .rows(&state.bookmarks(), state.bookmarks_revision());
+    state.bookmarks.page.visible = 0..10;
     let mut tx = Tx::default();
     let polled = crate::browser::Polled::default();
     state.poll_bookmark_details(&polled, &mut tx);
@@ -537,6 +542,8 @@ fn reload_bookmarks_replaces_the_shared_list_and_invalidates_open_editors() {
     other.bookmarks =
         crate::app::bookmarks::BookmarksState::with_list(state.bookmarks.shared_list());
     state.bookmark_active_tab();
+    state.storage.as_ref().unwrap().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut Tx::default()));
     let id = bookmark_on(&state).unwrap();
     other.edit_bookmark(id, BookmarkEditorOrigin::Page);
 
@@ -547,6 +554,8 @@ fn reload_bookmarks_replaces_the_shared_list_and_invalidates_open_editors() {
 
     let tab = state.browser.open_tab("https://unsaved.example/").unwrap();
     state.bookmark_tab(tab, false);
+    state.storage.as_ref().unwrap().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut Tx::default()));
     assert_eq!(state.bookmarks().bar().len(), 1);
 
     std::fs::write(
@@ -714,6 +723,8 @@ fn bookmarking_a_page_of_another_profile_saves_it_there_without_the_editor() {
     let list = work.shared().bookmarks(true);
     let mut tx = Tx::default();
     state.bookmark_active_tab_with_toast(&mut tx);
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
     assert_eq!(urls(&list.lock()), ["https://work.example/"]);
     assert!(urls(&state.bookmarks()).is_empty());
     assert!(state.bookmarks.editor.is_none());
@@ -731,6 +742,8 @@ fn bookmarking_a_page_of_another_profile_saves_it_there_without_the_editor() {
         })
         .unwrap();
     state.remove_tab_bookmark(tab, "https://work.example/", &mut tx);
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
     assert!(urls(&list.lock()).is_empty());
     assert_eq!(urls(&state.bookmarks()), ["https://work.example/"]);
     assert!(!state.is_bookmarked(state.browser.tab(tab).unwrap()));
@@ -788,6 +801,8 @@ fn bookmarking_all_tabs_right_after_a_space_switch_saves_that_spaces_profile() {
         .unwrap();
     state.browser.focus_space(space);
     state.bookmark_all_tabs(&mut Tx::default());
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut Tx::default()));
     assert_eq!(
         urls(&work.shared().bookmarks(true).lock()),
         ["https://work.example/"]
@@ -1122,4 +1137,675 @@ fn a_page_reopened_in_another_profile_brings_no_title_or_icon_to_its_bookmarks()
     check(&mut restored, "after a reset");
     crate::app::unregister_window(restored.window_id);
     crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+#[ignore = "Synthetic bookmark edit and changed-poll timings, run with --nocapture"]
+fn bookmark_collection_cost() {
+    use crate::storage::{Paths, Storage};
+    use elaris_core::bookmarks::Favicon;
+    use std::time::Instant;
+
+    for count in [20, 10_000] {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Arc::new(Storage::open(Paths::for_profile_root(dir.path())).unwrap());
+        let mut state = AppState::new(Some("https://unrelated.test/"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.set_bookmarks_bar(BookmarksBar::Always);
+        let mut tree = storage.take_bookmarks().unwrap();
+        for i in 0..count {
+            tree.add_link(
+                BookmarkId::BAR,
+                "Saved page",
+                &format!("https://example.test/{i}"),
+                0,
+            )
+            .unwrap();
+        }
+        let icon = Favicon::new(16, 16, &[7; 1024]).unwrap();
+        tree.fill_details_from(|_| Some((None, Some(&icon))));
+        let id = tree.bar()[0].id;
+        for i in 0..2 {
+            tree.add_link(
+                BookmarkId::BAR,
+                "",
+                &format!("https://offscreen.test/{i}"),
+                0,
+            )
+            .unwrap();
+        }
+        storage.save_bookmarks(tree.encode_toml()).unwrap();
+        state.bookmarks.shared_list().apply_startup(tree);
+        state.storage = Some(storage.clone());
+        let mut edits = Vec::new();
+        for i in 0..5 {
+            let start = Instant::now();
+            state
+                .change_bookmarks(|tree| tree.edit(id, &format!("Edited {i}"), None))
+                .unwrap();
+            edits.push(start.elapsed());
+            storage.flush_on_close().unwrap();
+            crate::app::poll(&mut state, i as f64, &mut Tx::default());
+        }
+        edits.sort_unstable();
+        assert_eq!(
+            std::fs::read_to_string(storage.bookmarks_path()).unwrap(),
+            state.bookmarks().encode_toml()
+        );
+        let changed = crate::browser::Polled {
+            changed: true,
+            ..Default::default()
+        };
+        let mut tx = Tx::default();
+        state.poll_bookmark_details(&changed, &mut tx);
+        let start = Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(state.poll_bookmark_details(&changed, &mut tx));
+        }
+        let polls = start.elapsed();
+        let (engine, _fake) = crate::engine::Engine::fake();
+        state.browser.connect(engine);
+        state.poll_bookmark_details(&changed, &mut tx);
+        eprintln!(
+            "{count} links: median edit return {:?}, 100 changed polls {polls:?}, hidden tail loads {}",
+            edits[2],
+            state.browser.fetch_urls().count()
+        );
+    }
+}
+
+#[test]
+fn switching_profiles_while_a_bookmark_is_saving_keeps_the_edit_with_its_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, tab, work) = with_a_work_tab(&dir);
+    let personal = state.bookmarks.shared_list();
+    let resume = work.storage().stall();
+    let mut tx = Tx::default();
+    state.bookmark_tab_with_toast(tab, true, &mut tx);
+    assert!(urls(&work.shared().bookmarks(true).lock()).is_empty());
+    let space = state
+        .browser
+        .create_space("Work", None, None, work.id())
+        .unwrap();
+    state.browser.focus_space(space);
+    state.follow_space_profile();
+    drop(resume);
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
+    assert!(state.bookmarks.editor.is_none());
+    assert_eq!(urls(&state.bookmarks()), ["https://work.example/"]);
+    assert!(urls(&personal.lock()).is_empty());
+}
+
+#[test]
+fn changing_a_link_in_another_window_refreshes_which_tab_details_can_help() {
+    let shared = ProfileShared::detached();
+    let mut reading = AppState::new_in(&shared, Some("https://reading.test/"));
+    let mut editing = AppState::new_in(&shared, None);
+    let tab = reading.browser.active_tab().unwrap().id();
+    let page = reading.browser.tab_mut(tab).unwrap();
+    page.loading = false;
+    page.title = "From tab".into();
+    let changed = crate::browser::Polled {
+        changed: true,
+        ..Default::default()
+    };
+    let mut tx = Tx::default();
+    let id = editing
+        .change_bookmarks(|tree| tree.add_link(BookmarkId::BAR, "", "https://elsewhere.test/", 1))
+        .unwrap();
+    reading.poll_bookmarks();
+    assert!(!reading.poll_bookmark_details(&changed, &mut tx));
+    editing
+        .change_bookmarks(|tree| tree.edit(id, "", Some("https://reading.test/")))
+        .unwrap();
+    reading.poll_bookmarks();
+    assert!(reading.poll_bookmark_details(&changed, &mut tx));
+    assert_eq!(reading.bookmarks().get(id).unwrap().title, "From tab");
+    assert!(!reading.poll_bookmark_details(&changed, &mut tx));
+    reading.browser.restore_favicon(tab, 1, 1, vec![3; 4]);
+    assert!(reading.poll_bookmark_details(&changed, &mut tx));
+    assert!(!reading.bookmarks().get(id).unwrap().missing_details());
+}
+
+#[test]
+fn bookmark_fetches_follow_the_visible_search_results_only_after_layout() {
+    let mut state = AppState::new(Some("elaris://bookmarks"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    for title in ["First", "Second", "Third"] {
+        let url = format!("https://example.test/{title}");
+        state
+            .bookmarks()
+            .add_link(BookmarkId::BAR, title, &url, 1)
+            .unwrap();
+    }
+    let mut tx = Tx::default();
+    let polled = crate::browser::Polled::default();
+    state
+        .bookmarks
+        .page
+        .rows(&state.bookmarks(), state.bookmarks_revision());
+    state.bookmarks.page.visible = 1..2;
+    state.poll_bookmark_details(&polled, &mut tx);
+    assert_eq!(
+        state.browser.fetch_urls().collect::<Vec<_>>(),
+        ["https://example.test/Second"]
+    );
+    state.browser.cancel_fetches();
+    state.bookmarks.page.search.text = "third".into();
+    state.bookmarks.page.visible = 0..1;
+    state.poll_bookmark_details(&polled, &mut tx);
+    assert!(!state.browser.fetching());
+    state
+        .bookmarks
+        .page
+        .rows(&state.bookmarks(), state.bookmarks_revision());
+    state.poll_bookmark_details(&polled, &mut tx);
+    assert_eq!(
+        state.browser.fetch_urls().collect::<Vec<_>>(),
+        ["https://example.test/Third"]
+    );
+}
+
+#[test]
+fn a_stalled_bookmark_save_does_not_block_another_profile_or_hide_a_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, tab, work) = with_a_work_tab(&dir);
+    let home = state.browser.active_space();
+    let space = state
+        .browser
+        .create_space("Work", None, None, work.id())
+        .unwrap();
+    state.browser.focus_space(space);
+    state.follow_space_profile();
+    // Let the worker read the original file before simulating an external edit.
+    work.storage().flush_on_close().unwrap();
+    let resume = work.storage().stall();
+    let mut tx = Tx::default();
+    state.bookmark_tab_with_toast(tab, true, &mut tx);
+    std::fs::write(work.storage().bookmarks_path(), "# changed on disk\n").unwrap();
+    state.browser.focus_space(home);
+    state.follow_space_profile();
+    state.add_bookmark_folder(BookmarkId::BAR, &mut tx);
+    state.storage.as_ref().unwrap().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
+    assert_eq!(state.bookmarks().bar()[0].title, "New Folder");
+    drop(resume);
+    work.storage().flush_on_close().unwrap();
+    assert!(state.poll_bookmark_edit(&mut tx));
+    assert!(
+        state
+            .toasts
+            .shown
+            .last()
+            .unwrap()
+            .toast
+            .message
+            .contains("changed on disk")
+    );
+    assert!(state.bookmarks.error.is_none());
+    assert!(work.shared().bookmarks(true).lock().bar().is_empty());
+}
+
+fn stored_bookmarks(state: &mut AppState, dir: &tempfile::TempDir) -> Arc<crate::storage::Storage> {
+    use crate::storage::{Paths, Storage};
+    let storage = Arc::new(Storage::open(Paths::for_profile_root(dir.path())).unwrap());
+    state
+        .bookmarks
+        .shared_list()
+        .apply_startup(storage.take_bookmarks().unwrap());
+    state.storage = Some(storage.clone());
+    storage
+}
+
+#[test]
+fn delayed_bookmark_editor_yields_to_a_key_queued_before_the_save_poll() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut runtime, _fake) = super::page_undo::window();
+    runtime.set_on_key_capture(Some(crate::shortcuts::capture));
+    runtime.poll = Some(|state, _, tx| state.poll_bookmark_edit(tx));
+    let storage = stored_bookmarks(&mut runtime.state, &dir);
+    let resume = storage.stall();
+    runtime.update(|state, tx| state.bookmark_active_tab_with_toast(tx));
+    drop(resume);
+    storage.flush_on_close().unwrap();
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Right,
+        mods: Default::default(),
+    });
+    settle(&mut runtime);
+    assert!(runtime.state.bookmarks.editor.is_none());
+    assert!(bookmark_on(&runtime.state).is_some());
+    assert_eq!(
+        runtime.state.toasts.shown.last().unwrap().toast.message,
+        "Bookmark added"
+    );
+}
+
+#[test]
+fn delayed_bookmark_editor_yields_to_page_composition() {
+    use elaris_ui::Ime;
+
+    for event in [
+        Ime::Preedit("a".into(), None, Vec::new()),
+        Ime::Commit("a".into()),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut runtime, _fake) = super::page_undo::window();
+        let storage = stored_bookmarks(&mut runtime.state, &dir);
+        let resume = storage.stall();
+        runtime.update(|state, tx| {
+            state.bookmark_active_tab_with_toast(tx);
+            let id = state.browser.input_page().unwrap();
+            state
+                .browser
+                .tab_mut(id)
+                .unwrap()
+                .update(crate::engine::TabUpdate::ImeCaret(Some([1, 1, 1, 1])));
+            assert!(crate::ui::viewport::ime(state, &event, tx));
+        });
+        drop(resume);
+        storage.flush_on_close().unwrap();
+        runtime.update(|state, tx| {
+            assert!(state.poll_bookmark_edit(tx));
+            assert!(state.bookmarks.editor.is_none());
+            assert!(bookmark_on(state).is_some());
+        });
+    }
+}
+
+#[test]
+fn delayed_bookmark_editor_opens_after_the_menu_returns_focus() {
+    use elaris_core::settings::ToolbarItem;
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    for (label, origin) in [
+        ("Add Bookmark", BookmarkEditorOrigin::Address),
+        ("Bookmark All Tabs…", BookmarkEditorOrigin::Page),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = AppState::new(Some("https://example.test/"));
+        let storage = stored_bookmarks(&mut state, &dir);
+        state.settings.toolbar.end.insert(1, ToolbarItem::Bookmarks);
+        state.bookmarks.sidebar_menu = true;
+        let mut window = Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::default());
+        window.poll = Some(|state, _, tx| state.poll_bookmark_edit(tx));
+        settle(&mut window);
+        let key = window
+            .elements()
+            .into_iter()
+            .find(|item| item.role == "menuitem" && item.label.as_deref() == Some(label))
+            .and_then(|item| item.key)
+            .unwrap();
+        window.update(|_, tx| tx.focus(key, true));
+        settle(&mut window);
+        let resume = storage.stall();
+        window.key(KeyEvent {
+            key: Key::Enter,
+            mods: Default::default(),
+        });
+        settle(&mut window);
+        assert!(!window.state.bookmarks.sidebar_menu);
+        assert!(window.state.bookmarks.editor.is_none());
+        drop(resume);
+        storage.flush_on_close().unwrap();
+        settle(&mut window);
+        assert_eq!(
+            window.state.bookmarks.editor.as_ref().unwrap().origin,
+            origin
+        );
+    }
+}
+
+#[test]
+fn delayed_bookmark_details_follow_a_profile_switch_with_identical_row_ids() {
+    use elaris_ui::{Env, Runtime};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, _, work) = with_a_work_tab(&dir);
+    let space = state
+        .browser
+        .create_space("Work", None, None, work.id())
+        .unwrap();
+    let home_id = state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "Home", "https://home.test/", 1)
+        .unwrap();
+    let work_id = work
+        .shared()
+        .bookmarks(true)
+        .lock()
+        .add_link(BookmarkId::BAR, "Work", "https://work.test/", 1)
+        .unwrap();
+    assert_eq!(home_id, work_id);
+    crate::app::open_bookmarks(&mut state, &mut Tx::default());
+    let mut window = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::default());
+    settle(&mut window);
+    assert!(window.state.bookmarks.page.visible.contains(&0));
+
+    window.update(|state, tx| {
+        state.browser.focus_space(space);
+        state.follow_space_profile();
+        crate::app::open_bookmarks(state, tx);
+    });
+    settle(&mut window);
+    assert_eq!(window.state.window_profile(), work.id());
+    assert!(window.state.bookmarks.page.visible.contains(&0));
+}
+
+#[test]
+fn showing_bookmark_rows_wakes_an_idle_window_for_details() {
+    use elaris_ui::{Env, Runtime};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let state = AppState::new(Some("elaris://bookmarks"));
+    let url = "https://visible.test/";
+    state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "Visible", url, 1)
+        .unwrap();
+    let mut window = Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 860.0),
+        Env::new(false, 1.0),
+    );
+    let woken = Arc::new(AtomicBool::new(false));
+    let flag = woken.clone();
+    let thread = std::thread::current().id();
+    crate::engine::register_window_waker(
+        window.state.window_id,
+        Arc::new(move || {
+            if std::thread::current().id() == thread {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }),
+    );
+    window.frame(0.0);
+    crate::engine::unregister_window_waker(window.state.window_id);
+    assert!(woken.load(Ordering::Relaxed));
+    assert!(window.state.bookmarks.page.visible.contains(&0));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    window.state.browser.connect(engine);
+    window
+        .state
+        .poll_bookmark_details(&Default::default(), &mut Tx::default());
+    assert_eq!(window.state.browser.fetch_urls().next(), Some(url));
+}
+
+#[test]
+fn bookmark_input_keeps_composition_and_focus_in_a_browser_field_during_a_save() {
+    use elaris_ui::{Ime, Key, KeyEvent, TextEdit};
+
+    // Find requires the bridge. The omnibox uses the same field input routing.
+    fn field(state: &AppState) -> &TextEdit {
+        if cfg!(feature = "ladybird-bridge") {
+            &state.find_input
+        } else {
+            &state.omnibox.input
+        }
+    }
+
+    for event in [
+        Ime::Preedit("a".into(), None, Vec::new()),
+        Ime::Commit("a".into()),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut runtime, _fake) = super::page_undo::window();
+        runtime.set_on_key_capture(Some(crate::shortcuts::capture));
+        runtime.poll = Some(|state, _, tx| state.poll_bookmark_edit(tx));
+        let storage = stored_bookmarks(&mut runtime.state, &dir);
+        if cfg!(feature = "ladybird-bridge") {
+            runtime.update(AppState::open_find);
+        } else {
+            runtime.update(|state, tx| {
+                state.open_omnibox(crate::omnibox::Mode::New);
+                tx.focus("omnibox-input", false);
+            });
+        }
+        settle(&mut runtime);
+        assert!(field(&runtime.state).focused);
+        let resume = storage.stall();
+        runtime.key(KeyEvent {
+            key: Key::Command('d'),
+            mods: super::page_undo::primary(false),
+        });
+        runtime.frame(0.0);
+        runtime.ime(event);
+        runtime.frame(0.0);
+        assert!(field(&runtime.state).is_composing() || field(&runtime.state).text == "a");
+        drop(resume);
+        storage.flush_on_close().unwrap();
+        settle(&mut runtime);
+        assert!(bookmark_on(&runtime.state).is_some());
+        assert!(runtime.state.bookmarks.editor.is_none());
+        assert!(field(&runtime.state).focused);
+    }
+}
+
+#[test]
+fn bookmark_input_does_not_delay_a_save_error_or_undo_during_scrolling() {
+    for conflict in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut runtime, _fake) = super::page_undo::window();
+        runtime.poll = Some(|state, _, tx| state.poll_bookmark_edit(tx));
+        let storage = stored_bookmarks(&mut runtime.state, &dir);
+        let id = runtime
+            .state
+            .bookmarks()
+            .add_link(BookmarkId::BAR, "Saved", "https://saved.test/", 1)
+            .unwrap();
+        storage
+            .save_bookmarks(runtime.state.bookmarks().encode_toml())
+            .unwrap();
+        let resume = storage.stall();
+        runtime.update(|state, tx| state.remove_bookmark_with_toast(id, tx));
+        if conflict {
+            std::fs::write(storage.bookmarks_path(), "# external edit\n").unwrap();
+        }
+        drop(resume);
+        storage.flush_on_close().unwrap();
+        runtime.wheel_xy(800.0, 400.0, 0.0, -32.0);
+        runtime.frame(0.0);
+        let toast = &runtime.state.toasts.shown.last().unwrap().toast;
+        if conflict {
+            assert!(toast.message.contains("changed on disk"));
+        } else {
+            assert_eq!(toast.action.as_ref().unwrap().label, "Undo");
+        }
+        assert_eq!(runtime.state.bookmarks().get(id).is_some(), conflict);
+    }
+}
+
+fn open_stored_bookmark(
+    runtime: &mut elaris_ui::Runtime<AppState>,
+    dir: &tempfile::TempDir,
+) -> Arc<crate::storage::Storage> {
+    runtime.set_on_key_capture(Some(crate::shortcuts::capture));
+    runtime.poll = Some(|state, _, tx| state.poll_bookmarks() | state.poll_bookmark_edit(tx));
+    runtime.state.set_tab_layout(TabLayout::Horizontal);
+    let storage = stored_bookmarks(&mut runtime.state, dir);
+    let url = active_url(&runtime.state).to_owned();
+    let id = runtime
+        .state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "Saved", &url, 1)
+        .unwrap();
+    storage
+        .save_bookmarks(runtime.state.bookmarks().encode_toml())
+        .unwrap();
+    runtime.update(|_, tx| tx.focus("bookmark-star", true));
+    settle(runtime);
+    runtime.update(|state, tx| {
+        state.edit_bookmark(id, BookmarkEditorOrigin::Address);
+        tx.focus(crate::ui::BOOKMARK_EDITOR_TITLE, true);
+    });
+    settle(runtime);
+    storage
+}
+
+#[test]
+fn bookmark_dismissal_after_done_survives_a_queued_location_shortcut() {
+    use elaris_ui::{Key, KeyEvent};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut runtime, _fake) = super::page_undo::window();
+    let storage = open_stored_bookmark(&mut runtime, &dir);
+    let resume = storage.stall();
+    runtime.update(AppState::save_bookmark_editor_with_toast);
+    drop(resume);
+    storage.flush_on_close().unwrap();
+    runtime.key(KeyEvent {
+        key: Key::Command('l'),
+        mods: super::page_undo::primary(false),
+    });
+    settle(&mut runtime);
+    assert!(runtime.state.bookmarks.editor.is_none());
+    assert!(runtime.state.omnibox.open);
+    assert_eq!(
+        runtime.state.toasts.shown.last().unwrap().toast.message,
+        "Bookmark saved"
+    );
+}
+
+fn bookmark_remove_key() -> elaris_ui::KeyEvent {
+    elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Text(" ".into()),
+        mods: Default::default(),
+    }
+}
+
+fn remove_from_editor(
+    runtime: &mut elaris_ui::Runtime<AppState>,
+    dir: &tempfile::TempDir,
+) -> Arc<crate::storage::Storage> {
+    runtime.set_full_keyboard_access(true);
+    let storage = open_stored_bookmark(runtime, dir);
+    runtime.update(|_, tx| tx.focus("bookmark-editor-remove", true));
+    settle(runtime);
+    assert_eq!(
+        runtime.presented_focus_key(),
+        Some("bookmark-editor-remove")
+    );
+    let resume = storage.stall();
+    runtime.key(bookmark_remove_key());
+    runtime.frame(0.0);
+    drop(resume);
+    storage.flush_on_close().unwrap();
+    assert!(bookmark_on(&runtime.state).is_none());
+    storage
+}
+
+#[test]
+fn bookmark_dismissal_after_remove_keeps_queued_space_off_the_star() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut runtime, _fake) = super::page_undo::window();
+    let storage = remove_from_editor(&mut runtime, &dir);
+    runtime.settle_all();
+    runtime.key(bookmark_remove_key());
+    runtime.frame(0.0);
+    let toast = &runtime.state.toasts.shown.last().unwrap().toast;
+    assert_eq!(toast.action.as_ref().unwrap().label, "Undo");
+    storage.flush_on_close().unwrap();
+    settle(&mut runtime);
+    assert!(bookmark_on(&runtime.state).is_none());
+    assert!(runtime.state.bookmarks.editor.is_none());
+    assert!(runtime.state.bookmarks.error.is_none());
+}
+
+fn bookmark_shortcut(runtime: &mut elaris_ui::Runtime<AppState>) {
+    runtime.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Command('d'),
+        mods: super::page_undo::primary(false),
+    });
+    runtime.frame(0.0);
+}
+
+fn click_bookmark_done(runtime: &mut elaris_ui::Runtime<AppState>) {
+    let [x, y, w, h] = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.role == "button" && element.label.as_deref() == Some("Done"))
+        .unwrap()
+        .rect;
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+}
+
+#[test]
+fn bookmark_shortcut_reopens_the_saved_draft_before_done_dismisses() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut runtime, _fake) = super::page_undo::window();
+    let storage = open_stored_bookmark(&mut runtime, &dir);
+    let id = bookmark_on(&runtime.state).unwrap();
+    let resume = storage.stall();
+    click_bookmark_done(&mut runtime);
+    drop(resume);
+    storage.flush_on_close().unwrap();
+    bookmark_shortcut(&mut runtime);
+    settle(&mut runtime);
+    let state = &runtime.state;
+    assert_eq!(
+        state.toasts.shown.last().unwrap().toast.message,
+        "Bookmark saved"
+    );
+    assert_eq!(state.bookmarks.editor.as_ref().unwrap().id, id);
+    assert_eq!(
+        runtime.presented_focus_key(),
+        Some(crate::ui::BOOKMARK_EDITOR_TITLE)
+    );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ReopenTiming {
+    Scrolling,
+    FirstIdleFrame,
+    AfterFocusReturns,
+}
+
+fn bookmark_again_after_remove(
+    runtime: &mut elaris_ui::Runtime<AppState>,
+    dir: &tempfile::TempDir,
+    timing: ReopenTiming,
+) {
+    let storage = remove_from_editor(runtime, dir);
+    let resume = storage.stall();
+    bookmark_shortcut(runtime);
+    let toast = &runtime.state.toasts.shown.last().unwrap().toast;
+    assert_eq!(toast.action.as_ref().unwrap().label, "Undo");
+    if matches!(timing, ReopenTiming::AfterFocusReturns) {
+        settle(runtime);
+    }
+    drop(resume);
+    storage.flush_on_close().unwrap();
+    if matches!(timing, ReopenTiming::Scrolling) {
+        runtime.wheel_xy(300.0, 400.0, 0.0, -32.0);
+        runtime.frame(0.0);
+    }
+    settle(runtime);
+}
+
+#[test]
+fn bookmark_shortcut_opens_the_new_bookmark_after_removal() {
+    for timing in [
+        ReopenTiming::Scrolling,
+        ReopenTiming::FirstIdleFrame,
+        ReopenTiming::AfterFocusReturns,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut runtime, _fake) = super::page_undo::window();
+        bookmark_again_after_remove(&mut runtime, &dir, timing);
+        let id = bookmark_on(&runtime.state).expect("page bookmarked again");
+        let editor = runtime.state.bookmarks.editor.as_ref();
+        assert_eq!(editor.map(|draft| draft.id), Some(id), "{timing:?}");
+        assert_eq!(
+            runtime.presented_focus_key(),
+            Some(crate::ui::BOOKMARK_EDITOR_TITLE),
+            "{timing:?}"
+        );
+    }
 }

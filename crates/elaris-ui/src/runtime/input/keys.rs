@@ -518,6 +518,8 @@ impl RuntimeCore {
             e.carets()
         };
         let prev_commit = tx.commit;
+        self.edit.field_edit_revision = self.edit.field_edit_revision.wrapping_add(1);
+        tx.field_edit_revision = self.edit.field_edit_revision;
         let mut out = f(app.states(), &access, tx);
         if let Some(prev) = saved_concealed {
             access(app.states()).set_concealed(prev);

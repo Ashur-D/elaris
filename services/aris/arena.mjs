@@ -77,7 +77,7 @@ function scorecard(player, match, user) {
   return lines.join("\n");
 }
 
-export function arena({ guildId, channels }, file, edit, now = Date.now, speak = announce) {
+export function arena({ guildId, channels, silence }, file, edit, now = Date.now, speak = announce) {
   const { read, save } = gameStore(file);
   let opening = false;
   let editing = false;
@@ -148,14 +148,14 @@ export function arena({ guildId, channels }, file, edit, now = Date.now, speak =
       }
       save();
     }
-    if (match.shown === match.hits.length || !channels.has(match.channel) || now() < retryAt) return;
+    if (match.shown === match.hits.length || !channels.has(match.channel) || silence?.active(match.channel) || now() < retryAt) return;
     editing = true;
     try {
       const updated = await edit(match.channel, match.message, board(match));
       match.shown = match.hits.length;
       match.finished = !!match.winner;
       save();
-      if (match.finished && updated?.channel) {
+      if (match.finished && updated?.channel && !silence?.active(match.channel)) {
         await speak(updated.channel, match.winner).catch(() => console.warn("Arena voice note unavailable."));
       }
     } catch (error) {

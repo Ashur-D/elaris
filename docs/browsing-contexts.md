@@ -38,16 +38,23 @@ reloads reach the network.
 
 The site container test opens two named containers of one profile and the ordinary
 session on one loopback origin. Each signs in as someone else, then must keep its own
-cookie on the network, local storage, IndexedDB, service worker and Cache Storage. Both
-containers must still have all of it after a restart, and one of them after closing and
-reopening while the browser runs. It fails if the engine has no service workers.
+cookie on the network, local storage, IndexedDB, service worker and Cache Storage across
+a restart. One container also closes and reopens while the browser runs. The test fails
+if the engine has no service workers.
 
-The ordinary session of the default profile keeps only its cookies and local storage
-across a restart. Its IndexedDB, service workers and Cache Storage last until the browser
-quits: Elaris starts Ladybird with `--headless=manual`, and Ladybird holds those stores in
-memory for any headless run, since another process may share the profile. The test pins
-this limit. Containers and other profiles have locked storage directories of their own and
-are not affected.
+While the parent holds Default's file system lock, a fresh process can still see the
+ordinary session's cookie and local storage. Its IndexedDB, service workers and Cache
+Storage start empty and stay in memory. A site data clear must report failure in that
+process, and its startup must leave the owner's session cookie intact. After the lock is
+released, the next process opens Default, drops its last view and application without
+waiting, then restarts the engine. It must see all three logins. A competing SQLite writer must
+prevent both page-initiated deletion and a successful site data clear. The test closes
+a tab holding a deleted cache while that writer is active. A trigger then forces deletion
+of a named cache's items to fail and verifies the name survives. The test also blocks
+removal of worker scripts and cached responses. Even after the rows are gone, a clear
+must report failure until it can remove the files. The test restores access and checks
+both directories are empty after retrying in the same process. A final restart verifies
+both containers kept their data and the ordinary session is empty.
 
 Each Cargo command must report `1 passed`: without `ELARIS_SESSION_PROBES=1` these tests
 are not compiled, and Cargo succeeds having run none.

@@ -51,6 +51,7 @@ use std::path::PathBuf;
 
 use crate::address::{CustomSearchEngine, SearchEngine};
 use crate::appearance::{Accent, AccentColor, GlassStyle};
+use crate::context::ProfileId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StartupMode {
@@ -81,7 +82,7 @@ impl ProfileSwitchMode {
     pub fn label(self) -> &'static str {
         match self {
             Self::SameWindow => "Same window",
-            Self::NewWindow => "Open a new window",
+            Self::NewWindow => "New window",
         }
     }
 
@@ -589,8 +590,8 @@ impl PinnedClose {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ResetSleepSwitch => "Reset, hibernate and switch",
-            Self::SleepSwitch => "Hibernate and switch",
+            Self::ResetSleepSwitch => "Reset, sleep and switch",
+            Self::SleepSwitch => "Sleep and switch",
             Self::ResetSwitch => "Reset and switch",
             Self::Switch => "Switch only",
             Self::Reset => "Reset only",
@@ -807,15 +808,15 @@ impl ContentBlockList {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::EasyList => "Blocks ads with EasyList, uBlock Origin, Brave and URLhaus.",
+            Self::EasyList => "Block ads with EasyList, uBlock Origin, Brave and URLhaus.",
             Self::EasyPrivacy => {
-                "Blocks known third-party trackers and fingerprinting scripts, even before lists download."
+                "Block known third-party trackers and fingerprinting scripts, even before lists download."
             }
-            Self::CookieNotices => "Hides requests to accept cookies.",
-            Self::Annoyances => "Hides newsletter prompts, social widgets and other clutter.",
-            Self::German => "Adds filters for German-language websites.",
-            Self::French => "Adds filters for French-language websites.",
-            Self::Spanish => "Adds filters for Spanish-language websites.",
+            Self::CookieNotices => "Hide requests to accept cookies.",
+            Self::Annoyances => "Hide newsletter prompts, social widgets and other distractions.",
+            Self::German => "Add filters for German-language sites.",
+            Self::French => "Add filters for French-language sites.",
+            Self::Spanish => "Add filters for Spanish-language sites.",
         }
     }
 }
@@ -893,6 +894,7 @@ pub struct Settings {
     pub confirm_folder_delete: bool,
     /// A left click on the New Tab button asks which profile the tab browses with.
     pub ask_new_tab_profile: bool,
+    pub default_profile: Option<ProfileId>,
     /// A tab opened in another profile from the New Tab menu goes to that profile's space.
     pub profile_tabs_in_own_space: bool,
     pub show_space_name: bool,
@@ -1010,6 +1012,7 @@ impl Default for Settings {
             confirm_quit: true,
             confirm_folder_delete: true,
             ask_new_tab_profile: false,
+            default_profile: None,
             profile_tabs_in_own_space: false,
             show_space_name: true,
             automatic_update_checks: true,
@@ -1347,6 +1350,7 @@ pub enum SettingsChange {
     ConfirmQuit(bool),
     ConfirmFolderDelete(bool),
     AskNewTabProfile(bool),
+    DefaultProfile(Option<ProfileId>),
     ProfileTabsInOwnSpace(bool),
     ShowSpaceName(bool),
     AutomaticUpdate {

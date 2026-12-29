@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::super::desktop_drag::DetachTarget;
 use elaris_ui::{WindowHandle, raw_window_handle::RawWindowHandle};
 use x11rb::{
     connection::Connection,
@@ -36,33 +37,68 @@ impl Placement {
     }
 }
 
-pub(crate) fn placement(window: &WindowHandle) -> Option<Placement> {
-    window
-        .with_raw_handle(|handle| {
-            matches!(
-                handle.as_raw(),
-                RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)
-            )
+// A window manager may wrap a client in one or more frames. Compare the
+// outermost frame with the root's hit, including when another app covers it.
+fn owns_hit(
+    connection: &impl Connection,
+    root: Window,
+    hit: Window,
+    window: &WindowHandle,
+) -> Option<bool> {
+    if hit == 0 || !window.is_ready() {
+        return Some(false);
+    }
+    let mut id = window
+        .with_raw_handle(|handle| match handle.as_raw() {
+            RawWindowHandle::Xlib(handle) => Some(handle.window as Window),
+            RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+            _ => None,
         })
-        .ok()?
-        .then_some(())?;
-    let source = window.placement()?;
+        .ok()??;
+    loop {
+        if id == hit {
+            return Some(true);
+        }
+        let parent = connection.query_tree(id).ok()?.reply().ok()?.parent;
+        if parent == root || parent == 0 {
+            return Some(false);
+        }
+        id = parent;
+    }
+}
+
+pub(crate) fn pointer_over(window: &WindowHandle) -> Option<bool> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
     let pointer = connection.query_pointer(root).ok()?.reply().ok()?;
-    if !pointer.same_screen || (pointer.child != 0 && !desktop_window(&connection, pointer.child)) {
+    owns_hit(&connection, root, pointer.child, window)
+}
+
+pub(crate) fn detach_target<'a>(
+    window: &WindowHandle,
+    mut windows: impl Iterator<Item = &'a WindowHandle>,
+) -> Option<DetachTarget> {
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let pointer = connection.query_pointer(root).ok()?.reply().ok()?;
+    if !pointer.same_screen {
         return None;
     }
-    let (x, y) = (i32::from(pointer.root_x), i32::from(pointer.root_y));
-    let margin = (28.0 * source.scale) as i32;
-    let (left, top) = source.position;
-    if x >= left - margin
-        && x < source.content_position.0 + source.content_size.0 as i32 + margin
-        && y >= top - margin
-        && y < source.content_position.1 + source.content_size.1 as i32 + margin
-    {
+    if windows.any(|w| owns_hit(&connection, root, pointer.child, w) != Some(false)) {
         return None;
     }
+    let point = (i32::from(pointer.root_x), i32::from(pointer.root_y));
+    Some(DetachTarget {
+        placement: placement(&connection, root, window, point),
+    })
+}
+
+fn placement(
+    connection: &impl Connection,
+    root: Window,
+    window: &WindowHandle,
+    (x, y): (i32, i32),
+) -> Option<Placement> {
     let bounds = connection
         .randr_get_monitors(root, true)
         .ok()
@@ -82,11 +118,11 @@ pub(crate) fn placement(window: &WindowHandle) -> Option<Placement> {
                 .find(|bounds| contains(*bounds, (x, y)))
         })
         .or_else(|| {
-            let ((left, top), (width, height)) = source.display?;
+            let ((left, top), (width, height)) = window.placement()?.display?;
             let bounds = [left, top, width as i32, height as i32];
             contains(bounds, (x, y)).then_some(bounds)
         })?;
-    let bounds = work_area(&connection, root)
+    let bounds = work_area(connection, root)
         .and_then(|work_area| intersection(bounds, work_area))
         .unwrap_or(bounds);
     contains(bounds, (x, y)).then_some(Placement {
@@ -98,24 +134,6 @@ pub(crate) fn placement(window: &WindowHandle) -> Option<Placement> {
 fn atom(connection: &impl Connection, name: &[u8]) -> Option<Atom> {
     let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
     (atom != 0).then_some(atom)
-}
-
-fn desktop_window(connection: &impl Connection, window: Window) -> bool {
-    let Some(kind) = atom(connection, b"_NET_WM_WINDOW_TYPE") else {
-        return false;
-    };
-    let Some(desktop) = atom(connection, b"_NET_WM_WINDOW_TYPE_DESKTOP") else {
-        return false;
-    };
-    connection
-        .get_property(false, window, kind, AtomEnum::ATOM, 0, 16)
-        .ok()
-        .and_then(|reply| reply.reply().ok())
-        .is_some_and(|reply| {
-            reply
-                .value32()
-                .is_some_and(|mut values| values.any(|value| value == desktop))
-        })
 }
 
 fn work_area(connection: &impl Connection, root: Window) -> Option<[i32; 4]> {

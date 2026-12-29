@@ -25,7 +25,7 @@ pub(super) fn drop_placeholder(
     motion: Spring,
     theme: &Theme,
 ) -> El {
-    if section == TabSection::Favourite {
+    let slot = if section == TabSection::Favourite {
         let mut slot = el()
             .key(if same_section {
                 format!("favourite-{}", tab.raw())
@@ -39,15 +39,12 @@ pub(super) fn drop_placeholder(
             .fill(theme.tab_drop_indicator)
             .opacity(if slot_shows_box(state) { 1.0 } else { 0.0 })
             .motion(motion)
-            .position_in_set(index + 1, count)
-            .on_layout_tx(move |state: &mut AppState, rect, tx| {
-                state.tab_drag.record_placeholder(section, rect);
-                tx.live_only();
-            });
+            .position_in_set(index + 1, count);
+        slot = measure_slot(state, slot, section);
         if same_section {
             slot = held_slot(slot, tab, members, Some(width));
         }
-        clear_at_once(state, slot)
+        slot
     } else {
         let mut slot = el()
             .key(match (same_section, section) {
@@ -65,11 +62,8 @@ pub(super) fn drop_placeholder(
                 0.0
             })
             .motion(motion)
-            .position_in_set(index + 1, count)
-            .on_layout_tx(move |state: &mut AppState, rect, tx| {
-                state.tab_drag.record_placeholder(section, rect);
-                tx.live_only();
-            });
+            .position_in_set(index + 1, count);
+        slot = measure_slot(state, slot, section);
         let width = (width > 0.0).then_some(width);
         slot = match width {
             Some(width) => slot.w(width),
@@ -78,8 +72,24 @@ pub(super) fn drop_placeholder(
         if same_section {
             slot = held_slot(slot, tab, members, width);
         }
-        clear_at_once(state, slot)
+        slot
+    };
+    super::row::landing_tile(
+        clear_at_once(state, slot),
+        width > 0. && crate::app::cross_window_drag::release_pending(state.window_id),
+    )
+}
+
+/// An incoming slot shares its key with the arriving row. Leave its layout
+/// unobserved so that the row reports even an unchanged rectangle on landing.
+pub(in crate::ui) fn measure_slot(state: &AppState, slot: El, section: TabSection) -> El {
+    if !state.tab_drag.is_dragging() {
+        return slot;
     }
+    slot.on_layout_tx(move |state: &mut AppState, rect, tx| {
+        state.tab_drag.record_placeholder(section, rect);
+        tx.live_only();
+    })
 }
 
 /// The boxes a dragged selection lands in, one at each of `rects` in the section. The slots they
@@ -225,7 +235,10 @@ fn held_slot(slot: El, tab: TabId, members: Vec<TabId>, width: Option<f32>) -> E
     let Some(key) = group else { return slot };
     let group = row().key(key);
     match width {
-        Some(width) => group.w(width),
+        // A Favourite can be grabbed between its pane buttons, on the group itself.
+        Some(width) => tab_drag_handler(group.w(width), tab, move |state| {
+            state.browser.split_members(tab)
+        }),
         None => group.w_full(),
     }
     .child(slot)

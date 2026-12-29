@@ -3,8 +3,7 @@
 //! The Clear Browsing Data dialog, shared by Settings and the history page.
 
 use elaris_core::settings::BrowsingDataKind;
-use elaris_ui::tok::type_;
-use elaris_ui::{col, row, text};
+use elaris_ui::col;
 use elaris_ui_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
 
 use crate::app::{AppState, ClearDataDialog, ClearRange};
@@ -12,6 +11,20 @@ use crate::ui::components::widgets;
 use crate::ui::theme;
 
 const DIALOG_WIDTH: f32 = 440.0;
+
+pub(super) fn description(kind: BrowsingDataKind, range: ClearRange) -> &'static str {
+    match kind {
+        BrowsingDataKind::History if range == ClearRange::AllTime => {
+            "Remove visits and archived tabs. Regular tabs won’t reopen on restart. Bookmarks stay saved."
+        }
+        BrowsingDataKind::History => "Remove visits and archived tabs. Bookmarks stay saved.",
+        BrowsingDataKind::SiteData => "Remove data saved by websites. This can sign you out.",
+        BrowsingDataKind::Cache => "Delete local copies of images and other page files.",
+        BrowsingDataKind::DownloadHistory => {
+            "Remove finished downloads from the list but keep the files."
+        }
+    }
+}
 
 pub(super) fn dialog(dialog: ClearDataDialog, cx: &mut super::PageContext) {
     let theme = cx.theme;
@@ -27,21 +40,18 @@ pub(super) fn dialog(dialog: ClearDataDialog, cx: &mut super::PageContext) {
         })
         .build(&kit);
     let clearing = cx.state.clearing_data();
-    let mut option = |kind: BrowsingDataKind| {
+    let options = BrowsingDataKind::ALL.map(|kind| {
         let label = kind.label();
-        row()
-            .w_full()
-            .center_y()
-            .child(text(label).font(type_::BODY).color(theme.text).grow(1.0))
-            .child(cx.switch(
-                &format!("clear-data-{}", kind.key()),
-                label,
-                move |s| s.clear_data.is_some_and(|dialog| dialog.selected(kind)),
-                move |state, _, _| {
-                    state.update_clear_data(|dialog| dialog.toggle(kind));
-                },
-            ))
-    };
+        let control = cx.switch(
+            &format!("clear-data-{}", kind.key()),
+            label,
+            move |s| s.clear_data.is_some_and(|dialog| dialog.selected(kind)),
+            move |state, _, _| {
+                state.update_clear_data(|dialog| dialog.toggle(kind));
+            },
+        );
+        widgets::switch_setting(cx, label, description(kind, dialog.range), control)
+    });
     let actions = widgets::dialog_actions(
         &kit,
         [
@@ -67,20 +77,15 @@ pub(super) fn dialog(dialog: ClearDataDialog, cx: &mut super::PageContext) {
         .width(DIALOG_WIDTH)
         .click_outside(false)
         .on_close(|state: &mut AppState| state.clear_data = None)
-        .child(
+        .child(widgets::dialog_fields(
+            "clear-data-options",
             col()
                 .w_full()
-                .shrink()
-                .min_h(0.0)
-                .scroll(elaris_ui::ScrollSpec::default())
-                .px(theme::DIALOG_INSET)
                 .gap(theme::PAGE_ROW_GAP)
                 .child(range)
-                .child(option(BrowsingDataKind::History))
-                .child(option(BrowsingDataKind::SiteData))
-                .child(option(BrowsingDataKind::Cache))
-                .child(option(BrowsingDataKind::DownloadHistory)),
-        )
+                .child(widgets::group(theme).children(widgets::padded_rows(theme, options))),
+            &kit,
+        ))
         .child(actions)
         .build(&kit, cx.overlays);
 }

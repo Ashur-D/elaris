@@ -108,7 +108,7 @@ fn toolbar(cx: &mut PageContext) -> El {
         .build(&cx.kit)
         .key("gallery-renderer")
     });
-    let width = cx.width.min(theme::PAGE_CONTENT_WIDTH) - 2.0 * theme::PAGE_SECTION_GAP;
+    let width = cx.width.min(theme::PAGE_CONTENT_WIDTH) - 2.0 * super::layout::inset(cx);
     let controls = if width < 364.0 {
         col().gap(space::S2)
     } else {
@@ -132,9 +132,27 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     let details = controls::details(cx);
     let meters = controls::meters(cx);
     let sections = [
-        widgets::section("gallery-appearance", "Appearance", cx.theme, look),
-        widgets::section("gallery-details", "Details", cx.theme, details),
-        widgets::section("gallery-meters", "Indicators", cx.theme, meters),
+        widgets::section(
+            "gallery-appearance",
+            &icons::PALETTE,
+            "Appearance",
+            cx.theme,
+            look,
+        ),
+        widgets::section(
+            "gallery-details",
+            &icons::IMAGES,
+            "Scene details",
+            cx.theme,
+            details,
+        ),
+        widgets::section(
+            "gallery-meters",
+            &icons::ACTIVITY,
+            "Indicators",
+            cx.theme,
+            meters,
+        ),
     ];
     let (w, h) = cx.rune.window_size();
     let height = cx
@@ -142,20 +160,16 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .browser
         .displayed_split()
         .map_or(h, |split| split.pane_rect([0.0, 0.0, w, h], cx.side)[3]);
-    let content = col().w_full().gap(theme::PAGE_SECTION_GAP);
+    let content = col().w_full().gap(theme::PAGE_GROUP_GAP);
     let layout = if height < 560.0 {
-        PageLayout::new(
-            "gallery-scroll",
-            &icons::GRID,
-            content.child(tools).children(sections),
-        )
+        PageLayout::new("gallery-scroll", content.child(tools).children(sections))
     } else {
-        PageLayout::new("gallery-scroll", &icons::GRID, content.children(sections)).toolbar(tools)
+        PageLayout::new("gallery-scroll", content.children(sections)).toolbar(tools)
     };
     let summary = if cfg!(target_os = "macos") {
-        "SwiftUI and Rune controls share one scene managed by Rust."
+        "Switch between SwiftUI and Rune to compare controls on the same scene."
     } else {
-        "Rune controls share one Rust model. Open this page on macOS to compare SwiftUI."
+        "Adjust the scene with Rune controls. On macOS, you can also compare them with SwiftUI."
     };
     layout.description(summary)
 }

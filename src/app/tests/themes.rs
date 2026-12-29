@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod webpage;
+
 #[test]
 fn webpage_themes_follow_the_selected_document_without_replacing_the_space_theme() {
     use crate::engine::TabUpdate;

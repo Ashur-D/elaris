@@ -3,6 +3,7 @@ import {
 } from "discord.js";
 import { validate } from "../feedback/worker.mjs";
 import { issueContent } from "../feedback/github.mjs";
+import { release } from "./draft.mjs";
 import { place } from "./forum.mjs";
 
 const endpoint = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
@@ -16,7 +17,7 @@ export const command = new SlashCommandBuilder()
   .addStringOption(o => o.setName("title").setDescription("Short summary").setRequired(true).setMaxLength(100))
   .addStringOption(o => o.setName("description").setDescription("Steps, expected result and actual result, or your suggestion. No private data.")
     .setRequired(true).setMinLength(10).setMaxLength(500))
-  .addStringOption(o => o.setName("version").setDescription("Elaris version from Settings → About, without a leading v")
+  .addStringOption(o => o.setName("version").setDescription("Elaris version from Settings → About, e.g. 0.4.0 or v0.5.0 (dev)")
     .setRequired(true).setMaxLength(48))
   .addStringOption(o => o.setName("os").setDescription("Operating system").setRequired(true)
     .addChoices({ name: "macOS", value: "macos" }, { name: "Linux", value: "linux" }));
@@ -43,7 +44,8 @@ async function publish(report, request) {
 
 export function issues(scope, request = fetch, onFiled = () => {}) {
   const submitted = new Set();
-  const limited = "Please wait 10 minutes between reports.";
+  const key = (user, report) => JSON.stringify([user, report.kind, report.os, report.version, report.description.toLowerCase().replace(/\s+/g, " ")]);
+  const limited = "Please wait 10 minutes before posting the same report again.";
 
   function preview(report, where) {
     const { title, body } = issueContent(report);
@@ -67,9 +69,10 @@ export function issues(scope, request = fetch, onFiled = () => {}) {
     }).catch(() => null);
     if (!click) return edit({ content: "Preview expired. Nothing posted.", components: [] });
     if (click.customId !== "publish") return click.update({ content: "Cancelled. Nothing posted.", components: [] });
-    if (submitted.has(user)) return click.update({ content: limited, components: [] });
-    submitted.add(user);
-    setTimeout(() => submitted.delete(user), 600000).unref();
+    const id = key(user, report);
+    if (submitted.has(id)) return click.update({ content: limited, components: [] });
+    submitted.add(id);
+    setTimeout(() => submitted.delete(id), 600000).unref();
     await click.update({ content: "Posting to GitHub…", components: [] });
     const result = await publish(report, request);
     const number = Number(result.match(/^Filed: .*\/(\d+)>$/)?.[1]);
@@ -83,10 +86,10 @@ export function issues(scope, request = fetch, onFiled = () => {}) {
     const tell = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
     if (!place(scope, interaction)) return tell("Use /issue in an Aris help channel.");
     const user = interaction.user.id;
-    if (submitted.has(user)) return tell(limited);
     const fields = Object.fromEntries(command.options.map(({ name }) => [name, interaction.options.getString(name, true)]));
-    const report = validate({ ...fields, public: true });
+    const report = validate({ ...fields, version: release(fields.version.trim()), public: true });
     if (!report) return tell("Check your version (e.g. 0.1.0-beta.1), title and description (at least 10 characters).");
+    if (submitted.has(key(user, report))) return tell(limited);
     const draft = preview(report, "in a DM");
     if (!draft) return tell("Too many lines to preview. Please shorten the description.");
     const shown = await interaction.reply({
@@ -99,7 +102,7 @@ export function issues(scope, request = fetch, onFiled = () => {}) {
 
   onCommand.offer = async (message, report) => {
     const user = message.author.id;
-    if (submitted.has(user)) return message.reply(limited);
+    if (submitted.has(key(user, report))) return message.reply(limited);
     const draft = preview(report, "here");
     if (!draft) return message.reply("That’s too long to preview. Please give me a shorter description.");
     const sent = await message.reply({ ...draft, flags: MessageFlags.SuppressEmbeds });

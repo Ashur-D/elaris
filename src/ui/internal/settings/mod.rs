@@ -37,8 +37,8 @@ pub(in crate::ui) use visual::layout_sketch;
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Span, Tx, col, icon, rich, row, text};
+use elaris_ui::tok::type_;
+use elaris_ui::{El, Tx, col, text};
 
 use crate::app::AppState;
 use crate::ui::icons;
@@ -76,7 +76,7 @@ static CATEGORIES: &[Category] = &[
             short: "General",
             icon: &icons::SETTINGS,
         },
-        summary: "Choose what opens at launch, where files go and how you switch profiles.",
+        summary: "Set the default browser, startup options, downloads and profiles.",
         entries: general::ENTRIES,
         sections: general::sections,
     },
@@ -87,7 +87,7 @@ static CATEGORIES: &[Category] = &[
             short: "Style",
             icon: &icons::PALETTE,
         },
-        summary: "Change the colours, type and window effects you see in Elaris.",
+        summary: "Choose colours, fonts, window effects and how websites look.",
         entries: appearance::ENTRIES,
         sections: appearance::sections,
     },
@@ -98,7 +98,7 @@ static CATEGORIES: &[Category] = &[
             short: "Tabs",
             icon: &icons::SIDEBAR,
         },
-        summary: "Arrange your tabs, address bar and split panes.",
+        summary: "Arrange tabs and the address bar, and choose how tabs and links open.",
         entries: layout::ENTRIES,
         sections: layout::sections,
     },
@@ -109,7 +109,7 @@ static CATEGORIES: &[Category] = &[
             short: "Search",
             icon: &icons::SEARCH,
         },
-        summary: "Choose where the address bar sends your searches.",
+        summary: "Choose a default search engine and set up search keywords.",
         entries: engines::ENTRIES,
         sections: engines::sections,
     },
@@ -120,7 +120,7 @@ static CATEGORIES: &[Category] = &[
             short: "Privacy",
             icon: &icons::LOCK,
         },
-        summary: "Control what websites can track and what Elaris remembers.",
+        summary: "Clear browsing data, send privacy requests and block ads and trackers.",
         entries: privacy::ENTRIES,
         sections: privacy::sections,
     },
@@ -131,7 +131,7 @@ static CATEGORIES: &[Category] = &[
             short: "Sites",
             icon: &icons::SITE_CONTROLS,
         },
-        summary: "Set page zoom and autoplay, or review permissions for a single site.",
+        summary: "Set zoom and autoplay defaults, or review permissions for individual sites.",
         entries: sites::ENTRIES,
         sections: sites::sections,
     },
@@ -142,7 +142,7 @@ static CATEGORIES: &[Category] = &[
             short: "Memory",
             icon: &icons::ACTIVITY,
         },
-        summary: "Put idle tabs to sleep and choose which sites stay active.",
+        summary: "Put inactive tabs to sleep and choose which sites stay awake.",
         entries: memory::ENTRIES,
         sections: memory::sections,
     },
@@ -153,7 +153,7 @@ static CATEGORIES: &[Category] = &[
             short: "Import",
             icon: &icons::STAR,
         },
-        summary: "Bring your bookmarks, open tabs and history into Elaris.",
+        summary: "Import bookmarks, tabs and history, or export bookmarks to a file.",
         entries: bookmarks::ENTRIES,
         sections: bookmarks::sections,
     },
@@ -164,7 +164,7 @@ static CATEGORIES: &[Category] = &[
             short: "Shortcuts",
             icon: &icons::KEYBOARD,
         },
-        summary: "Find a command and change the keys you use to run it.",
+        summary: "Find, change or reset keyboard shortcuts.",
         entries: keyboard::ENTRIES,
         sections: keyboard::sections,
     },
@@ -197,7 +197,7 @@ static CATEGORIES: &[Category] = &[
             short: "About",
             icon: &icons::INFO,
         },
-        summary: "Check your version of Elaris and see if an update is available.",
+        summary: "Check the installed version of Elaris and look for updates.",
         entries: about::ENTRIES,
         sections: about::sections,
     },
@@ -248,7 +248,6 @@ pub(super) fn view(cx: &mut PageContext) -> El {
         .iter()
         .find(|category| category.nav.key == category_for(cx.route.section()))
         .unwrap_or(&CATEGORIES[0]);
-    style::configure_controls(cx);
     shell::shell(cx, current)
 }
 
@@ -286,63 +285,16 @@ fn captioned_section(
 }
 
 fn section_content(title: &str, hint: &str, theme: &Theme, action: Option<El>, content: El) -> El {
-    let heading = if hint.is_empty() {
-        text(title)
-            .font(theme::PAGE_SECTION_TITLE)
-            .color(theme.text)
-    } else {
-        rich(
-            format!("{title}   →   {hint}"),
-            vec![
-                Span::new(0, title.len())
-                    .bold()
-                    .size(theme::PAGE_SECTION_TITLE.size)
-                    .color(theme.text),
-                Span::new(title.len(), title.len() + "   →   ".len()).color(theme.icon.alpha(0.55)),
-            ],
-        )
-        .font(type_::BODY)
-        .color(theme.text_muted)
-        .label(title)
-        .description(hint)
-    };
-    let header = row()
-        .key("section-heading")
-        .w_full()
-        .min_h(theme::FIELD_HEIGHT + space::S1 / 2.0)
-        .px(theme::PAGE_GROUP_PADDING)
-        .py(space::S1)
-        .gap(space::S2)
-        .center_y()
-        .child(
-            icon(style::section_icon(title), theme::ICON + space::S1 / 2.0)
-                .color(theme.icon)
-                .a11y_hidden(),
-        )
-        .child(heading.wrap().role("heading").w(0.0).grow(1.0))
-        .children(action);
-    col()
+    let header = widgets::section_heading(style::section_icon(title), title, hint, theme);
+    widgets::section_frame(theme)
         .key(format!("{SECTION_PREFIX}{title}"))
-        .w_full()
-        .radius(style::SECTION_RADIUS)
-        .continuous_corners()
-        .fill(theme.text.alpha(if theme.dark { 0.07 } else { 0.055 }))
-        .px(space::S1)
-        .pb(space::S1)
-        .child(header)
+        .child(header.children(action))
         .child(content)
-}
-
-fn settings_group(theme: &Theme) -> El {
-    widgets::group(theme)
-        .fill(theme.settings_panel.alpha(1.0))
-        .border(1.0, theme.separator.alpha(0.07))
-        .shadow(1.0, space::S1, theme.tab_active_shadow)
 }
 
 /// Settings groups resize immediately when their contents change.
 fn settings_rows(theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
-    settings_group(theme)
+    widgets::group(theme)
         .instant_changes()
         .children(widgets::padded_rows(theme, rows))
 }

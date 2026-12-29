@@ -530,11 +530,13 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::EXPLANATION_HEIGHT,
         ),
         SiteControlsPage::Shields => subpage(shields::height(site)),
-        SiteControlsPage::Extension(_) => subpage(rows(2, design::ROW_HEIGHT)),
+        SiteControlsPage::Extension(_) | SiteControlsPage::InstalledExtension(_) => subpage(rows(
+            extension_choices(site, &page).len(),
+            design::ROW_HEIGHT,
+        )),
         SiteControlsPage::ConfirmExtensionRemoval(_) => {
             subpage(design::NOTE_HEIGHT + design::ROW_HEIGHT)
         }
-        SiteControlsPage::InstalledExtension(_) => subpage(design::ROW_HEIGHT),
         SiteControlsPage::More => subpage(rows(more_choices(site).len(), design::ROW_HEIGHT)),
     }
 }
@@ -937,27 +939,26 @@ fn extension_choices(
         }
         _ => unreachable!(),
     };
-    let pinned = if site.horizontal {
-        site.pins.is_pinned(&id)
-    } else {
-        site.pins.in_address_bar(&id)
-    };
-    let label = if site.horizontal {
-        if pinned {
-            "Unpin from Toolbar"
-        } else {
-            "Pin to Toolbar"
-        }
-    } else if pinned {
-        "Unpin from Address Bar"
-    } else {
-        "Pin to Address Bar"
+    let pinned = site.pins.is_pinned(&id);
+    let in_toolbar = site.horizontal || (pinned && !site.pins.in_address_bar(&id));
+    let label = match (pinned, in_toolbar) {
+        (true, true) => "Unpin from Toolbar",
+        (true, false) => "Unpin from Address Bar",
+        (false, true) => "Pin to Toolbar",
+        (false, false) => "Pin to Address Bar",
     };
     let mut choices = vec![(
         label.into(),
         false,
-        SiteControlEvent::PinExtension(id, serial, !pinned),
+        SiteControlEvent::PinExtension(id.clone(), serial, !pinned),
     )];
+    if in_toolbar && !site.horizontal {
+        choices.push((
+            "Pin to Address Bar".into(),
+            false,
+            SiteControlEvent::PinExtension(id, serial, true),
+        ));
+    }
     if serial != elaris::ladybird::ExtensionButton::INSTALLED {
         choices.push((
             "Remove Extension…".into(),

@@ -5,7 +5,7 @@ use elaris_ui::{Key, KeyEvent, Tx};
 
 use super::AppState;
 mod poll;
-#[cfg(feature = "ladybird-bridge")]
+#[cfg(any(test, feature = "ladybird-bridge"))]
 use crate::engine::Engine;
 use crate::omnibox;
 use crate::ui::viewport::focus_key;
@@ -70,11 +70,9 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
                 super::shields::configure(services);
             }
         }
-        state.shields.starting = true;
-        crate::engine::wake_all_windows();
-    } else {
-        start_engine(state);
     }
+    #[cfg(feature = "ladybird-bridge")]
+    start_engine(state);
 }
 
 fn set_worker_wakers(state: &mut AppState, waker: elaris_ui::Waker) {
@@ -111,7 +109,7 @@ fn bookmark_import_completes_in_an_idle_window() {
 
 /// Ladybird starts on its own thread after Rune's first frame.
 #[cfg(feature = "ladybird-bridge")]
-pub(super) fn start_engine(state: &mut AppState) {
+fn start_engine(state: &mut AppState) {
     let Some(profile_dir) = state.profile_dir.clone() else {
         state.browser.fail(
             state
@@ -123,7 +121,7 @@ pub(super) fn start_engine(state: &mut AppState) {
     };
     crate::startup_perf::mark_once("ladybird_connection_requested");
     match Engine::start_shared(
-        std::sync::Arc::new(crate::engine::wake_all_windows),
+        crate::engine::wake_for_tab,
         profile_dir,
         state.engine_download_directory(),
         elaris::ladybird::StartupOptions {
@@ -131,23 +129,30 @@ pub(super) fn start_engine(state: &mut AppState) {
             global_privacy_control: state.global_privacy_control(),
         },
     ) {
-        Ok(engine) => {
-            // The window's views belong to its profile and browsing mode, whichever others share
-            // the engine.
-            let owner = state.engine_owner();
-            let lease = state._profile.as_ref().map(|profile| profile.lease());
-            let engine = engine.owned_by(owner).leased_by(lease);
-            // Each profile's engine session starts from its own saved settings, so hand it the
-            // configured ones before any view opens.
-            state.with_shared_preferences(|state| {
-                state.send_all_preferences(&engine);
-                state.browser.connect(engine);
-                crate::startup_perf::mark_once("browser_connected_to_engine");
-                state.sync_engine_spare_renderer();
-            });
+        Ok(engine) if state._profile.is_some() => {
+            // Initialize Ladybird alongside the profile workers. No views can open until
+            // poll_shields has the first policy for every profile represented here.
+            state.shields.starting = Some(engine);
+            crate::engine::wake_all_windows();
         }
+        Ok(engine) => connect_engine(state, engine),
         Err(error) => state.browser.fail(error),
     }
+}
+
+#[cfg(any(test, feature = "ladybird-bridge"))]
+pub(super) fn connect_engine(state: &mut AppState, engine: Engine) {
+    let owner = state.engine_owner();
+    let lease = state._profile.as_ref().map(|profile| profile.lease());
+    let engine = engine.owned_by(owner).leased_by(lease);
+    state.with_shared_preferences(|state| {
+        let pending = state.send_all_preferences(&engine);
+        state
+            .browser
+            .connect_with_pending_profiles(engine, &pending);
+        crate::startup_perf::mark_once("browser_connected_to_engine");
+        state.sync_engine_spare_renderer();
+    });
 }
 
 /// Headless tooling has no native `on_ready`, so connect workers during Rune's setup callback.
@@ -449,6 +454,14 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
     let deactivated = !focused && !crate::platform::macos::window::application_active();
     #[cfg(not(target_os = "macos"))]
     let deactivated = false;
+    #[cfg(target_os = "linux")]
+    // Focus can move between the compositor's drop and the receiving
+    // window's first poll. Only an outstanding hover is aborted by blur.
+    if super::cross_window_drag::wayland::active(state.window_id)
+        || super::cross_window_drag::release_pending(state.window_id)
+    {
+        return;
+    }
     if deactivated {
         cancel_deactivated_drag(state, tx);
     } else if !focused && state.cancel_tab_drag() {

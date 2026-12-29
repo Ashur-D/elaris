@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Pointer coordinates and placement for drags between desktop windows.
-//! macOS can identify the topmost window; other desktops use window geometry.
+//! X11 previews use window geometry. Wayland delivers surface-local coordinates.
 
 #[cfg(not(target_os = "macos"))]
 use elaris_ui::{Drag, WindowHandle};
 
 #[cfg(target_os = "linux")]
-pub(crate) use super::linux::x11::{Placement, placement};
+pub(crate) use super::linux::x11::{Placement, pointer_over};
 #[cfg(target_os = "macos")]
 pub(crate) use super::macos::desktop_drag::{DesktopPointer, Placement, placement};
 
@@ -18,6 +18,53 @@ pub(crate) struct Placement;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Placement {
     pub(crate) fn apply(self, _: &WindowHandle) {}
+}
+
+pub(crate) struct DetachTarget {
+    pub(crate) placement: Option<Placement>,
+}
+
+#[cfg(target_os = "linux")]
+const MARGIN: f32 = 28.;
+
+/// A layer surface has a different origin. Count only real motion from its
+/// first sample, continuing out across the edge the source saw us cross.
+#[cfg(target_os = "linux")]
+pub(crate) fn crossed_margin(exit: [f32; 2], travel: [f32; 2], size: [f32; 2]) -> bool {
+    (0..2).any(|axis| {
+        let (p, delta, end) = (exit[axis], travel[axis], size[axis]);
+        end > 0.
+            && p.is_finite()
+            && delta.is_finite()
+            && ((p <= 0. && delta < -MARGIN) || (p >= end && delta > MARGIN))
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn beyond_margin([x, y]: [f32; 2], [w, h]: [f32; 2]) -> bool {
+    w > 0.
+        && h > 0.
+        && x.is_finite()
+        && y.is_finite()
+        && (x < -MARGIN || y < -MARGIN || x > w + MARGIN || y > h + MARGIN)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn detach_target<'a>(
+    source: &WindowHandle,
+    windows: impl Iterator<Item = &'a WindowHandle>,
+    drag: &Drag,
+    size: [f32; 2],
+) -> Option<DetachTarget> {
+    use super::linux::x11;
+    use elaris_ui::raw_window_handle::RawWindowHandle;
+    if !beyond_margin(drag.window_point(), size) {
+        return None;
+    }
+    match source.with_raw_handle(|handle| handle.as_raw()).ok()? {
+        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => x11::detach_target(source, windows),
+        _ => None,
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -67,6 +114,44 @@ fn content_point(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_background_drop_requires_outward_travel_on_the_crossed_axis() {
+        let size = [900., 600.];
+        for (exit, travel) in [
+            ([-4., 135.], [-29., 0.]),
+            ([901., 0.], [29., 0.]),
+            ([55., -1.], [0., -29.]),
+            ([700., 602.], [0., 29.]),
+        ] {
+            assert!(crossed_margin(exit, travel, size));
+        }
+        let exit = [-4., 135.];
+        for travel in [[-28., 0.], [0., 90.], [40., 0.], [f32::NAN, 0.]] {
+            assert!(!crossed_margin(exit, travel, size));
+        }
+        assert!(!crossed_margin([110., 105.], [-200., 0.], size));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_detach_requires_a_drop_beyond_the_source_margin() {
+        let size = [900., 600.];
+        for point in [[-29., 50.], [929., 60.], [40., -29.], [40., 629.]] {
+            assert!(beyond_margin(point, size));
+        }
+        for point in [
+            [300., 200.],
+            [-28., 10.],
+            [928., 40.],
+            [20., -28.],
+            [20., 628.],
+        ] {
+            assert!(!beyond_margin(point, size));
+        }
+        assert!(!beyond_margin([950., 0.], [0., 0.]));
+    }
 
     #[test]
     fn converts_negative_desktop_coordinates_using_destination_scale() {

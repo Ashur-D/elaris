@@ -361,11 +361,7 @@ impl ProfileRegistry {
         let mut document = self.load()?;
         match built {
             Ok(()) => {
-                if let Some(record) = document.profiles.iter_mut().find(|r| r.id == raw) {
-                    record.state = ProfileState::Active;
-                }
-                self.save(&document)?;
-                drop(creating);
+                self.publish_created(&mut document, id, creating)?;
                 drop(guard);
                 Ok(id)
             }
@@ -376,6 +372,23 @@ impl ProfileRegistry {
                 Err(error)
             }
         }
+    }
+
+    /// Publishes completed storage while the caller holds the registry lock.
+    fn publish_created(
+        &self,
+        document: &mut Document,
+        id: ProfileId,
+        creating: File,
+    ) -> io::Result<()> {
+        if let Some(record) = document.profiles.iter_mut().find(|r| r.id == id.raw()) {
+            record.state = ProfileState::Active;
+        }
+        // A forked child can retain our file descriptor until exec, so closing it alone
+        // may leave the exclusive lock held. Release it before publishing the profile;
+        // the registry lock still prevents acquisition or recovery until the save finishes.
+        creating.unlock()?;
+        self.save(document)
     }
 
     /// Changes the display name only.

@@ -57,7 +57,7 @@ struct LiveSource {
 
 /// Drag-source wire state embedded in the per-display `drop::wire::QueueState`.
 pub(in crate::platform::wayland) struct DragSourceWire {
-    compositor: Option<WlCompositor>,
+    pub(in crate::platform::wayland) compositor: Option<WlCompositor>,
     shm: Option<WlShm>,
     state: machine::State,
     next_drag_id: DragId,
@@ -96,6 +96,30 @@ impl DragSourceWire {
     #[inline]
     pub(in crate::platform::wayland) fn is_active(&self) -> bool {
         self.state.active_drag_id().is_some()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::platform::wayland) fn active_id(&self) -> Option<DragId> {
+        self.state.active_drag_id()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::platform::wayland) fn show_icon(&self, id: DragId, show: bool) {
+        if let Some(icon) = self.sources.get(&id).and_then(|source| source.icon.as_ref()) {
+            icon.set_visible(show);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::platform::wayland) fn set_icon_pixels<D>(&mut self, id: DragId, qh: &QueueHandle<D>, pixels: &PreparedIcon)
+    where
+        D: Dispatch<WlShmPool, ()> + Dispatch<WlBuffer, ()> + 'static,
+    {
+        if let Some(icon) = self.sources.get_mut(&id).and_then(|source| source.icon.as_mut())
+            && let Some(shm) = &self.shm
+        {
+            icon.set_pixels(shm, qh, pixels);
+        }
     }
 
     /// Starts a new Wayland `wl_data_source` drag session on `device`.

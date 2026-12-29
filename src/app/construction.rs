@@ -192,8 +192,9 @@ impl AppState {
         let owner = profile
             .as_ref()
             .map_or(ProfileId::DEFAULT, |services| services.id());
+        let window_id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
         let mut state = Self {
-            window_id: NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed),
+            window_id,
             extension_window: Default::default(),
             profile_switch: None,
             profile_deletion: None,
@@ -251,7 +252,7 @@ impl AppState {
             displayed_gpc: None,
             browsing_data_refresh_at: 0.0,
             address_error: None,
-            browser: Browser::default(),
+            browser: Browser::in_window(window_id),
             downloads_open: false,
             download_dialog_open: false,
             feedback: Default::default(),
@@ -271,6 +272,8 @@ impl AppState {
             copying_image: None,
             form_picker: None,
             system_reduced_motion: Default::default(),
+            webpage_theme: Default::default(),
+            webpage_tint: Default::default(),
             hover_none: Default::default(),
             sidebar,
             hover_highlight: None,
@@ -278,7 +281,6 @@ impl AppState {
             animated_icon_pressed: None,
             animated_icon_runs: Default::default(),
             animated_icon_sequence: 0,
-            context_menu_hover: None,
             context_menu_highlight: None,
             open_menu_submenu: None,
             context_menu_focus: None,
@@ -427,7 +429,9 @@ impl AppState {
         }
         state.adopt_window_profile();
         state.sync_separate_favourites();
-        state.open_start_page(start, initial_session.as_ref());
+        if restore || start.is_some() {
+            state.open_start_page(start, initial_session.as_ref());
+        }
         if restore && start.is_none() && state.launch_link.is_none() {
             state.ensure_horizontal_start_tab();
         }
@@ -506,14 +510,15 @@ impl AppState {
     pub(crate) fn new_window() -> Self {
         let mut state = Self::build(None, false);
         state.adopt_closed_pins();
-        if !state
+        if let Err(error) = state.select_default_profile(false) {
+            state.address_error = Some(error.to_string());
+        } else if !state
             .browser
             .active_tab()
             .is_some_and(|tab| tab.url == InternalPage::NewTab.address())
+            && let Err(error) = state.open_tab_in_front(InternalPage::NewTab.address())
         {
-            state
-                .open_tab_in_front(InternalPage::NewTab.address())
-                .expect("valid built-in New Tab route");
+            state.address_error = Some(error.to_string());
         }
         state.open_omnibox(omnibox::Mode::New);
         state
@@ -577,6 +582,13 @@ impl AppState {
     }
 
     pub(super) fn related_window(&self, url: Option<&str>, private: bool) -> Option<Self> {
+        if url.is_none()
+            && !private
+            && !self.browser.private
+            && self.app_setting(|settings| settings.default_profile.is_some())
+        {
+            return Some(Self::new_window());
+        }
         Some(self.empty_related_window()?.start_related(url, private))
     }
 
@@ -725,7 +737,11 @@ impl AppState {
     /// profiles they name; a window whose session cannot be used opens nothing.
     pub(crate) fn new_window_from_session(&self, session: Session) -> Option<Self> {
         self.window_from_session(session, |state, session| {
-            state.open_start_page(None, Some(session));
+            if state.app_setting(|settings| settings.startup) == StartupMode::RestoreSession {
+                state.restore_session(session);
+            } else {
+                state.restore_persistent_tabs(session);
+            }
         })
     }
 
@@ -794,9 +810,10 @@ impl AppState {
 
     pub(super) fn ensure_horizontal_start_tab(&mut self) {
         if self.horizontal_tabs() && self.browser.active_tab().is_none() {
-            self.open_tab_in_front(InternalPage::NewTab.address())
-                .expect("valid built-in New Tab route");
-            self.sync_omnibox_tab();
+            match self.open_tab_in_front(InternalPage::NewTab.address()) {
+                Ok(_) => self.sync_omnibox_tab(),
+                Err(error) => self.address_error = Some(error.to_string()),
+            }
         }
     }
 
@@ -804,19 +821,66 @@ impl AppState {
         std::mem::take(&mut self.restored_windows)
     }
 
+    fn select_default_profile(&mut self, restore_tabs: bool) -> Result<(), crate::browser::Error> {
+        let Some(profile) = self.app_setting(|settings| settings.default_profile) else {
+            return Ok(());
+        };
+        if self.browser.private {
+            return Ok(());
+        }
+        if self.represent_profile(profile.raw()).is_none() {
+            return Err(crate::browser::Error::Address(
+                "The default profile is unavailable. Choose another in Settings → General → Profiles.",
+            ));
+        }
+        if let Some(space) = self.browser.last_space_of(profile) {
+            if restore_tabs {
+                self.browser.focus_space(space);
+            } else {
+                self.browser.enter_space(space);
+            }
+        } else if self.browser.tabs().is_empty()
+            && self.browser.spaces() == &elaris_session::spaces::Spaces::default()
+        {
+            self.browser
+                .set_space_profile(self.browser.active_space(), profile);
+        } else {
+            self.sync_profile_directory();
+            let name = self
+                .profile_directory
+                .iter()
+                .find(|info| info.id == profile)
+                .map_or("", |info| info.name.as_str());
+            let space = self.browser.create_space(name, None, None, profile).ok_or(
+                crate::browser::Error::Address(
+                    "No room for the default profile’s space in this window.",
+                ),
+            )?;
+            self.browser.focus_space(space);
+        }
+        self.follow_space_profile();
+        Ok(())
+    }
+
     pub(super) fn open_start_page(&mut self, start: Option<&str>, session: Option<&Session>) {
+        let restore_tabs = start.is_none()
+            && self.app_setting(|settings| settings.startup) == StartupMode::RestoreSession;
         if let Some(session) = session {
-            let startup = self.app_setting(|settings| settings.startup);
-            if start.is_none() && startup == StartupMode::RestoreSession {
+            if restore_tabs {
                 self.restore_session(session);
             } else {
                 self.restore_persistent_tabs(session);
             }
         }
-        if let Some(start) = start
-            && let Err(error) = self.open_start_argument(start)
-        {
-            if let Some(session) = session {
+        let opened = self.select_default_profile(restore_tabs).and_then(|()| {
+            start
+                .map(|address| self.open_start_argument(address))
+                .transpose()
+        });
+        if let Err(error) = opened {
+            if start.is_some()
+                && let Some(session) = session
+            {
                 self.discard_startup_tab();
                 self.restore_session(session);
             }

@@ -31,8 +31,10 @@ tabs, the rest of the selection moves too. Otherwise the selection stays. Favour
 split with more panes than that Space allows stays where it is, along with anything selected
 with it, and a message says why.
 
-A named container follows its opener, including into a new tab, a popup, Peek or a mini
-window. **Open in Container** opens a separate copy of the address in the selected
+In **Edit Space**, choose a [default container](configuration.md#site-containers) for new
+tabs. Turn on **Reopen existing tabs** to apply it to regular and pinned web tabs as well.
+Otherwise they keep their sign-ins. Popups, Peek and links opened by a page follow the
+opener's container. **Open in Container** opens a separate copy of the address in the selected
 session of the source profile. **Open in Profile**, in the menu of a tab or a link, opens a
 separate copy in the chosen profile's default container, in this Space or, when Settings sends
 new tabs of a profile to its own Space, there. Only the address goes along, never the sign-in,
@@ -100,9 +102,9 @@ marks the collection for normal startup restoration. Private and mini windows ne
 "several": closing the last normal window takes the final-window path even while a private window
 stays open (see [Private browsing](private-browsing.md)).
 
-Favourites and pinned tabs come back whichever way **When Elaris opens** is set. With **Open a
+Favourites and pinned tabs come back with either **On startup** option. With **Open a
 blank window**, the first saved window opens with only those tabs, and each other window that has
-any does the same. **Return pinned tabs to their original page on launch** decides whether they open on their pinned page
+any does the same. **Open pinned pages at startup** decides whether they open on their pinned page
 or on the page they were last on.
 
 ## Mini windows
@@ -140,7 +142,7 @@ window.
   window stays on its own page.
 - Open the site controls popover and native File menu in each window; close one window and repeat
   in the remaining window.
-- For the relaunch checks below, set Settings → General → **When Elaris opens** to **Restore
+- For the relaunch checks below, set Settings → General → **On startup** to **Restore
   previous session** (the default).
 - Close the final window while it still has tabs, then quit and launch again: that window's tabs
   should restore. On macOS also activate Elaris from the Dock, open a new window with a page, then

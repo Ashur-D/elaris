@@ -60,7 +60,14 @@ pub(super) fn navigation_contents(
         areas::area(state, theme, ToolbarArea::Start, Bar::Horizontal, overlays)
             .into_iter()
             .collect();
-    contents.push(omnibox::address_bar(state, cx, theme, reduced, overlays));
+    contents.push(omnibox::address_bar(
+        state,
+        cx,
+        theme,
+        reduced,
+        f32::INFINITY,
+        overlays,
+    ));
     contents.extend(areas::area(
         state,
         theme,

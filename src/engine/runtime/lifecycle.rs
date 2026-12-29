@@ -72,7 +72,7 @@ impl Runtime {
                 .get(&key)
                 .and_then(|settings| settings.shields.as_ref())
         {
-            view.set_shields(policy.enabled, &policy.exceptions, Some(&policy.rules))?;
+            view.set_prepared_shields(policy.enabled, &policy.exceptions, Some(policy.filters()?))?;
         }
         self.insert_view(tab, view, surface, preview_revision)
     }
@@ -129,6 +129,13 @@ impl Runtime {
     /// fails to close, stays open with its lease, so its profile cannot be deleted under it, and
     /// is tried again at the next pass.
     pub(super) fn retire_idle(&mut self) {
+        if crate::shields::RETIRED.swap(false, std::sync::atomic::Ordering::Acquire) {
+            for settings in self.session_settings.values_mut() {
+                if let Some(policy) = &mut settings.shields {
+                    policy.release_if_retired();
+                }
+            }
+        }
         let wanted = |key: ContextKey| {
             let ContextKey::Persistent(profile, container) = key else {
                 return true;
@@ -194,7 +201,8 @@ impl Runtime {
         &mut self,
         tab: TabId,
         #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))] mut view: WebView,
-        surface: Surface,
+        #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(unused_mut))]
+        mut surface: Surface,
         preview_revision: u64,
     ) -> Result<(), String> {
         view.set_download_prompt(
@@ -207,7 +215,8 @@ impl Runtime {
                 .set_private_force_dark(self.force_dark && self.dark, &sites)?;
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if let Some(gpu) = &surface.gpu {
+        if let Some(gpu) = &mut surface.gpu {
+            gpu.tab = Some(tab);
             #[cfg(target_os = "linux")]
             gpu.begin_view();
             view.set_gpu_frames(true)?;
@@ -243,6 +252,7 @@ impl Runtime {
                 showing_fallback: false,
                 preview_revision,
                 preview_committed: false,
+                background_color: None,
                 thumbnail_capture: ThumbnailCapture::default(),
                 timing: Timing::default(),
                 #[cfg(target_os = "linux")]

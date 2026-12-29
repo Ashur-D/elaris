@@ -21,20 +21,27 @@ use super::section;
 const MEMORY_SAVER: Entry = Entry::new(
     "memory-saver",
     "Memory Saver",
-    "Unused tabs sleep to free memory. Select a tab to wake it up.",
+    "Inactive tabs stay open but sleep to free memory. Select a sleeping tab to wake it.",
 )
 .keywords(&["hibernate", "sleep", "ram", "memory", "tabs", "performance"]);
 const KEEP_AWAKE: Entry = Entry::new(
     "keep-awake-sites",
-    "Always keep these sites awake",
-    "Add a site like mail.example.com to keep it and its subdomains running in the background.",
+    "Keep a site awake",
+    "Add a domain to keep that site and its subdomains running in the background.",
 )
-.keywords(&["exclude", "allow list", "memory saver", "never hibernate"])
+.keywords(&[
+    "exclude",
+    "allow list",
+    "memory saver",
+    "never hibernate",
+    "always keep these sites awake",
+    "exceptions",
+])
 .when(saver_on);
 const SPARE_RENDERER: Entry = Entry::new(
     "keep-spare-renderer",
     "Open new tabs faster",
-    "Keeps a new tab ready in the background. Uses more memory.",
+    "Use extra memory to prepare a new tab in the background.",
 )
 .keywords(&["prewarm", "web content", "performance", "spare renderer"])
 .when(AppState::can_set_spare_renderer);
@@ -59,7 +66,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         }
         sections.push(section(
             "Exceptions",
-            "Sites that should never sleep",
+            "Sites that stay awake",
             cx.theme,
             rows,
         ));
@@ -73,7 +80,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         );
         sections.push(section(
             "New tabs",
-            "Trade a little memory for a faster start",
+            "Default profile only",
             cx.theme,
             [marked(
                 cx,
@@ -94,7 +101,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 fn mode_section(mode: MemorySaver, cx: &PageContext) -> El {
     let theme = cx.theme;
     super::section_content(
-        "Memory Saver",
+        MEMORY_SAVER.title,
         "",
         theme,
         None,
@@ -168,11 +175,11 @@ fn freed() -> Option<String> {
     match crate::app::memory_saver_freed() {
         (_, 0) => None,
         (0, tabs) => Some(format!(
-            "{} hibernated since Elaris started.",
+            "Memory Saver put {} to sleep since Elaris started.",
             tabs_label(tabs)
         )),
         (bytes, tabs) => Some(format!(
-            "{} freed by hibernating {} since Elaris started.",
+            "{} freed by putting {} to sleep since Elaris started.",
             elaris_core::processes::format_memory(bytes),
             tabs_label(tabs)
         )),
@@ -199,7 +206,7 @@ fn keep_awake(cx: &mut PageContext) -> El {
         .caret(theme.text, theme.selection)
         .no_focus_ring()
         .placeholder("mail.example.com", theme.text_muted)
-        .label("Site to never hibernate")
+        .label("Site to keep awake")
         .on_edit(|state: &mut AppState| &mut state.memory_saver.site_input)
         .on_input_key(|state: &mut AppState, event, _| {
             if event.key == Key::Enter {
@@ -255,7 +262,7 @@ fn kept_site(site: &str, cx: &PageContext) -> El {
     let removed = site.to_owned();
     let remove = controls::icon_button(
         &format!("keep-awake-remove-{site}"),
-        &format!("Let {site} hibernate"),
+        &format!("Let {site} sleep"),
         &icons::CLOSE,
         theme::CLOSE_BUTTON,
         cx.theme,

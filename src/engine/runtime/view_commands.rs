@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::{BitmapSpare, Key, View, ViewCommand};
+use super::{BitmapSpare, View, ViewCommand};
 
 pub(super) fn apply_to_view(
     view: &mut View,
@@ -174,22 +174,6 @@ pub(super) fn apply_to_view(
         }
         ViewCommand::Key(event) => {
             view.timing.input();
-            if event.pressed
-                && matches!(
-                    event.key,
-                    Key::Home
-                        | Key::End
-                        | Key::PageUp
-                        | Key::PageDown
-                        | Key::Up
-                        | Key::Down
-                        | Key::Left
-                        | Key::Right
-                        | Key::Character(' ')
-                )
-            {
-                view.thumbnail_capture.resample_edges();
-            }
             web.key_event(event)
         }
         ViewCommand::ReplyToPicker {

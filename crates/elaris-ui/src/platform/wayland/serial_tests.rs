@@ -1,5 +1,41 @@
 use super::{CapturedSerial, InputKind, SerialEffect, SerialEvent, SerialState, step};
 
+#[cfg(target_os = "linux")]
+#[test]
+fn pointer_drop_uses_the_enter_after_release_on_the_press_seat() {
+    let mut s = SerialState::default();
+    assert_eq!(s.pointer_drop(10, true), None);
+    step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 1, pressed: true });
+    assert_eq!(s.pointer_drop(10, true), None);
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10, point: [50., 40.] });
+    step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 2, pressed: true });
+    assert!(s.held_pointer(10).is_some());
+    let press = s.held_pointer(10).unwrap();
+    assert_eq!(s.returned_focus(press), None);
+    assert_eq!(s.pointer_drop(10, true), None);
+    step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 3, pressed: false });
+    assert!(s.held_pointer(10).is_none());
+    assert_eq!(s.pointer_drop(10, true), Some(super::WaylandDrop::Outside));
+    assert_eq!(s.pointer_drop(10, false), None);
+    step(&mut s, SerialEvent::PointerLeave { seat: 1, surface: 10 });
+    assert_eq!(s.pointer_drop(10, false), Some(super::WaylandDrop::Outside));
+    step(&mut s, SerialEvent::PointerEnter { seat: 2, surface: 30, point: [0., 0.] });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 20, point: [17.5, 230.] });
+    assert_eq!(s.pointer_drop(10, false), Some(super::WaylandDrop::Window { surface: 20, point: [17.5, 230.] }));
+    step(&mut s, SerialEvent::PointerLeave { seat: 1, surface: 20 });
+    assert_eq!(s.pointer_drop(10, false), Some(super::WaylandDrop::Window { surface: 20, point: [17.5, 230.] }));
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 30, point: [8., 17.] });
+    assert_eq!(s.pointer_drop(10, false), Some(super::WaylandDrop::Window { surface: 20, point: [17.5, 230.] }));
+    assert_eq!(s.returned_focus(press), Some((20, [17.5, 230.])));
+    // A vanished destination cannot turn the release into a desktop drop.
+    step(&mut s, SerialEvent::SurfaceDestroyed { surface: 20 });
+    assert_eq!(s.pointer_drop(10, true), None);
+    assert_eq!(s.returned_focus(press), None);
+    step(&mut s, SerialEvent::TouchDown { seat: 2, surface: 10, id: 5, serial: 4 });
+    step(&mut s, SerialEvent::TouchUp { seat: 2, id: 5 });
+    assert_eq!(s.pointer_drop(10, true), None);
+}
+
 #[test]
 fn seat_capabilities_request_and_release_pointer_touch_and_keyboard_only_when_advertised() {
     let mut s = SerialState::default();
@@ -23,7 +59,7 @@ fn seat_capabilities_request_and_release_pointer_touch_and_keyboard_only_when_ad
     );
 
     // Record pointer press, then lose pointer capability -> releases pointer and clears serial.
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 44, pressed: true });
     assert_eq!(s.latest_for_surface(10), Some(CapturedSerial { seat: 1, serial: 44, kind: InputKind::Pointer }));
 
@@ -56,10 +92,10 @@ fn multi_seat_touch_pointer_and_keyboard_separate_drag_press_from_selection_seri
     step(&mut s, SerialEvent::Capabilities { seat: 2, pointer: true, touch: false, keyboard: false });
 
     // Seat 1 presses surface 100 with serial 11.
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 100 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 100, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 11, pressed: true });
     // Seat 2 presses surface 200 with serial 22.
-    step(&mut s, SerialEvent::PointerEnter { seat: 2, surface: 200 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 2, surface: 200, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 2, serial: 22, pressed: true });
 
     assert_eq!(s.latest_for_surface(100), Some(CapturedSerial { seat: 1, serial: 11, kind: InputKind::Pointer }));
@@ -91,7 +127,7 @@ fn multi_seat_touch_pointer_and_keyboard_separate_drag_press_from_selection_seri
 fn buffered_press_in_private_queue_supersedes_previous_press_when_drained_before_start_drag() {
     let mut s = SerialState::default();
     step(&mut s, SerialEvent::Capabilities { seat: 1, pointer: true, touch: false, keyboard: false });
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 55 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 55, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 10, pressed: true });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 11, pressed: false });
 
@@ -108,7 +144,7 @@ fn buffered_press_in_private_queue_supersedes_previous_press_when_drained_before
 fn buffered_keyboard_and_pointer_release_update_selection_serial_without_overwriting_drag_press() {
     let mut s = SerialState::default();
     step(&mut s, SerialEvent::Capabilities { seat: 1, pointer: true, touch: false, keyboard: true });
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 70 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 70, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 100, pressed: true });
     assert_eq!(s.latest_for_surface(70), Some(CapturedSerial { seat: 1, serial: 100, kind: InputKind::Pointer }));
     assert_eq!(s.latest_input(), Some(CapturedSerial { seat: 1, serial: 100, kind: InputKind::Pointer }));
@@ -143,7 +179,7 @@ fn latest_activation_input_captures_source_surface_for_keyboard_pointer_and_touc
     );
 
     // Pointer click in window B (surface 20) supersedes with surface 20.
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 20 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 20, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 301, pressed: true });
     assert_eq!(
         s.latest_activation_input(),
@@ -175,7 +211,7 @@ fn stale_activation_serials_clear_on_seat_removal_capability_loss_leave_focus_lo
     step(&mut s, SerialEvent::Capabilities { seat: 2, pointer: true, touch: false, keyboard: true });
 
     // 1. Pointer leave clears that surface's pointer serial.
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 400, pressed: true });
     assert_eq!(
         s.latest_activation_input(),
@@ -213,9 +249,9 @@ fn stale_activation_serials_clear_on_seat_removal_capability_loss_leave_focus_lo
     assert_eq!(s.latest_activation_input(), None);
 
     // 5. Seat removal clears that seat's serial and falls back to any remaining live seat (or None).
-    step(&mut s, SerialEvent::PointerEnter { seat: 2, surface: 20 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 2, surface: 20, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 2, serial: 404, pressed: true });
-    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 1, surface: 10, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 1, serial: 405, pressed: true });
     assert_eq!(
         s.latest_activation_input(),
@@ -231,7 +267,7 @@ fn stale_activation_serials_clear_on_seat_removal_capability_loss_leave_focus_lo
 
     // 6. Surface destruction discards any remaining serial referencing the dead surface.
     step(&mut s, SerialEvent::Capabilities { seat: 3, pointer: true, touch: false, keyboard: false });
-    step(&mut s, SerialEvent::PointerEnter { seat: 3, surface: 30 });
+    step(&mut s, SerialEvent::PointerEnter { seat: 3, surface: 30, point: [10., 40.] });
     step(&mut s, SerialEvent::PointerButton { seat: 3, serial: 406, pressed: true });
     assert_eq!(s.latest_for_surface(30).map(|c| c.serial), Some(406));
     step(&mut s, SerialEvent::SurfaceDestroyed { surface: 30 });

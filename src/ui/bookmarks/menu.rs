@@ -12,8 +12,6 @@ use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use elaris_core::bookmarks::Bookmark;
 
-use super::editor::bookmark_page;
-
 /// A bookmark's mark: its saved icon, the favicon of its profile's open tab at its address, a
 /// page, or a folder.
 pub(in crate::ui) fn mark(state: &AppState, bookmark: &Bookmark, theme: &Theme) -> El {
@@ -162,7 +160,7 @@ pub(in crate::ui) fn toolbar_button(
                 .disabled(!has_page)
                 .on_select_tx(move |state: &mut AppState, tx| {
                     close(state);
-                    bookmark_page(state, tx);
+                    state.bookmark_active_tab_with_toast(tx);
                 }),
         )
         .item(

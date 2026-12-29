@@ -414,6 +414,11 @@ impl Measurement<'_> {
         let grid_cols_changed = v.set_grid_cols(target_grid_cols);
         v.keep_row = pins.and_then(|p| p.keep).filter(|_| v.indexed && v.uses_growth_rows());
         v.set_estimate(estimate);
+        if self.pass.trusts_estimates() && let Some(widths) = source.and_then(|rows| rows.widths.as_ref()) {
+            for (i, &width) in widths.iter().enumerate() {
+                v.set_row_height(i, if width.is_finite() { width.max(0.0) } else { estimate });
+            }
+        }
         v.anchor = anchor;
         let owned = self.scroll_requests.owns(scroll_path);
         let delta = if held || owned { 0.0 } else { v.anchor_delta() };

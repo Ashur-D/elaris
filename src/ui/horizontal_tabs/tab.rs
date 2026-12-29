@@ -17,14 +17,14 @@ use crate::ui::sidebar::drag::{PreviewItem, RowKind};
 use crate::ui::sidebar::hover;
 use crate::ui::sidebar::tabs::{
     Speaker, activate_pressed, clear_at_once, close_pressed, dim_if_asleep, drop_boxes, end_button,
-    favourite_split_fill, hint_if_asleep, line_key, open_tab_menu, outgoing_slot, slot_shows_box,
-    spoken_label, tab_drag_handler, tab_icon, tile_fill, with_audio, with_owner_badge,
-    with_owner_mark,
+    favourite_split_fill, hint_if_asleep, line_key, measure_slot, open_tab_menu, outgoing_slot,
+    slot_shows_box, spoken_label, tab_drag_handler, tab_icon, tile_fill, with_audio,
+    with_owner_badge, with_owner_mark,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
 use crate::ui::theme::{self, Theme};
-use elaris_ui::{El, Tx, el, row};
+use elaris_ui::{El, Spring, Tx, el, row};
 
 /// The hairline before `section`, which sets it apart from the one before, as in the sidebar.
 pub(super) fn divider(section: TabSection, theme: &Theme) -> El {
@@ -104,7 +104,6 @@ pub(super) fn section_view(
         );
     }
     if section != TabSection::Favourite {
-        let count = strip.lines.len();
         group = group
             .children(landing_boxes(
                 state,
@@ -118,44 +117,10 @@ pub(super) fn section_view(
                     .absolute(0.0, 0.0)
                     .child(outgoing_slot(state, tab, section))
             }));
-        let dragged_folder = state.tab_drag.dragged_folder();
-        for (index, line) in strip.lines.iter().enumerate() {
-            let element = match line.entry {
-                Entry::Chip(folder) => state
-                    .browser
-                    .folder(folder)
-                    .map(|folder| tracker.chip(folder.id, chip(state, folder, theme))),
-                Entry::Unit(at) => {
-                    let unit = &strip.units[at];
-                    let width = unit_width(state, section, unit, &widths.tabs);
-                    let size = |element: El| element.size(width, theme::HORIZONTAL_TAB_HEIGHT);
-                    match (unit, dragged_folder) {
-                        (Unit::Item(PreviewItem::SourceSlot(_)), Some(folder)) => {
-                            Some(folder_slot(state, folder, false, theme))
-                        }
-                        (Unit::Item(PreviewItem::DropSlot(_, true)), Some(folder)) => {
-                            Some(folder_slot(state, folder, true, theme))
-                        }
-                        (Unit::Split(item), _) => {
-                            split_view(state, section, item, widths, tracker, theme).map(size)
-                        }
-                        (Unit::Item(item), _) => {
-                            item_view(state, section, *item, width, tracker, theme).map(size)
-                        }
-                    }
-                }
-            };
-            let Some(element) = element else {
-                continue;
-            };
-            let element = element.position_in_set(index + 1, count);
-            group = group.child(
-                holder(state, strip, index, element, theme)
-                    .motion(motion)
-                    .animate_layout(),
-            );
-        }
-        return group;
+        return group
+            .children((0..strip.lines.len()).filter_map(|index| {
+                line_view(state, strip, index, widths, tracker, theme, motion)
+            }));
     }
     let units = units(state, section, items);
     let mut x = 0.0;
@@ -193,6 +158,51 @@ pub(super) fn section_view(
         );
     }
     group
+}
+
+pub(super) fn line_view(
+    state: &AppState,
+    strip: &Strip,
+    index: usize,
+    widths: &Widths,
+    tracker: &mut Tracker,
+    theme: &Theme,
+    motion: Spring,
+) -> Option<El> {
+    let section = strip.section;
+    let dragged_folder = state.tab_drag.dragged_folder();
+    let line = &strip.lines[index];
+    let element = match line.entry {
+        Entry::Chip(folder) => state
+            .browser
+            .folder(folder)
+            .map(|folder| tracker.chip(folder.id, chip(state, folder, theme))),
+        Entry::Unit(at) => {
+            let unit = &strip.units[at];
+            let width = unit_width(state, section, unit, &widths.tabs);
+            let size = |element: El| element.size(width, theme::HORIZONTAL_TAB_HEIGHT);
+            match (unit, dragged_folder) {
+                (Unit::Item(PreviewItem::SourceSlot(_)), Some(folder)) => {
+                    Some(folder_slot(state, folder, false, theme))
+                }
+                (Unit::Item(PreviewItem::DropSlot(_, true)), Some(folder)) => {
+                    Some(folder_slot(state, folder, true, theme))
+                }
+                (Unit::Split(item), _) => {
+                    split_view(state, section, item, widths, tracker, theme).map(size)
+                }
+                (Unit::Item(item), _) => {
+                    item_view(state, section, *item, width, tracker, theme).map(size)
+                }
+            }
+        }
+    }?;
+    let element = element.position_in_set(index + 1, strip.lines.len());
+    Some(
+        holder(state, strip, index, element, theme)
+            .motion(motion)
+            .animate_layout(),
+    )
 }
 
 /// The boxes a dragged selection lands in, from where each of the section's items starts and how
@@ -242,11 +252,8 @@ fn item_view(
                     theme::HORIZONTAL_BOX_OPACITY
                 } else {
                     0.0
-                })
-                .on_layout_tx(move |state: &mut AppState, rect, tx| {
-                    state.tab_drag.record_placeholder(section, rect);
-                    tx.live_only();
                 });
+            let slot = measure_slot(state, slot, section);
             clear_at_once(
                 state,
                 if same_section {
@@ -324,7 +331,7 @@ fn split_view(
         group = group.fill(favourite_split_fill(state, &item.panes, theme));
     }
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
-        group = group.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
+        group = group.layer_opacity(0.);
     }
     let reorder = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);
     let lit = |id: TabId| id == item.focus || hover_highlight::hovered(state, &key(id));
@@ -383,7 +390,11 @@ fn split_view(
             };
             row_button_titled(
                 &key(id),
-                with_audio(icon, Speaker::of(tab), id, active, theme),
+                if state.tab_drag.is_hidden(id) {
+                    icon.inert()
+                } else {
+                    with_audio(icon, Speaker::of(tab), id, active, theme)
+                },
                 tab.label(),
                 title,
                 theme,
@@ -490,7 +501,12 @@ fn badged_end(
     theme: &Theme,
 ) -> Option<El> {
     let end = end_button(state, tab, section, active, theme);
-    with_owner_badge(state, tab, active, end, theme::COMPACT_CLOSE_BUTTON, theme)
+    let end = with_owner_badge(state, tab, active, end, theme::COMPACT_CLOSE_BUTTON, theme);
+    if state.tab_drag.is_hidden(tab.id()) {
+        end.map(El::inert)
+    } else {
+        end
+    }
 }
 
 pub(in crate::ui) fn icon_only(tab: &Tab, width: f32) -> bool {
@@ -502,7 +518,7 @@ pub(in crate::ui) fn icon_only(tab: &Tab, width: f32) -> bool {
     width < 2.0 * theme::HORIZONTAL_COMPACT_TAB + audio
 }
 
-pub(super) fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
+fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
     let id = tab.id();
     let active = state.browser.active_tab().is_some_and(|tab| tab.id() == id);
     let section = tab.section();
@@ -517,7 +533,11 @@ pub(super) fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -
         };
         row_button_titled(
             &key(id),
-            with_audio(icon, Speaker::of(tab), id, active, theme),
+            if state.tab_drag.is_hidden(id) {
+                icon.inert()
+            } else {
+                with_audio(icon, Speaker::of(tab), id, active, theme)
+            },
             label,
             title,
             theme,
@@ -601,7 +621,7 @@ fn tab_actions(
     let section = tab.section();
     let mut tile = tile;
     if state.tab_drag.is_hidden(id) {
-        tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
+        tile = tile.layer_opacity(0.);
     }
     let renaming = tab_name::renaming(state, id);
     let mut tile = tile

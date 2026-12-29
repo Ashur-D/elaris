@@ -36,7 +36,7 @@ pub(super) fn row(cx: &mut PageContext) -> El {
     let description = if on {
         let labels: Vec<_> = shared.into_iter().map(SettingsGroup::label).collect();
         format!(
-            "All profiles use the same settings for: {}. Changes apply everywhere. Turn off to restore individual settings.",
+            "Shared by all profiles: {}. Turn off sharing to restore each profile’s own settings.",
             labels.join(", ")
         )
     } else {
@@ -85,11 +85,9 @@ fn dialog(cx: &mut PageContext) {
         .window_profile_info()
         .map_or("this profile".to_owned(), |profile| profile.name.clone());
     let start = if cx.state.shared_groups().is_empty() {
-        format!("Start with {whose}’s settings. Changes in any profile will apply to all.")
+        format!("Start with settings from {whose}. Changes apply to all profiles.")
     } else {
-        format!(
-            "Newly shared settings start with {whose}’s. Changes in any profile will apply to all."
-        )
+        format!("New selections use settings from {whose}. Changes apply to all profiles.")
     };
     let choices = SettingsGroup::ALL
         .into_iter()

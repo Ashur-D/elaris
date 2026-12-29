@@ -32,7 +32,12 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         return gallery::view(state, cx);
     }
     theme::follow_system(state, cx);
-    let theme = theme::for_window(state, cx.system_dark());
+    let mut theme = theme::for_window(state, cx.system_dark());
+    if state.settings.webpage_themes {
+        state
+            .webpage_tint
+            .present(state, &mut theme, cx.system_dark());
+    }
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }
@@ -346,16 +351,24 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
         return window.fill(theme.web_page());
     }
 
+    let variable_tint = look.webpage_themes
+        || state
+            .browser
+            .spaces()
+            .all()
+            .iter()
+            .any(|space| space.theme.is_some_and(|mix| !mix.noise_only));
     let base = theme.window.alpha(1.0);
     // macOS glass replaces the fill, while compositor blur keeps it as a tint. The tint layers
     // already tint the glass, so only the fallback fill stays here.
-    window = window.fill(if glass_enabled && !cfg!(elaris_ui = "macos") {
-        elaris_ui::Color::TRANSPARENT
+    let base_fill = |layer: El| state.webpage_tint.base(layer.fill(base));
+    window = if glass_enabled && !cfg!(elaris_ui = "macos") {
+        window.fill(elaris_ui::Color::TRANSPARENT)
     } else {
-        base
-    });
+        base_fill(window)
+    };
     if cfg!(elaris_ui = "macos") && glass_enabled {
-        window = window.system_material(if mix.is_some() {
+        window = window.system_material(if variable_tint {
             SystemMaterial::Glass
         } else {
             glass_material(look.glass_style)
@@ -367,13 +380,14 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
     // between translucent and opaque colours while the material is added or removed at once,
     // which would leave the desktop showing through for the length of the ease. The floor snaps
     // opaque the moment the material goes, and fades away behind the glass as it arrives.
-    window = window.child(
-        tint_layer("window-solid", base, !glass_enabled).opacity_motion(if glass_enabled {
-            theme::SPACE_SETTLE.into()
-        } else {
-            elaris_ui::Anim::INSTANT
-        }),
-    );
+    let floor = state
+        .webpage_tint
+        .base(tint_layer("window-solid", base, !glass_enabled));
+    window = window.child(floor.opacity_motion(if glass_enabled {
+        theme::SPACE_SETTLE.into()
+    } else {
+        elaris_ui::Anim::INSTANT
+    }));
     if cfg!(elaris_ui = "macos") {
         let frost = elaris_ui::el()
             .key("window-frost")
@@ -382,22 +396,27 @@ pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El 
             .h_full()
             .opacity(if theme::frosts(state) {
                 f32::from(mix.map_or(look.tint_opacity, |mix| mix.intensity)) / 100.0
+            } else if glass_enabled && variable_tint {
+                1.0
             } else {
                 0.0
             });
         window = window.child(if glass_enabled {
-            frost.fill(base).system_material(SystemMaterial::Popover)
+            base_fill(frost).system_material(SystemMaterial::Popover)
         } else {
             frost
         });
     }
-    let tint = if let Some(wash) = theme.wash {
+    let tint = if look.webpage_themes {
+        let layer = tint_layer("window-tint", base, true).opacity(theme.window.a);
+        state.webpage_tint.window(layer)
+    } else if variable_tint {
         let angle = if state.horizontal_tabs() {
             98.0_f32
         } else {
             175.0
         };
-        let [start, middle, end] = wash.colors;
+        let [start, middle, end] = theme.wash.map_or([theme.window; 3], |wash| wash.colors);
         tint_layer("window-tint", elaris_ui::Color::TRANSPARENT, true).linear_gradient(
             angle.to_radians(),
             [(0.0, start), (0.5, middle), (1.0, end)],
@@ -442,6 +461,71 @@ mod tests {
     use super::*;
     use elaris_session::spaces::SpaceTheme;
     use elaris_ui::{Env, Runtime, WindowBackdrop};
+
+    #[test]
+    fn switching_spaces_blends_the_glass_tint_and_frost_in_both_directions() {
+        for count in [1, 3] {
+            let mut state = AppState::new(Some("elaris://history"));
+            state.settings.glass_enabled = true;
+            state.settings.glass_style = GlassStyle::Frosted;
+            state.settings.tint_opacity = 10;
+            let first = state.browser.active_space();
+            let second = state
+                .browser
+                .create_space("Lab", None, None, state.browser.active_profile())
+                .unwrap();
+            state.browser.set_space_theme(
+                second,
+                Some(SpaceTheme {
+                    count,
+                    intensity: 60,
+                    ..Default::default()
+                }),
+            );
+            state.browser.focus_space(first);
+            let mut ui = Runtime::new(
+                state,
+                |state, cx| {
+                    theme::follow_system(state, cx);
+                    surface(state, &theme::for_window(state, cx.system_dark()), 1.0)
+                },
+                (120.0, 80.0),
+                Env::new(true, 1.0),
+            );
+            ui.set_window_backdrop_supported(WindowBackdrop::Blur, true);
+            ui.frame(0.0);
+            ui.frame(1.0);
+            let tint = |ui: &mut Runtime<AppState>| {
+                ui.capture_subtree_pixels("window-tint").unwrap().rgba()[3]
+            };
+            let switch = |ui: &mut Runtime<AppState>, id| {
+                ui.update(|state, tx| state.switch_space(id, tx));
+                ui.frame(0.03);
+                if cfg!(elaris_ui = "macos") {
+                    let frost = ui
+                        .system_materials()
+                        .iter()
+                        .find(|draw| draw.material == SystemMaterial::Popover)
+                        .unwrap();
+                    assert!(0.6 < frost.opacity && frost.opacity < 1.0, "{frost:?}");
+                }
+                let alpha = tint(ui);
+                ui.frame(1.0);
+                alpha
+            };
+            let plain = tint(&mut ui);
+            let forward = switch(&mut ui, second);
+            let mixed = tint(&mut ui);
+            let back = switch(&mut ui, first);
+            assert_eq!(tint(&mut ui), plain);
+            for alpha in [forward, back] {
+                assert!(
+                    plain < alpha && alpha < mixed,
+                    "{plain} < {alpha} < {mixed}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn wave_changes_the_material_and_dial_changes_only_the_grain() {

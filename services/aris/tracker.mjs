@@ -63,6 +63,7 @@ export function tracker(request = fetch, file) {
   }
 
   const latest = () => listed.releases.find(release => !release.prerelease);
+  const index = new WeakMap();
 
   function sync() {
     if (Date.now() < heldUntil) return Promise.resolve();
@@ -96,19 +97,20 @@ export function tracker(request = fetch, file) {
     if (file) writeFileSync(file, JSON.stringify({ since, items: [...items.values()] }));
   }
 
-  function search(query) {
+  function search(query, { compact = false } = {}) {
     if (!items.size) return "GitHub issues and pull requests aren't loaded right now.";
     const all = [...items.values()].sort((a, b) => b.number - a.number);
     const wanted = terms(query);
     const named = [...query.matchAll(/(?:#|\/(?:issues|pull)\/|\b(?:issue|pr)\s+)(\d+)/gi)]
       .map(match => items.get(Number(match[1]))).filter(Boolean);
     const matches = all.map(item => {
-      const title = words(item.title);
-      const body = words(item.body);
+      if (!index.has(item)) index.set(item, { title: words(item.title), body: words(item.body) });
+      const { title, body } = index.get(item);
       return { item, score: wanted.reduce((sum, term) => sum + (title.has(term) ? 4 : 0) + Number(body.has(term)), 0) };
     }).filter(match => match.score >= 4).sort((a, b) => b.score - a.score).slice(0, 6).map(match => match.item);
     const details = [...new Set([...named.slice(0, 3), ...matches])].map(item =>
       `${line(item)}\n${item.body.slice(0, named.includes(item) ? 1500 : 300)}`);
+    if (compact) return details.slice(0, 3).join("\n");
     const openPulls = all.filter(item => item.state === "open" && item.pull_request);
     const openIssues = all.filter(item => item.state === "open" && !item.pull_request);
     const today = all.filter(item => !item.pull_request && item.created_at?.slice(0, 10) === new Date().toISOString().slice(0, 10));

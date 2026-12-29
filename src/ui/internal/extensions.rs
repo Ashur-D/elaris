@@ -7,7 +7,7 @@ mod filters;
 mod installed;
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, col, el, icon, row, text};
-use elaris_ui_kit::{Button, IconButton, SegmentedControl};
+use elaris_ui_kit::{Button, ButtonVariant, IconButton, SegmentedControl};
 
 use crate::app::AppState;
 use crate::ui::components::{identity::monogram, widgets};
@@ -24,70 +24,62 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     if !state.browser.extensions_allowed(cx.tab) {
         return PageLayout::new(
             EXTENSIONS_SCROLL,
-            &icons::EXTENSION,
-            widgets::message(
+            widgets::list_message(
                 &icons::INFO,
-                "Extension management unavailable",
-                "Manage extensions in a non-private window of the default profile.",
-                theme,
+                "Extensions unavailable here",
+                "To manage extensions, open a regular window in the default profile.",
+                cx,
             ),
         );
     }
     let page = &state.extensions_page;
     let Some(list) = &page.list else {
         let content = match &page.load_error {
-            Some(error) => panel(theme)
-                .center()
-                .pb(theme::PAGE_SECTION_GAP)
-                .child(widgets::message(
-                    &icons::INFO,
-                    "Extensions unavailable",
-                    error,
-                    theme,
-                ))
+            Some(error) => widgets::list_message(&icons::INFO, "Extensions unavailable", error, cx)
                 .children(state.extensions_manageable().then(|| {
-                    Button::new("Try again")
-                        .icon(&icons::RELOAD)
+                    Button::new("Try Again")
+                        .variant(ButtonVariant::Neutral)
                         .on_press(AppState::retry_extensions)
                         .build(&cx.kit)
                         .key("extensions-retry")
                 })),
             None => widgets::loading("Loading extensions…", theme),
         };
-        return PageLayout::new(EXTENSIONS_SCROLL, &icons::EXTENSION, content);
+        return PageLayout::new(EXTENSIONS_SCROLL, content);
     };
     let discovering = page.catalog.open;
     let mut tools = col()
         .w_full()
-        .gap(space::S3)
+        .gap(space::S2)
         .child(navigation(cx, discovering));
     if discovering {
         tools = tools.child(discover::search(cx));
-        return PageLayout::new(DISCOVER_SCROLL, &icons::EXTENSION, discover::view(cx, list))
-            .description("Searches are sent to Mozilla.")
+        return PageLayout::new(DISCOVER_SCROLL, discover::view(cx, list))
+            .description("Mozilla receives your add-on searches.")
             .toolbar(tools);
     }
     if !list.is_empty() {
         tools = tools.child(filters::search(cx));
     }
     let visible = filters::visible(cx.state, list);
-    PageLayout::new(
-        EXTENSIONS_SCROLL,
-        &icons::EXTENSION,
-        installed::view(cx, list, &visible),
-    )
-    .description(filters::summary(cx, list, visible.len()))
-    .toolbar(tools)
+    let layout =
+        PageLayout::new(EXTENSIONS_SCROLL, installed::view(cx, list, &visible)).toolbar(tools);
+    if list.is_empty() {
+        layout
+    } else {
+        layout.description(filters::summary(cx, list, visible.len()))
+    }
 }
 
 fn navigation(cx: &PageContext, discovering: bool) -> El {
+    let target = cx.search_target(crate::ui::DISCOVER_SEARCH);
     let switch = SegmentedControl::new(&["Installed", "Discover"], Some(usize::from(discovering)))
         .label("Extensions view")
         .width(Some(if cx.compact { 184.0 } else { 220.0 }))
-        .on_pick(|state: &mut AppState, index, tx| {
+        .on_pick(move |state: &mut AppState, index, tx| {
             if index == 1 {
                 state.discover_extensions();
-                tx.focus(crate::ui::DISCOVER_SEARCH, false);
+                tx.focus(&target, false);
             } else {
                 state.extensions_page.catalog.open = false;
             }
@@ -96,12 +88,12 @@ fn navigation(cx: &PageContext, discovering: bool) -> El {
         .key("extensions-view");
     let install = if cx.width < 416.0 {
         IconButton::new(&icons::FOLDER)
-            .label("Install from file")
-            .help("Install from file…")
+            .label("Install from File…")
+            .help("Install from File…")
             .on_press_tx(AppState::choose_extension_to_install)
             .build(&cx.kit)
     } else {
-        Button::new("Install from file…")
+        Button::new("Install from File…")
             .icon(&icons::FOLDER)
             .on_press_tx(AppState::choose_extension_to_install)
             .build(&cx.kit)
@@ -113,12 +105,6 @@ fn navigation(cx: &PageContext, discovering: bool) -> El {
         .gap(space::S2)
         .child(switch)
         .child(install.key("extensions-install"))
-}
-
-fn panel(theme: &Theme) -> El {
-    widgets::group(theme)
-        .fill(theme.overlay_panel)
-        .border(1.0, theme.overlay_border)
 }
 
 fn identity(cx: &PageContext, id: &str, name: &str, subtitle: &str) -> El {
@@ -157,13 +143,13 @@ fn identity(cx: &PageContext, id: &str, name: &str, subtitle: &str) -> El {
                         .font(theme::PAGE_SECTION_TITLE)
                         .color(cx.theme.text)
                         .role("heading")
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
                 .child(
                     text(subtitle)
                         .font(type_::LABEL)
                         .color(cx.theme.text_muted)
-                        .wrap(),
+                        .wrap_anywhere(),
                 ),
         )
 }
@@ -181,5 +167,8 @@ fn hint(theme: &Theme, message: &str) -> El {
 }
 
 fn note(line: &str, theme: &Theme) -> El {
-    text(line).font(type_::BODY).color(theme.text_muted).wrap()
+    text(line)
+        .font(type_::BODY)
+        .color(theme.text_muted)
+        .wrap_anywhere()
 }

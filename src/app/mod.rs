@@ -109,6 +109,7 @@ mod task_manager;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod termination;
 mod transfer;
+mod webpage_theme;
 
 #[cfg(all(test, elaris_session_probes))]
 mod profile_harness;

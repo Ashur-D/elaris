@@ -48,6 +48,7 @@ pub(crate) use error::Error;
 pub(crate) use fetch::{Fetched, web_address};
 #[cfg(any(test, feature = "ladybird-bridge"))]
 pub(crate) use lifecycle::restores_web_page;
+pub(crate) use spaces::{SpaceTarget, opens_in_containers};
 pub(crate) use state::{Browser, Polled};
 
 use crate::engine::{Command, ViewCommand};

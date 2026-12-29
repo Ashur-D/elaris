@@ -22,6 +22,14 @@ mod panel;
 
 pub(crate) use panel::{reconcile, toggle, view};
 
+pub(super) fn empty_detail(private: bool) -> &'static str {
+    if private {
+        "Closing the last private window for this profile clears this list, not the files you downloaded."
+    } else {
+        "Files you download appear here."
+    }
+}
+
 /// Whether the toolbar shows its Downloads button, which the idle setting can hide.
 pub(crate) fn trigger_visible(state: &AppState) -> bool {
     !state.settings.hide_idle_downloads_button || state.browser.has_session_downloads()

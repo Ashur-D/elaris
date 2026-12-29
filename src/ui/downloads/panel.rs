@@ -108,7 +108,7 @@ pub(crate) fn view(
 
 fn header(state: &AppState, active: usize, theme: &Theme) -> El {
     let summary = match (active, state.browser.private) {
-        (0, true) => Some("Not saved in private windows".to_owned()),
+        (0, true) => Some("Private session".to_owned()),
         (0, false) => None,
         (1, _) => Some("1 in progress".to_owned()),
         (count, _) => Some(format!("{count} in progress")),
@@ -139,15 +139,10 @@ fn header(state: &AppState, active: usize, theme: &Theme) -> El {
 }
 
 fn empty(state: &AppState, theme: &Theme) -> El {
-    let message = if state.browser.private {
-        "Files you download in this private window appear here until it closes."
-    } else {
-        "Files you download appear here."
-    };
     crate::ui::components::widgets::message(
         &crate::ui::icons::DOWNLOAD,
         "No downloads yet",
-        message,
+        super::empty_detail(state.browser.private),
         theme,
     )
     .key("downloads-empty")

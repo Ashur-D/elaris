@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{Align, El, Side, Tx, col, el, icon, row, text, text_input};
+use elaris_ui::{Align, El, Side, col, el, icon, row, text, text_input};
 use elaris_ui_kit::{Button, ButtonVariant};
 
 use crate::app::AppState;
@@ -13,7 +13,7 @@ use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use elaris_core::bookmarks::BookmarkId;
 
-pub(super) const EDITOR_TITLE: &str = "bookmark-editor-title";
+pub(super) use crate::ui::BOOKMARK_EDITOR_TITLE as EDITOR_TITLE;
 
 /// The star in the address field, drawn like the field's other buttons and filled when the active
 /// page is bookmarked. It opens the editor.
@@ -61,21 +61,17 @@ pub(in crate::ui) fn star(state: &AppState, theme: &Theme, overlays: &mut Vec<El
             if state.address_bookmark_editor_open() {
                 state.close_bookmark_editor();
             } else {
-                bookmark_page(state, tx);
+                state.bookmark_active_tab_with_toast(tx);
             }
         });
     let body = state
         .address_bookmark_editor_open()
         .then(|| editor(state, theme, overlays));
-    Some(editor_popover("bookmark-editor", trigger, Align::End, body).build(state, theme, overlays))
-}
-
-/// Bookmarks the active page, and types into the editor's name if that opened it.
-pub(super) fn bookmark_page(state: &mut AppState, tx: &mut Tx) {
-    state.bookmark_active_tab_with_toast(tx);
-    if state.address_bookmark_editor_open() {
-        tx.focus(EDITOR_TITLE, false);
+    let mut popover = editor_popover("bookmark-editor", trigger, Align::End, body);
+    if state.address_bookmark_editor_open() && crate::ui::omnibox::crowded_out(state) {
+        popover = popover.focus_return(crate::ui::viewport::page_focus_key(&state.browser));
     }
+    Some(popover.build(state, theme, overlays))
 }
 
 pub(super) fn editor_popover(key: &str, trigger: El, align: Align, body: Option<El>) -> Popover {
@@ -165,7 +161,8 @@ pub(in crate::ui) fn editor(state: &AppState, theme: &Theme, overlays: &mut Vec<
             ButtonVariant::Ghost
         })
         .on_press_tx(move |state: &mut AppState, tx| state.remove_bookmark_with_toast(id, tx))
-        .build(&kit);
+        .build(&kit)
+        .key("bookmark-editor-remove");
     let done = Button::new("Done")
         .variant(ButtonVariant::Submit)
         .on_press_tx(|state: &mut AppState, tx| state.save_bookmark_editor_with_toast(tx))

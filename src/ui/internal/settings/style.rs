@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Shared Settings metrics. Keep the page-specific treatment out of global theme defaults.
+//! Icons for Settings sections.
 
 use elaris_ui::Icon;
-use elaris_ui::tok::space;
 
 use crate::ui::icons;
-use crate::ui::internal::PageContext;
-use crate::ui::theme;
-
-pub(super) const SECTION_RADIUS: f32 = theme::PAGE_GROUP_RADIUS + space::S1;
-pub(super) const SECTION_GAP: f32 = space::S3 + space::S2;
 
 pub(super) fn section_icon(title: &str) -> &'static Icon {
     match title {
@@ -20,7 +14,7 @@ pub(super) fn section_icon(title: &str) -> &'static Icon {
         "Profiles" => &icons::PERSON,
         "Interface" => &icons::PALETTE,
         "Window effects" | "Layout" => &icons::LAYERS,
-        "Websites" | "Saved sites" | "Regional filters" => &icons::GLOBE,
+        "Websites" | "Saved site settings" | "Regional filters" => &icons::GLOBE,
         "Sidebar" => &icons::SIDEBAR,
         "Tabs" | "New tabs" | "Windows and tabs" | "Tab actions" => &icons::OPEN_TAB,
         "Tab positions" => &icons::GRID,
@@ -32,7 +26,7 @@ pub(super) fn section_icon(title: &str) -> &'static Icon {
         "Split view" => &icons::SPLIT_VIEW,
         "Links" | "Links from other apps" => &icons::LINK,
         "Address bar" => &icons::SEARCH,
-        "Your search engines" => &icons::GLOBE,
+        "Custom engines" => &icons::GLOBE,
         "Search keywords" => &icons::KEYBOARD,
         "Browsing data" => &icons::HISTORY,
         "Website privacy" => &icons::LOCK,
@@ -51,12 +45,5 @@ pub(super) fn section_icon(title: &str) -> &'static Icon {
             .iter()
             .find(|category| category.nav.title == title)
             .map_or(&icons::KEYBOARD, |category| category.nav.icon),
-    }
-}
-
-pub(super) fn configure_controls(cx: &mut PageContext) {
-    cx.kit.c.border_base = cx.theme.separator;
-    if !cx.reduced_motion {
-        cx.kit.motion.hover = Some((theme::HOVER_ENTER, theme::HOVER_EXIT));
     }
 }

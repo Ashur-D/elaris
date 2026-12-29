@@ -99,7 +99,7 @@ pub(crate) enum Command {
         Vec<(Option<SessionScope>, elaris::engine_api::BrowsingData)>,
         QuitCleanupReply,
     ),
-    #[cfg(feature = "ladybird-bridge")]
+    #[cfg(any(test, feature = "ladybird-bridge"))]
     SetPermissions(elaris_core::permissions::PermissionStore),
     SetPermissionDefault(elaris_core::permissions::PermissionKind, bool),
     SetPermission(
@@ -113,6 +113,8 @@ pub(crate) enum Command {
     PrivateSiteForceDark(TabId, String, PrivateForceDarkChange),
     /// Describes every engine process for the Task Manager in this tab.
     Processes(TabId),
+    /// Updates Memory Saver's byte counts without waking a window for a reply.
+    MeasureMemory(super::tab_memory::TabMemory),
     /// Ends the engine process with this Ladybird child ID and operating-system process ID, for
     /// the Task Manager in this tab. One whose pair no longer names a live process is left alone.
     EndProcess(TabId, u64, i64),
@@ -189,7 +191,7 @@ impl PartialEq for SessionScope {
 /// engine's own session. A setting is kept by the engine and applied whenever the session opens.
 #[derive(Debug, PartialEq)]
 pub(crate) enum SessionCommand {
-    #[cfg(feature = "ladybird-bridge")]
+    #[cfg(any(test, feature = "ladybird-bridge"))]
     RestoreSessionCookies,
     Start(DownloadId, DownloadRequest),
     Action(DownloadId, DownloadAction),

@@ -17,10 +17,10 @@ export function usageText(windows, now = Date.now()) {
   }).join("\n");
 }
 
-// Set `draws` only for a command that's sandboxed, like the one in draw.mjs. It gives the model Codex's own tools and returns a picture.
-export function codex({ command = "codex", args = ["app-server"], timeout = 12_000, cwd = mkdtempSync(join(tmpdir(), "aris-")), home = codexHome(), draws = false } = {}) {
+export function codex({ command = "codex", args = ["app-server"], timeout = 12_000, cwd = mkdtempSync(join(tmpdir(), "aris-")), home = codexHome(), hosted } = {}) {
+  if (hosted && (command !== "/usr/bin/sandbox-exec" || !["image", "search"].includes(hosted))) throw new Error("Hosted tools need a sandbox");
   const env = Object.fromEntries(inherited.filter(name => process.env[name]).map(name => [name, process.env[name]]));
-  if (draws) env.TMPDIR = cwd;
+  if (hosted) env.TMPDIR = cwd;
   env.CODEX_HOME = home;
   let server;
 
@@ -59,9 +59,12 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
           if (turn) turn.text = params.item.text;
         } else if (method === "item/completed" && params.item.type === "imageGeneration") {
           if (turn && params.item.result) turn.picture = params.item;
+        } else if (method === "item/completed" && params.item.type === "webSearch") {
+          if (turn) turn.searched = true;
         } else if (method === "turn/completed" && turn) {
-          if (params.turn.status === "completed") turn.resolve(draws ? turn.picture : turn.text);
-          else turn.reject(new Error(`Codex turn failed: ${JSON.stringify(params.turn.error?.codexErrorInfo ?? "unknown")}`));
+          if (params.turn.status !== "completed") turn.reject(new Error(`Codex turn failed: ${JSON.stringify(params.turn.error?.codexErrorInfo ?? "unknown")}`));
+          else if (hosted === "search" && !turn.searched) turn.reject(new Error("No web search completed"));
+          else turn.resolve(hosted === "image" ? turn.picture : turn.text);
         }
       }
     });
@@ -72,13 +75,13 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     return { child, call, turns, ready, active: 0, retired: false };
   }
 
-  async function ask({ rules, notes, effort, history, question, images = [] }, { call, turns, ready }) {
+  async function ask({ rules, notes, effort, history, question, images = [], outputSchema }, { call, turns, ready }) {
     await ready;
     const started = await call("thread/start", {
       model: "gpt-6-luna",
       cwd,
       ephemeral: true,
-      ...draws ? {} : { isolatedDynamicTools: true },
+      ...hosted ? { useSearchMcp: false } : { isolatedDynamicTools: true },
       environments: [],
       sandbox: "read-only",
       approvalPolicy: "never",
@@ -89,7 +92,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
     const threadId = started.thread.id;
     try {
       // Older Codex versions ignore this option and would give Discord members a shell.
-      if (!draws && started.isolatedDynamicTools !== true) throw new Error("Codex is not isolated");
+      if (!hosted && started.isolatedDynamicTools !== true) throw new Error("Codex is not isolated");
       if (history.length) {
         await call("thread/inject_items", {
           threadId,
@@ -101,7 +104,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
       const answer = new Promise((resolve, reject) => turns.set(threadId, { resolve, reject }));
       const [text] = await Promise.all([
         answer,
-        call("turn/start", { threadId, effort, input: [
+        call("turn/start", { threadId, effort, outputSchema, input: [
           ...images.map(url => ({ type: "image", url })), { type: "text", text: question },
         ] }),
       ]);
@@ -133,7 +136,7 @@ export function codex({ command = "codex", args = ["app-server"], timeout = 12_0
   }
 
   const run = request => attempt(request).catch(error => {
-    if (draws || error.message !== "Codex timed out") throw error;
+    if (hosted || error.message !== "Codex timed out") throw error;
     return attempt(request);
   });
   // The ChatGPT account's Codex limits, usually one for five hours and one for the week.

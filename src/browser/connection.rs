@@ -68,7 +68,9 @@ impl Tab {
         &self,
         engines: &'a std::collections::HashMap<ProfileId, Engine>,
     ) -> Option<Cow<'a, Engine>> {
-        let engine = engines.get(&self.profile())?;
+        let engine = engines
+            .get(&self.profile())
+            .filter(|engine| !engine.waiting_for_shields)?;
         match self.site().container {
             Some(lease) => engine.in_container(&lease).map(Cow::Owned),
             None => Some(Cow::Borrowed(engine)),
@@ -141,13 +143,14 @@ impl Browser {
         }
     }
 
+    pub(crate) fn display_refresh_rate(&self) -> f64 {
+        self.display.refresh_rate
+    }
+
     /// Paces this window's pages to the display it is on: open ones change now, and later ones
     /// open at it.
     #[cfg_attr(
-        not(any(
-            elaris_ui = "macos",
-            all(elaris_ui = "linux", feature = "ladybird-bridge")
-        )),
+        not(any(elaris_ui = "macos", target_os = "linux", feature = "ladybird-bridge")),
         allow(dead_code)
     )]
     pub(crate) fn set_display(&mut self, display: elaris::engine_api::DisplayMetadata) {
@@ -184,9 +187,15 @@ impl Browser {
         self.engine.is_some()
     }
 
-    /// Gives the browser the engine that shows its tabs, opening a view for each.
-    #[cfg(any(feature = "ladybird-bridge", test))]
+    #[cfg(test)]
     pub(crate) fn connect(&mut self, engine: Engine) {
+        self.connect_with_pending_profiles(engine, &[]);
+    }
+
+    /// Connect all sessions, keeping the tabs of profiles awaiting Shields in
+    /// the normal view queue. A later sync opens only pages that still exist.
+    #[cfg(any(feature = "ladybird-bridge", test))]
+    pub(crate) fn connect_with_pending_profiles(&mut self, engine: Engine, pending: &[ProfileId]) {
         self.invalidate_tab_views();
         // Whether its views are private is the browser's own, whichever handle it was given.
         let engine = engine.in_mode(self.private).for_browser();
@@ -200,6 +209,9 @@ impl Browser {
             .filter(|(profile, _)| !self.private || *profile == active)
             .map(|(profile, lease)| (*profile, engine.for_profile(*profile, lease.clone())))
             .collect();
+        for &profile in pending {
+            self.defer_profile_views(profile, true);
+        }
         self.engine = self.engines.get(&active).cloned();
         self.settle_extension_page_waits();
         // Ladybird creates each view with its current global appearance. Set it before creating
@@ -333,6 +345,18 @@ impl Browser {
         retired
     }
 
+    pub(crate) fn defer_profile_views(&mut self, profile: ProfileId, defer: bool) {
+        if let Some(engine) = self.engines.get_mut(&profile)
+            && engine.waiting_for_shields != defer
+        {
+            engine.waiting_for_shields = defer;
+            if !defer {
+                self.invalidate_tab_views();
+                self.sync_engine();
+            }
+        }
+    }
+
     /// The handle that reaches `id`'s view: its own profile's.
     pub(crate) fn tab_engine(&self, id: TabId) -> Option<Engine> {
         self.page(id)?.handle(&self.engines).map(Cow::into_owned)
@@ -341,6 +365,12 @@ impl Browser {
     /// The handle that reaches `profile`'s session, once connected.
     pub(crate) fn profile_engine(&self, profile: ProfileId) -> Option<&Engine> {
         self.engines.get(&profile)
+    }
+
+    /// A connected session can receive settings before it can accept a view.
+    pub(crate) fn can_open_views(&self, profile: ProfileId) -> bool {
+        self.profile_engine(profile)
+            .is_some_and(|engine| !engine.waiting_for_shields)
     }
 
     /// Makes `profile`'s handle the one commands go through, for one action on a page of that

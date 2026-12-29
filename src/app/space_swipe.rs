@@ -25,6 +25,7 @@ const FLICK_VELOCITY: f32 = 0.8;
 const COMMIT_POSITION: f32 = 0.5;
 /// The recent travel a release reads its velocity from.
 const VELOCITY_WINDOW: Duration = Duration::from_millis(80);
+const COAST_GAP: Duration = Duration::from_millis(80);
 /// The resistance past the first or last space, and the most it gives, in pages.
 const BAND_STIFFNESS: f32 = 0.55;
 const BAND_REACH: f32 = 0.5;
@@ -85,8 +86,8 @@ pub(crate) struct SpaceSwipe {
     travel: f32,
     /// Recent `(when, travel)`, for the release's velocity.
     samples: VecDeque<(Instant, f32)>,
-    /// A released swipe's momentum is still arriving.
-    coasting: bool,
+    /// The lift or last momentum delta of a released swipe.
+    coasting: Option<Instant>,
     /// Since when the pull past the last space has had its ring full, if it has.
     full_since: Option<Instant>,
 }
@@ -97,7 +98,7 @@ impl Default for SpaceSwipe {
             axis: Axis::Idle,
             travel: 0.0,
             samples: VecDeque::new(),
-            coasting: false,
+            coasting: None,
             full_since: None,
         }
     }
@@ -124,17 +125,19 @@ impl SpaceSwipe {
         before: bool,
         after: bool,
     ) -> Step {
-        if event.momentum {
-            if self.coasting {
-                if event.phase == GesturePhase::Ended {
-                    self.coasting = false;
-                }
-                return Step::Swallow;
-            }
-            return Step::Pass;
+        let trackpad = event.precise && !event.notch && !event.touch && width > 0.0;
+        let unmarked_tail = trackpad
+            && event.phase != GesturePhase::Began
+            && event.dx.abs() >= event.dy.abs() * LOCK_RATIO
+            && self
+                .coasting
+                .is_some_and(|last| now.duration_since(last) <= COAST_GAP);
+        if unmarked_tail || (event.momentum && self.coasting.is_some()) {
+            self.coasting = (event.phase != GesturePhase::Ended).then_some(now);
+            return Step::Swallow;
         }
         // Only a trackpad pages: a notched wheel or a touchscreen has other uses for sideways.
-        if !event.precise || event.notch || event.touch || width <= 0.0 {
+        if !trackpad || event.momentum {
             return Step::Pass;
         }
         if event.phase == GesturePhase::Began {
@@ -142,7 +145,7 @@ impl SpaceSwipe {
             self.axis = Axis::Undecided { dx: 0.0, dy: 0.0 };
         } else if self.axis == Axis::Idle {
             // A gesture seen from its middle, such as one that began elsewhere.
-            self.coasting = false;
+            self.coasting = None;
             self.axis = Axis::Undecided { dx: 0.0, dy: 0.0 };
         }
         if let Axis::Undecided { dx, dy } = self.axis {
@@ -186,7 +189,7 @@ impl SpaceSwipe {
                 if event.phase == GesturePhase::Ended {
                     let outcome = self.release(now, width, before, after);
                     self.axis = Axis::Idle;
-                    self.coasting = true;
+                    self.coasting = Some(now);
                     return Step::End(outcome);
                 }
                 Step::Track {
@@ -471,6 +474,32 @@ mod tests {
             machine.wheel_at(&coast(GesturePhase::Moved), now, WIDTH, true, true),
             Step::Pass
         );
+    }
+
+    #[test]
+    fn unmarked_momentum_needs_continuous_sideways_motion_and_no_new_touch() {
+        let start = Instant::now();
+        let mut machine = SpaceSwipe::default();
+        let mut send = |ms, dx, dy, phase| {
+            machine.wheel_at(
+                &pad(dx, dy, phase),
+                start + Duration::from_millis(ms),
+                WIDTH,
+                true,
+                true,
+            )
+        };
+        use GesturePhase::{Began, Ended, Moved};
+        send(0, -300.0, 0.0, Began);
+        assert_eq!(send(10, 0.0, 0.0, Ended), Step::End(Outcome::Switch(1)));
+        for ms in [20, 60, 100, 140] {
+            assert_eq!(send(ms, -12.0, 1.0, Moved), Step::Swallow);
+        }
+        assert!(matches!(send(150, 10.0, 0.0, Began), Step::Track { .. }));
+        send(160, 0.0, 0.0, Ended);
+        assert!(matches!(send(360, 10.0, 0.0, Moved), Step::Track { .. }));
+        send(370, 0.0, 0.0, Ended);
+        assert_eq!(send(380, 1.0, 10.0, Moved), Step::Pass);
     }
 
     #[test]

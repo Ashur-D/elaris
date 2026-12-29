@@ -199,7 +199,7 @@ pub(super) fn section_index(
     let active = Cell::new(active);
     let follow = move |pos: ScrollPos, top: f32| {
         let progress = (pos.offset[1] / pos.max[1].max(1.0)).clamp(0.0, 1.0);
-        let at = progress * (pos.max[1] + pos.viewport[1]) + style::SECTION_GAP / 2.0;
+        let at = progress * (pos.max[1] + pos.viewport[1]) + theme::PAGE_GROUP_GAP / 2.0;
         let next = fills
             .partition_point(|(rect, _)| rect.get()[1] - top <= at)
             .saturating_sub(1);

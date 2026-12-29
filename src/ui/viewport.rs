@@ -34,3 +34,19 @@ pub(super) use toolbar::{
     field_width, floating as floating_toolbar, hovered as toolbar_hovered, opaque_over,
     shrunk as toolbar_shrunk,
 };
+
+pub(super) fn ime_cursor(
+    state: &crate::app::AppState,
+    tab: &crate::tab::Tab,
+    key: &'static str,
+) -> Option<elaris_ui::El> {
+    let caret = tab.ime_caret.as_ref()?;
+    let browser = &state.browser;
+    (browser.page_focused() && browser.input_page() == Some(tab.id())).then(|| {
+        elaris_ui::el()
+            .key(key)
+            .absolute(0.0, 0.0)
+            .live_rect(caret.sync_area(browser.scale()))
+            .ime_cursor()
+    })
+}

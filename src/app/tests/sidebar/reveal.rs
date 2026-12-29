@@ -185,27 +185,26 @@ fn the_active_row_stays_in_view_as_the_list_gets_shorter() {
     assert!(in_view(&window, last));
 }
 
-/// A window on a list that keeps every row, then on a virtual one, at the end with the last tab
-/// active, and that tab.
-fn at_the_end() -> [(Runtime<AppState>, TabId); 2] {
-    [40, TABS].map(|count| {
-        let mut state = AppState::new(Some("tab-0.example"));
-        for index in 1..count {
-            let url = format!("tab-{index}.example");
-            state.browser.open_tab(&url).unwrap();
-        }
-        let last = state.browser.space_tabs().last().unwrap().id();
-        state.activate(last);
-        let window = window(state);
-        assert!(in_view(&window, last));
-        (window, last)
-    })
+/// A window on a list with the last tab active. Build one fixture at a time so the
+/// unoptimized native test does not put two large runtimes and their moves on its stack.
+fn at_the_end(count: usize) -> (Runtime<AppState>, TabId) {
+    let mut state = AppState::new(Some("tab-0.example"));
+    for index in 1..count {
+        let url = format!("tab-{index}.example");
+        state.browser.open_tab(&url).unwrap();
+    }
+    let last = state.browser.space_tabs().last().unwrap().id();
+    state.activate(last);
+    let window = window(state);
+    assert!(in_view(&window, last));
+    (window, last)
 }
 
 #[test]
 fn the_active_row_stays_in_view_while_the_window_is_dragged_shorter() {
     for steps in [1, 2, 5, 6] {
-        for (mut window, last) in at_the_end() {
+        for count in [40, TABS] {
+            let (mut window, last) = at_the_end(count);
             for step in 1..=steps {
                 window.set_viewport((960.0, 640.0 - 20.0 * step as f32), 1.0);
                 window.frame(1.0 / 60.0);
@@ -218,7 +217,8 @@ fn the_active_row_stays_in_view_while_the_window_is_dragged_shorter() {
 
 #[test]
 fn a_list_scrolled_in_the_frame_that_makes_it_shorter_stays_where_it_was_put() {
-    for (mut window, _) in at_the_end() {
+    for count in [40, TABS] {
+        let (mut window, _) = at_the_end(count);
         let offset = |window: &Runtime<AppState>| window.state.tab_drag.scroll_live().get()[0];
         let before = offset(&window);
         let [x, y, w, h] = window.presented("tabs-scroll").unwrap().0;

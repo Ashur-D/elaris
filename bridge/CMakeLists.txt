@@ -110,6 +110,21 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/CanonicalTraversable.cpp
         Libraries/LibWebView/BrowsingSession.cpp
         Libraries/LibWebView/BrowsingSession.h
+        Libraries/LibWebView/FileSystemStore.cpp
+        Libraries/LibWebView/FileSystemStore.h
+        Libraries/LibWebView/ServiceWorkerCacheStorage.cpp
+        Libraries/LibWebView/ServiceWorkerCacheStorage.h
+        Libraries/LibWebView/ServiceWorkerRegistry.cpp
+        Libraries/LibWebView/ServiceWorkerRegistry.h
+        Libraries/LibWebView/IndexedDBRegistry.cpp
+        Libraries/LibWebView/IndexedDBRegistry.h
+        Libraries/LibWebView/IndexedDBStore.cpp
+        Libraries/LibWebView/IndexedDBStore.h
+        Libraries/LibWebView/ServiceWorkerCacheStore.cpp
+        Libraries/LibWebView/ServiceWorkerCacheStore.h
+        Libraries/LibWebView/ServiceWorkerStore.h
+        Libraries/LibWebView/ServiceWorkerStoredFiles.cpp
+        Libraries/LibWebView/ServiceWorkerStoredFiles.h
         Libraries/LibWebView/FileDownloader.cpp
         Libraries/LibWebView/FileDownloader.h
         THEN renderer-session persistent-session session-permissions session-downloader session-policies session-download-path extension-registry application-restart)

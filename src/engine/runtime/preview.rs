@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use super::thumbnails::{self, Sample};
-use super::{TabId, Thumbnail, Update, View, ViewCommand};
+use super::{Key, MouseKind, TabId, Thumbnail, Update, View, ViewCommand};
 
 const THUMBNAIL_INTERVAL: Duration = Duration::from_secs(10);
 const THUMBNAIL_RETRY_INTERVAL: Duration = Duration::from_secs(1);
-/// How often scrolling resamples the page edge that the compact toolbar takes its colour from.
+/// Minimum spacing between scroll captures, including a trailing paint.
 const EDGE_SAMPLE_INTERVAL: Duration = Duration::from_millis(200);
 const SCROLL_PAUSE: Duration = Duration::from_millis(120);
 const MAX_SCROLL_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -27,7 +28,7 @@ enum EdgeRefresh {
 pub(super) struct ThumbnailCapture {
     last_attempt: Option<Instant>,
     awaiting_size: Option<(u32, u32)>,
-    generation: u64,
+    pub(super) generation: u64,
     received: bool,
     settle_requested: bool,
     refresh: EdgeRefresh,
@@ -43,8 +44,22 @@ impl ThumbnailCapture {
     }
 
     /// The page moved, so what sits under the toolbar may have changed colour.
-    pub(super) fn resample_edges(&mut self) {
+    fn resample_edges(&mut self) {
         self.refresh = EdgeRefresh::Requested;
+    }
+
+    fn scrolled(&mut self, now: Instant, toolbar_visible: bool) {
+        self.resample_edges();
+        // A background fill and a thumbnail can wait for a pause. Only the compact
+        // toolbar needs the page colour to keep changing during a long scroll.
+        let interval = if toolbar_visible {
+            MAX_SCROLL_SAMPLE_INTERVAL
+        } else {
+            self.thumbnail_interval()
+        };
+        self.scroll_pause = self
+            .last_attempt
+            .map(|last| (now + SCROLL_PAUSE).min(last + interval));
     }
 
     pub(super) fn begin_paint(&mut self) {
@@ -58,9 +73,8 @@ impl ThumbnailCapture {
             .filter(|_| matches!(self.refresh, EdgeRefresh::Requested | EdgeRefresh::Trailing))
             .map(|last| {
                 let earliest = last + EDGE_SAMPLE_INTERVAL;
-                self.scroll_pause.map_or(earliest, |pause| {
-                    pause.clamp(earliest, last + MAX_SCROLL_SAMPLE_INTERVAL)
-                })
+                self.scroll_pause
+                    .map_or(earliest, |pause| pause.max(earliest))
             })
     }
 
@@ -80,19 +94,22 @@ impl ThumbnailCapture {
         self.received = received;
     }
 
+    fn thumbnail_interval(&self) -> Duration {
+        if self.received && self.settle_requested {
+            THUMBNAIL_INTERVAL
+        } else {
+            THUMBNAIL_RETRY_INTERVAL
+        }
+    }
+
     fn due(&self, visible: bool) -> bool {
         if let Some(at) = self.refresh_deadline() {
             return visible && Instant::now() >= at;
         }
-        let interval = if self.received && self.settle_requested {
-            THUMBNAIL_INTERVAL
-        } else {
-            THUMBNAIL_RETRY_INTERVAL
-        };
         visible
             && self
                 .last_attempt
-                .is_none_or(|last| last.elapsed() >= interval)
+                .is_none_or(|last| last.elapsed() >= self.thumbnail_interval())
     }
 }
 
@@ -100,6 +117,28 @@ impl ThumbnailCapture {
 pub(super) struct Previews {
     cache: thumbnails::Cache,
     pending: HashMap<TabId, Instant>,
+}
+
+fn scrolls(command: &ViewCommand) -> bool {
+    match command {
+        ViewCommand::Mouse(event) => event.kind == MouseKind::Wheel,
+        ViewCommand::Key(event) => {
+            event.pressed
+                && matches!(
+                    event.key,
+                    Key::Home
+                        | Key::End
+                        | Key::PageUp
+                        | Key::PageDown
+                        | Key::Up
+                        | Key::Down
+                        | Key::Left
+                        | Key::Right
+                        | Key::Character(' ')
+                )
+        }
+        _ => false,
+    }
 }
 
 impl Previews {
@@ -126,18 +165,18 @@ impl Previews {
     }
 
     pub(super) fn before_command(&mut self, tab: TabId, view: &mut View, command: &ViewCommand) {
-        if let ViewCommand::Mouse(event) = command
-            && event.kind == super::MouseKind::Wheel
-        {
+        if scrolls(command) {
             let capture = &mut view.thumbnail_capture;
-            capture.resample_edges();
-            if cfg!(target_os = "macos") && view.hosted {
-                capture.scroll_pause = Some(Instant::now() + SCROLL_PAUSE);
-                if let Some(at) = self.pending.get_mut(&tab)
-                    && let Some(deadline) = capture.refresh_deadline()
-                {
-                    *at = deadline;
-                }
+            let toolbar_visible = view
+                .surface
+                .preview_source
+                .toolbar_visible
+                .load(Ordering::Relaxed);
+            capture.scrolled(Instant::now(), toolbar_visible);
+            if let Some(at) = self.pending.get_mut(&tab)
+                && let Some(deadline) = capture.refresh_deadline()
+            {
+                *at = deadline;
             }
             return;
         }
@@ -329,6 +368,29 @@ mod tests {
         assert!(capture.due(true));
         capture.requested();
         assert!(!capture.due(true));
+    }
+
+    #[test]
+    fn continuous_scroll_only_needs_intermediate_colours_for_the_toolbar() {
+        use super::{
+            MAX_SCROLL_SAMPLE_INTERVAL, SCROLL_PAUSE, THUMBNAIL_INTERVAL, ThumbnailCapture,
+        };
+        let mut capture = ThumbnailCapture::default();
+        capture.requested();
+        capture.completed(true);
+        let settle = capture.last_attempt.unwrap() + super::THUMBNAIL_RETRY_INTERVAL;
+        capture.scrolled(settle, false);
+        assert_eq!(capture.refresh_deadline(), Some(settle));
+        capture.requested();
+        capture.completed(true);
+        let last = capture.last_attempt.unwrap();
+        let now = last + MAX_SCROLL_SAMPLE_INTERVAL;
+        capture.scrolled(now, false);
+        assert_eq!(capture.refresh_deadline(), Some(now + SCROLL_PAUSE));
+        capture.scrolled(now, true);
+        assert_eq!(capture.refresh_deadline(), Some(now));
+        capture.scrolled(last + THUMBNAIL_INTERVAL, false);
+        assert_eq!(capture.refresh_deadline(), Some(last + THUMBNAIL_INTERVAL));
     }
 
     #[test]

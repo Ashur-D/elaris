@@ -877,12 +877,13 @@ test("contributors can ask about older messages, which never reach public channe
   const unreadable = channel("unreadable", "unreadable", 10);
   const everyone = { id: "server" };
   for (const [room, bits] of [
+    [help, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]],
     [support, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]],
     [restricted, [PermissionFlagsBits.ReadMessageHistory]],
     [unreadable, [PermissionFlagsBits.ViewChannel]],
   ]) {
     room.permissionsFor = role => {
-      assert.equal(role, everyone);
+      assert.ok(role === everyone || role === user.id);
       return new PermissionsBitField(bits);
     };
   }

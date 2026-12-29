@@ -234,6 +234,18 @@ impl WindowHandle {
         let _window = self.window().ok()?;
         crate::TransientOutcome::from_raw(self.native.transient_outcome.load(Ordering::Acquire))
     }
+    /// The native surface id on this event loop's Wayland display.
+    #[cfg(target_os = "linux")]
+    pub fn wayland_surface(&self) -> Option<u32> {
+        crate::platform::wayland::drop::surface_id(self.window().ok()?.as_ref())
+    }
+
+    /// Resolve a pointer grab after button-up. This synchronizes once with the compositor.
+    /// Allow retained source focus only when no other window could receive the drop.
+    #[cfg(target_os = "linux")]
+    pub fn wayland_pointer_drop(&self, allow_source_focus: bool) -> Option<crate::WaylandDrop> {
+        crate::platform::wayland::serial::wire::pointer_drop(self.window().ok()?.as_ref(), allow_source_focus)
+    }
     /// macOS CGWindowID for ScreenCaptureKit exclusion; None before registration or after destruction.
     pub fn window_number(&self) -> Option<u32> {
         let _window = self.window().ok()?;

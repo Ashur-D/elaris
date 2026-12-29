@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use elaris_ui::{AppHandle, Tx, WindowHandle};
 
 use super::{AppState, unregister_window};
-use crate::platform::desktop_drag::Placement;
+use crate::platform::desktop_drag::{DetachTarget, Placement};
 use crate::tab::TabId;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -29,27 +29,23 @@ struct Detach {
     extension: Option<(u64, Box<elaris::ladybird::WindowRequest>)>,
 }
 
-pub(crate) fn release(source: &AppState, tab: TabId, grouped: bool) -> bool {
+pub(crate) fn release(source: &AppState, tab: TabId, grouped: bool, target: DetachTarget) {
     if elaris_ui::is_headless()
         || source.browser.tab(tab).is_none()
         || super::transfer::in_progress()
         || PENDING.with_borrow(Option::is_some)
     {
-        return false;
+        return;
     }
-    let Some(placement) = placement(source.window_id) else {
-        return false;
-    };
     let Some(destination) = source.new_window_for_detach() else {
-        return false;
+        return;
     };
     let slots = if grouped {
         super::transfer::card_slots(&source.browser, source.tab_drag.card_members())
     } else {
         vec![Some(tab)]
     };
-    begin(source, tab, destination, slots, Some(placement), None);
-    true
+    begin(source, tab, destination, slots, target.placement, None);
 }
 
 pub(super) fn begin(
@@ -179,19 +175,23 @@ fn discard(state: &AppState, detach: Detach) {
     detach.window.close();
 }
 
-#[cfg(target_os = "macos")]
-fn placement(source: u64) -> Option<Placement> {
+pub(super) fn detach_target(source: &AppState, _drag: &elaris_ui::Drag) -> Option<DetachTarget> {
     let windows = super::WINDOW_REGISTRY.get()?.lock().ok()?;
-    crate::platform::desktop_drag::placement(windows.get(&source)?, windows.values())
-}
-
-#[cfg(target_os = "linux")]
-fn placement(source: u64) -> Option<Placement> {
-    crate::platform::desktop_drag::placement(&super::native_window(source)?)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn placement(_: u64) -> Option<Placement> {
+    let window = windows.get(&source.window_id)?;
+    #[cfg(target_os = "linux")]
+    return crate::platform::desktop_drag::detach_target(
+        window,
+        windows.values(),
+        _drag,
+        source.browser.window_size(),
+    );
+    #[cfg(target_os = "macos")]
+    return crate::platform::desktop_drag::placement(window, windows.values()).map(|placement| {
+        DetachTarget {
+            placement: Some(placement),
+        }
+    });
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     None
 }
 

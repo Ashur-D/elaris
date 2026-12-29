@@ -97,6 +97,11 @@ impl Browser {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) fn window_size(&self) -> [f32; 2] {
+        self.window.size
+    }
+
+    #[cfg(target_os = "linux")]
     pub(crate) fn window_resized(&mut self, size: [f32; 2]) {
         self.window.size = size;
         self.window.fullscreen_resize_deadline = None;

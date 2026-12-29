@@ -112,9 +112,9 @@ impl Browser {
                     sleep_replies.push((id, kept, blockers));
                     polled.changed = true;
                 }
-                Update::SleepClosed(id, closed) => {
-                    if self.sleep_closed(id, closed) {
-                        polled.slept.push(id);
+                Update::SleepClosed(id, freed) => {
+                    if let Some(bytes) = self.sleep_closed(id, freed) {
+                        polled.slept.push(bytes);
                     }
                     // The user may have returned to the tab while the engine was closing it.
                     sync_views = true;
@@ -600,8 +600,7 @@ impl Browser {
     /// without an engine, which has no processes to describe.
     pub(crate) fn request_processes(&self, tab: TabId) -> bool {
         self.tab_engine(tab)
-            .map(|engine| engine.application().send(Command::Processes(tab)))
-            .is_some()
+            .is_some_and(|engine| engine.application().request_processes(tab))
     }
 
     /// Asks the engine to do `action` and list the installed extensions after.

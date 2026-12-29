@@ -1,18 +1,19 @@
 import { readFileSync } from "node:fs";
 import { MessageFlags, MessageType, PermissionFlagsBits } from "discord.js";
 import { place, readPost } from "./forum.mjs";
-import { readBack } from "./history.mjs";
+import { memberHistory, publicHistory, readBack } from "./history.mjs";
 import { load, pictures } from "./images.mjs";
 import { limits } from "./limits.mjs";
+import { quietCommand, quietMode } from "./quiet.mjs";
 import { voiceReplies } from "./voice.mjs";
 import { outsideCode } from "./words.mjs";
 
 const minute = 60_000;
 const working = { down: () => false, answered() {}, failed() {} };
-// How long Aris remembers a conversation, and how much of it, in public channels and in the open ones for contributors.
-const brief = { memory: 10 * minute, quote: 300, question: 1500, answer: 350, turns: 2, attention: 2 * minute };
-const roomy = { memory: 60 * minute, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 5 * minute };
-const quiet = /^\W*(?:(?:aris|please|pls|can you|just|ok(?:ay)?|be|stay|go)\W+)*(?:quiet|silent|silence|shush|shh+|hush|shut up|stfu|stop (?:talking|replying|responding|listening|butting in))(?:\W+(?:aris|please|pls|now|for now|bro|man))*\W*$/i;
+const brief = { memory: 10 * minute, lines: 20, quote: 300, question: 1500, answer: 350, turns: 2, attention: 2 * minute };
+const roomy = { memory: 60 * minute, lines: 60, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 5 * minute };
+const recall = /\b(?:recap|summari[sz]\w*|summary|catch me up|read back|earlier|yesterday|last night|midnight|this morning|chat|channels?|(?<!voice )messages?|who said|what .{0,50}(?:said|say|find|found|reported|discussed|talked|asked))\b|<#\d+>/i;
+const bare = /^aris[?.!]*$/i;
 const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
@@ -37,12 +38,14 @@ function named(member, user, ownerId) {
 }
 
 export function link(text) {
-  const linked = outsideCode(text, part => part.replace(/#(\d+)/g, "[#$1](<https://github.com/obliqueco/elaris/issues/$1>)"));
+  const linked = outsideCode(text, part => part.replace(/https?:\/\/[^\s)>]+|#(\d+)/g, (match, number) =>
+    number ? `[#${number}](<https://github.com/obliqueco/elaris/issues/${number}>)` : match));
   return linked.length > 2000 ? text : linked;
 }
 
 export function chat(scope, ask, offer, now = Date.now, {
   usage = () => 0, account = () => "", draw, limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  silence = quietMode({ now }), route,
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -52,16 +55,16 @@ export function chat(scope, ask, offer, now = Date.now, {
   const saving = new Map();
   const slowed = new Map();
   const excused = new Map();
-  const hushed = new Map();
+  const paused = new Map();
   const spoke = new Map();
   let pausedUntil = 0;
 
   // Unpinged messages only make sense next to what others just said.
   function remember(channelId, line) {
-    const { memory, quote } = scope.open?.has(channelId) ? roomy : brief;
+    const { memory, quote, lines: count } = scope.open?.has(channelId) || scope.community?.has(channelId) ? roomy : brief;
     const lines = (rooms.get(channelId) ?? []).filter(({ time, id }) => now() - time < memory && (!id || id !== line.id));
     rooms.set(channelId, line.text || line.files.length ?
-      [...lines, { ...line, text: shorten(line.text, quote) }].slice(-20) : lines);
+      [...lines, { ...line, text: shorten(line.text, quote) }].slice(-count) : lines);
     return lines;
   }
 
@@ -123,30 +126,38 @@ export function chat(scope, ask, offer, now = Date.now, {
 
   function converse(key, history, question, content, sent, support, size) {
     const turns = [...history.slice(-size.turns), { role: "user", content: question }, { role: "assistant", content }];
-    // Every conversation starts afresh a while after it began, however busy it is.
     const expiry = sessions.get(key)?.expiry ?? setTimeout(() => sessions.delete(key), size.memory).unref();
+    if (size === roomy) expiry.refresh();
     sessions.set(key, { turns, lastId: sent.id, support, expiry });
   }
 
-  // Contributors can ask about their own channel or a named, listed channel whose history is public to everyone.
-  // A listed channel is not necessarily public: Discord channel overwrites are the authority.
   async function lookBack(message, text) {
     const nameOf = other => other.author.id === message.client.user.id ? "Aris" : named(other.member, other.author, message.guild?.ownerId);
     const everyone = message.guild?.roles?.everyone;
-    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(channel => {
-      const { id, name } = channel;
-      return scope.channels.has(id) && !scope.open.has(id) && everyone && channel.messages?.fetch &&
-        channel.permissionsFor?.(everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]) &&
-        (message.content.includes(`<#${id}>`) || new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text));
-    });
-    const parts = await Promise.all([[message.channel, { before: message.id }], ...others.map(channel => [channel, {}])].map(async ([channel, options]) => {
-      const found = await readBack(channel, nameOf, options).catch(error => {
+    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(({ id, name }) =>
+      id !== message.channelId && scope.channels.has(id) &&
+      (message.content.includes(`<#${id}>`) || /#|check|read|look|summar|recap|in |from /i.test(text) &&
+        new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text)));
+    const readable = channel => {
+      const current = channel.id === message.channelId;
+      const live = message.guild?.channels?.cache?.get(channel.id) ?? (current ? message.channel : undefined);
+      return memberHistory(live, message) && (current || !scope.open?.has(channel.id) && publicHistory(live, everyone));
+    };
+    const requested = others.filter(channel => channel.messages?.fetch && readable(channel)).slice(0, 2);
+    if (!others.length && recall.test(text) && readable(message.channel)) requested.push(message.channel);
+    const deep = /since|midnight|last night|yesterday|summar|recap|catch me up/i.test(text);
+    const parts = await Promise.all(requested.map(async channel => {
+      const found = await readBack(channel, nameOf, {
+        bot: message.client.user.id, before: channel === message.channel ? message.id : undefined,
+        most: deep ? 1000 : 300, room: (deep ? 90_000 : 40_000) / requested.length,
+      }).catch(error => {
         console.warn(`Couldn't read back. ${error.message}`);
         return "";
       });
-      return found && `## ${channel === message.channel ? "This channel" : `#${channel.name}`}\n${found}`;
+      return found && readable(channel) ? { channel, text: `## ${channel === message.channel ? "This channel" : `#${channel.name}`}\n${found}` } : null;
     }));
-    return parts.filter(Boolean).join("\n");
+    const used = parts.filter(Boolean);
+    return { text: used.map(part => part.text).join("\n"), readable: () => used.every(part => readable(part.channel)) };
   }
 
   // While Codex is down, one member an hour in each channel hears why, rather than everyone who asks.
@@ -163,52 +174,65 @@ export function chat(scope, ask, offer, now = Date.now, {
     if (!called) return;
     const { author: { id: user }, channelId, channel } = message;
     if (limit.refuse(user)) await message.react("🚫");
-    if (place(scope, message) === "channel" && limit.remind(user, channelId)) {
+    if (!silence.active(channelId) && place(scope, message) === "channel" && limit.remind(user, channelId)) {
       await channel.send({ content: readFileSync(new URL("rules.md", import.meta.url), "utf8"), flags: MessageFlags.SuppressEmbeds });
     }
   }
 
   async function respond(message, catchingUp = false) {
     if (seen.has(message.id) || !eligible(message) && !joined(message)) return;
+    const { channelId } = message;
+    const until = silence.until(channelId);
+    const command = !joined(message) && quietCommand(message);
+    if (silence.active(channelId) || silence.active(channelId, message.createdTimestamp)) {
+      if (message.id) seen.add(message.id);
+      return;
+    }
+    if (command) {
+      if (message.id) seen.add(message.id);
+      if (command === "shush") silence.start(message);
+      else paused.set(channelId, { until: now() + 30 * minute });
+      if (!catchingUp) await message.react("🤐");
+      return;
+    }
     if (health.down() && !joined(message)) return excuse(message);
     if (message.id) seen.add(message.id);
     if (joined(message)) return join(message);
     const { id, reply, direct, called, text, files, user, name, lines } = read(message);
     const inForum = place(scope, message) === "forum";
     const open = !!scope.open?.has(message.channelId);
-    const size = open ? roomy : brief;
+    const community = inForum || !!scope.community?.has(channelId);
+    const size = open || community ? roomy : brief;
     const poster = inForum && message.channel.ownerId === user;
     if (message.type === MessageType.Reply && !direct && !called) return;
     if (inForum && !poster && !direct && !called) return;
     const time = now();
     const overheard = !direct && !called && !inForum;
-    // Each hush retires all older unpinged turns in this channel, even after someone talks to Aris again.
-    const hushState = hushed.get(message.channelId);
-    const hush = () => overheard && (hushed.get(message.channelId) !== hushState || now() < (hushState?.until ?? -Infinity));
+    const pause = paused.get(channelId);
+    const hush = () => silence.until(channelId) !== until ||
+      overheard && (paused.get(channelId) !== pause || now() < (pause?.until ?? -Infinity));
     if (hush()) return;
-    if (!overheard && !inForum) {
-      if (quiet.test(text)) {
-        hushed.set(message.channelId, { until: time + 30 * minute });
-        await message.react("🤐");
-        return;
-      }
-      if (hushState) hushState.until = -Infinity;
-    }
+    if (!overheard && !inForum && pause) pause.until = -Infinity;
     const { others, engaged } = overheard ? facing(lines, user, id, time, size.attention, open) : {};
+    const key = `${channelId}:${user}`;
+    const before = pending.get(key);
+    const extending = (open || community) && overheard && before?.direct && !before.sending &&
+      lines.at(-1)?.user === user && time - before.time < 15_000;
     const asker = lines.findLast(line => line.toId === user);
-    const answering = !inForum && !direct && !called && !!asker?.asked && time - asker.time < 5 * minute;
+    const answering = extending || overheard && !!asker?.asked && time - asker.time < 5 * minute;
+    const member = community && (direct || called || answering || engaged || inForum);
+    const owner = user === message.guild?.ownerId;
+    if (overheard && !files.length && !/[\p{L}\p{N}]/u.test(text)) return;
     const blank = !text && !(answering && files.length);
-    if (!direct && !poster && (blank || /<@|@everyone|@here/.test(message.content))) return;
-    const key = `${message.channelId}:${user}`;
+    if (!direct && !poster && !called && (blank || /<@|@everyone|@here/.test(message.content))) return;
     if (!direct) {
       const fragment = !called && !poster && !answering && !sessions.has(key) && !text.includes("?") && text.split(/\s+/).length < 3;
-      if (fragment || time < pausedUntil) return;
+      if (fragment || !called && time < pausedUntil) return;
     }
     // Pinging Aris right after an unpinged message replaces it, so only the ping gets an answer.
-    const before = pending.get(user);
     if (before && !poster && !answering && !direct && !called) return;
     const asked = text || lines.findLast(line => line.user === user && line.text)?.text || "";
-    const onTopic = open || inForum || topics.test(asked) || files.length > 0 || answering || sessions.get(key)?.support;
+    const onTopic = open || member || topics.test(asked) || files.length > 0 || answering || sessions.get(key)?.support;
     // Overhearing everything would use up the account, so unpinged messages only count if they could be about Elaris.
     const answered = lines.some(line => line.toId === user && time - line.time < size.attention);
     if (!direct && !called && !poster && !topics.test(text) && !(open && /\?|\bprs?\b|\bpull requests?\b/i.test(text)) && !answered && !answering) return;
@@ -220,45 +244,51 @@ export function chat(scope, ask, offer, now = Date.now, {
       }
       return;
     }
-    if (!open && limit.busy(user)) {
-      if ((direct || called) && time - (slowed.get(user) ?? -Infinity) > 60 * minute) {
+    if (!open && !owner && limit.busy(user, member)) {
+      if ((direct || called) && time - (slowed.get(user) ?? -Infinity) > minute) {
         slowed.set(user, time);
-        await message.reply("I can only answer so many messages. Try again later, or use /issue for bugs and suggestions.");
+        await message.reply(member ? "Lots of requests right now. Try again in a minute." :
+          "I can only answer so many messages. Try again later, or use /issue for bugs and suggestions.");
       }
       return;
     }
-    if (!open) limit.asked(user);
+    if (!open && !owner) limit.asked(user, member);
+    const routed = route?.(message, catchingUp, hush);
+    if (routed) return routed;
     // People often add details in several messages. The newest one gets a single answer that covers them all.
     const follows = (poster || answering) && !direct && !called;
-    if ((poster || answering) && before?.follows === message.channelId) before.replaced = true;
-    const turn = { direct: direct || called || answering, follows: follows ? message.channelId : undefined };
-    pending.set(user, turn);
+    if (before && (extending || (poster || answering) && before.follows || direct && (!text || bare.test(text)))) before.replaced = true;
+    const turn = { direct: direct || called || answering, follows, time };
+    pending.set(key, turn);
     let post;
     if (inForum) {
       try {
         post = await readPost(message, other => named(other.member, other.author, message.guild?.ownerId));
       } catch (error) {
-        if (pending.get(user) === turn) pending.delete(user);
+        if (pending.get(key) === turn) pending.delete(key);
         throw error;
       }
       turn.direct ||= post.first;
     }
     // Discord hides the typing indicator after ten seconds.
-    const type = () => message.channel?.sendTyping().catch(() => {});
+    const type = () => !turn.replaced && !hush() && message.channel?.sendTyping().catch(() => {});
     const typing = turn.direct ? setInterval(type, 8000).unref() : undefined;
     if (turn.direct) type();
     try {
       let shown = files;
       const latest = new Map(lines.map(line => [line.user, line]));
       const repeated = line => latest.get(line.user) === line && lines.some(other => other !== line && other.user === line.user);
-      let recent = lines.map(line => `${line.author}${repeated(line) ? " (latest)" : ""}${line.to ? ` → ${line.to}` : ""}: ${line.text}${line.files.length && line.user !== id ? " [picture]" : ""}`).join("\n");
+      let recent = lines.map(line => `${line.author}${repeated(line) ? " (latest)" : ""}${line.to ? ` → ${line.to}` : ""}: ${line.text.replace(/\n/g, "\n  ")}${line.files.length && line.user !== id ? " [picture]" : ""}`).join("\n");
+      if (recent.length > 16_000) recent = recent.slice(-16_000).replace(/^[^\n]*\n/, "");
       if (post) {
         recent = post.recent;
         if (!shown.length) shown = post.files;
       }
+      let reference;
+      const referenced = () => reference ??= message.fetchReference().catch(() => null);
       if (message.type === MessageType.Reply && !reply) {
-        const original = await message.fetchReference().catch(() => null);
-        if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1000)}`;
+        const original = await referenced();
+        if (original?.content) recent += `\nThe message being replied to: ${shorten(original.content, 1500)}`;
         if (original && !shown.length) shown = pictures(original);
       }
       // A bare ping, or a question about a picture, is about whatever they sent just before it.
@@ -272,35 +302,47 @@ export function chat(scope, ask, offer, now = Date.now, {
       let shownAt = time;
       if (!shown.length && about?.files.length && time - about.shownAt < 3 * minute) ({ files: shown, shownAt } = about);
       // Members can reply to any picture Aris made to have it changed.
-      if (reply && !shown.length && (!told || told.files.length)) shown = pictures(await message.fetchReference().catch(() => null) ?? {});
+      if (reply && !shown.length && (!told || told.files.length)) shown = pictures(await referenced() ?? {});
       const kept = shown === about?.files && about !== told ? [] : shown;
-      const question = shorten(text || mine.findLast(line => line.text)?.text ||
+      const previous = mine.findLast(line => line.text && !bare.test(line.text) && !line.aimed);
+      const prompt = bare.test(text) && previous && lines.indexOf(previous) > lines.indexOf(told) ? previous.text : text;
+      const question = shorten(extending && before.question ? `${before.question}\n${text}` : prompt || (!message.reference && previous?.text) ||
         (shown.length ? "(They sent a picture without text. Help with what it shows.)" : recent ?
           "(They pinged you without text. Respond to the latest message in the recent chat.)" : "Hi Aris"), size.question);
+      turn.question = question;
       let history = sessions.get(key)?.turns ?? [];
       if (reply && message.reference?.messageId && message.reference.messageId !== sessions.get(key)?.lastId) {
-        const referenced = await message.fetchReference().catch(() => null);
-        if (referenced?.author.id === id && referenced.content) {
-          history = [{ role: "assistant", content: shorten(referenced.content, size.answer) }];
+        const original = await referenced();
+        if (original?.author.id === id && original.content) {
+          history = [{ role: "assistant", content: shorten(original.content, size.answer) }];
         }
       }
       const mode = !catchingUp && !post ? voice?.mode(question) : undefined;
       const voiceMode = turn.direct && !open || mode === "requested" ? mode : undefined;
       let answer;
+      let canShareHistory = () => true;
       let images = [];
       try {
-        images = shown.length ? await load(shown, request) : [];
-        const past = open && !others && message.channel?.messages ? await lookBack(message, text) : "";
+        const lookup = !post && (open || member) && !others && message.channel?.messages?.fetch &&
+          (recall.test(question) && !/commits?|merged?|github/i.test(question) || /#|check|read|look|\bin |\bfrom /i.test(question));
+        const past = lookup ? lookBack(message, question) : null;
+        if (shown.length) images = await load(shown, request);
+        const earlier = lookup ? await past : null;
+        if (earlier) canShareHistory = earlier.readable;
+        if (turn.replaced || hush() || !canShareHistory()) return;
         answer = await ask({
           // What they told Aris before makes a message to someone else look like it carries on from that.
-          direct, named: called, name, recent, history: others ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, others, engaged, past,
+          direct, named: called, name, recent, history: others && !answering ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, member, others, engaged, past: earlier?.text ?? "",
+          own: lines.filter(line => line.user === user && !line.aimed).slice(-12).map(line => line.text),
           speaks: !!voice, lastVoice: spoke.get(message.channelId),
-          account: open || (user === message.guild?.ownerId) ? account() : "",
+          learned: silence.memory(channelId),
+          account: open || owner ? account() : undefined,
           // Pictures use the account several times faster than words, so they stop first.
           draws: !inForum && !!draw && usage() < 80,
           earlier: !files.length && !post,
         });
       } catch (error) {
+        if (turn.replaced || hush()) return;
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
         health.failed(error);
@@ -313,10 +355,12 @@ export function chat(scope, ask, offer, now = Date.now, {
         return;
       }
       health.answered();
-      if (!answer || turn.replaced || hush() || (!turn.direct && !post && pending.get(user) !== turn)) return;
+      if (!answer || turn.replaced || hush() || !canShareHistory() || (!turn.direct && !post && pending.get(key) !== turn)) return;
+      turn.sending = true;
       const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat || answer.speaker)));
       const { speaker, language } = answer;
       if (answer.block) {
+        if (open || member) return message.reply("I can’t help with that request.");
         limit.block(user);
         return refuse(message, direct || called);
       }
@@ -337,14 +381,14 @@ export function chat(scope, ask, offer, now = Date.now, {
           problem = error.message === "Already drawing" ? "I’m already making two pictures. Ask me again in a minute." :
             "Something went wrong while I was making that. Please try again shortly.";
         }
-        if (hush()) return;
+        if (hush() || !canShareHistory()) return;
         const sent = await message.reply(made ? { files: [{ attachment: made, name: "aris.png" }] } : { content: problem });
         const content = made ? `(You sent a picture you made: ${answer.draw})` : "(You couldn't make the picture they asked for.)";
         remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: pictures(sent), shownAt: now(), id: sent.id });
         converse(key, history, question, content, sent, true, size);
         return;
       }
-      const chatting = !open && (answer.chat || !onTopic);
+      const chatting = !open && !member && (answer.chat || !onTopic);
       if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
       if (chatting) limit.chatted(user);
       if (answer.voice || answer.chat || answer.speaker && !answer.bad && !answer.unsure) answer = answer.text;
@@ -378,11 +422,13 @@ export function chat(scope, ask, offer, now = Date.now, {
         answer = answer.text;
         if (!answer) return;
       }
-      const content = answer.report ? "I showed you an issue draft to confirm." : shorten(answer, size.answer);
+      const content = answer.report ? `I showed you an issue draft to confirm: ${answer.report.title} (${answer.report.os} ${answer.report.version}).` :
+        shorten(answer, open || member ? roomy.answer : brief.answer);
       let sent;
       if (answer.report) sent = await offer(message, answer.report);
       else {
-        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language);
+        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language, () => hush() || !canShareHistory());
+        if (hush() || !canShareHistory()) return;
         if (sent) spoke.set(message.channelId, speaker ?? spoke.get(message.channelId) ?? "Amelia");
         sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }
@@ -393,7 +439,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       converse(key, history, question, content, sent, !chatting, size);
     } finally {
       clearInterval(typing);
-      if (pending.get(user) === turn) pending.delete(user);
+      if (pending.get(key) === turn) pending.delete(key);
     }
   }
 
@@ -402,11 +448,15 @@ export function chat(scope, ask, offer, now = Date.now, {
   respond.catchUp = async (messages, offlineSince) => {
     const from = Math.max(offlineSince, now() - 60 * minute);
     const ordered = [...messages].sort((a, b) => a.createdTimestamp - b.createdTimestamp).filter(({ id }) => !seen.has(id));
+    for (const message of ordered) {
+      if (eligible(message) && message.createdTimestamp >= now() - 90 * minute && quietCommand(message) === "shush") silence.start(message);
+    }
     const mine = ordered.filter(message => message.author.id === message.client.user.id);
     const answered = new Set(mine.filter(({ content }) => !content.startsWith(sorry)).map(message => message.reference?.messageId));
     const missed = new Map();
     for (const message of ordered) {
       if (!eligible(message)) continue;
+      if (silence.active(message.channelId, message.createdTimestamp)) continue;
       const { users, repliedUser } = message.mentions;
       const id = message.client.user.id;
       if (!users.has(id) && repliedUser?.id !== id && !/\baris\b/i.test(message.content)) continue;
@@ -420,7 +470,8 @@ export function chat(scope, ask, offer, now = Date.now, {
         continue;
       }
       seen.add(message.id);
-      if (joined(message)) await join(message, answered.has(message.id) || message.createdTimestamp < from);
+      if (joined(message)) await join(message, answered.has(message.id) || message.createdTimestamp < from ||
+        silence.active(message.channelId, message.createdTimestamp));
       else if (eligible(message)) read(message);
       else if (mine.includes(message)) {
         const { repliedUser: other, members } = message.mentions;

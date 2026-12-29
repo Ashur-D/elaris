@@ -866,7 +866,7 @@ fn button(
             .radius(theme::ICON_BUTTON_RADIUS)
             .child(
                 row()
-                    .key("horizontal-extension-pins")
+                    .key(EXTENSION_PINS)
                     .w(horizontal_pin_width(state, pins.len()))
                     .h(theme::ICON_BUTTON)
                     .scroll_x()
@@ -893,6 +893,28 @@ fn button(
             }
         }
     }
+}
+
+/// The room a compact strip keeps for its active tab. Below the normal minimum window width it only
+/// stays open to scrolling.
+pub(in crate::ui) fn compact_tab_room(window: f32) -> f32 {
+    if window < theme::WINDOW_MIN_SIZE.0 {
+        1.0
+    } else {
+        theme::HORIZONTAL_COMPACT_TAB
+    }
+}
+
+/// The horizontal toolbar's row of pins, which scrolls when it is too narrow for them all.
+const EXTENSION_PINS: &str = "horizontal-extension-pins";
+
+fn pinned_extension_key(id: &str) -> String {
+    format!("toolbar-pinned-extension-{id}")
+}
+
+/// Scrolls the button of an extension the user just pinned into view.
+pub(crate) fn reveal_extension_pin(id: &str, tx: &mut elaris_ui::Tx) {
+    tx.scroll_into_view_in(EXTENSION_PINS, pinned_extension_key(id));
 }
 
 fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
@@ -925,13 +947,7 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
         #[cfg(not(elaris_ui = "linux"))]
         // Allow room for the native titlebar inset even when the titlebar has not been measured.
         let controls = 3.0 * step;
-        let tab = if width < theme::WINDOW_MIN_SIZE.0 {
-            1.0
-        } else {
-            theme::HORIZONTAL_COMPACT_TAB
-        };
         // The compact strip also needs the address field, New Tab, overflow and drag region.
-        // Below the normal minimum window width, keep a positive scroll viewport as space allows.
         let switcher = crate::ui::spaces::titlebar_width(state, 0.0);
         let reserve = controls
             + if switcher > 0.0 { step } else { 0.0 }
@@ -941,10 +957,16 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
             + theme::ROW_HEIGHT
             + 2.0 * theme::NAV_GAP
             + theme::ROW_PADDING
-            + tab;
+            + compact_tab_room(width);
         let available = (width - fixed - reserve).max(0.0);
         if available < theme::ICON_BUTTON {
-            return available;
+            // A full toolbar still shows one pin, which the address field makes room for. Below the
+            // normal minimum window width, keep a positive scroll viewport as space allows.
+            return if width < theme::WINDOW_MIN_SIZE.0 {
+                available
+            } else {
+                theme::ICON_BUTTON
+            };
         }
         limit.min((available / theme::ICON_BUTTON).floor() as usize)
     } else {
@@ -1370,7 +1392,7 @@ fn pinned_extension_button(state: &AppState, theme: &Theme, pin: &PinnedExtensio
     let live = state
         .pinned_extension_target(&pin.id)
         .map(|(_, button)| button);
-    let key = format!("toolbar-pinned-extension-{}", pin.id);
+    let key = pinned_extension_key(&pin.id);
     let inactive = state
         .browser
         .active_tab()

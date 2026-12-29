@@ -72,7 +72,9 @@ pub(crate) fn web_address(url: &str) -> Option<reqwest::Url> {
 impl Browser {
     /// Whether there is room to start a background page this poll.
     pub(crate) fn can_fetch_page(&self) -> bool {
-        !self.private && self.engine.is_some() && self.fetches.len() < MAX_FETCHES
+        !self.private
+            && self.can_open_views(self.active_profile())
+            && self.fetches.len() < MAX_FETCHES
     }
 
     /// Starts loading a credential-free HTTP(S) URL in a hidden view, unless it is loading
@@ -87,7 +89,7 @@ impl Browser {
         let Some(engine) = &self.engine else {
             return false;
         };
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let send = |command| engine.send(Command::View(id, command));
         engine.open(id, Surface::default(), false, self.display);
         send(ViewCommand::SetMuted(true));

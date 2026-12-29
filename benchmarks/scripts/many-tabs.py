@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Measure Elaris with many real tabs open, on Linux under Hyprland.
+"""Measure local browsing or many real tabs on Linux under Hyprland.
 
-The run restores a saved session of real sites into a fresh profile, loads every tab, then
+The default run restores a saved session of real sites into a fresh profile, loads every tab, then
 measures each phase: idle, switching tabs, scrolling a heavy page, toggling the sidebar,
 playing a video, and keeping it playing behind another tab. The window opens hidden on a
 special workspace and keys go straight to it, so the screen, cursor and focus stay untouched.
@@ -16,8 +16,11 @@ splits shared pages between the processes that map them, so its sum does not dou
 
 import argparse
 import csv
+import hashlib
 import json
 import os
+import platform
+import re
 import shlex
 import signal
 import statistics
@@ -30,6 +33,7 @@ import gpu_retention
 
 TICKS = os.sysconf("SC_CLK_TCK")
 RULE = "elaris-perf-hidden"
+BROWSING = Path(__file__).resolve().parents[1] / "pages/browsing.html"
 IDLE_URL = (Path(__file__).resolve().parents[1] / "pages/idle.html").as_uri()
 
 
@@ -170,7 +174,7 @@ class Run:
 
     def write_profile(self, sites):
         data = self.out / "data"
-        data.mkdir(parents=True)
+        data.mkdir()
         # A started profile without setup.pending opens directly into the session.
         (data / "setup.started").touch()
         tabs = [{"url": url, "title": ""} for url in sites]
@@ -199,7 +203,9 @@ class Run:
             "ELARIS_LADYBIRD_PROFILE_DIR": self.out / "ladybird",
             "LD_LIBRARY_PATH": self.args.library_path,
         }
-        if self.args.gpu_retention:
+        if getattr(self.args, "browsing", False):
+            env["ELARIS_LOG"] = "off,engine=debug"
+        elif self.args.gpu_retention:
             env["ELARIS_LOG"] = "off,engine=info"
         exports = " ".join(
             f"{key}={shlex.quote(str(value))}" for key, value in env.items()
@@ -374,19 +380,20 @@ class Run:
     def check_engine(self) -> None:
         # Session titles can survive a page crash, OOM kill or engine restart.
         if not self.running():
-            raise RuntimeError("Elaris exited during GPU measurement")
+            raise RuntimeError("Elaris exited during measurement")
         with (self.out / "log").open("rb") as log:
             for line in log:
                 if (
                     b"engine: the page process of tab " in line
                     or b"engine: the web engine stopped" in line
+                    or b"engine: GPU page presentation stopped" in line
                     or b"engine: restarting the web engine" in line
                     or (
                         b"engine: web engine ready" in line
                         and b"after a restart" in line
                     )
                 ):
-                    raise RuntimeError("Page or engine failed during GPU measurement")
+                    raise RuntimeError("Page or engine failed during measurement")
 
     def wait(self, seconds):
         """Sleep `seconds`, checking memory at least once a second."""
@@ -396,7 +403,7 @@ class Run:
             self.phases["lowest_available_mb"] = min(
                 self.check_memory(), self.phases.get("lowest_available_mb", 1 << 30)
             )
-            if self.args.gpu_retention:
+            if self.args.gpu_retention or self.args.browsing:
                 self.check_engine()
 
     def processes(self):
@@ -567,11 +574,184 @@ class Run:
             self.wait(0.5)
         self.retention_phase("closed", 1, 1)
 
+    def browsing_tabs(
+        self,
+        ids: list[str],
+        *,
+        loading: bool = False,
+        scrolled: bool = False,
+        first: bool = False,
+    ) -> dict:
+        """Wait for the expected documents, including a fresh ID on duplication."""
+        deadline = time.monotonic() + (30 if scrolled else 15)
+        while time.monotonic() < deadline:
+            self.wait(0.1)
+            session = json.loads((self.out / "data/session.json").read_text())
+            (window,) = session["windows"]
+            tabs = window["tabs"]
+            if (
+                window.get("blank")
+                or window["active_tab"] != (0 if first else len(tabs) - 1)
+                or len(tabs) != len(ids) + int(loading)
+                or any(tab["url"] != BROWSING.as_uri() for tab in tabs)
+            ):
+                continue
+            try:
+                reports = [json.loads(tab["title"]) for tab in tabs]
+            except json.JSONDecodeError:
+                continue
+            actual = [page["id"] for page in reports]
+            if loading:
+                if actual[-1] in ids:
+                    continue
+                actual.pop()
+            if any(page["viewport"] != reports[0]["viewport"] for page in reports):
+                raise RuntimeError("Page viewport changed during measurement")
+            if actual == ids and ("metrics" in reports[-1] or not scrolled):
+                return reports[-1]
+        raise RuntimeError(
+            f"Timed out waiting for {len(ids) + int(loading)} browsing tabs"
+            + (" after typing and scrolling" if scrolled else "")
+        )
+
+    def tree_ticks(self) -> dict[tuple[int, int], int]:
+        assert self.pid is not None and self.start_tick is not None
+        tree = {self.pid: self.start_tick, **descendants(self.pid)}
+        result = {}
+        for pid, start in tree.items():
+            fields = process_fields(pid)
+            if int(fields[19]) != start:
+                raise RuntimeError("Browser process changed while sampling")
+            result[pid, start] = int(fields[11]) + int(fields[12])
+        return result
+
+    def browsing_idle(self, ids: list[str], phase: str) -> dict[str, float]:
+        self.browsing_tabs(ids, first=True)
+        self.wait(self.args.settle)
+        before = self.tree_ticks()
+        start = time.monotonic()
+        self.wait(self.args.idle)
+        after = self.tree_ticks()
+        elapsed = time.monotonic() - start
+        pss = 0
+        for pid, _ in after:
+            value = gpu_retention.memory_kib(Path(f"/proc/{pid}")).get("Pss")
+            if value is None:
+                raise RuntimeError(f"{phase}: incomplete PSS")
+            pss += value
+        if before.keys() != after.keys() or after.keys() != self.tree_ticks().keys():
+            raise RuntimeError(f"{phase}: changing browser process tree")
+        self.browsing_tabs(ids, first=True)
+        busy = sum(after.values()) - sum(before.values())
+        return {
+            f"{phase}_cpu_pct": round(busy * 100 / TICKS / elapsed, 2),
+            f"{phase}_pss_kib": pss,
+            f"{phase}_processes": len(after),
+        }
+
+    def display(self) -> dict:
+        clients = json.loads(hyprctl("clients", "-j"))
+        (window,) = [
+            w
+            for w in clients
+            if w["pid"] == self.pid and w["stableId"] == self.stable_id
+        ]
+        monitors = json.loads(hyprctl("monitors", "-j"))
+        (monitor,) = [m for m in monitors if m["id"] == window["monitor"]]
+        active = json.loads(hyprctl("activewindow", "-j"))
+        if window["workspace"]["name"] != "special:agent":
+            raise RuntimeError("Benchmark window left its hidden workspace")
+        return {
+            "focused": active.get("stableId") == self.stable_id,
+            "workspace_visible": any(
+                m["specialWorkspace"]["name"] == "special:agent" for m in monitors
+            ),
+            "unfocused_fps": self.unfocused_fps(),
+            "window": window["size"],
+            "hz": monitor["refreshRate"],
+            "scale": monitor["scale"],
+        }
+
+    def browse(self) -> None:
+        cold = self.browsing_tabs([], loading=True)
+        display = self.display()
+        if (
+            display["focused"]
+            or display["workspace_visible"]
+            or display["unfocused_fps"] != 60
+        ):
+            raise RuntimeError(
+                "Expected a hidden, unfocused window with a 60 fps limit"
+            )
+        ids = [cold["id"]]
+        for key in "elariselaris":
+            self.key(key)
+            self.wait(0.1)
+        page = self.browsing_tabs(ids, scrolled=True)
+        if self.display() != display:
+            raise RuntimeError("Window state changed during typing or scrolling")
+        metrics: dict[str, float] = {"cold_ms": cold["load_ms"], **page["metrics"]}
+        metrics.update(self.browsing_idle(ids, "before"))
+        while len(ids) < self.args.tabs:
+            self.key("d", "CTRL ALT")
+            copy = self.browsing_tabs(ids, loading=True)
+            metrics.setdefault("warm_ms", copy["load_ms"])
+            ids.append(copy["id"])
+        self.key("1", "CTRL")
+        metrics.update(self.browsing_idle(ids, "open"))
+        self.key("9", "CTRL")
+        self.browsing_tabs(ids)
+        while len(ids) > 1:
+            self.key("w", "CTRL")
+            ids.pop()
+            self.browsing_tabs(ids)
+        metrics.update(self.browsing_idle(ids, "closed"))
+        self.check_engine()
+        log = (self.out / "log").read_text(errors="replace")
+        if self.display() != display:
+            raise RuntimeError("Display or window changed during measurement")
+        routes = sorted(set(re.findall(r"page frames: ([^,\n]+),", log)))
+        self.phases["browsing"] = {
+            "revision": self.args.revision,
+            "config": {
+                "fixture": hashlib.sha256(BROWSING.read_bytes()).hexdigest(),
+                "profile": self.args.build_profile,
+                "environment": self.args.environment,
+                "system": [platform.system(), platform.release(), platform.machine()],
+                "hyprland": hyprctl("version").splitlines()[0],
+                "routes": routes,
+                "display": display,
+                "viewport": page["viewport"],
+                "tabs": self.args.tabs,
+                "settle_s": self.args.settle,
+                "idle_s": self.args.idle,
+            },
+            "metrics": {key: round(value, 3) for key, value in metrics.items()},
+        }
+
     def run(self, sites):
         args = self.args
         self.write_profile(sites)
+        if args.browsing:
+            with (self.out / "data/config.toml").open("a") as config:
+                config.write(
+                    "[content_blocking]\nenabled = false\n"
+                    "[updates]\nautomatic_checks = false\nautomatic_downloads = false\n"
+                )
+            settings = self.out / "ladybird/config/Settings.json"
+            settings.parent.mkdir(parents=True)
+            settings.write_text(
+                json.dumps(
+                    {
+                        "backgroundNetworking": {"enabled": False},
+                        "contentBlockers": {"enabled": False},
+                    }
+                )
+            )
         self.check_memory()
         self.launch()
+        if args.browsing:
+            return self.browse()
         self.wait(args.load_wait)
         if args.gpu_retention:
             return self.retention(len(sites))
@@ -667,9 +847,23 @@ def main():
         "--library-path", default="", help="LD_LIBRARY_PATH for the engine"
     )
     parser.add_argument(
-        "--out", required=True, help="empty directory for the profile and results"
+        "--out", required=True, help="new directory for the profile and results"
     )
     source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--browsing",
+        action="store_true",
+        help="run local load, typing, scrolling and tab measurements",
+    )
+    parser.add_argument("--build-profile", choices=("debug", "release"))
+    parser.add_argument(
+        "--revision", type=str.strip, help="revision of the Elaris binary"
+    )
+    parser.add_argument(
+        "--environment",
+        type=str.strip,
+        help="matching host, GPU, display, engine and build settings",
+    )
     source.add_argument("--sites", default=here.parent / "data" / "many-tabs-sites.txt")
     source.add_argument(
         "--gpu-retention",
@@ -679,7 +873,7 @@ def main():
     parser.add_argument(
         "--tabs",
         type=int,
-        help="tabs to open (default 52 including video, or 10 with --gpu-retention)",
+        help="tabs to open (default 52 including video, 10 with --gpu-retention, 4 with --browsing)",
     )
     parser.add_argument("--memory-saver", choices=("off", "balanced", "maximum"))
     parser.add_argument(
@@ -688,14 +882,18 @@ def main():
     parser.add_argument(
         "--load-wait", type=float, default=8, help="seconds per tab while loading"
     )
-    parser.add_argument("--settle", type=float, default=180)
-    parser.add_argument("--idle", type=float, default=60)
+    parser.add_argument("--settle", type=float)
+    parser.add_argument("--idle", type=float)
     parser.add_argument("--switch", type=float, default=60)
     parser.add_argument("--scroll", type=float, default=30)
     parser.add_argument("--sidebar", type=float, default=20)
     parser.add_argument("--video-wait", type=float, default=20)
     parser.add_argument("--video", type=float, default=30)
     args = parser.parse_args()
+    if args.settle is None:
+        args.settle = 10 if args.browsing else 180
+    if args.idle is None:
+        args.idle = 10 if args.browsing else 60
     # Hyprland starts Elaris in its own working directory, so relative paths must not reach it.
     if "/" in args.binary:
         args.binary = os.path.abspath(args.binary)
@@ -705,7 +903,23 @@ def main():
         for entry in args.library_path.split(":")
     )
 
-    if args.gpu_retention:
+    if args.browsing:
+        if not (args.revision and args.build_profile and args.environment):
+            parser.error(
+                "--browsing requires --revision, --build-profile and --environment"
+            )
+        if args.memory_saver not in (None, "off"):
+            parser.error("--browsing requires Memory Saver off")
+        args.memory_saver = "off"
+        args.tabs = args.tabs if args.tabs is not None else 4
+        if args.tabs < 2 or not (
+            0 < args.idle < float("inf") and 0 < args.settle < float("inf")
+        ):
+            parser.error(
+                "--browsing needs at least two tabs and positive finite idle/settle times"
+            )
+        sites = [BROWSING.as_uri()]
+    elif args.gpu_retention:
         if args.memory_saver not in (None, "off"):
             parser.error("--gpu-retention requires Memory Saver off")
         args.memory_saver = "off"
@@ -721,7 +935,9 @@ def main():
         if not 3 <= tabs <= len(sites):
             parser.error(f"--tabs must be between 3 and {len(sites)}")
         sites = sites[: tabs - 1] + sites[-1:]
-    if Path(args.out).exists():
+    try:
+        Path(args.out).mkdir(mode=0o700, parents=True)
+    except FileExistsError:
         parser.error(f"{args.out} already exists")
 
     run = Run(args)

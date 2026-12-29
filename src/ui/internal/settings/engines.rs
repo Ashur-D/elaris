@@ -22,9 +22,16 @@ use super::{captioned_section, section};
 const ENGINE: Entry = Entry::new(
     "search-engine",
     "Default search engine",
-    "Elaris sends your search here when you type words instead of a web address.",
+    "Use this engine for searches from the address bar.",
 )
-.keywords(&["google", "duckduckgo", "bing", "brave", "provider"]);
+.keywords(&[
+    "google",
+    "duckduckgo",
+    "bing",
+    "brave",
+    "provider",
+    "omnibox",
+]);
 const KEYWORDS: Entry = Entry::new(
     "search-keywords",
     "Search keywords",
@@ -34,9 +41,16 @@ const KEYWORDS: Entry = Entry::new(
 const ADD_ENGINE: Entry = Entry::new(
     "add-search-engine",
     "Add a search engine",
-    "Use a search address of your own, such as Kagi.",
+    "Add a custom search engine using its name and search address.",
 )
-.keywords(&["custom", "kagi", "url"]);
+.keywords(&[
+    "custom",
+    "kagi",
+    "url",
+    "your search engines",
+    "remove",
+    "website",
+]);
 
 pub(super) const ENTRIES: &[&Entry] = &[&ENGINE, &KEYWORDS, &ADD_ENGINE];
 
@@ -45,19 +59,9 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 }
 
 fn address_bar(cx: &mut PageContext) -> El {
-    const BUILT_IN: [SearchEngine; 4] = [
-        SearchEngine::DuckDuckGo,
-        SearchEngine::Google,
-        SearchEngine::Bing,
-        SearchEngine::Brave,
-    ];
     let settings = &cx.state.settings;
-    let custom = (0..settings.custom_search_engines.len()).map(SearchEngine::Custom);
-    let options: Vec<_> = BUILT_IN
-        .into_iter()
-        .chain(custom)
-        .map(|engine| (engine, settings.search_engine_label(engine).to_owned()))
-        .collect();
+    let options = SearchEngine::all(&settings.custom_search_engines)
+        .map(|engine| (engine, settings.search_engine_label(engine).to_owned()));
     let select = Dropdown::setting("settings-search-engine", ENGINE.title)
         .options(options)
         .current(cx.state.settings.search_engine)
@@ -65,7 +69,7 @@ fn address_bar(cx: &mut PageContext) -> El {
         .build(cx.state, cx.theme, cx.overlays);
     section(
         "Address bar",
-        "Where your searches go",
+        "Web searches",
         cx.theme,
         [setting(cx, &ENGINE, select)],
     )
@@ -80,7 +84,7 @@ fn keywords(cx: &PageContext) -> El {
         .find_map(|engine| {
             let keyword = settings.search_keyword(engine)?;
             let name = settings.search_engine_label(engine);
-            Some(format!("Type “{keyword} weather” in the address bar to search {name} without changing your default."))
+            Some(format!("Type “{keyword} weather” in the address bar to search {name} without changing the default."))
         });
     captioned_section(
         cx,
@@ -205,12 +209,7 @@ fn custom_engines(cx: &mut PageContext) -> El {
         .map(|index| custom_engine(cx, index))
         .collect();
     rows.push(add_engine(cx));
-    section(
-        "Your search engines",
-        "Add a site you search often",
-        cx.theme,
-        rows,
-    )
+    section("Custom engines", "Sites you search", cx.theme, rows)
 }
 
 /// One of the user's engines: its name and address, and a button that removes it.
@@ -242,7 +241,7 @@ fn add_engine(cx: &PageContext) -> El {
         &form.name,
         "search-engine-name",
         "Search engine name",
-        "e.g. Kagi",
+        "Example Search",
         |state| &mut state.search_engine_form.name,
         |state, _| state.add_search_engine(),
     );
@@ -260,11 +259,11 @@ fn add_engine(cx: &PageContext) -> El {
         &form.keyword,
         "search-engine-keyword",
         "Search engine keyword, optional",
-        "e.g. k",
+        "@ex",
         |state| &mut state.search_engine_form.keyword,
         |state, _| state.add_search_engine(),
     );
-    let add = Button::new("Add engine")
+    let add = Button::new("Add Engine")
         .disabled(form.name.text.trim().is_empty() || form.url.text.trim().is_empty())
         .on_press_tx(|state: &mut AppState, tx| state.add_search_engine_with_toast(tx))
         .build(&cx.kit);
@@ -298,7 +297,7 @@ fn add_engine(cx: &PageContext) -> El {
     control = control.child(row().w_full().justify_end().child(add));
 
     let detail = text(format!(
-        "Put {QUERY_PLACEHOLDER} in the address where your search terms go."
+        "Replace the search terms in the address with {QUERY_PLACEHOLDER}."
     ))
     .font(type_::BODY)
     .color(theme.text_muted)

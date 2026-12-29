@@ -60,6 +60,8 @@ pub struct Tx {
     pub(crate) input_time: Option<crate::time::Instant>,
     /// `Tx::input_waiting`.
     pub(crate) input_waiting: bool,
+    pub(crate) field_edit_revision: u32,
+    pub(crate) drag_pending: bool,
     pub(crate) physical_key: Option<crate::PhysicalKeyCode>,
     pub(crate) key_base: Option<char>,
     pub(crate) focused: Option<String>,

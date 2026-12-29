@@ -26,20 +26,20 @@ source-over on stable backgrounds and include the surfaces Elaris UI Kit derives
 - Use `controls::result_row` for a keyboard-selectable result and `theme::row_type` for its
   title. Command categories appear on the highlighted row and stay in every accessible name.
   The omnibox reveals the panel as one unit; filtering should not stagger the hit targets.
-- Use `internal::layout::header` for a native page or a Settings category. The title and
-  optional description wrap beside one accent tile.
+- `internal::layout::header` uses the same heading as Settings. Keep the page icon in the
+  tab strip and use small, muted icons to identify sections.
 
 ## Tab layout
 
-Tabs live in the sidebar. Settings → Tabs & sidebar → Browser layout chooses where the address bar
-sits. Older `config.toml` files may still hold `[appearance].tab_layout`, `compact_tabs` and the
-other keys of the removed horizontal tab strip; they are ignored.
+Tabs start in the sidebar. **Settings → Tabs & sidebar → Tabs and toolbar layout** offers
+vertical and horizontal layouts. Each preset sets the tab and address bar positions.
+The [configuration guide](configuration.md#horizontal-tabs) lists the corresponding keys.
 
-In the sidebar, Settings → Tabs & sidebar → New Tab button places New Tab above the tabs (the
-default) or below them. The preference is stored as `[appearance].new_tab_position` in `config.toml`
-as `"top"` or `"bottom"`. It sits at the start or end of the scrollable tab list, below any
-favourites. With New Tab at the top, a tab opened from the omnibox lands directly below the button and
-the tabs under it move down.
+With vertical tabs, **Settings → Tabs & sidebar → New Tab button** places the button at the
+top (the default) or bottom of the scrollable tab list, below any favourites. Choose **None**
+to hide it. The preference is stored as `[appearance].new_tab_position` in `config.toml`
+as `"top"`, `"bottom"` or `"none"`. With New Tab at the top, a tab opened from the omnibox
+lands directly below the button and the tabs under it move down.
 
 Dragging the sidebar's edge and hiding or showing the sidebar are saved as
 `[appearance].sidebar_width` and `[appearance].sidebar_collapsed` in `config.toml`. New windows and
@@ -64,9 +64,10 @@ Move to and Sort Tabs (by Site or Title); Copy Links (plain or as Markdown, fold
 address); Unload Tabs; then Ungroup Folder, which keeps every tab and subfolder in place one level
 up, and Delete Folder, which shows how many tabs it will close. An empty folder goes at once.
 One with tabs first asks in a dialog naming the folder and how many tabs and subfolders it holds,
-with a Don't ask again box. Settings > Tabs > Ask before deleting a folder with tabs turns the
-dialog back on. Delete then closes the folder, its subfolders and its tabs, and shows a toast
-whose Undo brings the whole folder back in its place. Reopen Closed Tab (Cmd/Ctrl+Shift+T)
+with a Don't ask again box. **Settings → Tabs & sidebar → Tabs → Ask before deleting a
+folder with tabs** turns the dialog back on. Delete then closes the folder, its subfolders
+and its tabs, and shows a toast whose Undo brings the whole folder back in its place.
+Reopen Closed Tab (Cmd/Ctrl+Shift+T)
 also restores a folder, Close Other Tabs or Clear Tabs as one action in its original Space.
 Closing several tabs at once, a pinned tab or a favourite shows a toast with Undo. Closing one
 ordinary tab does not: it is too common for a toast each time, and Reopen Closed Tab covers it.
@@ -139,8 +140,9 @@ overlays were not reached in this pass.
 
 ## Split view grid
 
-Split View opens with two panes. Settings → Split View sets the maximum between two and four;
-`[split_view].max_panes` in `config.toml` accepts values through 64. With three or more panes,
+Split view opens with two panes. **Settings → Tabs & sidebar → Split view → Maximum panes**
+sets the limit between two and four. `[split_view].max_panes` in `config.toml` accepts
+values through 64. With three or more panes,
 panes share the width of their row.
 
 The focused pane shows a small handle at its top edge. It fades after two idle seconds so it
@@ -230,7 +232,7 @@ native windows remain unverified.
 
 Each page has one route and one renderer:
 
-1. Add the slug and tab title to `internal_pages!` in `crates/elaris-core/src/internal.rs`.
+1. Add the slug and tab title to `internal_pages!` in `crates/elaris-session/src/internal.rs`.
 2. Add a module under `src/ui/internal/` with `fn view(cx: &mut PageContext) -> PageLayout`.
 3. Register it in `page` in `src/ui/internal/mod.rs`. The match is exhaustive, so a route
    without a renderer does not compile. List any `PageAction`s the page offers there too.
@@ -241,23 +243,34 @@ pages. It shares the web page menu's key, hover highlight and dismissal.
 
 `PageContext` carries the app state, theme, an Elaris UI Kit palette for the grouped surface, the
 overlay list for dialogs and pickers, reduced motion and the compact flag. `PageLayout::new`
-takes a stable scroll key, an icon and the content. `.toolbar(..)` pins controls under the title
-and `.nav(..)` adds category navigation. Navigation sits in a sticky column beside the content
-when the pane is at least `PAGE_NAV_BREAKPOINT` wide and folds into a scrolling row under the
-title otherwise. Settings uses `PageLayout::bare` and provides its own search field and navigation.
-Its compact layout uses an equal-width icon strip above the content.
+takes a stable scroll key and the content. `.toolbar(..)` pins controls under the title
+and `.nav(..)` adds navigation. At `PAGE_NAV_BREAKPOINT`, Bookmarks and Settings use
+`layout::with_sidebar` to put navigation beside the content. Below that width, Bookmarks
+shows a scrollable folder tree above the list. Settings uses a custom frame with search
+and category navigation above the page.
+
+Use `PAGE_GROUP_GAP` between sections. Keep the page description for useful context, such
+as a result count, the scope of a list or where a search goes. Name the field **Search**
+plus what it searches. Reserve **Clear Filters** for resetting more than the search term.
+Use `cx.search_field` and `cx.clear_search_button` so clearing a search restores keyboard
+focus to the field in that pane.
+Give empty lists a short explanation or a next step, not a second copy of the description.
+Use sentence case for headings and preferences, and short verb-led actions like **Try Again**.
+For a destructive action, explain what is removed and what is kept before the user confirms.
 
 Native pages share the components in `src/ui/components/widgets.rs`.
 
 | Widget | Use |
 |---|---|
-| `section` | A muted heading above one grouped surface |
+| `section` | A tinted frame with an icon, a heading and an inset group |
+| `section_frame`, `section_heading` | The same treatment for a custom heading with a hint, action or column labels |
 | `rows` | A grouped surface of padded rows divided by inset hairlines; its height eases as rows are added or removed |
 | `setting`, `setting_with` | A title, description and trailing control; the control drops under the copy in compact panes |
 | `actions` | Several buttons as one control |
-| `message` | Centred empty, unavailable and unknown states; append a button to offer a way forward |
+| `search_editor`, `search_field` | A labelled editor, focus ring and clear action; the page owns the search logic |
+| `list_message`, `loading` | An empty or unavailable state with an optional action, or a single loading status |
 | `group`, `separator` | Custom rows, such as History entries |
-| `switch_kit` | Accent-coloured switches |
+| `switch_setting` | A switch beside its label and optional explanation, even in compact panes |
 
 ### Settings
 
@@ -267,6 +280,12 @@ Use the category summary for both the heading’s accessible description and lin
 page from related settings. `row::page_link` opens another category in the same tab, so
 Back returns to the original page. Give a section a short hint about what its controls
 affect, or pass an empty hint if a caption or the controls already explain it.
+
+Put common choices first, followed by their dependent options and exceptions. Keep
+related links and resets at the end. Use sentence case for rows and short verb-led
+button labels such as **Choose Folder…**. Describe what happens when a switch is on,
+including its scope or any restart it needs. Keep `ENTRIES` in reading order and retain
+familiar search terms in `keywords` when a label changes.
 
 On wide screens the selected primary category lists its visible `settings-section-` groups
 directly beneath it. A section link scrolls only as far as needed to reveal the group.

@@ -8,9 +8,8 @@
 //!   via [`SerialState::latest_for_surface`] / [`wire::latest_press`].
 //! - Selection protocols (e.g. `zwp_primary_selection_v1`) can query the latest pointer,
 //!   keyboard, or touch serial via [`SerialState::latest_input`].
-//! - Every reader enforces the single dispatch-timing invariant: call non-blocking
-//!   `queue.dispatch_pending()` on the UI thread immediately before reading the serial so
-//!   already-read events left in the private queue after winit's read are never missed.
+//! - Serial readers dispatch pending events on the UI thread immediately before reading.
+//!   A drop outside the app also needs a roundtrip for focus changes following release.
 //! - `Windows::about_to_wait` (via `window::wayland_wake::dispatch_pending_queues`) also drains
 //!   all active serial queues with non-blocking `dispatch_pending()` at the end of every Wayland
 //!   event-loop turn, so pointer motion and `wl_keyboard.keymap` fds never accumulate for
@@ -51,12 +50,16 @@ struct InputEntry {
     order: u64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct SeatSerials {
     has_pointer: bool,
     has_touch: bool,
     has_keyboard: bool,
     pointer_focus: Option<SurfaceId>,
+    // The first enter following this grab. Later motion may already have crossed
+    // another surface by the time the release-only synchronization completes.
+    landing: Option<(SurfaceId, [f32; 2])>,
+    pointer_down: bool,
     keyboard_focus: Option<SurfaceId>,
     pointer_press: Option<PressEntry>,
     last_touch_press: Option<PressEntry>,
@@ -65,19 +68,19 @@ struct SeatSerials {
 }
 
 /// Pure per-display seat capability & serial state machine.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct SerialState {
     seats: HashMap<u32, SeatSerials>,
     next_order: u64,
 }
 
 /// Inputs driving [`SerialState`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SerialEvent {
     SeatAdded { seat: u32 },
     SeatRemoved { seat: u32 },
     Capabilities { seat: u32, pointer: bool, touch: bool, keyboard: bool },
-    PointerEnter { seat: u32, surface: SurfaceId },
+    PointerEnter { seat: u32, surface: SurfaceId, point: [f32; 2] },
     PointerLeave { seat: u32, surface: SurfaceId },
     PointerButton { seat: u32, serial: u32, pressed: bool },
     TouchDown { seat: u32, surface: SurfaceId, id: i32, serial: u32 },
@@ -104,7 +107,47 @@ pub(crate) enum SerialEffect {
     ReleaseKeyboard { seat: u32 },
 }
 
+/// The destination of a released pointer grab on this Wayland connection.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WaylandDrop {
+    /// No client surface took focus.
+    Outside,
+    /// The surface under the pointer and its local logical coordinates.
+    Window { surface: u32, point: [f32; 2] },
+}
+
 impl SerialState {
+    #[cfg(target_os = "linux")]
+    fn held_pointer(&self, surface: SurfaceId) -> Option<CapturedSerial> {
+        let press = self.latest_for_surface(surface)?;
+        let seat = self.seats.get(&press.seat)?;
+        (press.kind == InputKind::Pointer && seat.pointer_down
+            && seat.pointer_focus == Some(surface)
+            && seat.pointer_press?.surface == Some(surface)).then_some(press)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn pointer_drop(&self, surface: SurfaceId, allow_source_focus: bool) -> Option<WaylandDrop> {
+        let press = self.latest_for_surface(surface)?;
+        let seat = self.seats.get(&press.seat)?;
+        if press.kind != InputKind::Pointer || seat.pointer_down || seat.pointer_press?.surface != Some(surface) {
+            return None;
+        }
+        match seat.landing {
+            Some((id, point)) => Some(WaylandDrop::Window { surface: id, point }),
+            None if seat.pointer_focus.is_none() || allow_source_focus && seat.pointer_focus == Some(surface) =>
+                Some(WaylandDrop::Outside),
+            None => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn returned_focus(&self, press: CapturedSerial) -> Option<(SurfaceId, [f32; 2])> {
+        let seat = self.seats.get(&press.seat)?;
+        (seat.pointer_press?.serial == press.serial).then_some(seat.landing).flatten()
+    }
+
     fn bump_order(&mut self) -> u64 {
         self.next_order = self.next_order.wrapping_add(1);
         self.next_order
@@ -246,9 +289,12 @@ pub(crate) fn step(state: &mut SerialState, event: SerialEvent) -> Vec<SerialEff
                 effects.push(SerialEffect::ReleaseKeyboard { seat });
             }
         }
-        SerialEvent::PointerEnter { seat, surface } => {
+        SerialEvent::PointerEnter { seat, surface, point } => {
             let info = state.seats.entry(seat).or_default();
             info.pointer_focus = Some(surface);
+            if info.pointer_press.is_some() {
+                info.landing.get_or_insert((surface, point));
+            }
         }
         SerialEvent::PointerLeave { seat, surface } => {
             if let Some(info) = state.seats.get_mut(&seat) {
@@ -269,7 +315,10 @@ pub(crate) fn step(state: &mut SerialState, event: SerialEvent) -> Vec<SerialEff
                 kind: InputKind::Pointer,
                 order,
             });
+            info.pointer_down = pressed;
             if pressed {
+                // A return to the source must have its own enter, even after a very fast drag.
+                info.landing = None;
                 info.pointer_press = Some(PressEntry {
                     surface: info.pointer_focus,
                     serial,
@@ -330,6 +379,10 @@ pub(crate) fn step(state: &mut SerialState, event: SerialEvent) -> Vec<SerialEff
         }
         SerialEvent::SurfaceDestroyed { surface } => {
             for info in state.seats.values_mut() {
+                if info.landing.is_some_and(|(target, _)| target == surface) {
+                    info.landing = None;
+                    info.pointer_press = None;
+                }
                 if info.pointer_focus == Some(surface) {
                     info.pointer_focus = None;
                 }

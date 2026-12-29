@@ -15,7 +15,7 @@ pub(crate) use elaris_session::find::FindState;
 use elaris_session::internal::InternalRoute;
 use elaris_session::spaces::SpaceId;
 pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
-use elaris_ui::Pixels;
+use elaris_ui::{Live, Pixels};
 use std::cell::Cell;
 use std::sync::OnceLock;
 
@@ -156,6 +156,31 @@ impl From<ProfileId> for Site {
     }
 }
 
+/// Ladybird reports device pixels including page zoom. The window supplies the display
+/// scale when it binds the caret, including after a move to another display.
+pub(crate) struct ImeCaret {
+    pixels: [i32; 4],
+    scale: Cell<f32>,
+    area: Live<[f32; 4]>,
+}
+
+impl ImeCaret {
+    pub(crate) fn sync_area(&self, scale: f32) -> &Live<[f32; 4]> {
+        self.scale.set(scale);
+        let [x, y, w, h] = self.pixels.map(|v| v as f32 / scale);
+        self.area.set([x, y, w.max(1.0), h.max(1.0)]);
+        &self.area
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct WebpageColors {
+    theme: Option<[u8; 3]>,
+    background: Option<[u8; 3]>,
+    pub(crate) settled: Option<[u8; 3]>,
+    pub(crate) provisional_until: Option<f64>,
+}
+
 pub(crate) struct Tab {
     pub(crate) reader: super::reader::Reader,
     pub(crate) devtools: Option<Box<super::devtools::State>>,
@@ -193,7 +218,7 @@ pub(crate) struct Tab {
     /// Sticky even if a page replaces its only history entry and then returns.
     pub(crate) left_landing_page: bool,
     pub(crate) load_progress: LoadProgress,
-    pub(crate) ime_caret: Option<[i32; 4]>,
+    pub(crate) ime_caret: Option<ImeCaret>,
     pub(crate) hovered_link: String,
     pub(crate) toolbar_fold: ToolbarFold,
     /// Whether the hovered-link bubble has moved to the right to stay clear of the pointer.
@@ -243,8 +268,7 @@ pub(crate) struct Tab {
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
-    pub(crate) theme_color: Option<[u8; 3]>,
-    pub(crate) background_color: Option<[u8; 3]>,
+    pub(crate) colors: WebpageColors,
     pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
@@ -531,8 +555,7 @@ impl Tab {
             permissions_in_use: [false; PermissionKind::ALL.len()],
             awaiting_close: false,
             favicon: None,
-            theme_color: None,
-            background_color: None,
+            colors: WebpageColors::default(),
             extensions: None,
             extension_prompt: None,
             extension_review: None,
@@ -563,6 +586,10 @@ impl Tab {
 
     pub(crate) fn is_internal(&self) -> bool {
         self.internal.is_some()
+    }
+
+    pub(crate) fn webpage_color(&self) -> Option<[u8; 3]> {
+        self.colors.theme.or(self.colors.background)
     }
 
     pub(crate) fn id(&self) -> TabId {
@@ -912,8 +939,18 @@ impl Tab {
             TabUpdate::FindResult { request_id, result } => {
                 return self.find.apply_result(request_id, result);
             }
-            TabUpdate::ImeCaret(rect) => {
-                return std::mem::replace(&mut self.ime_caret, rect) != rect;
+            TabUpdate::ImeCaret(None) => return self.ime_caret.take().is_some(),
+            TabUpdate::ImeCaret(Some(pixels)) => {
+                if let Some(caret) = &mut self.ime_caret {
+                    caret.pixels = pixels;
+                    caret.sync_area(caret.scale.get());
+                    return false;
+                }
+                self.ime_caret = Some(ImeCaret {
+                    pixels,
+                    scale: Cell::new(1.0),
+                    area: Live::new([0.0; 4]),
+                });
             }
             TabUpdate::FullscreenAsked(active) => {
                 if active && !self.web_fullscreen && self.fullscreen_change.is_none() {
@@ -1079,8 +1116,13 @@ impl Tab {
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
-                self.theme_color = None;
-                self.background_color = None;
+                self.colors = WebpageColors {
+                    settled: self
+                        .colors
+                        .settled
+                        .filter(|_| same_page(&self.document_url, &url)),
+                    ..WebpageColors::default()
+                };
                 self.shields_blocked = false;
                 self.load_failed = false;
                 self.navigated_at = std::time::Instant::now();
@@ -1116,6 +1158,7 @@ impl Tab {
                 }
                 let progress = self.load_progress;
                 if loading && !self.loading {
+                    self.colors.provisional_until = None;
                     self.load_progress.start();
                 } else if !loading {
                     self.first_load_finished = true;
@@ -1141,10 +1184,12 @@ impl Tab {
             }
             TabUpdate::ExtensionPrompt(prompt) => self.extension_prompt = prompt,
             TabUpdate::BackgroundColor(color) => {
-                return std::mem::replace(&mut self.background_color, color) != color;
+                self.colors.background = color;
+                return false;
             }
             TabUpdate::ThemeColor(color) => {
-                return std::mem::replace(&mut self.theme_color, color) != color;
+                self.colors.theme = color;
+                return false;
             }
             TabUpdate::Favicon(favicon) => {
                 let progress = self.load_progress;

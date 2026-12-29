@@ -76,7 +76,7 @@ export function voiceReplies(now = Date.now, render = synthesize) {
     return character.test(question) || speech.test(question) || audio.test(question) || voiceNote.test(question) ? "requested" : "optional";
   }
 
-  async function reply(message, content, requested, speaker, language) {
+  async function reply(message, content, requested, speaker, language, cancelled = () => false) {
     const time = now();
     if (active >= 2 || (!requested && time - (last.get(message.channelId) ?? -Infinity) < 30 * 60_000)) return;
     const text = content.replace(/https?:\/\/\S+|<[^>]*>|`{3}[^]*?`{3}/gi, "")
@@ -86,7 +86,8 @@ export function voiceReplies(now = Date.now, render = synthesize) {
     last.set(message.channelId, time);
     active++;
     try {
-      return await message.reply(note(await render(text, speaker, language)));
+      const audio = await render(text, speaker, language);
+      if (!cancelled()) return await message.reply(note(audio));
     } catch {
       console.warn("Chat voice note unavailable.");
     } finally {

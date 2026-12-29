@@ -946,6 +946,24 @@ fn extension_menu_pins_and_unpins_the_selected_address_button() {
 }
 
 #[test]
+fn extension_menu_unpins_a_toolbar_button_or_moves_it_to_the_address_bar() {
+    for (choice, moved) in [("extension-menu-0", false), ("extension-menu-1", true)] {
+        let mut state = extension_site(1);
+        state.set_toolbar_pin("example-1", "Example 1", true);
+        let mut panel = runtime(state);
+        let [x, y, w, h] = panel.presented("extension-1").unwrap().0;
+        panel.secondary_down(x + w / 2.0, y + h / 2.0);
+        panel.secondary_up(x + w / 2.0, y + h / 2.0);
+        panel.frame(1.0);
+        assert!(panel.presented("extension-menu-2").is_some());
+        press(&mut panel, choice);
+        let pins = panel.state.pinned_extensions();
+        assert_eq!(pins.is_pinned("example-1"), moved);
+        assert_eq!(pins.in_address_bar("example-1"), moved);
+    }
+}
+
+#[test]
 fn extension_shortcut_confirms_removal_and_keeps_the_selected_load() {
     use crate::engine::{Command, Engine, ViewCommand};
     use elaris::ladybird::ExtensionCommand;

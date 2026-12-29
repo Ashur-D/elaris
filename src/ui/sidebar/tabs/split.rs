@@ -102,7 +102,7 @@ pub(super) fn view(
         .on_layout_tx(record);
     let mut group = surface::split_tab(group, item.shown, theme);
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
-        group = group.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
+        group = group.layer_opacity(0.);
     }
     let lit = |id: TabId| {
         id == item.focus || hover_highlight::hovered(state, &format!("tab-{}", id.raw()))

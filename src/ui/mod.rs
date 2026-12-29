@@ -68,6 +68,9 @@ pub(crate) use sidebar::drag::{
 pub(crate) use sidebar::header::{ZoomAnchor, settle_zoom_chip};
 pub(crate) use sidebar::resize::{settle as settle_sidebar, widen as widen_sidebar};
 pub(crate) use sidebar::reveal::{measure_row, place_preview, reveal_active as reveal_active_tab};
+#[cfg(target_os = "linux")]
+pub(crate) use sidebar::tabs::finish_tab_drag;
+pub(crate) use sidebar::tabs::move_tab_drag;
 pub(crate) use sidebar::tabs::{reveal_folder, reveal_tab};
 pub(crate) use sidebar::{SidebarState, flip as flip_sidebar, toggle as toggle_sidebar};
 pub(crate) use sidebar::{settle_copy_link, settle_peek as settle_sidebar_peek};
@@ -88,6 +91,7 @@ pub(crate) const DISCOVER_SEARCH: &str = "extensions-query";
 pub(crate) const TASK_MANAGER_SEARCH: &str = "task-manager-search";
 pub(crate) const DOWNLOADS_SCROLL: &str = "downloads-scroll";
 pub(crate) const DOWNLOADS_SEARCH: &str = "downloads-search";
+pub(crate) const BOOKMARK_EDITOR_TITLE: &str = "bookmark-editor-title";
 pub(crate) const BOOKMARKS_SEARCH: &str = "bookmarks-search";
 pub(crate) const BOOKMARKS_SCROLL: &str = "bookmarks-scroll";
 pub(crate) const TASK_MANAGER_SCROLL: &str = "task-manager-scroll";

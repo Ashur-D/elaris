@@ -351,6 +351,7 @@ impl Runtime {
                         }
                         Event::NavigationCommitted(url) => {
                             view.preview_committed = true;
+                            view.background_color = None;
                             TabUpdate::NavigationCommitted(url)
                         }
                         _ => unreachable!(),
@@ -369,7 +370,13 @@ impl Runtime {
                 Event::ExtensionPrompt(prompt) => TabUpdate::ExtensionPrompt(prompt),
                 Event::Favicon(favicon) => TabUpdate::Favicon(favicon),
                 Event::ThemeColor(color) => TabUpdate::ThemeColor(color),
-                Event::BackgroundColor(color) => TabUpdate::BackgroundColor(color),
+                Event::BackgroundColor(color) => {
+                    if view.background_color == color {
+                        continue;
+                    }
+                    view.background_color = color;
+                    TabUpdate::BackgroundColor(color)
+                }
                 Event::FindResult {
                     request_id,
                     current_match_index,

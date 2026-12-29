@@ -62,11 +62,11 @@ impl MemorySaver {
         match self {
             Self::Off => "Background tabs stay awake.",
             Self::Balanced => {
-                "Tabs unused for 30 minutes sleep, and sooner when your computer runs low on memory. \
-                 Favourites stay awake unless memory runs critically low."
+                "Tabs sleep after 30 minutes of inactivity, or sooner if memory is low. \
+                 Favourites stay awake unless memory is critically low."
             }
             Self::Maximum => {
-                "Tabs unused for 10 minutes sleep, and within a minute when memory runs low."
+                "Tabs sleep after 10 minutes of inactivity, or within a minute if memory is low."
             }
         }
     }
@@ -102,9 +102,11 @@ impl MemorySaver {
         })
     }
 
-    /// Whether favourites, which often hold mail and chat, may sleep under `pressure`.
-    fn sleeps_favourites(self, pressure: Pressure) -> bool {
-        self == Self::Maximum || pressure == Pressure::Critical
+    /// Whether a tab could sleep once idle long enough under this pressure.
+    pub fn can_sleep<Id>(self, pressure: Pressure, candidate: &Candidate<Id>) -> bool {
+        self != Self::Off
+            && !candidate.busy
+            && (!candidate.favourite || self == Self::Maximum || pressure == Pressure::Critical)
     }
 
     /// How long to wait before the next check, the same for every mode, or `None` while Memory
@@ -128,9 +130,8 @@ pub fn choose<Id: Copy>(
         candidates.iter().filter_map(|(mode, candidate)| {
             let normal = mode.idle_limit(Pressure::Normal)?;
             let lowered = mode.idle_limit(pressure)?;
-            let sleeps =
-                !candidate.busy && (!candidate.favourite || mode.sleeps_favourites(pressure));
-            sleeps.then_some((candidate, normal, lowered))
+            mode.can_sleep(pressure, candidate)
+                .then_some((candidate, normal, lowered))
         })
     };
     let mut chosen: Vec<Id> = eligible()
