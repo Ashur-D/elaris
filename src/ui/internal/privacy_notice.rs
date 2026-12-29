@@ -31,7 +31,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "Private windows",
         &[
-            "Private windows do not add visits to saved history or save their tabs in session restore. Their cookies and site storage are held in a temporary private session that is cleared when the last private window closes.",
+            "Private windows do not add visits to saved history or save their tabs in session restore. Their cookies and site storage are held in a temporary private session that is cleared when the last private window closes. So are the elements you hide with Shields in them.",
             "Private browsing does not hide your activity from websites, your network, or your internet provider. Files you download are kept on disk, even after the private session closes.",
         ],
     ),

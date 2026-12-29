@@ -60,6 +60,7 @@ pub enum Shortcut {
     ReloadBypassingCache,
     /// Open the active page's source in a new tab.
     ViewSource,
+    ZapElement,
     ZoomIn,
     ZoomOut,
     ResetZoom,
@@ -182,6 +183,7 @@ pub(super) const DEFAULTS: &[Binding] = &[
     bind(Reload, Chord::new('r', false, false)),
     bind(ReloadBypassingCache, Chord::new('r', true, false)),
     bind(ViewSource, Chord::new('u', false, true)),
+    bind(ZapElement, Chord::new('x', true, false)),
     bind(Back, Chord::new('[', false, false)),
     bind(Forward, Chord::new(']', false, false)),
     bind(ZoomIn, Chord::new('=', false, false)),
@@ -208,14 +210,10 @@ pub(super) const DEFAULTS: &[Binding] = &[
     bind(OpenDownloads, Chord::new('j', DOWNLOADS_SHIFT, false)),
     bind(OpenShortcutCheatsheet, Chord::new('/', true, false)),
     bind(OpenSettings, Chord::new(',', false, false)),
-    bind(
-        ToggleDevTools,
-        Chord::new('i', !cfg!(target_os = "macos"), cfg!(target_os = "macos")),
-    ),
-    bind(
-        OpenPerformanceInspector,
-        Chord::new('i', true, !cfg!(target_os = "macos")),
-    ),
+    bind(ToggleDevTools, Chord::new('i', true, false)),
+    #[cfg(target_os = "macos")]
+    bind(ToggleDevTools, Chord::new('i', false, true)),
+    bind(OpenPerformanceInspector, Chord::new('i', true, true)),
     bind(BookmarkPage, Chord::new('d', false, false)),
     bind(BookmarkAllTabs, Chord::new('d', true, false)),
     bind(OpenBookmarks, Chord::new('b', false, true)),
@@ -429,6 +427,7 @@ const GROUPS: &[(&str, &[Action])] = &[
             (ZoomOut, "zoom_out", "Zoom out"),
             (ResetZoom, "reset_zoom", "Reset zoom"),
             (ViewSource, "view_source", "View page source"),
+            (ZapElement, "zap_element", "Hide an element"),
         ],
     ),
     (

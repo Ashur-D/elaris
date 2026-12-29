@@ -61,6 +61,25 @@ fn begin(window: &mut Runtime<AppState>, fake: &FakeEngine, sign: f32) {
 }
 
 #[test]
+fn the_element_picker_shows_the_swipe_before_navigating_back() {
+    use crate::engine::{Command, ViewCommand};
+
+    let (mut window, fake) = window();
+    let id = start_element_picker(&mut window);
+    begin(&mut window, &fake, 1.0);
+    wheel(&mut window, 200.0, GesturePhase::Moved);
+    assert!(window.state.browser.swipe().unwrap().armed);
+    let visible = element(&window, "swipe-indicator").is_some();
+    wheel(&mut window, 0.0, GesturePhase::Ended);
+    assert!(
+        fake.commands
+            .try_iter()
+            .any(|c| c == Command::View(id, ViewCommand::Traverse(-1)))
+    );
+    assert!(visible, "the picker navigated without showing the swipe");
+}
+
+#[test]
 fn history_swipes_release_the_pages_elastic_scroll() {
     use crate::engine::{Command, ViewCommand};
     use elaris::engine_api::{MouseKind, WheelPhase};
@@ -158,5 +177,80 @@ fn reduced_motion_removes_the_arrow_at_once() {
         wheel(&mut window, 0.0, GesturePhase::Ended);
         window.frame(0.016);
         assert!(element(&window, "swipe-indicator").is_none_or(|e| e.opacity == 0.0));
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn liquid_swipe_pinches_off_and_rejoins_on_both_edges() {
+    use elaris_ui::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+
+    let gpu = Gpu::headless();
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let (width, height) = (SIZE.0 as u32, SIZE.1 as u32);
+    let target = Offscreen::new(&gpu.device, width, height);
+    for (sign, picking) in [(1.0, false), (-1.0, false), (1.0, true)] {
+        let (mut window, fake) = window();
+        if picking {
+            start_element_picker(&mut window);
+        }
+        begin(&mut window, &fake, sign);
+        let [x, y, w, h] = element(&window, "swipe-layer").unwrap().rect;
+        let edge = if sign > 0.0 { x } else { x + w };
+        let mut sample = |window: &mut Runtime<AppState>| {
+            renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, window);
+            let rgba = target.read(&gpu.device);
+            move |inset: f32, dy: f32| {
+                let x = (edge + sign * inset) as usize;
+                let y = (y + h / 2.0 + dy) as usize;
+                rgba[(y * width as usize + x) * 4]
+            }
+        };
+        let page = sample(&mut window);
+        for (dx, detached) in [(132.0, false), (28.0, true), (-28.0, false)] {
+            wheel(&mut window, dx * sign, GesturePhase::Moved);
+            for _ in 0..16 {
+                window.frame(0.016);
+            }
+            let frame = sample(&mut window);
+            let glass = |x, y| (145..210).contains(&frame(x, y));
+            assert!(glass(60.0, 12.0));
+            if detached {
+                assert_eq!(frame(14.0, 0.0), page(14.0, 0.0));
+                assert!(glass(88.0, 0.0));
+            } else {
+                assert!(glass(14.0, 0.0));
+                assert_eq!(frame(14.0, 22.0), page(14.0, 22.0));
+            }
+        }
+        wheel(&mut window, 28.0 * sign, GesturePhase::Moved);
+        for dark in [true, false, true] {
+            window.set_system_dark(dark);
+            for _ in 0..20 {
+                window.frame(0.016);
+            }
+            let frame = sample(&mut window);
+            let glass = frame(80.0, 0.0);
+            let arrow = frame(61.0, 0.0);
+            if let Some(dir) = std::env::var_os("ELARIS_SETTINGS_SHOTS") {
+                let direction = if picking {
+                    "picker-back"
+                } else if sign > 0.0 {
+                    "back"
+                } else {
+                    "forward"
+                };
+                let appearance = if dark { "dark" } else { "light" };
+                let path = std::path::PathBuf::from(dir)
+                    .join(format!("swipe-{direction}-{appearance}.png"));
+                elaris_ui::render::write_png(&path, width, height, &target.read(&gpu.device))
+                    .unwrap();
+            }
+            if dark {
+                assert!(glass > 145 && arrow < 40);
+            } else {
+                assert!(glass < 115 && arrow > 215);
+            }
+        }
     }
 }

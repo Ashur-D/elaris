@@ -1038,7 +1038,9 @@ impl super::AppState {
 
     pub(crate) fn change_page_zoom(&mut self, id: TabId, delta: i16) {
         self.sync_shared_settings();
-        if let Some((profile, origin, zoom)) = self.browser.change_zoom(id, delta) {
+        let preference = self.browser.change_zoom(id, delta);
+        self.refresh_element_preview(id, None);
+        if let Some((profile, origin, zoom)) = preference {
             if profile != self.window_profile() {
                 self.save_profile_site_zoom(profile, origin, zoom);
                 return;

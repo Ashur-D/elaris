@@ -209,7 +209,11 @@ impl Manager {
     ) -> String {
         let mut rules = String::new();
         if selected.contains(&ContentBlockList::EasyPrivacy) {
-            rules.push_str(elaris_core::shields::PRIVACY_RULES);
+            rules.push_str(if aggressive {
+                elaris_core::shields::AGGRESSIVE_PRIVACY_RULES
+            } else {
+                elaris_core::shields::PRIVACY_RULES
+            });
         }
         self.skipped = 0;
         for list in self.sources(selected, aggressive) {

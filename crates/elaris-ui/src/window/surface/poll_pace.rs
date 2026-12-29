@@ -58,7 +58,7 @@ pub(crate) enum PollPace {
         grid: VSyncGrid,
         sampled_at: Instant,
     },
-    /// A poll asked for a frame within the next display refresh; the loop wakes at `at`.
+    /// A poll asked to wake before the display or fallback interval; the loop wakes at `at`.
     Armed {
         polled: Instant,
         due: Instant,
@@ -132,11 +132,10 @@ impl PollPace {
                 Effects::none()
             }
             PollPaceEvent::Sync { now, active: true, poll: Some((polled, due)) } => {
-                // Timers at or beyond a refresh interval keep their own time without snapping
-                // to vblank. With unknown display timing, use the bounded fallback cadence but
-                // keep the reported refresh rate unavailable.
+                // Only disarm when the unpaced fallback in deadline_for also preserves due.
+                // pace_deadline keeps timers at or beyond a known refresh interval unsnapped.
                 let interval = self.previous_grid().map_or(TIMER_FRAME, |grid| grid.interval);
-                if due >= polled + interval {
+                if due >= polled + interval.max(TIMER_FRAME) {
                     *self = match *self {
                         PollPace::Armed { grid, sampled_at, .. }
                         | PollPace::Cached { grid, sampled_at }

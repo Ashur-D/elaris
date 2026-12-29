@@ -242,6 +242,12 @@ impl El {
         self.cold_mut().instant_entrances = true;
         self
     }
+    /// Let this element's transition carry its whole subtree when it appears. Unlike
+    /// [`Self::instant_entrances`], children added later keep their own entrances.
+    pub fn mount_together(mut self) -> Self {
+        self.cold_mut().mount_together = true;
+        self
+    }
     /// How this element enters and exits when mounted or removed after the first frame
     /// (default: [`Transition::opacity()`] — `SETTLE`: a 0.3 s enter and 0.24 s exit fade). Because
     /// every element has this default fade, removing an element in an animated commit

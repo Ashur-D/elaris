@@ -11,6 +11,9 @@ pub enum Command {
         context: bool,
     },
     Close,
+    Elements {
+        visible: bool,
+    },
     Refresh,
     Record {
         enabled: bool,

@@ -51,14 +51,17 @@ pub(super) fn group(key: &str, label: &str, options: impl IntoIterator<Item = El
         .children(options)
 }
 
-/// `entry`'s row for a picture choice: its title, description and an optional `note`, with the
-/// `options` beneath at the row's full width.
-pub(super) fn setting(cx: &PageContext, entry: &Entry, note: Option<&str>, options: El) -> El {
+pub(super) fn setting(
+    cx: &PageContext,
+    entry: &Entry,
+    note: Option<&str>,
+    options: El,
+    count: usize,
+) -> El {
     let theme = cx.theme;
     let copy = col()
-        .w_full()
         .gap(theme::PAGE_ROW_COPY_GAP)
-        .child(row_title(entry.title, theme))
+        .child(row_title(entry.title, theme).wrap())
         .child(
             text(entry.description)
                 .font(type_::BODY)
@@ -66,15 +69,31 @@ pub(super) fn setting(cx: &PageContext, entry: &Entry, note: Option<&str>, optio
                 .wrap(),
         )
         .children(note.map(|note| text(note).font(type_::BODY).color(theme.text_muted).wrap()));
-    marked(
-        cx,
-        entry.key(),
+    let inline = count == 2
+        && entry.id != super::layout::CONNECTED_TABS.id
+        && pane_width(cx) >= theme::PAGE_CONTENT_WIDTH;
+    let content = if inline {
+        row()
+            .w_full()
+            .gap(theme::PAGE_ROW_GAP)
+            .child(copy.grow(1.0).min_w(0.0).pt(space::S1))
+            .child(options.w(2.0 * theme::PAGE_LIST_MIN_WIDTH))
+    } else {
         col()
             .w_full()
             .gap(theme::PAGE_ROW_PADDING)
-            .child(copy)
-            .child(options),
-    )
+            .child(copy.w_full())
+            .child(options)
+    };
+    marked(cx, entry.key(), content)
+}
+
+fn pane_width(cx: &PageContext) -> f32 {
+    if cx.side_nav {
+        cx.width - theme::SETTINGS_SIDEBAR_WIDTH - space::S2
+    } else {
+        cx.width
+    }
 }
 
 /// `entry`'s row with a picture per choice, `(value, label, sketch)`, the one equal to `current`
@@ -111,13 +130,7 @@ pub(super) fn pictures<T: Copy + PartialEq + 'static>(
             })
         });
     let key = format!("{}-options", entry.id);
-    let pane = cx.width
-        - if cx.side_nav {
-            theme::SETTINGS_SIDEBAR_WIDTH
-        } else {
-            0.0
-        };
-    let choices = if count > 3 && pane < theme::PAGE_CONTENT_WIDTH {
+    let choices = if count > 3 && pane_width(cx) < theme::PAGE_CONTENT_WIDTH {
         let first = row()
             .w_full()
             .gap(theme::SETTINGS_OPTION_GAP)
@@ -138,7 +151,7 @@ pub(super) fn pictures<T: Copy + PartialEq + 'static>(
     } else {
         group(&key, entry.title, options)
     };
-    setting(cx, entry, note, choices)
+    setting(cx, entry, note, choices, count)
 }
 
 fn frame(theme: &Theme, window: El) -> El {
@@ -188,9 +201,12 @@ fn below_toolbar(theme: &Theme, style: PageStyle, split: bool) -> El {
     page(theme, style, split).w_full().h(0.0)
 }
 
-pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
-    const ZOOM: f32 = 1.2;
-    let controls = controls(theme, theme::ICON - 2.0).w(3.0 * theme::ICON_BUTTON);
+pub(super) fn tab_style_sketch(cx: &PageContext, connected: bool) -> El {
+    let theme = cx.theme;
+    let width = pane_width(cx);
+    let narrow = width < theme::PAGE_COMPACT_BREAKPOINT;
+    let controls =
+        (!narrow).then(|| controls(theme, theme::ICON - 2.0).w(3.0 * theme::ICON_BUTTON));
     let tab = row()
         .h(theme::HORIZONTAL_TAB_HEIGHT)
         .center_y()
@@ -209,7 +225,7 @@ pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
         .w_full()
         .h(theme::HORIZONTAL_STRIP_HEIGHT)
         .center_y()
-        .child(controls)
+        .children(controls)
         .child(crate::ui::horizontal_tabs::active_tab(
             connected, tab, theme,
         ))
@@ -243,15 +259,18 @@ pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
         .pl(theme::NAV_GAP)
         .gap(theme::NAV_GAP)
         .children(
-            [&icons::BACK, &icons::FORWARD, &icons::RELOAD].map(|glyph| {
-                el().size(theme::ICON_BUTTON, theme::ICON_BUTTON)
-                    .center()
-                    .child(
-                        icon(glyph, theme::ICON)
-                            .color(theme.icon)
-                            .opacity(theme.disabled_opacity),
-                    )
-            }),
+            [&icons::BACK, &icons::FORWARD, &icons::RELOAD]
+                .into_iter()
+                .take(if narrow { 0 } else { 3 })
+                .map(|glyph| {
+                    el().size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+                        .center()
+                        .child(
+                            icon(glyph, theme::ICON)
+                                .color(theme.icon)
+                                .opacity(theme.disabled_opacity),
+                        )
+                }),
         )
         .child(field);
     if connected {
@@ -260,9 +279,20 @@ pub(super) fn tab_style_sketch(theme: &Theme, connected: bool) -> El {
             .fill(theme.tab_active.alpha(1.0));
     }
     let window = col()
-        .absolute(theme::CLOSE_BUTTON, theme::ICON)
+        .absolute(
+            if narrow {
+                space::S2
+            } else {
+                theme::CLOSE_BUTTON
+            },
+            theme::ICON,
+        )
         .origin(0.0, 0.0)
-        .scale(ZOOM)
+        .scale(if width >= theme::PAGE_CONTENT_WIDTH {
+            1.2
+        } else {
+            1.0
+        })
         .size(
             2.0 * theme::HORIZONTAL_TAB_MAX,
             3.0 * theme::HORIZONTAL_STRIP_HEIGHT,

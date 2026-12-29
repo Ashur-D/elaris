@@ -50,6 +50,7 @@ pub(super) enum Command {
     ClearHistory(Option<i64>, Sender<Result<(), String>>),
     SaveSessions(Snapshot, Option<Sender<Result<(), String>>>),
     SaveConfig(ConfigChange),
+    ReplaceFilters(String, String, Sender<Result<(), String>>),
     SaveSharing(Arc<crate::profiles::Sharing>),
     /// A profile's ordinary downloads; only the finished ones are written.
     SaveDownloads(Vec<Download>),
@@ -423,6 +424,17 @@ pub(super) fn run_worker(
             Command::SaveSessions(snapshot, Some(finished)) => {
                 let _ = finished.send(session_saves.commit(&snapshot));
             }
+            Command::ReplaceFilters(expected, filters, finished) => {
+                let result = config_saves.replace_filters(&expected, filters);
+                if result.is_ok() {
+                    config
+                        .lock()
+                        .expect("configuration lock poisoned")
+                        .save_issue = None;
+                }
+                let _ = finished.send(result);
+                notify(&shared);
+            }
             Command::SaveConfig(change) => {
                 let privacy_control = matches!(
                     change,
@@ -659,8 +671,20 @@ fn mutate_history(
         .snapshot
         .write()
         .expect("history snapshot lock poisoned");
-    for entries in snapshot.searches.values_mut() {
-        entries.clear();
+    snapshot.frequent.clear();
+    if matches!(mutation, HistoryMutation::Clear) {
+        snapshot.searches.clear();
+        snapshot.stale_searches.clear();
+        snapshot.last_clear = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        );
+    } else {
+        for entries in snapshot.searches.values_mut() {
+            entries.clear();
+        }
     }
     snapshot.list_revision.removals = snapshot.list_revision.removals.wrapping_add(1);
     drop(snapshot);

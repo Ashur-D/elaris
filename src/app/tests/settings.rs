@@ -194,6 +194,27 @@ fn click_category(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
 }
 
 #[test]
+fn settings_press_feedback_requests_each_refresh_until_it_fades() {
+    for hz in [60, 120, 144] {
+        let mut runtime = ripple_window(AppState::new(Some("elaris://settings")));
+        click_category(&mut runtime, "settings-general-nav");
+        let dt = 1.0 / f64::from(hz);
+        let frames = (crate::ui::theme::PRESS_RIPPLE_SECONDS / dt).ceil() as u32;
+        for _ in 0..frames {
+            assert!(
+                runtime
+                    .wake_deadline()
+                    .is_some_and(|at| at <= runtime.clock),
+                "{hz} Hz"
+            );
+            runtime.frame(dt);
+        }
+        assert!(runtime.state.press_ripples.is_empty());
+        assert!(runtime.wake_deadline().is_none_or(|at| at > runtime.clock));
+    }
+}
+
+#[test]
 fn settings_press_ripple_animates_without_rebuilding_the_window() {
     let mut runtime = ripple_window(AppState::new(Some("elaris://settings")));
     click_category(&mut runtime, "settings-privacy-nav");

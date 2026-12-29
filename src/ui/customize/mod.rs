@@ -151,8 +151,6 @@ pub(crate) fn view(
             state.apply_customize(change);
         },
     );
-    #[cfg(target_os = "linux")]
-    let content = controls::linux_material(state, theme, content);
     let top = if side == Side::Bottom {
         ay + ah + gap
     } else {
@@ -218,57 +216,6 @@ pub(crate) fn panel<S: 'static>(
 mod tests {
     use super::*;
     use elaris_ui::{Env, Runtime};
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_customize_follows_blur_support_and_displays_transparency_not_tint() {
-        let mut state = AppState::new(None);
-        state.open_customize();
-        let mut ui = Runtime::new(state, crate::ui::view, (1000.0, 720.0), Env::default());
-        ui.set_system_reduced_motion(true);
-        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
-        ui.frame(0.016);
-        ui.frame(0.016);
-        let option = |ui: &Runtime<AppState>, label: &str| {
-            ui.elements()
-                .into_iter()
-                .find(|e| !e.exiting && e.role == "radio" && e.label.as_deref() == Some(label))
-        };
-        let pick = |ui: &mut Runtime<AppState>, label: &str| {
-            let [x, y, w, h] = option(ui, label).unwrap().rect;
-            let (x, y) = (x + w / 2., y + h / 2.);
-            ui.pointer_move(x, y);
-            ui.pointer_down(x, y);
-            ui.pointer_up(x, y);
-            ui.frame(0.016);
-            ui.frame(0.016);
-        };
-        assert!(ui.find("customize-blur").is_none());
-        pick(&mut ui, "Frosted");
-        assert!(ui.state.settings.glass_enabled);
-        let (x, y) = ui.find("customize-blur").unwrap();
-        let (thumb, _) = ui.find("customize-blur-thumb").unwrap();
-        assert!(thumb > x);
-        ui.pointer_move(x, y);
-        ui.pointer_down(x, y);
-        ui.pointer_up(x, y);
-        ui.frame(0.016);
-        assert_eq!(ui.state.settings.tint_opacity, 50);
-        pick(&mut ui, "Solid");
-        assert!(!ui.state.settings.glass_enabled);
-        assert!(ui.find("customize-blur").is_none());
-        pick(&mut ui, "Frosted");
-        assert_eq!(ui.state.settings.tint_opacity, 50);
-        assert!(ui.find("customize-blur").is_some());
-        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, false);
-        ui.frame(0.016);
-        assert!(ui.state.settings.glass_enabled);
-        assert!(option(&ui, "Frosted").is_none());
-        assert!(ui.find("customize-blur").is_none());
-        ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
-        ui.frame(0.016);
-        assert!(ui.find("customize-blur").is_some());
-    }
-
     #[cfg(not(elaris_ui = "macos"))]
     #[test]
     fn customize_opens_beside_the_floating_sidebar_and_keeps_it_up() {

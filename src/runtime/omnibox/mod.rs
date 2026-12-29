@@ -2,7 +2,6 @@
 
 //! Omnibox state, typed actions, and deterministic suggestions from local browser data.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 mod addresses;
@@ -289,7 +288,8 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
         return Some(0);
     }
     let title = title.to_lowercase();
-    let url_lower = editing_address(url).to_ascii_lowercase();
+    let shown = editing_address(url);
+    let url_lower = shown.to_lowercase();
     let domain = address::host_for_address(&url_lower);
     if title == query || domain == query {
         Some(0)
@@ -297,7 +297,9 @@ fn match_score(query: &str, title: &str, url: &str) -> Option<u8> {
         Some(1)
     } else if title.contains(query) || domain.contains(query) {
         Some(2)
-    } else if url_lower.contains(query) || (url.contains("xn--") && url.contains(query)) {
+    } else if url_lower.contains(query)
+        || (shown != url && url.contains("xn--") && url.to_lowercase().contains(query))
+    {
         Some(3)
     } else {
         None
@@ -318,14 +320,15 @@ pub(crate) fn completes(typed: &str) -> bool {
 /// over Enter. A leading "www." is skipped unless typed.
 pub(crate) fn site_completion<'a>(
     typed: &str,
-    tabs: &[&Tab],
-    bookmarks: &[BookmarkHint],
+    tabs: &[&'a Tab],
+    bookmarks: &'a [BookmarkHint],
     history: impl IntoIterator<Item = &'a HistoryEntry>,
 ) -> Option<Completion> {
     if !completes(typed) {
         return None;
     }
     let www = typed.len() >= 4 && typed.as_bytes()[..4].eq_ignore_ascii_case(b"www.");
+    let raw = typed.contains("xn--");
     // Each site's origin, its visits across its pages, whether it is bookmarked or open in a
     // tab, and its home page's title.
     struct Site<'a> {
@@ -336,77 +339,56 @@ pub(crate) fn site_completion<'a>(
         title: Option<&'a str>,
     }
     let mut sites: HashMap<String, Site> = HashMap::new();
-    let mut seen = HashSet::new();
-    let pages = history
-        .into_iter()
-        .map(|entry| {
-            (
-                entry.url.as_str(),
-                entry.title.as_str(),
-                entry.visit_count,
-                false,
-            )
-        })
-        .chain(
-            bookmarks
-                .iter()
-                .map(|bookmark| (bookmark.url.as_ref(), bookmark.title.as_ref(), 0, true)),
-        )
-        .chain(
-            tabs.iter()
-                .map(|tab| (tab.url.as_str(), tab.title.as_str(), 0, true)),
-        );
-    for (url, title, visits, saved) in pages {
-        let Some((scheme, rest)) = url.split_once("://") else {
-            continue;
-        };
-        if !matches!(scheme, "http" | "https") || (!saved && !seen.insert(url)) {
-            continue;
-        }
-        let path_at = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-        let authority = &rest[..path_at];
-        if authority.contains(['@', '\\', '%'])
-            || authority
-                .chars()
-                .any(|c| c.is_control() || c.is_whitespace())
-        {
-            continue;
-        }
-        let origin = &url[..scheme.len() + 3 + path_at];
-        let shown = if typed.contains("xn--") {
-            Cow::Borrowed(origin)
-        } else {
-            editing_address(origin)
-        };
-        let Some((_, host)) = shown.split_once("://") else {
-            continue;
-        };
-        let host = host.trim_end_matches('/');
-        let host = if www {
-            host
-        } else {
-            host.strip_prefix("www.").unwrap_or(host)
-        };
-        if !host
-            .get(..typed.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(typed))
-        {
-            continue;
-        }
-        let site = sites.entry(host.to_owned()).or_insert(Site {
-            origin,
-            visits: 0,
-            saved: false,
-            home: false,
-            title: None,
-        });
-        site.visits = site.visits.saturating_add(visits);
-        site.saved |= saved;
-        if matches!(&rest[path_at..], "" | "/") {
-            site.home = true;
-            if site.title.is_none() && !title.is_empty() {
-                site.title = Some(title);
+    let mut add =
+        |url: &'a str, title: &'a str, visits, saved, address: &addresses::CompletionOrigin| {
+            let host = address.host(url, raw);
+            let host = if www {
+                host
+            } else {
+                host.strip_prefix("www.").unwrap_or(host)
+            };
+            if !host
+                .get(..typed.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(typed))
+            {
+                return;
             }
+            let (origin, home) = address.page(url);
+            let title = (home && !title.is_empty()).then_some(title);
+            if let Some(site) = sites.get_mut(host) {
+                site.visits = site.visits.saturating_add(visits);
+                site.saved |= saved;
+                site.home |= home;
+                site.title = site.title.or(title);
+            } else {
+                sites.insert(
+                    host.to_owned(),
+                    Site {
+                        origin,
+                        visits,
+                        saved,
+                        home,
+                        title,
+                    },
+                );
+            }
+        };
+    let mut seen = HashSet::new();
+    for entry in history {
+        if seen.insert(&entry.url)
+            && let Some(address) = addresses::CompletionOrigin::parse(&entry.url)
+        {
+            add(&entry.url, &entry.title, entry.visit_count, false, &address);
+        }
+    }
+    for bookmark in bookmarks {
+        if let Some(address) = &bookmark.origin {
+            add(&bookmark.url, &bookmark.title, 0, true, address);
+        }
+    }
+    for tab in tabs {
+        if let Some(address) = addresses::CompletionOrigin::parse(&tab.url) {
+            add(&tab.url, &tab.title, 0, true, &address);
         }
     }
     let exact = |host: &str| {

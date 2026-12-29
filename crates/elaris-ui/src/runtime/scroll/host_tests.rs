@@ -66,6 +66,51 @@ fn at(rt: &Runtime<List>) -> At {
     At { offset, max, rows }
 }
 
+#[test]
+fn reversing_a_stretch_scrolls_from_the_edge_on_the_first_delta() {
+    for across in [false, true] {
+        for (edge, outward) in [(0.0, 1.0), (1_700.0, -1.0)] {
+            for frames in [0, 1, 2, 6] {
+                let mut rt = list_at(edge, across);
+                swipe(&mut rt, 200.0 * outward, GesturePhase::Began, false);
+                if frames > 0 {
+                    swipe(&mut rt, 0.0, GesturePhase::Ended, false);
+                    for _ in 0..frames { rt.frame(DT); }
+                }
+                let edge = f64::from(edge);
+                assert!((at(&rt).offset - edge) * f64::from(outward) < 0.0);
+                let phase = match frames {
+                    0 => GesturePhase::Moved,
+                    2 => {
+                        swipe(&mut rt, 0.0, GesturePhase::Began, false);
+                        GesturePhase::Moved
+                    }
+                    _ => GesturePhase::Began,
+                };
+                swipe(&mut rt, -4.0 * outward, phase, false);
+                let expected = edge + 4.0 * f64::from(outward);
+                assert_eq!(at(&rt).offset, expected, "across {across}, edge {edge}, frames {frames}");
+                rt.frame(DT);
+                assert_eq!(at(&rt).offset, expected);
+                swipe(&mut rt, 0.0, GesturePhase::Ended, false);
+                swipe(&mut rt, -3.0 * outward, GesturePhase::Began, true);
+                assert_eq!(at(&rt).offset, expected + 3.0 * f64::from(outward));
+            }
+        }
+    }
+}
+
+#[test]
+fn explicit_momentum_cannot_interrupt_an_edge_return() {
+    let mut rt = list_at(0.0, false);
+    swipe(&mut rt, 200.0, GesturePhase::Began, false);
+    swipe(&mut rt, 0.0, GesturePhase::Ended, false);
+    rt.frame(DT);
+    let returning = at(&rt).offset;
+    swipe(&mut rt, -4.0, GesturePhase::Began, true);
+    assert_eq!(at(&rt).offset, returning);
+}
+
 /// What the pan is doing when the rows change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {

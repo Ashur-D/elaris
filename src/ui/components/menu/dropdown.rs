@@ -7,13 +7,20 @@ use super::{Menu, MenuItem};
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
 
+enum FieldStyle {
+    Outlined,
+    Filled,
+    Pill(f32),
+    Badge(&'static elaris_ui::Icon),
+}
+
 /// A dropdown: a field showing the current choice, which opens a menu of every choice with the
 /// current one ticked.
 pub(crate) struct Dropdown<T> {
     key: &'static str,
     label: String,
     width: f32,
-    pill: bool,
+    style: FieldStyle,
     current: Option<T>,
     options: Vec<(T, String)>,
     on_open: Option<fn(&mut AppState, &mut elaris_ui::Tx)>,
@@ -27,7 +34,7 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             key,
             label: label.into(),
             width: theme::PAGE_CONTROL_WIDTH,
-            pill: false,
+            style: FieldStyle::Outlined,
             current: None,
             options: Vec::new(),
             on_open: None,
@@ -53,9 +60,21 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         self
     }
 
-    pub(crate) fn pill(mut self) -> Self {
-        self.pill = true;
+    pub(crate) fn pill(mut self, height: f32) -> Self {
+        self.style = FieldStyle::Pill(height);
         self
+    }
+
+    pub(crate) fn badge(mut self, glyph: &'static elaris_ui::Icon) -> Self {
+        self.style = FieldStyle::Badge(glyph);
+        self
+    }
+
+    pub(crate) fn setting(key: &'static str, label: impl Into<String>) -> Self {
+        Self {
+            style: FieldStyle::Filled,
+            ..Self::new(key, label)
+        }
     }
 
     pub(crate) fn current(mut self, current: T) -> Self {
@@ -85,24 +104,40 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             .iter()
             .find(|(value, _)| Some(value) == self.current.as_ref())
             .map_or("", |(_, label)| label.as_str());
-        let field = if self.pill {
-            row()
-                .h(40.0)
+        let field = match self.style {
+            FieldStyle::Badge(glyph) => row()
+                .h(theme::ICON_BUTTON)
+                .px(6.0)
+                .radius(theme::ICON_BUTTON / 2.0)
+                .fill(theme.press)
+                .child(icon(glyph, theme::ICON).color(theme.text).a11y_hidden()),
+            FieldStyle::Pill(height) => row()
+                .h(height)
                 .px(14.0)
-                .radius(20.0)
-                .fill(theme.dialog_well())
-        } else {
-            row()
+                .radius(height / 2.0)
+                .fill(theme.dialog_well()),
+            FieldStyle::Filled => row()
+                .h(theme::ACTION_HEIGHT)
+                .px(theme::FIELD_PADDING)
+                .radius(theme::FIELD_RADIUS)
+                .continuous_corners()
+                .fill(theme.overlay_control)
+                .border(1.0, if open { theme.focus } else { theme.separator }),
+            FieldStyle::Outlined => row()
                 .h(theme::FIELD_HEIGHT)
                 .px(theme::FIELD_PADDING)
                 .radius(theme::FIELD_RADIUS)
                 .continuous_corners()
-                .border(1.0, theme.control_border)
+                .border(1.0, theme.control_border),
         };
         field
             .key(format!("{}-field", self.key))
             .w(self.width)
-            .gap(theme::MENU_ICON_GAP)
+            .gap(if matches!(self.style, FieldStyle::Badge(_)) {
+                4.0
+            } else {
+                theme::MENU_ICON_GAP
+            })
             .center_y()
             .hover(theme.hover)
             .press(theme.press)

@@ -60,3 +60,30 @@ fn gained_elements_mount_whole_and_still_leave_on_their_transition() {
     let leaving = opacity_of(&rt, "panel").expect("still on screen while it leaves");
     assert!(leaving < 1.0, "its exit still fades: {leaving}");
 }
+
+#[test]
+fn mounting_together_only_groups_the_initial_contents() {
+    fn view(step: &u8, _: &mut Cx<u8>) -> El {
+        let mut root = col().size(300.0, 200.0);
+        if *step > 0 {
+            root = root.child(
+                col().key("panel").mount_together().transition(Transition::none())
+                    .child(col().mount_together().child(el().key("nested").size(40.0, 20.0)))
+                    .child(el().key("row").size(40.0, 20.0))
+                    .children((*step > 1).then(|| el().key("later").size(40.0, 20.0))),
+            ).child(el().key("sibling").size(40.0, 20.0).mount_together());
+        }
+        root
+    }
+    let mut rt = Runtime::new(0, view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update(|step, tx| { *step = 1; tx.animated(); });
+    rt.frame(1.0 / 60.0);
+    for key in ["panel", "nested", "row"] {
+        assert_eq!(rt.presented(key).unwrap().1, 1.0, "{key}");
+    }
+    assert!(rt.presented("sibling").unwrap().1 < 0.5);
+    rt.update(|step, tx| { *step = 2; tx.animated(); });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.presented("later").unwrap().1 < 0.5);
+}

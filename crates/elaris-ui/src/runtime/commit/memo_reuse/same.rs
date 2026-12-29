@@ -97,7 +97,7 @@ fn same_el_cold(a: &crate::el::ElCold, b: &crate::el::ElCold, expanded_virtual_r
         focus, looping, loop_times, trace_name, trace_namespace, ride_bottom, role, label, live, above, above_boundary, motion, frame_motion, opacity_motion, lead,
         #[cfg(feature = "frame-profile")]
         animation_source,
-        animated_changes, instant_entrances, option_as_alt, ime_purpose, window_resize, transition, transition_motion, enter_in_instant, matched, matched_motion, scroll, scroll_axes, sticky, scroll_edges, growth, folds_from_bottom, virtual_estimate, virtual_axis, virtual_grid, virtual_rows,
+        animated_changes, instant_entrances, mount_together, option_as_alt, ime_purpose, window_resize, transition, transition_motion, enter_in_instant, matched, matched_motion, scroll, scroll_axes, sticky, scroll_edges, growth, folds_from_bottom, virtual_estimate, virtual_axis, virtual_grid, virtual_rows,
         virtual_rows_version, virtual_rows_append_only, virtual_overscan, virtual_row_set_pos, virtual_pins, virtual_items, glide, input, time_scale, help, help_icons, help_cut, help_side, help_delay, help_anchor, help_open, material, aspect_fit, list_disc, a11y, selection_enabled, wheel_scrolls, keys_scroll, on_path, data,
         expanded_memo: _,
         virtual_flat: _,
@@ -134,6 +134,7 @@ fn same_el_cold(a: &crate::el::ElCold, b: &crate::el::ElCold, expanded_virtual_r
         && a.lead == *lead
         && a.animated_changes == *animated_changes
         && a.instant_entrances == *instant_entrances
+        && a.mount_together == *mount_together
         && a.option_as_alt == *option_as_alt
         && a.ime_purpose == *ime_purpose
         && a.window_resize == *window_resize

@@ -206,14 +206,18 @@ impl AppState {
                 self.close_profile_editor();
                 // The profile is saved, so this is not an error of the editor's.
                 if let Some(issue) = sharing_issue {
-                    let toast = Toast::new("Profiles don't share settings yet");
-                    self.toasts.show(tx, toast.detail(issue.clone()));
-                    self.configuration_issue = Some(issue);
+                    self.report_profile_sharing_issue(issue, tx);
                 }
             }
             Err(error) => self.profile_error = Some(error),
         }
         self.sync_profile_directory();
+    }
+
+    pub(super) fn report_profile_sharing_issue(&mut self, issue: String, tx: &mut Tx) {
+        let toast = Toast::new("Profiles don't share settings yet");
+        self.toasts.show(tx, toast.detail(issue.clone()));
+        self.configuration_issue = Some(issue);
     }
 
     /// Asks to delete `id`: the settings page then says what goes and waits for confirmation.

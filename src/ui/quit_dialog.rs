@@ -4,11 +4,11 @@
 //! the native quit alert, so only Linux sets `quit_confirmation`; the view itself is shared so
 //! every platform type-checks and can capture it.
 
-use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, col, row, text};
+use elaris_ui::El;
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::AppState;
+use crate::ui::components::widgets;
 use crate::ui::theme::{self, Theme};
 
 pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
@@ -28,38 +28,25 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .width(theme::PAGE_DIALOG_WIDTH)
         .click_outside(false)
         .on_close(|state: &mut AppState| state.quit_confirmation = false)
-        .child(
-            col()
-                .w_full()
-                .gap(space::S3)
-                .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .child(
-                    text(format!("You have {label} open."))
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap(),
-                )
-                .child(
-                    row()
-                        .gap(space::S2)
-                        .justify_end()
-                        .child(
-                            Button::new("Cancel")
-                                .variant(ButtonVariant::Neutral)
-                                .on_press(|state: &mut AppState| state.quit_confirmation = false)
-                                .build(&kit)
-                                .press_on_return(),
-                        )
-                        .child(
-                            Button::new("Quit Elaris")
-                                .variant(ButtonVariant::Danger)
-                                .on_press_tx(AppState::confirm_window_close)
-                                .build(&kit)
-                                .autofocus()
-                                .default_button(),
-                        ),
-                ),
-        )
+        .child(widgets::dialog_message(
+            theme,
+            format!("You have {label} open."),
+        ))
+        .child(widgets::dialog_actions(
+            &kit,
+            [
+                Button::new("Cancel")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(|state: &mut AppState| state.quit_confirmation = false)
+                    .build(&kit)
+                    .press_on_return(),
+                Button::new("Quit Elaris")
+                    .variant(ButtonVariant::Danger)
+                    .on_press_tx(AppState::confirm_window_close)
+                    .build(&kit)
+                    .autofocus()
+                    .default_button(),
+            ],
+        ))
         .build(&kit, overlays);
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris::ladybird::{
-    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, StartupOptions,
+    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, MouseEvent, MouseKind,
+    StartupOptions, WebView, WheelPhase,
 };
 use elaris_core::context::{ContextKey, ProfileId};
 use std::io::{BufRead, BufReader, Write};
@@ -65,8 +66,35 @@ fn respond(mut stream: TcpStream) {
         Some("/picker") => (
             "200 OK",
             "",
-            r#"<!doctype html><section id="promotion"><div id="repeat" style="height:100px">Sponsor</div></section><aside id="repeat"></aside>
-            <script>setInterval(() => document.title = document.querySelector("div").offsetHeight ? "visible" : "hidden", 50)</script>"#,
+            r#"<!doctype html><section id="promotion" class="ad promo"><div id="repeat" style="height:100px;background:lime">Sponsor</div></section><aside id="repeat"></aside>
+            <section class="promo">Similar</section><section class="AD">Other case</section><p style="height:2000px">Tall</p>
+            <script>onkeydown = event => {
+                if (event.key === "s") return scrollBy(0, 30);
+                promotion.className = "promo ad";
+                document.querySelector("p").insertAdjacentHTML("beforebegin", '<section class="promo">Late</section>');
+            };
+            onscroll = () => document.title = "scrolled";
+            document.title = "picker"</script>"#,
+        ),
+        // In quirks mode, `a.promo` hides both the HTML link and the first SVG one.
+        Some("/quirks") => (
+            "200 OK",
+            "",
+            r#"<a class="promo wide" style="display:block;height:40px">Ad</a>
+            <svg width="90" height="30"><a class="PROMO"><rect width="20" height="20"/></a><a class="wide"><rect x="40" width="20" height="20"/></a></svg>
+            <script>document.title = document.compatMode</script>"#,
+        ),
+        // Rules match local names, and only HTML ones in any case. The title has how many each matches.
+        Some("/tags") => (
+            "200 OK",
+            "",
+            r#"<style>body > * { display: block; height: 40px }</style>
+            <a class="promo wide">Ad</a><foreignobject class="slot">Ad</foreignobject><foreignobject class="slot">Ad</foreignobject>
+            <svg><foreignObject class="slot" width="90" height="30"><p>Ad</p></foreignObject></svg>
+            <script>const link = document.createElementNS("http://www.w3.org/2000/svg", "svg:a")
+            link.setAttribute("class", "PROMO")
+            document.querySelector("svg").append(link)
+            document.title = ["a.promo", "foreignobject.slot", "foreignObject.slot"].map(rule => document.querySelectorAll(rule).length)</script>"#,
         ),
         Some("/cookies") => (
             "200 OK",
@@ -197,8 +225,77 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
                 matches!(event, Event::Title(s) if s == expected).then_some(())
             });
         };
-        title_is("visible", &mut app);
-        view.preview_element(Some([20, 16]), None).unwrap();
+        title_is("picker", &mut app);
+        view.preview_element(41, Some([20, 16]), None, 0).unwrap();
+        let rect = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(41, json) => Some(json),
+            _ => None,
+        });
+        let rect: serde_json::Value = serde_json::from_str(&rect).unwrap();
+        assert_eq!(rect[0]["height"].as_f64(), Some(100.0));
+        assert!(rect[0].get("name").is_none());
+        let press = |character, view: &mut WebView| {
+            for pressed in [true, false] {
+                view.key_event(KeyEvent {
+                    key: Key::Character(character),
+                    pressed,
+                    modifiers: 0,
+                    repeat: false,
+                })
+                .unwrap();
+            }
+        };
+        press('s', &mut view);
+        title_is("scrolled", &mut app);
+        view.preview_element(40, Some([20, 16]), None, 0).unwrap();
+        let scrolled = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(40, json) => Some(json),
+            _ => None,
+        });
+        let scrolled: serde_json::Value = serde_json::from_str(&scrolled).unwrap();
+        assert_eq!(scrolled[0]["height"].as_f64(), Some(100.0));
+        assert!(scrolled[0]["y"].as_f64() < rect[0]["y"].as_f64());
+        // Observe the presented frame. A script reading layout can itself wake an idle page.
+        let wait_for_banner = |app: &mut Ladybird, view: &mut WebView, visible: bool| {
+            let expected = if visible { [0, 255, 0] } else { [255; 3] };
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while view.frame().unwrap().is_none_or(|frame| {
+                let pixels = view.copy_frame(&frame).unwrap();
+                pixels[16 * frame.stride + 400 * 4..][..3] != expected
+            }) {
+                assert!(
+                    Instant::now() < deadline,
+                    "expected banner visible={visible}"
+                );
+                app.wait(Some(Duration::from_millis(20))).unwrap();
+            }
+        };
+        wait_for_banner(&mut app, &mut view, true);
+        // The outline is asked for before the page can handle the wheel, and nothing else follows.
+        view.mouse_event(MouseEvent {
+            kind: MouseKind::Wheel,
+            x: 20,
+            y: 16,
+            button: 0,
+            buttons: 0,
+            modifiers: 0,
+            wheel: (0.0, 30.0),
+            precise: false,
+            phase: WheelPhase::None,
+            clicks: 0,
+            locked_movement: None,
+            press: 0,
+        })
+        .unwrap();
+        view.preview_element(46, Some([20, 16]), None, 0).unwrap();
+        let top = scrolled[0]["y"].as_f64().unwrap() - 30.0;
+        wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(46, json) => {
+                let rect: serde_json::Value = serde_json::from_str(&json).unwrap();
+                rect[0]["y"].as_f64().filter(|y| (y - top).abs() < 0.5)
+            }
+            _ => None,
+        });
         view.pick_element(42, [20, 16]).unwrap();
         let path = wait_for(&mut app, &events, |event| match event {
             Event::PickedElement {
@@ -208,16 +305,110 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             _ => None,
         });
         let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
-        assert_eq!(steps[0]["tag"], "DIV");
-        assert!(steps[0].get("id").is_none());
-        assert_eq!(steps[1]["id"], "promotion");
-        view.preview_element(None, Some(1)).unwrap();
-        view.preview_element(None, None).unwrap();
+        assert_eq!(steps["path"][0]["tag"], "div");
+        assert!(steps["path"][0].get("id").is_none());
+        assert_eq!(steps["path"][1]["id"], "promotion");
+        // Rules name neither of two classes that differ only by case, which a page in quirks mode mixes up.
+        assert_eq!(
+            steps["path"][1]["classes"],
+            serde_json::json!(["", "promo"])
+        );
+        let promo = 0b10;
+        view.preview_element(43, None, Some(1), promo).unwrap();
+        // The page changes after it answered the preview, whose reply is still unread at the recheck.
+        press('n', &mut view);
+        std::thread::sleep(Duration::from_millis(500));
+        view.recheck_element(44, 1).unwrap();
+        let checked = wait_for(&mut app, &events, |event| match event {
+            Event::PickedElement {
+                request_id: 44,
+                path,
+            } => Some(path),
+            _ => None,
+        });
+        let checked: serde_json::Value = serde_json::from_str(&checked).unwrap();
+        assert_eq!(checked["path"][0]["id"], "promotion");
+        assert_eq!(
+            checked["path"][0]["classes"],
+            serde_json::json!(["promo", ""])
+        );
+        view.preview_element(45, None, Some(1), promo).unwrap();
+        let similar = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(45, json) => Some(json),
+            _ => None,
+        });
+        let similar: serde_json::Value = serde_json::from_str(&similar).unwrap();
+        assert_eq!(similar.as_array().unwrap().len(), 3);
+        view.preview_element(0, None, None, 0).unwrap();
         view.set_shields(true, &[], Some(c"127.0.0.1###promotion > div:nth-child(1)"))
             .unwrap();
-        title_is("hidden", &mut app);
+        wait_for_banner(&mut app, &mut view, false);
         view.set_shields(true, &[], Some(c"")).unwrap();
-        title_is("visible", &mut app);
+        wait_for_banner(&mut app, &mut view, true);
+        view.load(&format!("{origin}/quirks")).unwrap();
+        title_is("BackCompat", &mut app);
+        view.pick_element(47, [20, 16]).unwrap();
+        let path = wait_for(&mut app, &events, |event| match event {
+            Event::PickedElement {
+                request_id: 47,
+                path,
+            } => Some(path),
+            _ => None,
+        });
+        let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
+        let link = &steps["path"][0];
+        assert_eq!(link["tag"], "a");
+        assert_eq!(link["classes"], serde_json::json!(["", "wide"]));
+        let mut peers: Vec<_> = link["peers"].as_array().unwrap().iter().collect();
+        peers.sort_by_key(|count| count[0].as_u64());
+        assert_eq!(
+            serde_json::json!(peers),
+            serde_json::json!([[0, 1], [2, 1], [3, 1]])
+        );
+        assert_eq!(link["siblings"], serde_json::json!([[3, 1]]));
+        view.preview_element(48, None, Some(0), 0b10).unwrap();
+        let wide = wait_for(&mut app, &events, |event| match event {
+            Event::ElementOverlay(48, json) => Some(json),
+            _ => None,
+        });
+        let wide: serde_json::Value = serde_json::from_str(&wide).unwrap();
+        assert_eq!(wide.as_array().unwrap().len(), 2);
+        view.load(&format!("{origin}/tags")).unwrap();
+        title_is("2,2,3", &mut app);
+        for (request, y, tag, classes, peers) in [
+            (50, 28, "a", ["", "wide"].as_slice(), None),
+            (52, 68, "foreignobject", &["slot"], Some(2)),
+            (54, 140, "foreignObject", &["slot"], Some(3)),
+        ] {
+            view.pick_element(request, [20, y]).unwrap();
+            let path = wait_for(&mut app, &events, |event| match event {
+                Event::PickedElement { request_id, path } if request_id == request => Some(path),
+                _ => None,
+            });
+            let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
+            let path = steps["path"].as_array().unwrap();
+            let index = path.iter().position(|step| step["tag"] == tag).unwrap();
+            assert_eq!(path[index]["classes"], serde_json::json!(classes));
+            let Some(peers) = peers else { continue };
+            assert_eq!(
+                path[index]["peers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|count| count[0] == 1)
+                    .map(|count| count[1].as_u64().unwrap())
+                    .sum::<u64>(),
+                peers
+            );
+            view.preview_element(request + 1, None, Some(index as u8), 1)
+                .unwrap();
+            let outlines = wait_for(&mut app, &events, |event| match event {
+                Event::ElementOverlay(id, json) if id == request + 1 => Some(json),
+                _ => None,
+            });
+            let outlines: serde_json::Value = serde_json::from_str(&outlines).unwrap();
+            assert_eq!(outlines.as_array().unwrap().len() as u64, peers);
+        }
     }
     for (restore, expected, gpc) in [
         (true, "cookies:persistent=1,session=1", true),

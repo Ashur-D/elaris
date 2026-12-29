@@ -59,6 +59,7 @@ use presentation::State;
 
 /// The longest a frame waits for the window to give the page a new place.
 const PLACE_WAIT: Duration = Duration::from_millis(100);
+const IMPORT_WAIT: Duration = Duration::from_millis(500);
 /// A backing store is rarely more than a handful; this only bounds a resize's leftovers.
 const KEPT_BUFFERS: usize = 32;
 
@@ -385,6 +386,8 @@ struct Held {
     current: Option<Current>,
     /// The size of the page's place, in the window's logical pixels, once Rune has placed it.
     place: Option<(i32, i32)>,
+    opaque_size: Option<[i32; 2]>,
+    importing: Option<(BufferKey, Instant)>,
     /// Until then, a frame of another size than the place waits for the window to move the page.
     awaits_place_until: Option<Instant>,
     place_pending: bool,
@@ -610,7 +613,9 @@ impl PageSurface {
                 if buffers.len() >= KEPT_BUFFERS {
                     self.forget_unheld(&mut buffers, false);
                 }
-                let (format, modifier) = buffer_format(frame.format, frame.modifier);
+                let Some((format, modifier)) = buffer_format(frame.format, frame.modifier) else {
+                    return Presented::Failed;
+                };
                 let buffer = Arc::new(Buffer {
                     key: frame.key,
                     made: Mutex::new(Made::Pending),
@@ -637,6 +642,11 @@ impl PageSurface {
                     return Presented::Failed;
                 }
                 buffers.insert(frame.key, buffer);
+                self.page
+                    .held
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .importing = Some((frame.key, Instant::now() + IMPORT_WAIT));
                 return Presented::Pending;
             }
         };
@@ -653,6 +663,7 @@ impl PageSurface {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         drop(buffers);
+        held.importing = None;
         if !held.can_reattach(&buffer) {
             return Presented::Pending;
         }
@@ -702,16 +713,30 @@ impl PageSurface {
             .held
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if !held.place_pending {
-            return None;
+        let mut timeout = None;
+        if held.place_pending
+            && let Some(deadline) = held.awaits_place_until
+        {
+            if deadline > now {
+                timeout = Some(deadline - now);
+            } else {
+                held.awaits_place_until = None;
+                self.resize_held(&mut held);
+            }
         }
-        let deadline = held.awaits_place_until?;
-        if deadline > now {
-            return Some(deadline - now);
+        if let Some((key, deadline)) = held.importing {
+            if deadline > now {
+                return timeout.into_iter().chain(Some(deadline - now)).min();
+            }
+            held.importing = None;
+            drop(held);
+            if self.buffer_pending(key) {
+                self.failed.store(true, Ordering::Release);
+                elaris_core::log::warn!("engine", "Wayland page import timed out; trying Rune");
+                return Some(Duration::ZERO);
+            }
         }
-        held.awaits_place_until = None;
-        self.resize_held(&mut held);
-        None
+        timeout
     }
 
     /// Forgets the frame on show, as the frames go to Rune now. The frame stays on screen until
@@ -723,6 +748,7 @@ impl PageSurface {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         held.place_pending = false;
+        held.importing = None;
         held.current = None;
         held.feedback.cancel();
         drop(held);
@@ -740,12 +766,22 @@ impl PageSurface {
         self.viewport
             .set_source(0.0, 0.0, source_width, source_height);
         self.viewport.set_destination(width, height);
-        if let Some(presenter) = PRESENTER.get().and_then(Option::as_ref)
-            && let Some(presentation) = &presenter.presentation
-        {
-            let _ =
-                held.feedback
-                    .request(presentation, &presenter.queue, &self.surface, &self.page);
+        if let Some(presenter) = PRESENTER.get().and_then(Option::as_ref) {
+            if held.opaque_size != Some([width, height]) {
+                let region = presenter.compositor.create_region(&presenter.queue, ());
+                region.add(0, 0, width, height);
+                self.surface.set_opaque_region(Some(&region));
+                region.destroy();
+                held.opaque_size = Some([width, height]);
+            }
+            if let Some(presentation) = &presenter.presentation {
+                let _ = held.feedback.request(
+                    presentation,
+                    &presenter.queue,
+                    &self.surface,
+                    &self.page,
+                );
+            }
         }
     }
 
@@ -863,24 +899,15 @@ impl Drop for PageSurface {
     }
 }
 
-fn buffer_format(format: u32, modifier: u64) -> (u32, u64) {
-    // Match the opaque fourcc selected in feedback. Preserve the old import when the
-    // compositor didn't provide applicable feedback; Rune still receives the original format.
+fn buffer_format(format: u32, modifier: u64) -> Option<(u32, u64)> {
     #[cfg(feature = "ladybird-bridge")]
     {
-        compositor_presentation()
-            .filter(|feedback| !feedback.modifiers.is_empty())
-            .filter(|_| format == u32::from_le_bytes(*b"AR24"))
-            .map_or((format, modifier), |feedback| {
-                (
-                    device::XRGB8888,
-                    device::import_modifier(modifier, &feedback.modifiers),
-                )
-            })
+        let advertised = compositor_presentation().map_or(&[][..], |gpu| gpu.modifiers.as_slice());
+        device::page_format(format, modifier, advertised)
     }
     #[cfg(not(feature = "ladybird-bridge"))]
     {
-        (format, modifier)
+        Some((format, modifier))
     }
 }
 
@@ -1192,6 +1219,37 @@ mod tests {
                 bytes.drain(..(header >> 16) as usize);
             }
             attachments
+        }
+    }
+
+    #[test]
+    fn only_an_unanswered_import_forces_a_gpu_handoff() {
+        for answered in [false, true] {
+            let replay = Replay::new();
+            let surface = &replay.surface;
+            let mut key = replay.buffer.key;
+            key.0 += 1;
+            let buffer = Arc::new(Buffer {
+                key,
+                made: Mutex::new(Made::Pending),
+                page: Arc::downgrade(&surface.page),
+            });
+            surface.buffers.lock().unwrap().insert(key, buffer.clone());
+            let now = Instant::now();
+            let deadline = now + IMPORT_WAIT;
+            replay.held().importing = Some((key, deadline));
+            assert_eq!(surface.place_timeout(now), Some(IMPORT_WAIT));
+            assert!(!surface.failed());
+            if answered {
+                *buffer.made.lock().unwrap() = Made::Failed;
+            }
+            assert_eq!(
+                surface.place_timeout(deadline),
+                (!answered).then_some(Duration::ZERO)
+            );
+            assert_eq!(surface.failed(), !answered);
+            assert_eq!(surface.place_timeout(deadline), None);
+            assert!(!replay.held().can_reattach(&replay.buffer));
         }
     }
 
