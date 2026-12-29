@@ -511,7 +511,7 @@ fn incoming_preview_uses_destination_order_and_clears_without_changing_tabs() {
         state.preview_items(&tabs, TabSection::Regular),
         [
             PreviewItem::Tab(tabs[0].id()),
-            PreviewItem::DropSlot(incoming, false),
+            PreviewItem::DropSlot(incoming, true),
             PreviewItem::Tab(tabs[1].id()),
             PreviewItem::Tab(tabs[2].id()),
         ]
@@ -739,6 +739,29 @@ fn an_incoming_drop_lands_in_regular_where_the_last_pinned_tab_was() {
         state.incoming_target(&tabs, point).unwrap().section,
         TabSection::Regular
     );
+}
+
+#[test]
+fn an_empty_pinned_folder_retires_the_borrowed_pin_slot() {
+    let mut app = crate::app::AppState::new(Some("https://example.org"));
+    let rect = [0., 40., 220., 34.];
+    let point = [20., 57.];
+    app.tab_drag.set_viewport([0., 0., 220., 400.]);
+    app.tab_drag.set_incoming_pin(rect, false);
+    app.tab_drag.set_section_rect(TabSection::Regular, rect);
+    let section = |app: &crate::app::AppState| {
+        app.tab_drag
+            .incoming_target(app.browser.shown_tabs(), point)
+            .unwrap()
+            .section
+    };
+    assert_eq!(section(&app), TabSection::Pinned);
+
+    app.browser
+        .create_empty_folder(TabSection::Pinned, None, "Folder")
+        .unwrap();
+    app.sync_folder_outline();
+    assert_eq!(section(&app), TabSection::Regular);
 }
 
 #[test]

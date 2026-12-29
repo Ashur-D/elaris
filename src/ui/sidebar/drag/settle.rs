@@ -10,6 +10,14 @@ use super::state::{Settling, TabDragState};
 use super::types::{DragVisual, TabDropTarget};
 
 impl TabDragState {
+    /// A compositor-owned card has no inline element to animate from on release.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn remount_settle(&mut self) {
+        if let Some(settle) = &mut self.settling {
+            settle.start_pending = true;
+        }
+    }
+
     pub(crate) fn has_settle(&self) -> bool {
         self.settling.is_some()
     }
@@ -30,7 +38,7 @@ impl TabDragState {
     pub(crate) fn is_incoming_settle(&self, tab: TabId) -> bool {
         self.settling
             .as_ref()
-            .is_some_and(|settling| settling.tab == tab && settling.incoming)
+            .is_some_and(|settling| settling.incoming && settling.members.contains(&tab))
     }
 
     /// Lands a card dragged in from another window on the row of `members`.

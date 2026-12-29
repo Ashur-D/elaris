@@ -75,7 +75,7 @@ pub(super) fn favourites(
         for index in range.clone() {
             let item = match &units[index] {
                 Unit::Split(split) => {
-                    tile_row = tile_row.child(favourite_split_tile(
+                    let tile = favourite_split_tile(
                         state,
                         split,
                         index,
@@ -83,7 +83,8 @@ pub(super) fn favourites(
                         width,
                         motion,
                         theme,
-                    ));
+                    );
+                    tile_row = tile_row.child(tile);
                     continue;
                 }
                 Unit::Item(item) => *item,
@@ -297,8 +298,12 @@ pub(in crate::ui) fn line_key(
     dragged_folder: Option<FolderId>,
     prefix: &str,
 ) -> String {
-    let line_tab =
-        |id: TabId| crate::ui::split_tabs::members(state, section, id).map_or(id, |panes| panes[0]);
+    let line_tab = |id: TabId| {
+        crate::ui::split_tabs::members(state, section, id)
+            .or_else(|| crate::app::cross_window_drag::incoming_members(id))
+            .and_then(|panes| panes.first().copied())
+            .unwrap_or(id)
+    };
     match (kind, dragged_folder) {
         (RowKind::Item(PreviewItem::DropSlot(_, false)), _) => {
             format!("{prefix}{section:?}-drop-line")

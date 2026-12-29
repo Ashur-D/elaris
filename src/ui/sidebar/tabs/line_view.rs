@@ -346,8 +346,11 @@ impl Layout {
     fn row(&self, state: &AppState, index: usize, theme: &Theme) -> El {
         let line = &self.lines.rows[index];
         // A row of tiles has no key, so neither has what holds the press of one of them.
-        let holds_tile =
-            |tab| self.section == TabSection::Pinned && state.tab_drag.pinned_tile(tab);
+        let holds_tile = |tab| {
+            self.section == TabSection::Pinned
+                && state.tab_drag.pinned_tile(tab)
+                && state.tab_drag.members(tab).len() == 1
+        };
         if self.lines.held == Some(index)
             && let Some(tab) = state.tab_drag.outgoing_tab(self.section)
         {

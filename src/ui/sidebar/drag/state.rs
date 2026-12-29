@@ -10,7 +10,7 @@ use super::geometry::{section_index, valid_rect};
 use super::types::{DragVisual, PreviewItem, RowKind, TabDropTarget};
 use std::borrow::Cow;
 
-use crate::browser::folders::{Folder, Line, LineKind};
+use crate::browser::folders::{Folder, Line, LineKind, Node};
 use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::theme;
 
@@ -18,8 +18,10 @@ pub(crate) struct TabDragState {
     pub(super) horizontal: bool,
     pub(super) gesture: Option<Gesture>,
     pub(super) incoming: Option<(TabId, TabDropTarget)>,
+    incoming_press: Option<elaris_ui::Drag>,
     pub(super) outside: bool,
-    pub(super) incoming_visual: Option<DragVisual>,
+    /// The floating card repaints even when this window cannot accept it.
+    incoming_visual: Option<(DragVisual, bool)>,
     pub(super) settling: Option<Settling>,
     pub(super) tab_rects: HashMap<TabId, [f32; 4]>,
     /// How far the list was scrolled when its rows were last reported. A scroll reports its
@@ -46,6 +48,7 @@ pub(crate) struct TabDragState {
     pub(super) strip_end: Option<f32>,
     /// Where the New Tab button under the sidebar's list is.
     pub(super) new_tab: Option<[f32; 4]>,
+    pub(super) incoming_pin: Option<([f32; 4], bool)>,
     /// The scroll viewport publishes its current offset and range without rebuilding the view.
     pub(super) scroll: Live<[f32; 2]>,
     pub(super) scroll_hz: f64,
@@ -58,6 +61,7 @@ impl Default for TabDragState {
             horizontal: false,
             gesture: None,
             incoming: None,
+            incoming_press: None,
             outside: false,
             incoming_visual: None,
             settling: None,
@@ -78,6 +82,7 @@ impl Default for TabDragState {
             sidebar_end: None,
             strip_end: None,
             new_tab: None,
+            incoming_pin: None,
             scroll: Live::new([0.0; 2]),
             scroll_hz: 60.0,
             last_scroll_tick: None,
@@ -173,6 +178,12 @@ impl TabDragState {
     /// Where the New Tab button is while it sits under the list, which takes no selection there.
     pub(crate) fn set_new_tab_rect(&mut self, rect: Option<[f32; 4]>) {
         self.new_tab = rect.filter(|rect| valid_rect(*rect));
+    }
+
+    /// Measure before the first hover, since button-up can arrive with the first motion.
+    /// The divider below favourites stays outside the scroll viewport.
+    pub(crate) fn set_incoming_pin(&mut self, rect: [f32; 4], fixed: bool) {
+        self.incoming_pin = valid_rect(rect).then_some((rect, fixed));
     }
 
     pub(crate) fn set_horizontal_viewport(&mut self, rect: [f32; 4]) {
@@ -492,11 +503,51 @@ impl TabDragState {
 
     /// Whether a tab is being dragged over this window, from this window or another.
     pub(crate) fn drag_over(&self) -> bool {
-        self.is_dragging() || self.incoming_visual.is_some()
+        self.is_dragging() || self.incoming_visual.is_some_and(|(_, eligible)| eligible)
     }
 
     pub(crate) fn is_dragging(&self) -> bool {
         matches!(self.gesture, Some(Gesture::Dragging(_)))
+    }
+
+    /// Keep the first row pressable while it opens above a pinned grid or
+    /// replaces a borrowed control. Only the latter has a second hit area.
+    pub(crate) fn pin_capture(
+        &self,
+        borrowing: bool,
+        pins: &[Node],
+    ) -> Option<(TabId, Option<[f32; 4]>)> {
+        if let Some((id, target)) = self.incoming {
+            if target.section != TabSection::Pinned
+                || target.folder.is_some()
+                || target.slot.unwrap_or(target.index) != 0
+            {
+                return None;
+            }
+            if borrowing {
+                return Some((id, Some(self.incoming_pin?.0)));
+            }
+            return (self.pinned_grid.is_some() && self.members(id).len() > 1)
+                .then_some((id, None));
+        }
+        if let Some(land) = &self.settling
+            && land.incoming
+            && land.target_section == TabSection::Pinned
+            && let Some(Node::Tab(first)) = pins.first()
+            && land.members.contains(first)
+        {
+            if pins.len() == land.members.len() {
+                return Some((land.tab, Some(self.incoming_pin?.0)));
+            }
+            if self.pinned_grid.is_some() && land.members.len() > 1 {
+                return Some((land.tab, None));
+            }
+        }
+        let press = match self.gesture.as_ref()? {
+            Gesture::Pressed(press) => press,
+            Gesture::Dragging(drag) => &drag.pressed,
+        };
+        (press.source.section == TabSection::Pinned).then_some((press.tab, Some([0.; 4])))
     }
 
     /// The tabs the live drag of `tab` moves: both of a split pair when one of them was pressed.
@@ -504,6 +555,9 @@ impl TabDragState {
         match &self.gesture {
             Some(Gesture::Dragging(dragging)) if dragging.pressed.tab == tab => {
                 dragging.pressed.members.clone()
+            }
+            _ if self.incoming.is_some_and(|(id, _)| tab == id) => {
+                crate::app::cross_window_drag::incoming_members(tab).unwrap_or_else(|| vec![tab])
             }
             _ => vec![tab],
         }
@@ -579,11 +633,35 @@ impl TabDragState {
 
     pub(crate) fn set_incoming(&mut self, incoming: Option<(TabId, TabDropTarget)>) -> bool {
         let changed = self.incoming != incoming;
+        if changed {
+            self.incoming_press = None;
+        }
         self.incoming = incoming;
         changed
     }
 
-    pub(crate) fn set_incoming_visual(&mut self, visual: Option<DragVisual>) -> bool {
+    /// The destination can still be showing the insertion slot when the next
+    /// press arrives. Keep it only until release or this particular move commits.
+    pub(crate) fn press_incoming(&mut self, tab: TabId, drag: &elaris_ui::Drag) -> bool {
+        if self.incoming.is_none_or(|(id, _)| id != tab) {
+            return false;
+        }
+        match drag.phase {
+            elaris_ui::Phase::Down => self.incoming_press = Some(*drag),
+            elaris_ui::Phase::Up => self.incoming_press = None,
+            elaris_ui::Phase::Move if self.incoming_press.is_some() => {
+                self.incoming_press = Some(*drag)
+            }
+            elaris_ui::Phase::Move => {}
+        }
+        true
+    }
+
+    pub(crate) fn take_incoming_press(&mut self) -> Option<elaris_ui::Drag> {
+        self.incoming_press.take()
+    }
+
+    pub(crate) fn set_incoming_visual(&mut self, visual: Option<(DragVisual, bool)>) -> bool {
         let changed = self.incoming_visual != visual;
         if changed && visual.is_none() {
             self.last_scroll_tick = None;

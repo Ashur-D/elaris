@@ -34,7 +34,16 @@ pub(super) type Landing = (usize, Option<FolderId>, Option<usize>);
 impl TabDragState {
     pub(crate) fn incoming_target(&self, tabs: &[Tab], point: [f32; 2]) -> Option<TabDropTarget> {
         let point = self.list_point(point);
-        let section = self.drop_section(point)?;
+        let section = if !self.horizontal
+            && self.outline(TabSection::Pinned, tabs).is_empty()
+            && self.incoming_pin.is_some_and(|(rect, fixed)| {
+                contains(rect, point)
+                    && (fixed || self.viewport.is_some_and(|list| contains(list, point)))
+            }) {
+            TabSection::Pinned
+        } else {
+            self.drop_section(point)?
+        };
         // A tab from another window lands outside every folder.
         let (index, folder, slot) = self.insertion_target(
             tabs,

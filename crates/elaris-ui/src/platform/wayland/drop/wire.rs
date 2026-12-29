@@ -45,6 +45,13 @@ use crate::platform::wayland::drag_source::wire::{Done, DragSourceWire};
 use crate::runtime::Waker;
 use crate::window::FileStep;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod local;
+#[cfg(target_os = "linux")]
+mod accept;
+#[cfg(target_os = "linux")]
+mod background;
+
 mod clipboard;
 use clipboard::{ClipboardWorker, OwnedClipboard};
 pub(crate) use clipboard::{ClipboardCmd, ClipboardHold, has_clipboard, hold_clipboard, pump_clipboard, send_clipboard};
@@ -204,6 +211,8 @@ impl ActiveReader {
 struct SeatDevice {
     seat: WlSeat,
     device: WlDataDevice,
+    #[cfg(target_os = "linux")]
+    handshake: accept::Handshake,
     pending: OfferSet,
     state: State,
 }
@@ -219,6 +228,8 @@ struct QueueState {
     reply_tx: mpsc::Sender<WorkerReply>,
     wakers: WakePool,
     drag_source: DragSourceWire,
+    #[cfg(target_os = "linux")]
+    local: Option<local::Session>,
     /// Every live offer's MIME types, for the clipboard's reads.
     mimes: HashMap<OfferId, Vec<String>>,
     /// Each seat's current selection offer.
@@ -242,6 +253,8 @@ impl QueueState {
             reply_tx,
             wakers,
             drag_source: DragSourceWire::new(),
+            #[cfg(target_os = "linux")]
+            local: None,
             mimes: HashMap::new(),
             selection: HashMap::new(),
             clipboard: None,
@@ -259,8 +272,15 @@ impl QueueState {
             return;
         };
         let seat = registry.bind::<WlSeat, _, _>(name, version.min(5), qh, name);
+        #[cfg(not(target_os = "linux"))]
         let device = manager.get_data_device(&seat, qh, name);
+        #[cfg(target_os = "linux")]
+        let handshake = accept::Handshake::default();
+        #[cfg(target_os = "linux")]
+        let Some(device) = handshake.bind(manager, &seat, name, qh) else { return };
         self.seats.insert(name, SeatDevice {
+            #[cfg(target_os = "linux")]
+            handshake,
             seat,
             device,
             pending: OfferSet::default(),
@@ -270,6 +290,10 @@ impl QueueState {
     }
 
     fn remove_seat(&mut self, name: u32, conn: &Connection) {
+        #[cfg(target_os = "linux")]
+        if self.local.as_ref().is_some_and(|drag| drag.seat == name) {
+            self.end_local();
+        }
         let Some(mut seat_dev) = self.seats.remove(&name) else {
             return;
         };
@@ -466,6 +490,12 @@ impl Dispatch<WlDataSource, DragId> for QueueState {
         if state.tearing_down {
             return;
         }
+        #[cfg(target_os = "linux")]
+        if matches!(event, wl_data_source::Event::DndDropPerformed)
+            && let Some(local) = state.local.as_ref().filter(|local| local.id == *drag_id)
+        {
+            local.performed();
+        }
         state.drag_source.on_source_event(*drag_id, event, &state.wakers, &mut state.needs_flush);
     }
 }
@@ -486,6 +516,8 @@ impl Dispatch<WlDataDevice, u32> for QueueState {
             return;
         }
         let seat_name = *seat_name;
+        #[cfg(target_os = "linux")]
+        if state.local_event(seat_name, &event) { return; }
         match event {
             wl_data_device::Event::DataOffer { id: offer } => {
                 let offer_id = offer.id().protocol_id();
@@ -566,6 +598,10 @@ impl Dispatch<WlDataOffer, ()> for QueueState {
                 if let Some(seat_dev) = state.seats.get_mut(&seat_name) {
                     seat_dev.pending.set_action(offer_id, action);
                 }
+                #[cfg(target_os = "linux")]
+                if let Some(drag) = state.local.as_mut() {
+                    drag.action(offer_id, action);
+                }
                 state.step_seat(seat_name, Event::OfferAction { offer: offer_id, action });
             }
             wl_data_offer::Event::SourceActions { .. } | _ => {}
@@ -638,6 +674,10 @@ impl Controller {
         if !self.state.windows.unregister(surface, token) {
             return;
         }
+        #[cfg(target_os = "linux")]
+        if self.state.local.as_ref().is_some_and(|drag| drag.involves(surface)) {
+            self.state.end_local();
+        }
         self.state.drag_source.on_window_closed(surface, &self.state.wakers, &mut self.state.needs_flush);
         let seat_names: Vec<u32> = self.state.seats.keys().copied().collect();
         for seat_name in seat_names {
@@ -701,6 +741,10 @@ impl Controller {
     /// Pumps Wayland events and worker replies; returns `true` if the display connection failed.
     fn pump(&mut self) -> bool {
         let dispatch_err = self.queue.dispatch_pending(&mut self.state).is_err();
+        #[cfg(target_os = "linux")]
+        if self.state.local.as_ref().is_some_and(|s| self.state.drag_source.active_id() != Some(s.id)) {
+            self.state.end_local();
+        }
         self.state.drag_source.pump_writers(&self.state.wakers, &mut self.state.needs_flush);
         for _ in 0..64 {
             let Ok(reply) = self.reply_rx.try_recv() else {
@@ -745,6 +789,8 @@ impl Drop for Controller {
         // Stop and join the reader thread before draining or destroying proxies.
         self.watch = None;
         self.state.tearing_down = true;
+        #[cfg(target_os = "linux")]
+        self.state.end_local();
         self.unlink_clipboard();
         self.state.drop_clipboard(false);
         let workers = std::mem::take(&mut self.state.clipboard_workers);

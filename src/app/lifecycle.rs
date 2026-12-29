@@ -454,6 +454,14 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
     let deactivated = !focused && !crate::platform::macos::window::application_active();
     #[cfg(not(target_os = "macos"))]
     let deactivated = false;
+    #[cfg(target_os = "linux")]
+    // Focus can move between the compositor's drop and the receiving
+    // window's first poll. Only an outstanding hover is aborted by blur.
+    if super::cross_window_drag::wayland::active(state.window_id)
+        || super::cross_window_drag::release_pending(state.window_id)
+    {
+        return;
+    }
     if deactivated {
         cancel_deactivated_drag(state, tx);
     } else if !focused && state.cancel_tab_drag() {

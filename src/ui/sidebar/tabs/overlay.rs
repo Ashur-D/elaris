@@ -30,10 +30,17 @@ pub(in crate::ui) fn drag_overlay(
     let show_inline = {
         #[cfg(elaris_ui = "macos")]
         let show = !crate::platform::macos::drag_overlay::shown();
-        #[cfg(not(elaris_ui = "macos"))]
+        #[cfg(target_os = "linux")]
+        let show = crate::app::cross_window_drag::wayland::show_inline(state);
+        #[cfg(not(any(elaris_ui = "macos", target_os = "linux")))]
         let show = true;
         show
     };
+    let show_local =
+        show_inline && !crate::app::cross_window_drag::shows_elsewhere(state.window_id);
+    #[cfg(target_os = "linux")]
+    let show_local =
+        show_local || crate::app::cross_window_drag::wayland::capturing(state.window_id);
     let incoming = show_inline
         .then(|| {
             crate::app::cross_window_drag::incoming_visual(state.window_id, |appearance, visual| {
@@ -43,8 +50,7 @@ pub(in crate::ui) fn drag_overlay(
         .flatten();
     if let Some(incoming) = incoming {
         overlays.push(incoming);
-    } else if show_inline
-        && !crate::app::cross_window_drag::shows_elsewhere(state.window_id)
+    } else if show_local
         && let Some(visual) = state.tab_drag.visual()
         && let Some(folder) = state
             .tab_drag
@@ -72,11 +78,17 @@ pub(in crate::ui) fn drag_overlay(
             )
             .opacity(card_opacity),
         );
-    } else if show_inline
-        && !crate::app::cross_window_drag::shows_elsewhere(state.window_id)
+    } else if show_local
         && let Some(visual) = state.tab_drag.visual()
         && let Some(tab) = state.browser.tab(visual.tab)
     {
+        #[cfg(target_os = "linux")]
+        if crate::app::cross_window_drag::wayland::active(state.window_id)
+            && let Some(image) = crate::app::cross_window_drag::wayland::snapshot()
+        {
+            overlays.push(captured_card(&image, visual, theme));
+            return;
+        }
         // The drag lists a split's panes in pane order, whichever of them was pressed.
         let members: Vec<&Tab> = state
             .tab_drag
@@ -263,6 +275,10 @@ pub(crate) fn floating_drag_preview(
     theme: &Theme,
     reduced_motion: bool,
 ) -> El {
+    #[cfg(target_os = "linux")]
+    if let Some(image) = &appearance.snapshot {
+        return captured_card(image, visual, theme);
+    }
     let size = if visual.section == TabSection::Favourite {
         theme::FAVOURITE_ICON
     } else {
@@ -304,6 +320,39 @@ pub(crate) fn floating_drag_preview(
         reduced_motion,
         DragPresentation::External { border },
     )
+}
+
+#[cfg(target_os = "linux")]
+fn captured_card(image: &elaris_ui::Pixels, visual: DragVisual, theme: &Theme) -> El {
+    el().key(format!("tab-drag-layer-{}", visual.tab.raw()))
+        .absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .inert()
+        .a11y_hidden()
+        .child(
+            el().key("tab-drag-visual")
+                .absolute(visual.to[0], visual.to[1])
+                .size(visual.to_size[0], visual.to_size[1])
+                .fill(theme.tab_drag)
+                .radius(if visual.horizontal {
+                    theme::HORIZONTAL_TAB_RADIUS
+                } else if visual.tile {
+                    theme::FAVOURITE_TILE_RADIUS
+                } else {
+                    theme::ROW_RADIUS
+                })
+                .continuous_corners()
+                .shadow(
+                    theme::TAB_DRAG_SHADOW_Y,
+                    theme::TAB_DRAG_SHADOW_BLUR,
+                    theme.tab_active_shadow,
+                )
+                .pixels(image)
+                .transition(Transition::none())
+                .instant_changes(),
+        )
+        .transition(Transition::none())
 }
 
 #[derive(Default)]

@@ -19,6 +19,14 @@ pub(crate) use wire::{
     pump_clipboard, send_clipboard, shutdown, take,
 };
 
+#[cfg(target_os = "linux")]
+pub use wire::local::{WaylandDrag, WaylandDragEvent};
+
+#[cfg(target_os = "linux")]
+pub(crate) fn surface_id(window: &winit::window::Window) -> Option<u32> {
+    watch::wayland_ids(window).map(|(_, surface)| surface)
+}
+
 #[cfg(test)]
 #[path = "drop/tests.rs"]
 mod tests;

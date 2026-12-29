@@ -657,6 +657,14 @@ impl Browser {
         Ok(())
     }
 
+    /// Check singleton pages before previewing a move and again when adopting the live tab.
+    pub(crate) fn check_transfer_page(&self, page: InternalPage) -> Result<(), Error> {
+        if page == InternalPage::Settings && self.internal_tab(page).is_some() {
+            return Err(Error::Address("Settings is already open in this window"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn prepare_transfer(
         &mut self,
         id: TabId,
@@ -678,9 +686,9 @@ impl Browser {
         }
         if internal
             && let Some(route) = source.tab(id).and_then(|tab| tab.internal.as_ref())
-            && self.settings_for_route(route).is_some()
+            && let Some(page) = route.page()
         {
-            return Err(Error::Address("Settings is already open in this window"));
+            self.check_transfer_page(page)?;
         }
         let compatible = match (&source.engine, &self.engine) {
             (Some(source), Some(target)) => source.same_runtime(target),

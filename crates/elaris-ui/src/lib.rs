@@ -676,6 +676,10 @@ pub use window::PointerDispatch;
 pub use window::ResizeSync;
 pub use window::WindowBackdrop;
 pub use window::WindowHandle;
+#[cfg(target_os = "linux")]
+pub use platform::wayland::serial::WaylandDrop;
+#[cfg(target_os = "linux")]
+pub use platform::wayland::drop::{WaylandDrag, WaylandDragEvent};
 pub use window::display_queue::DisplayQueueWatch;
 pub use window::display_queue::watch_display_queue;
 pub use window::displays::DisplayEvent;
