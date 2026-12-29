@@ -87,7 +87,10 @@ fn content(
     follow: Option<impl Fn(ScrollPos, f32) + 'static>,
     clicked: bool,
 ) -> El {
-    let mut scroll = col().key(SCROLL).scroll(ScrollSpec::default());
+    let mut scroll = col()
+        .key(SCROLL)
+        .scroll(ScrollSpec::default())
+        .scroll_margin(theme::PAGE_ROW_PADDING);
     let mut column = col()
         .w_full()
         .max_w(theme::PAGE_CONTENT_WIDTH)

@@ -113,6 +113,8 @@ pub(crate) enum Command {
     PrivateSiteForceDark(TabId, String, PrivateForceDarkChange),
     /// Describes every engine process for the Task Manager in this tab.
     Processes(TabId),
+    /// Updates Memory Saver's byte counts without waking a window for a reply.
+    MeasureMemory(super::tab_memory::TabMemory),
     /// Ends the engine process with this Ladybird child ID and operating-system process ID, for
     /// the Task Manager in this tab. One whose pair no longer names a live process is left alone.
     EndProcess(TabId, u64, i64),

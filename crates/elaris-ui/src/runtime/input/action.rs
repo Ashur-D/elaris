@@ -167,6 +167,9 @@ impl ActionQueue {
     /// Whether any of them is the user's input, as the commit's `INPUT` cause counts it: a host
     /// (or headless `Runtime`) may dispatch input without an arrival timestamp.
     pub(in crate::runtime) fn has_input(&self) -> bool { self.0.iter().any(|q| q.input) }
+    pub(in crate::runtime) fn has_drag(&self) -> bool {
+        self.iter().any(|a| matches!(a, Action::Drag(..) | Action::DragRepeat(..)))
+    }
     pub(in crate::runtime) fn len(&self) -> usize { self.0.len() }
     pub(in crate::runtime) fn is_empty(&self) -> bool { self.0.is_empty() }
     pub(in crate::runtime) fn retain(&mut self, mut keep: impl FnMut(&Action) -> bool) { self.0.retain(|q| keep(&q.action)); }

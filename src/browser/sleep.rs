@@ -159,26 +159,22 @@ impl Browser {
         }
     }
 
-    pub(super) fn sleep_closed(&mut self, id: TabId, closed: bool) -> bool {
-        let Some(tab) = self.tab_mut(id) else {
-            return false;
-        };
-        let Some(fallback) = tab.engine.closing_for_sleep.take() else {
-            return false;
-        };
+    pub(super) fn sleep_closed(&mut self, id: TabId, freed: Option<u64>) -> Option<u64> {
+        let tab = self.tab_mut(id)?;
+        let fallback = tab.engine.closing_for_sleep.take()?;
         tab.engine.sleep_requested = false;
         tab.engine.force_sleep = false;
-        if !closed {
+        let Some(bytes) = freed else {
             tab.last_seen = Instant::now();
-            return false;
-        }
+            return None;
+        };
         let navigation = std::mem::take(&mut tab.engine.after_sleep);
         tab.close_view(true);
         tab.engine.pending_load = Some(fallback);
         tab.engine.after_sleep = navigation;
         self.invalidate_tab_views();
         self.forget_view_keys(id);
-        true
+        Some(bytes)
     }
 
     /// Puts a hidden tab to sleep as the user asked: as [`Self::sleep_tab`] does, but even if

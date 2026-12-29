@@ -196,6 +196,12 @@ impl Runtime {
                 self.ladybird.window_request_done(id, result);
                 None
             }
+            Command::MeasureMemory(memory) => {
+                if let Ok(processes) = self.ladybird.processes() {
+                    memory.record(elaris_core::processes::tab_memory(&processes));
+                }
+                None
+            }
             Command::Processes(tab) => {
                 let processes = self.ladybird.processes().map(|mut processes| {
                     for process in &mut processes {
@@ -338,7 +344,7 @@ impl Runtime {
                 } else {
                     self.close_view(tab);
                 }
-                return Some(Update::SleepClosed(tab, !pending));
+                return Some(Update::SleepClosed(tab, (!pending).then_some(0)));
             }
             Command::CloseForReset(tab, epoch) => {
                 self.close_view(tab);
@@ -448,6 +454,7 @@ impl Runtime {
             | Command::PrivateSitePermissions(..)
             | Command::PrivateSiteForceDark(..)
             | Command::Processes(_)
+            | Command::MeasureMemory(_)
             | Command::ReportWindow(_)
             | Command::WindowRequestDone(..)
             | Command::Extensions(..)

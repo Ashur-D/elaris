@@ -187,13 +187,6 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     if let Some(drag) = DRAG.get() {
         if drag.destination == state.window_id {
-            if drag.phase == Phase::Hovering
-                && state.horizontal_tabs()
-                && let Some(x) = state.tab_drag.edge_scroll_target(tx.clock(), drag.point)
-            {
-                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, x, 0.0);
-                tx.wake_after(Duration::ZERO);
-            }
             let target = match drag.phase {
                 Phase::Ready(target) | Phase::Submitted(target) => Some(target),
                 _ if state.horizontal_tabs() || !state.sidebar.collapsed => {
@@ -209,11 +202,13 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             preview = target.map(|target| (drag.tab, target));
             // A tab held at the list's edge sends no more events, so this poll asks for the next.
             if drag.phase == Phase::Hovering
-                && !state.sidebar.collapsed
-                && let Some(y) = state.tab_drag.edge_scroll_target(tx.clock(), drag.point)
+                && (state.horizontal_tabs() || !state.sidebar.collapsed)
             {
-                tx.scroll_to_instant("tabs-scroll", 0.0, y);
-                tx.wake_after(Duration::ZERO);
+                state.tab_drag.scroll_at_edge(
+                    Some(drag.point),
+                    state.browser.display_refresh_rate(),
+                    tx,
+                );
             }
             if drag.phase == Phase::Released {
                 publish(target.map(|target| IncomingDrag {
@@ -481,6 +476,69 @@ mod tests {
         assert!(before - held > 40.0, "{before} then {held}");
         assert!(asked && !wants_next_frame(&runtime));
         assert!((held - left).abs() < 0.5, "{held} then {left}");
+    }
+
+    #[test]
+    fn a_drag_returning_to_a_horizontal_window_uses_one_destination_frame() {
+        use crate::tab::TabSection;
+        let source = AppState::new(Some("source.example"));
+        let mut destination = AppState::new(Some("destination.example"));
+        destination.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+        destination.browser.set_display(144.0.into());
+        for i in 0..42 {
+            destination
+                .browser
+                .open_tab(&format!("{i}.example"))
+                .unwrap();
+        }
+        let first = destination.browser.tabs()[0].id();
+        destination.activate(first);
+        let mut window = elaris_ui::Runtime::new(
+            destination,
+            crate::ui::view,
+            (900.0, 640.0),
+            elaris_ui::Env::default(),
+        );
+        window.poll = Some(crate::app::poll);
+        window.frame(0.0);
+        window.frame(1.0);
+        window.frame(0.0);
+        let tab = source.browser.active_tab().unwrap().id();
+        let [x, y, w, h] = window
+            .presented(crate::ui::horizontal_tabs::SCROLL)
+            .unwrap()
+            .0;
+        let point = [x + w, y + h / 2.0];
+        for _ in 0..2 {
+            DRAG.set(Some(IncomingDrag {
+                source: source.window_id,
+                destination: window.state.window_id,
+                tab,
+                grouped: false,
+                point,
+                visual: DragVisual {
+                    horizontal: true,
+                    tab,
+                    section: TabSection::Regular,
+                    to: point,
+                    to_size: [28., 28.],
+                    settling: false,
+                    tile: false,
+                },
+                phase: Phase::Hovering,
+                deadline: None,
+            }));
+            let before = window.state.tab_drag.scroll_live().get()[0];
+            window.frame(1.0 / 144.0);
+            let after = window.state.tab_drag.scroll_live().get()[0];
+            clear(source.window_id);
+            window.frame(0.25);
+            let step = crate::ui::theme::TAB_DRAG_SCROLL_MAX / 144.0;
+            assert!(
+                (after - before - step).abs() < 0.05,
+                "{before} to {after}, expected {step}"
+            );
+        }
     }
 
     #[test]

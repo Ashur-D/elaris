@@ -48,7 +48,7 @@ impl Browser {
         let Some(engine) = self.engines.get(&profile) else {
             return;
         };
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let mut page = Box::new(Tab::new(id, "about:blank".into()));
         page.engine.pending_load = None;
         page.engine.opened = true;

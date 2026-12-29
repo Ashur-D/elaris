@@ -185,8 +185,8 @@ impl GpuSurface {
     }
 
     /// Shows the frames in the tab's own subsurface, or goes back to handing them to Rune. Rune
-    /// shows whichever the window draws next. Always wakes all windows, even if already
-    /// unhosted, so they see changes to bitmap or refusal state. Engine thread only.
+    /// shows whichever the window draws next. Wake the owner even if already unhosted so it
+    /// sees changes to bitmap or refusal state. If unknown, wake all windows. Engine thread only.
     #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
     pub(in crate::engine) fn set_hosted(&self, hosted: bool) {
         let linux = self.linux();
@@ -209,6 +209,6 @@ impl GpuSurface {
         if handle.is_none() && linux.attached.swap(false, Ordering::AcqRel) {
             self.native.set_wayland_surface(None);
         }
-        crate::engine::wake_all_windows();
+        crate::engine::wake_for_tab(self.tab);
     }
 }

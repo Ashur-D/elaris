@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Loading</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui }
+  p { margin: 0; padding: 24px }
+  p:nth-child(odd) { background: #dce9e3 }
+</style>
+<input aria-label="Typing benchmark" autocomplete="off">
+<script>
+  const field = document.querySelector("input");
+  for (let i = 0; i < 600; i++) {
+    const row = document.createElement("p");
+    row.textContent = "Row " + i + " — the quick brown fox jumps over the lazy dog";
+    document.body.appendChild(row);
+  }
+
+  // The runner reads the saved title. A new document must not inherit a previous result.
+  const report = { id: Math.random().toString(36).slice(2) };
+  window.onload = () => requestAnimationFrame(() => {
+    field.focus();
+    report.load_ms = performance.now();
+    report.viewport = [innerWidth, innerHeight, devicePixelRatio];
+    document.title = JSON.stringify(report);
+  });
+
+  const typing = [];
+  field.oninput = () => {
+    const start = performance.now();
+    requestAnimationFrame(() => {
+      typing.push(performance.now() - start);
+      if (typing.length === 12 && field.value === "elariselaris") {
+        field.blur();
+        requestAnimationFrame(scrollFrame);
+      }
+    });
+  };
+
+  const gaps = [];
+  let warmup, start, previous;
+  function scrollFrame() {
+    const now = performance.now();
+    if (warmup === undefined) warmup = now;
+    scrollTo(0, Math.round((now - warmup) * 0.6));
+    if (now - warmup >= 3000) {
+      if (start === undefined) start = now;
+      else gaps.push(now - previous);
+      previous = now;
+      if (now - start >= 12000) {
+        if (scrollY < 8000 || report.viewport.join() !== [innerWidth, innerHeight, devicePixelRatio].join())
+          return;
+        const percentile = (values, p) => values[Math.ceil(values.length * p) - 1];
+        gaps.sort((a, b) => a - b);
+        typing.sort((a, b) => a - b);
+        report.metrics = {
+          typing_p50_ms: percentile(typing, .5), typing_p95_ms: percentile(typing, .95),
+          callbacks_per_s: gaps.length * 1000 / (now - start),
+          gap_p95_ms: percentile(gaps, .95), gap_p99_ms: percentile(gaps, .99),
+          gaps_over_25_ms: gaps.filter(ms => ms > 25).length
+        };
+        document.title = JSON.stringify(report);
+        return;
+      }
+    }
+    requestAnimationFrame(scrollFrame);
+  }
+</script>

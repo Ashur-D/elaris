@@ -383,7 +383,7 @@ pub(super) fn page_downloads(
     handles[0].send(Command::CloseForSleep(tabs[0]));
     assert!(matches!(
         deliver(runtime, fake).as_slice(),
-        [Update::SleepClosed(tab, false)] if *tab == tabs[0]
+        [Update::SleepClosed(tab, None)] if *tab == tabs[0]
     ));
     assert!(runtime.views[&tabs[0]].view.has_download_prompt());
     save(runtime, tabs[1], &y, "unprompted-y.bin");

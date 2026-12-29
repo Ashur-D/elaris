@@ -25,8 +25,6 @@ use elaris_memory_saver::{AwakeReason, Candidate, MemorySaver, Pressure, keeps_a
 pub(crate) struct MemorySaverState {
     /// When the next check is due; none until the first.
     check: Option<Instant>,
-    /// The memory each page held when the engine last described its processes, by tab.
-    tab_memory: HashMap<u64, u64>,
     /// The site being typed into the keep-awake list, and why the last one could not be added.
     pub(crate) site_input: TextEdit,
     pub(crate) site_error: Option<&'static str>,
@@ -57,22 +55,14 @@ impl MemorySaverState {
     }
 }
 
-impl AppState {
-    /// Takes in the engine's latest process figures, whoever asked for them; the Task Manager's
-    /// refreshes count too. Call it before the Task Manager takes them.
-    pub(super) fn note_tab_memory(&mut self, polled: &Polled) {
-        if let Some((_, Ok(processes))) = &polled.processes {
-            self.memory_saver.tab_memory = elaris_core::processes::tab_memory(processes);
-        }
-        // A tab's last figure is what its sleep freed; a tab never measured adds nothing.
-        for id in &polled.slept {
-            SLEPT_TABS.fetch_add(1, Ordering::Relaxed);
-            if let Some(memory) = self.memory_saver.tab_memory.remove(&id.raw()) {
-                FREED_BYTES.fetch_add(memory, Ordering::Relaxed);
-            }
-        }
+pub(super) fn note_tab_memory(polled: &Polled) {
+    for &bytes in &polled.slept {
+        SLEPT_TABS.fetch_add(1, Ordering::Relaxed);
+        FREED_BYTES.fetch_add(bytes, Ordering::Relaxed);
     }
+}
 
+impl AppState {
     /// Puts a tab to sleep now, as the user asked, the way Firefox and Zen unload a tab: a page
     /// with unsaved work may ask first, then the tab sleeps even if it is busy, say playing audio.
     pub(crate) fn sleep_now(&mut self, id: TabId) {
@@ -220,6 +210,15 @@ impl AppState {
         if self.memory_saver.check.is_some_and(|due| now < due) {
             return;
         }
+        let Some(engine) = self.browser.engine() else {
+            return;
+        };
+        if self.browser.private
+            || self.browser.tabs().is_empty()
+            || (self.browser.tabs().len() == 1 && self.browser.active_tab().is_some())
+        {
+            return;
+        }
         let profiles = self.represented.keys().copied();
         let mode = profiles
             .chain([self.window_profile()])
@@ -236,9 +235,13 @@ impl AppState {
         };
         self.memory_saver.check = Some(now + interval);
         tx.wake_after(interval);
-        // For the next check, and for counting what sleep frees: by then the figures have arrived.
-        self.request_tab_memory();
-        let candidates = self.sleep_candidates(now);
+        let candidates = self.sleep_candidates(now, &engine.tab_memory().snapshot());
+        if candidates
+            .iter()
+            .any(|(mode, tab)| mode.can_sleep(pressure, tab))
+        {
+            engine.application().request_tab_memory(now, interval);
+        }
         let memory_pressure = pressure != Pressure::Normal;
         for id in elaris_memory_saver::choose(pressure, &candidates) {
             self.browser.sleep_tab(id, memory_pressure, false);
@@ -246,29 +249,17 @@ impl AppState {
         // The tabs fall asleep once Ladybird answers, which a later poll takes in.
     }
 
-    fn request_tab_memory(&self) {
-        // Only web pages hold memory to free, and the answer comes back to the tab that asked.
-        if let Some(tab) = self
-            .browser
-            .tabs()
-            .iter()
-            .find(|tab| !tab.is_internal() && !tab.asleep)
-        {
-            self.browser.request_processes(tab.id());
-        }
-    }
-
     /// The browser's ordered sleep candidates with their memory figures, and with the mode and site
     /// rules of each tab's own profile.
-    fn sleep_candidates(&self, now: Instant) -> Vec<(MemorySaver, Candidate<TabId>)> {
+    fn sleep_candidates(
+        &self,
+        now: Instant,
+        memory: &HashMap<u64, u64>,
+    ) -> Vec<(MemorySaver, Candidate<TabId>)> {
         self.browser
             .sleep_candidates(now)
             .map(|(tab, mut candidate)| {
-                candidate.memory = self
-                    .memory_saver
-                    .tab_memory
-                    .get(&candidate.id.raw())
-                    .copied();
+                candidate.memory = memory.get(&candidate.id.raw()).copied();
                 if !candidate.busy {
                     candidate.busy = self.may_notify(tab) || self.keeps_site_awake(tab);
                 }
@@ -293,9 +284,8 @@ mod tests {
             state.browser.tab_mut(id).unwrap().engine.pending_load = None;
         }
         state.settings.keep_awake_sites = vec!["kept.example".into()];
-        state.memory_saver.tab_memory.insert(quiet.raw(), 100);
-        state.memory_saver.tab_memory.insert(kept.raw(), 200);
-        let candidates = state.sleep_candidates(Instant::now());
+        let memory = HashMap::from([(quiet.raw(), 100), (kept.raw(), 200)]);
+        let candidates = state.sleep_candidates(Instant::now(), &memory);
         assert_eq!(
             candidates
                 .iter()

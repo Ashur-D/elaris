@@ -360,7 +360,10 @@ changes prompts. Hibernating from the tab menu, the Task Manager or the shortcut
 as Firefox and Zen unload a tab: a tab on screen moves away first, and a tab Ladybird would keep
 awake, say while it plays audio, hibernates anyway. It keeps its history but loses its
 sessionStorage. Memory Saver alone leaves such tabs awake. It follows the mode, kept sites and notification
-permissions of each tab's own profile, whichever space is on screen. Private windows keep no favourites or pinned tabs. Every
+permissions of each tab's own profile, whichever space is on screen. Windows with background tabs that
+can sleep share one process measurement per check interval. Task Manager refreshes also supply those
+byte counts, while its full process list goes only to the requesting tab.
+Private windows keep no favourites or pinned tabs. Every
 space of a profile shares its favourites. With `separate_favourites`, each shows only in the space it is kept
 in. The app-wide setting changes only what is shown: each favourite remembers its space while they are shared. A tab
 in a split moves away with the whole split, which stays together. The close shortcut asks

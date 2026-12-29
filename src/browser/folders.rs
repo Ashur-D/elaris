@@ -296,7 +296,7 @@ impl Browser {
     }
 
     fn incoming_tab(&self, section: TabSection, page: &OpenTab, space: SpaceId) -> Tab {
-        let mut tab = Tab::new(TabId::next(), page.url.clone());
+        let mut tab = Tab::new(TabId::next_in(self.window.id), page.url.clone());
         tab.set_profile(self.space_profile(space));
         tab.title.clone_from(&page.title);
         tab.set_custom_title(page.custom_title.as_deref());

@@ -744,6 +744,79 @@ fn copy_page_address_keeps_an_internal_pages_section_and_filter() {
     }
 }
 
+#[test]
+fn menu_highlights_follow_rapid_reversals_without_a_delayed_view() {
+    use elaris_ui::{Cx, El, Env, Runtime};
+    use std::cell::Cell;
+
+    thread_local! {
+        static VIEWS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn counted(state: &AppState, cx: &mut Cx<AppState>) -> El {
+        VIEWS.set(VIEWS.get() + 1);
+        crate::ui::view(state, cx)
+    }
+
+    let first = "sidebar-context-menu-item1";
+    let next = "sidebar-context-menu-item2";
+    for hz in [60.0, 120.0, 144.0, 165.0, 240.0] {
+        let dt = 1.0 / hz;
+        let state = AppState::new(Some("elaris://settings"));
+        let tab = state.browser.active_tab().unwrap().id();
+        let mut ui = Runtime::new(state, counted, (1280.0, 800.0), Env::new(false, 1.25));
+        ui.poll = Some(crate::app::poll);
+        ui.check_live_only(false);
+        ui.frame(0.0);
+        ui.update(|state, _| {
+            state.open_context_menu(Some(tab), elaris_ui::PointerPress { x: 120.0, y: 160.0 })
+        });
+        ui.frame(dt);
+        ui.frame(1.0);
+        ui.frame(1.0);
+        for row in [first, next, first] {
+            let (x, y) = ui.find(row).unwrap();
+            ui.pointer_move(x, y);
+            ui.frame(dt);
+            assert_eq!(
+                ui.state.context_menu_highlight.as_deref(),
+                Some(row),
+                "{row} at {hz} Hz"
+            );
+        }
+        VIEWS.set(0);
+        for _ in 0..8 {
+            ui.frame(dt);
+            assert_eq!(ui.state.context_menu_highlight.as_deref(), Some(first));
+        }
+        assert_eq!(
+            VIEWS.get(),
+            0,
+            "a second view lit a stationary row at {hz} Hz"
+        );
+        ui.pointer_move(1000.0, 700.0);
+        ui.frame(dt);
+        assert_eq!(ui.state.context_menu_highlight, None);
+        ui.update(|_, tx| tx.focus("sidebar-context-menu-item0", true));
+        ui.frame(dt);
+        ui.frame(dt);
+        assert_eq!(
+            ui.state.context_menu_highlight.as_deref(),
+            Some("sidebar-context-menu-item0")
+        );
+        ui.key(KeyEvent {
+            key: Key::Down,
+            mods: Mods::default(),
+        });
+        ui.frame(dt);
+        ui.frame(dt);
+        assert_eq!(ui.presented_focus_key(), Some(next));
+        assert_eq!(ui.state.context_menu_highlight.as_deref(), Some(next));
+        ui.update(|state, _| state.dismiss_context_menu());
+        ui.frame(dt);
+        assert_eq!(ui.state.context_menu_highlight, None);
+    }
+}
+
 /// The menu highlight lives inside the panel's rows, not in a window overlay placed from last
 /// frame's layout, which a native page such as Settings left hidden while a row was hovered.
 #[test]

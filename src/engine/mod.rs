@@ -23,6 +23,7 @@ mod gpu;
 mod owner;
 #[cfg(feature = "ladybird-bridge")]
 mod runtime;
+mod tab_memory;
 #[cfg(feature = "ladybird-bridge")]
 mod thread;
 #[cfg(any(test, feature = "ladybird-bridge"))]
@@ -56,11 +57,11 @@ use crate::tab::TabId;
 pub(crate) const THUMBNAIL_ASPECT: (u32, u32) = (16, 9);
 
 /// Wakes the UI so it reads new updates.
-pub(crate) type Notify = Arc<dyn Fn() + Send + Sync>;
+type Notify = fn(Option<TabId>);
 
-static WINDOW_WAKERS: Mutex<Option<HashMap<u64, Notify>>> = Mutex::new(None);
+static WINDOW_WAKERS: Mutex<Option<HashMap<u64, elaris_ui::Waker>>> = Mutex::new(None);
 
-pub(crate) fn register_window_waker(window: u64, notify: Notify) {
+pub(crate) fn register_window_waker(window: u64, notify: elaris_ui::Waker) {
     let mut slot = WINDOW_WAKERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -94,10 +95,22 @@ pub(crate) fn finish(last: impl FnOnce()) {
 }
 
 pub(crate) fn wake_all_windows() {
+    wake_for_tab(None);
+}
+
+pub(crate) fn wake_for_tab(tab: Option<TabId>) {
     let wakers = WINDOW_WAKERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(wakers) = wakers.as_ref() {
+        notify_windows(wakers, tab);
+    }
+}
+
+fn notify_windows(wakers: &HashMap<u64, elaris_ui::Waker>, tab: Option<TabId>) {
+    if let Some(notify) = tab.and_then(TabId::window).and_then(|id| wakers.get(&id)) {
+        notify();
+    } else {
         for notify in wakers.values() {
             notify();
         }
@@ -401,6 +414,7 @@ impl Drop for CommandBatch<'_> {
 pub(crate) type ExtensionIcons = Arc<HashMap<String, Pixels>>;
 
 struct SharedUpdates {
+    tab_memory: tab_memory::TabMemory,
     extension_icons: Mutex<ExtensionIcons>,
     extension_bindings: Mutex<Option<elaris::ladybird::ExtensionBindings>>,
     /// Whether the first bindings of this run named a New Tab page.
@@ -663,7 +677,7 @@ impl Engine {
     }
 
     /// This handle as the application's own interface uses it, for what is not any profile's:
-    /// the Task Manager and shutting the engine down. Windows hand it only
+    /// the Task Manager, Memory Saver and shutting the engine down. Windows hand it only
     /// to those paths. It carries the same owner, so a private window gains nothing persistent.
     pub(crate) fn application(&self) -> Self {
         Self {
@@ -1162,6 +1176,7 @@ impl Engine {
             application: false,
             generation: Arc::default(),
             updates: Arc::new(SharedUpdates {
+                tab_memory: Default::default(),
                 extension_icons: Mutex::default(),
                 extension_bindings: Mutex::default(),
                 first_new_tab: OnceLock::new(),

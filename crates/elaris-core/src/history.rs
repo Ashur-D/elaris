@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(test)]
 use rusqlite::OptionalExtension;
 use rusqlite::functions::FunctionFlags;
+use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, params};
 
 const INITIAL_SCHEMA: &str = "
@@ -99,11 +100,22 @@ impl History {
     /// Opens or creates a history database at `path`.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let mut connection = Connection::open(path)?;
+        let ignores_ascii_case: bool =
+            connection.query_row("SELECT 'A' LIKE 'a'", [], |row| row.get(0))?;
         connection.create_scalar_function(
-            "fold_case",
+            "fold_for_like",
             1,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |context| Ok(context.get::<String>(0)?.to_lowercase()),
+            move |context| {
+                // LIKE already ignores ASCII case on standard SQLite builds. Pass the original
+                // argument straight through instead of allocating two strings per field.
+                match context.get_raw(0) {
+                    ValueRef::Text(bytes) if ignores_ascii_case && bytes.is_ascii() => {
+                        Ok(ToSqlOutput::Arg(0))
+                    }
+                    value => Ok(ToSqlOutput::from(value.as_str()?.to_lowercase())),
+                }
+            },
         )?;
         elaris_migrator::migrate_sqlite(&mut connection, &[INITIAL_SCHEMA, ARCHIVE_SCHEMA])?;
         Ok(Self { connection })
@@ -209,10 +221,10 @@ impl History {
     /// Finds local entries whose title or URL contains `query`.
     pub fn search(&self, query: &str, limit: usize) -> rusqlite::Result<Vec<Entry>> {
         let pattern = format!("%{}%", escape_like(&query.trim().to_lowercase()));
-        let mut statement = self.connection.prepare(
+        let mut statement = self.connection.prepare_cached(
             "SELECT url, title, last_visited, visit_count FROM history
-             WHERE fold_case(url) LIKE ?1 ESCAPE '\\'
-                OR fold_case(title) LIKE ?1 ESCAPE '\\'
+             WHERE fold_for_like(url) LIKE ?1 ESCAPE '\\'
+                OR fold_for_like(title) LIKE ?1 ESCAPE '\\'
              ORDER BY visit_count DESC, last_visited DESC LIMIT ?2",
         )?;
         let rows = statement.query_map(params![pattern, limit as i64], entry_from_row)?;
@@ -257,7 +269,7 @@ impl History {
                 "tab_archive",
                 "1",
                 "space",
-                "OR fold_case(space) LIKE ?1 ESCAPE '\\' OR date(last_visited / 1000000, 'unixepoch', 'localtime') LIKE ?1 ESCAPE '\\'",
+                "OR fold_for_like(space) LIKE ?1 ESCAPE '\\' OR date(last_visited / 1000000, 'unixepoch', 'localtime') LIKE ?1 ESCAPE '\\'",
             )
         } else {
             ("history", "visit_count", "NULL", "")
@@ -273,7 +285,7 @@ impl History {
                     coalesce(date(last_visited / 1000000, 'unixepoch', 'localtime'), ''),
                     coalesce(strftime('%H:%M', last_visited / 1000000, 'unixepoch', 'localtime'), ''), {space}
              FROM {table}
-             WHERE (?1 IS NULL OR fold_case(url) LIKE ?1 ESCAPE '\\' OR fold_case(title) LIKE ?1 ESCAPE '\\' {extra})
+             WHERE (?1 IS NULL OR fold_for_like(url) LIKE ?1 ESCAPE '\\' OR fold_for_like(title) LIKE ?1 ESCAPE '\\' {extra})
                {boundary}
              ORDER BY last_visited DESC, url DESC LIMIT {}",
             PAGE_SIZE + 1
@@ -744,6 +756,28 @@ mod tests {
                 "page {query}"
             );
         }
+    }
+
+    #[test]
+    fn search_keeps_literal_matches_in_frequency_order_across_ascii_and_unicode() {
+        let temp = TempDir::new();
+        let history = History::open(&temp.file()).unwrap();
+        history
+            .import([
+                ("https://one.example/BoOK_1", "Chapter", 20, 3),
+                ("https://two.example/", "My BooK_1", 10, 4),
+                ("https://three.example/", "BOOK_1 notes", 30, 3),
+                ("https://four.example/", "bookX1", 40, 5),
+                ("https://five.example/", "Other\0BOOK_1", 50, 6),
+            ])
+            .unwrap();
+        let query = "  bOoK_1  ";
+        let matches = history.search(query, 2).unwrap();
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0].title, "My BooK_1");
+        assert_eq!(matches[1].title, "BOOK_1 notes");
+        assert_eq!(history.search(query, 10).unwrap()[2].title, "Chapter");
+        assert_eq!(history.page(query, None).unwrap().entries.len(), 3);
     }
 
     #[test]

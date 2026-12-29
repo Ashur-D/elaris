@@ -20,7 +20,7 @@ fn answer(browser: &mut Browser, fake: &FakeEngine, id: TabId, kept: bool) {
     browser.poll();
     if browser.tab(id).unwrap().engine.closing_for_sleep.is_some() {
         fake.updates
-            .send(crate::engine::Update::SleepClosed(id, true))
+            .send(crate::engine::Update::SleepClosed(id, Some(0)))
             .unwrap();
         browser.poll();
     }
@@ -169,7 +169,7 @@ fn a_save_requested_after_the_sleep_decision_keeps_the_original_view() {
     fake.updates
         .send(Update::DownloadPrompt(id, 1, "late.pdf".into()))
         .unwrap();
-    fake.updates.send(Update::SleepClosed(id, false)).unwrap();
+    fake.updates.send(Update::SleepClosed(id, None)).unwrap();
     assert!(browser.poll().slept.is_empty());
     assert!(!browser.tab(id).unwrap().asleep);
     assert_eq!(surface(&browser, id), old);
@@ -207,7 +207,7 @@ fn a_navigation_during_sleep_follows_restoration_of_the_original_page() {
     browser.navigate(id, "https://new.example/").unwrap();
     browser.poll();
     assert!(navigation(&fake, id).is_empty());
-    fake.updates.send(Update::SleepClosed(id, true)).unwrap();
+    fake.updates.send(Update::SleepClosed(id, Some(0))).unwrap();
     browser.poll();
     assert_eq!(
         navigation(&fake, id),
@@ -241,7 +241,9 @@ fn history_commands_wait_for_a_retained_or_restored_view() {
         browser.traverse_to_step(id, 7);
         browser.reload_clearing_cache(id);
         assert!(navigation(&fake, id).is_empty());
-        fake.updates.send(Update::SleepClosed(id, closed)).unwrap();
+        fake.updates
+            .send(Update::SleepClosed(id, closed.then_some(0)))
+            .unwrap();
         browser.poll();
         let mut expected = Vec::new();
         if closed {
@@ -516,7 +518,7 @@ fn sleeping_releases_the_accessibility_graft_and_waking_requests_a_fresh_tree() 
     report_sleep(&fake, id, true);
     report_document(&fake, id, 2, 4);
     browser.poll();
-    fake.updates.send(Update::SleepClosed(id, true)).unwrap();
+    fake.updates.send(Update::SleepClosed(id, Some(0))).unwrap();
     browser.poll();
     let changes = browser.take_accessibility_changes();
     assert_eq!(changes.removed, [tree]);

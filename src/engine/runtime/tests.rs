@@ -421,3 +421,43 @@ fn visible_views_sample_their_own_ladybird_frames() {
 /// native sessions in roots each profile owns.
 #[cfg(elaris_session_probes)]
 mod two_profiles;
+
+#[test]
+#[ignore = "requires a built Ladybird bridge and helper processes"]
+fn memory_saver_measures_real_views_without_a_task_manager_reply() {
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();
+    let (engine, fake) = crate::engine::Engine::fake();
+    let app = engine.application();
+    let tab = TabId::next();
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/pages/idle.html");
+    for command in [
+        Command::Open(tab, bitmap_surface(), ViewContext::DEFAULT, 60.0.into(), 0),
+        Command::View(tab, ViewCommand::Load(format!("file://{}", page.display()))),
+    ] {
+        assert!(runtime.apply(command).is_none());
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < until, "page failed to load");
+        runtime
+            .ladybird
+            .wait(Some(Duration::from_millis(50)))
+            .unwrap();
+        if runtime.handle_events().into_iter().any(|update| {
+            matches!(update,
+                Update::Tab(id, TabUpdate::Title(title)) if id == tab && title == "Idle"
+            )
+        }) {
+            break;
+        }
+    }
+    app.request_tab_memory(Instant::now(), Duration::from_secs(30));
+    assert!(runtime.apply(fake.commands.try_recv().unwrap()).is_none());
+    assert!(engine.tab_memory().snapshot().contains_key(&tab.raw()));
+    assert!(app.request_processes(tab));
+    assert!(
+        matches!(runtime.apply(fake.commands.try_recv().unwrap()), Some(Update::Processes(id, Ok(list))) if id == tab && !list.is_empty())
+    );
+    runtime.close();
+}

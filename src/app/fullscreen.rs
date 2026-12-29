@@ -21,7 +21,7 @@ enum Phase {
 
 impl AppState {
     pub(crate) fn on_window_geometry(&mut self, geometry: WindowGeometry, tx: &mut Tx) -> bool {
-        #[cfg(all(target_os = "linux", feature = "ladybird-bridge"))]
+        #[cfg(target_os = "linux")]
         self.browser
             .set_display(elaris::engine_api::DisplayMetadata {
                 id: geometry.wayland_output,

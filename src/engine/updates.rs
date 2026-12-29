@@ -19,8 +19,9 @@ pub(crate) enum Update {
     Tab(TabId, TabUpdate),
     /// Confirms the old page's view is gone before a reset view reports updates.
     ViewReset(TabId, u64),
-    /// Whether the engine closed the prepared view or kept it for a pending download.
-    SleepClosed(TabId, bool),
+    /// Bytes freed by closing the prepared view (zero if unknown), or None if
+    /// the engine kept it open for a pending download.
+    SleepClosed(TabId, Option<u64>),
     Thumbnail(TabId, Thumbnail),
     /// Selected page text for the find bar's guarded initial query.
     FindSelection(TabId, u64, String),

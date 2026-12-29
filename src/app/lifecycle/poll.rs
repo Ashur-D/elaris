@@ -318,7 +318,7 @@ fn poll_services(state: &mut AppState, clock: f64, tx: &mut Tx, polled: &mut Pol
     let mut changed = state.poll_history_page(tx);
     changed |= state.poll_clear_data(tx);
     changed |= state.poll_omnibox_history();
-    state.note_tab_memory(polled);
+    super::super::memory_saver::note_tab_memory(polled);
     changed |= state.poll_task_manager(polled, tx);
     changed |= state.poll_extensions(polled);
     state.poll_memory_saver(tx);
@@ -587,7 +587,7 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
         tx.motion(crate::ui::TAB_REORDER_MOTION);
     }
-    if state.tab_drag.is_dragging() {
+    if state.tab_drag.is_dragging() && !tx.drag_pending() {
         match state.tab_drag.refresh_target(state.browser.shown_tabs()) {
             crate::ui::TabDragMoveResult::PreviewChanged => {
                 tx.animated();
@@ -612,14 +612,9 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             tx.animated();
             changed = true;
         }
-        if let Some(y) = state.tab_drag.scroll_target(clock) {
-            if state.horizontal_tabs() {
-                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, y, 0.0);
-            } else {
-                tx.scroll_to_instant("tabs-scroll", 0.0, y);
-            }
-            tx.wake_after(std::time::Duration::ZERO);
-        }
+        state
+            .tab_drag
+            .scroll_at_edge(None, state.browser.display_refresh_rate(), tx);
     }
     changed
 }

@@ -9,6 +9,31 @@ use super::geometry::section_index;
 use super::state::{Gesture, TabDragState};
 
 impl TabDragState {
+    pub(crate) fn scroll_at_edge(
+        &mut self,
+        incoming: Option<[f32; 2]>,
+        refresh_rate: f64,
+        tx: &mut elaris_ui::Tx,
+    ) {
+        self.scroll_hz = if refresh_rate.is_finite() && refresh_rate > 0.0 {
+            refresh_rate
+        } else {
+            60.0
+        };
+        let next = match incoming {
+            Some(point) => self.edge_scroll_target(tx.clock(), point),
+            None => self.scroll_target(tx.clock()),
+        };
+        if let Some(offset) = next {
+            if self.horizontal {
+                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, offset, 0.0);
+            } else {
+                tx.scroll_to_instant("tabs-scroll", 0.0, offset);
+            }
+            tx.wake_after(std::time::Duration::ZERO);
+        }
+    }
+
     /// Scrolls at the list edge by a speed that grows with the pointer's proximity to it.
     pub(crate) fn scroll_target(&mut self, now: f64) -> Option<f32> {
         let Some(Gesture::Dragging(dragging)) = &self.gesture else {
@@ -72,7 +97,8 @@ impl TabDragState {
         let elapsed = self
             .last_scroll_tick
             .replace(now)
-            .map_or(1.0 / 60.0, |last| (now - last).clamp(0.0, 0.05));
+            .map_or_else(|| self.scroll_hz.recip(), |last| now - last)
+            .clamp(0.0, 0.05);
         let next =
             (offset + pressure * theme::TAB_DRAG_SCROLL_MAX * elapsed as f32).clamp(0.0, max);
         ((next - offset).abs() > 0.01).then_some(next)

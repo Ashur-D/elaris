@@ -184,20 +184,25 @@ pub(crate) fn rows(theme: &Theme, rows: impl IntoIterator<Item = El>) -> El {
 
 /// The padded rows and hairlines between them that [`rows`] holds, for a group built another way.
 pub(crate) fn padded_rows(theme: &Theme, rows: impl IntoIterator<Item = El>) -> Vec<El> {
+    divided_rows(theme, rows.into_iter().map(|row| padded_row().child(row)))
+}
+
+pub(crate) fn padded_row() -> El {
+    col()
+        .w_full()
+        .min_h(theme::PAGE_ROW_MIN_HEIGHT)
+        .justify_center()
+        .px(theme::PAGE_GROUP_PADDING)
+        .py(theme::PAGE_ROW_PADDING)
+}
+
+pub(crate) fn divided_rows(theme: &Theme, rows: impl IntoIterator<Item = El>) -> Vec<El> {
     let mut out = Vec::new();
     for (index, content) in rows.into_iter().enumerate() {
         if index > 0 {
             out.push(separator(theme));
         }
-        out.push(
-            col()
-                .w_full()
-                .min_h(theme::PAGE_ROW_MIN_HEIGHT)
-                .justify_center()
-                .px(theme::PAGE_GROUP_PADDING)
-                .py(theme::PAGE_ROW_PADDING)
-                .child(content),
-        );
+        out.push(content);
     }
     out
 }

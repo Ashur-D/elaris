@@ -87,7 +87,7 @@ impl Browser {
         let Some(engine) = &self.engine else {
             return false;
         };
-        let id = TabId::next();
+        let id = TabId::next_in(self.window.id);
         let send = |command| engine.send(Command::View(id, command));
         engine.open(id, Surface::default(), false, self.display);
         send(ViewCommand::SetMuted(true));
