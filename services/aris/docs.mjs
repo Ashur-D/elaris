@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { gameStore } from "./game-store.mjs";
 import { terms, words } from "./words.mjs";
 
 const repo = "https://github.com/obliqueco/elaris";
@@ -31,9 +32,11 @@ function local(version, name) {
   }
 }
 
-export function docs(request = fetch) {
+export function docs(request = fetch, file) {
   let version = guideVersion();
-  let sections = split(version, names.map(name => ({ name, text: local(version, name) })));
+  const store = file && gameStore(file);
+  const saved = store?.read();
+  let sections = split(version, saved?.version === version ? saved.pages : names.map(name => ({ name, text: local(version, name) })));
 
   return {
     version: () => version,
@@ -47,8 +50,8 @@ export function docs(request = fetch) {
         .slice(0, 3).map(result => result.text).join("\n\n");
     },
     // Switches to a new release's docs. A page that was removed is skipped, and any other failure keeps the old docs.
-    async update(newest) {
-      if (!newest || newest === version) return;
+    async update(newest, { force = false } = {}) {
+      if (!newest || !force && newest === version) return;
       const pages = await Promise.all(names.map(async name => {
         const response = await request(`https://raw.githubusercontent.com/obliqueco/elaris/v${newest}/docs/${name}.md`, {
           signal: AbortSignal.timeout(15_000),
@@ -58,7 +61,9 @@ export function docs(request = fetch) {
         return { name, text: await response.text() };
       }));
       if (!pages.some(Boolean)) throw new Error(`The ${newest} docs are missing`);
-      sections = split(newest, pages.filter(Boolean));
+      const available = pages.filter(Boolean);
+      store?.save({ version: newest, pages: available });
+      sections = split(newest, available);
       version = newest;
     },
   };

@@ -13,6 +13,7 @@ import { lessons } from "./lessons.mjs";
 import { luna } from "./luna.mjs";
 import { memory } from "./memory.mjs";
 import { pulls } from "./pulls.mjs";
+import { quietMode } from "./quiet.mjs";
 import { releases } from "./releases.mjs";
 import { reports } from "./reports.mjs";
 import { review } from "./review.mjs";
@@ -74,6 +75,15 @@ async function checkUsage() {
 }
 const game = daily(scope, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
+const pages = docs(fetch, `${import.meta.dirname}/.release-docs.json`);
+const code = source();
+const silence = quietMode({
+  file: `${import.meta.dirname}/.quiet.json`, run,
+  refresh: async () => {
+    await Promise.allSettled([github.refresh(), code.refresh(), github.releases()]);
+    await pages.update(github.latest()?.name ?? pages.version(), { force: true });
+  },
+});
 const onVote = vote(scope, `${import.meta.dirname}/.vote.json`, github);
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions,
@@ -85,15 +95,17 @@ const client = new Client({
 
 const filed = reports(github, async ({ user, channel }, text) => {
   const target = channel ? await client.channels.fetch(channel) : await client.users.fetch(user);
+  if (channel && silence.active(channel)) return false;
   await target.send({
     content: channel ? `<@${user}> ${link(text)}` : link(text),
     allowedMentions: { users: [user] }, flags: MessageFlags.SuppressEmbeds,
   });
 }, new URL(".reports.json", import.meta.url));
-const news = releases(github, run, async data => (await client.channels.fetch(releaseChannel)).send(data),
-  `${import.meta.dirname}/.release.json`, tellStaff);
-const pages = docs();
-const code = source();
+const news = releases(github, run, async data => {
+  const channel = await client.channels.fetch(releaseChannel);
+  if (silence.active(releaseChannel)) return false;
+  return channel.send(data);
+}, `${import.meta.dirname}/.release.json`, tellStaff);
 const taught = lessons(new URL("answers.md", import.meta.url));
 const sync = async () => {
   code.update().catch(error => console.warn(`Couldn't update the source. ${error.message}`));
@@ -102,14 +114,14 @@ const sync = async () => {
     await github.releases();
     await pages.update(github.latest()?.name).catch(error => console.warn(`Couldn't get the new release's docs. ${error.message}`));
     if (!client.isReady()) return;
-    if (releaseChannel) await news.check();
+    if (releaseChannel && !silence.active(releaseChannel)) await news.check();
     await filed.check();
   } catch (error) {
     console.warn(`GitHub sync failed. ${error.message}`);
   }
 };
 setInterval(sync, 5 * 60_000).unref();
-const battles = arena(scope, `${import.meta.dirname}/.arena.json`, async (channel, message, data) => {
+const battles = arena({ ...scope, silence }, `${import.meta.dirname}/.arena.json`, async (channel, message, data) => {
   const target = await client.guilds.cache.get(guildId).channels.fetch(channel);
   return target.messages.edit(message, data);
 });
@@ -120,7 +132,7 @@ const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github),
   refresh: () => Promise.all([github.refresh(), code.refresh()]), commits: code.commits }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), draw: drawing(), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
-  notes: memory(new URL("memory.md", import.meta.url)),
+  notes: memory(new URL("memory.md", import.meta.url)), silence,
 });
 
 client.on(Events.Error, () => console.error("Discord connection error."));
@@ -133,7 +145,7 @@ client.once(Events.ClientReady, async ready => {
       if (client.isReady()) battles.tick().catch(() => console.warn("Arena update failed."));
     }, 2000).unref();
     if (dailyChannel) {
-      const post = () => game.announce(data => guild.channels.cache.get(dailyChannel).send(data))
+      const post = () => !silence.active(dailyChannel) && game.announce(data => guild.channels.cache.get(dailyChannel).send(data))
         .catch(() => console.warn("Couldn’t post the daily game. Check the channel and permissions."));
       post();
       setInterval(post, 60_000).unref();
@@ -198,6 +210,11 @@ client.on(Events.MessageReactionAdd, (reaction, user) => {
   answers.onReaction(reaction, user).catch(error => console.warn(`Couldn't log a reaction. ${error.message}`));
 });
 client.on(Events.InteractionCreate, interaction => {
+  if (interaction.isChatInputCommand() && interaction.commandName !== command.name && silence.active(interaction.channelId)) {
+    const until = Math.ceil(silence.until(interaction.channelId) / 1000);
+    interaction.reply({ content: `I’m quiet here until <t:${until}:t>.`, flags: MessageFlags.Ephemeral }).catch(() => {});
+    return;
+  }
   for (const handle of [onCommand, game.interact, battles.interact, onVote]) {
     handle(interaction).catch(() => console.warn("Discord interaction failed."));
   }

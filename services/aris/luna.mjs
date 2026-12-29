@@ -14,7 +14,7 @@ const cast = Object.entries(languages).map(([code, language]) => `${language}: $
 const live = /github|issue|\bprs?\b|pull|merge|\bbugs?\b|\bfix|release|updat|version|commit|pushed|\bmain\b|\bopen(?:ed)?\b|closed?|status|\bnews?\b|today|latest|recent|chang|#\d+/i;
 
 export function luna(run, search = () => "", { taught = () => "", latest = () => null, pages = docs(), code = async () => "", project = async () => "", diffs = async () => "", refresh = async () => {}, commits = async () => "" } = {}) {
-  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, speaks, lastVoice, post, earlier, answering, open, others, engaged, past, account, draws, remembered = { everyone: [], member: [] } }) => {
+  return async ({ direct, named, name = "this member", recent, history, question, images, voiceMode, speaks, lastVoice, post, earlier, answering, open, others, engaged, past, account, draws, learned, remembered = { everyone: [], member: [] } }) => {
     if (direct || named || answering || engaged) {
       const ready = quickDraft(question);
       if (ready) return ready;
@@ -78,6 +78,7 @@ and anything unclear. Never ask what someone means and never say you're not sure
 If it's clearly a question about Elaris but the guide and notes don't answer it, return only UNSURE.
 Once in a while, a message that's really funny, kind to you or great news about Elaris can get a REACT instead of SKIP.`}
 ${local("personality.md")}
+${learned ? `# Lessons from your mistakes in this channel\n${learned}` : ""}
 # Rules
 ${open ? `You're in the private contributors' channel with the people who build Elaris. Help them with anything they ask, on any topic: code,
 debugging, reviews, design, writing, planning, general questions or just chatting. Nothing is off topic and there's no limit on how much they ask,

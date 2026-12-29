@@ -15,8 +15,7 @@ export function reports(github, notify, file) {
 
   async function tell(report, text) {
     try {
-      await notify(report, text);
-      return true;
+      return await notify(report, text) !== false;
     } catch (error) {
       console.warn(`Couldn't tell a member about #${report.number}. ${error.message}`);
       // Discord's own refusals, like closed DMs, won't change. Anything else is retried next time.

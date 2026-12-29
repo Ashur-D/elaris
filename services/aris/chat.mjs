@@ -4,6 +4,7 @@ import { place, readPost } from "./forum.mjs";
 import { readBack } from "./history.mjs";
 import { load, pictures } from "./images.mjs";
 import { limits } from "./limits.mjs";
+import { quietCommand, quietMode } from "./quiet.mjs";
 import { voiceReplies } from "./voice.mjs";
 import { outsideCode } from "./words.mjs";
 
@@ -12,7 +13,6 @@ const working = { down: () => false, answered() {}, failed() {} };
 // How long Aris remembers a conversation, and how much of it, in public channels and in the open ones for contributors.
 const brief = { memory: 10 * minute, quote: 300, question: 1500, answer: 350, turns: 2, attention: 2 * minute };
 const roomy = { memory: 60 * minute, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 5 * minute };
-const quiet = /^\W*(?:(?:aris|please|pls|can you|just|ok(?:ay)?|be|stay|go)\W+)*(?:quiet|silent|silence|shush|shh+|hush|shut up|stfu|stop (?:talking|replying|responding|listening|butting in))(?:\W+(?:aris|please|pls|now|for now|bro|man))*\W*$/i;
 const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
@@ -43,6 +43,7 @@ export function link(text) {
 
 export function chat(scope, ask, offer, now = Date.now, {
   usage = () => 0, account = () => "", draw, limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
+  silence = quietMode({ now }),
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -52,7 +53,7 @@ export function chat(scope, ask, offer, now = Date.now, {
   const saving = new Map();
   const slowed = new Map();
   const excused = new Map();
-  const hushed = new Map();
+  const paused = new Map();
   const spoke = new Map();
   let pausedUntil = 0;
 
@@ -170,6 +171,20 @@ export function chat(scope, ask, offer, now = Date.now, {
 
   async function respond(message, catchingUp = false) {
     if (seen.has(message.id) || !eligible(message) && !joined(message)) return;
+    const { channelId } = message;
+    const until = silence.until(channelId);
+    const command = !joined(message) && quietCommand(message);
+    if (silence.active(channelId) || silence.active(channelId, message.createdTimestamp)) {
+      if (message.id) seen.add(message.id);
+      return;
+    }
+    if (command) {
+      if (message.id) seen.add(message.id);
+      if (command === "shush") silence.start(message);
+      else paused.set(channelId, { until: now() + 30 * minute });
+      if (!catchingUp) await message.react("🤐");
+      return;
+    }
     if (health.down() && !joined(message)) return excuse(message);
     if (message.id) seen.add(message.id);
     if (joined(message)) return join(message);
@@ -182,18 +197,11 @@ export function chat(scope, ask, offer, now = Date.now, {
     if (inForum && !poster && !direct && !called) return;
     const time = now();
     const overheard = !direct && !called && !inForum;
-    // Each hush retires all older unpinged turns in this channel, even after someone talks to Aris again.
-    const hushState = hushed.get(message.channelId);
-    const hush = () => overheard && (hushed.get(message.channelId) !== hushState || now() < (hushState?.until ?? -Infinity));
+    const pause = paused.get(channelId);
+    const hush = () => silence.until(channelId) !== until ||
+      overheard && (paused.get(channelId) !== pause || now() < (pause?.until ?? -Infinity));
     if (hush()) return;
-    if (!overheard && !inForum) {
-      if (quiet.test(text)) {
-        hushed.set(message.channelId, { until: time + 30 * minute });
-        await message.react("🤐");
-        return;
-      }
-      if (hushState) hushState.until = -Infinity;
-    }
+    if (!overheard && !inForum && pause) pause.until = -Infinity;
     const { others, engaged } = overheard ? facing(lines, user, id, time, size.attention, open) : {};
     const asker = lines.findLast(line => line.toId === user);
     const answering = !inForum && !direct && !called && !!asker?.asked && time - asker.time < 5 * minute;
@@ -244,7 +252,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       turn.direct ||= post.first;
     }
     // Discord hides the typing indicator after ten seconds.
-    const type = () => message.channel?.sendTyping().catch(() => {});
+    const type = () => !turn.replaced && !hush() && message.channel?.sendTyping().catch(() => {});
     const typing = turn.direct ? setInterval(type, 8000).unref() : undefined;
     if (turn.direct) type();
     try {
@@ -291,16 +299,19 @@ export function chat(scope, ask, offer, now = Date.now, {
       try {
         images = shown.length ? await load(shown, request) : [];
         const past = open && !others && message.channel?.messages ? await lookBack(message, text) : "";
+        if (turn.replaced || hush()) return;
         answer = await ask({
           // What they told Aris before makes a message to someone else look like it carries on from that.
           direct, named: called, name, recent, history: others ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, others, engaged, past,
           speaks: !!voice, lastVoice: spoke.get(message.channelId),
+          learned: silence.memory(channelId),
           account: open || (user === message.guild?.ownerId) ? account() : "",
           // Pictures use the account several times faster than words, so they stop first.
           draws: !inForum && !!draw && usage() < 80,
           earlier: !files.length && !post,
         });
       } catch (error) {
+        if (turn.replaced || hush()) return;
         console.warn(`Luna request failed. ${error.message}`);
         if (error.message.includes("usageLimitExceeded")) pausedUntil = time + 15 * minute;
         health.failed(error);
@@ -382,7 +393,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       let sent;
       if (answer.report) sent = await offer(message, answer.report);
       else {
-        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language);
+        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language, hush);
+        if (hush()) return;
         if (sent) spoke.set(message.channelId, speaker ?? spoke.get(message.channelId) ?? "Amelia");
         sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }
@@ -402,11 +414,15 @@ export function chat(scope, ask, offer, now = Date.now, {
   respond.catchUp = async (messages, offlineSince) => {
     const from = Math.max(offlineSince, now() - 60 * minute);
     const ordered = [...messages].sort((a, b) => a.createdTimestamp - b.createdTimestamp).filter(({ id }) => !seen.has(id));
+    for (const message of ordered) {
+      if (eligible(message) && message.createdTimestamp >= now() - 90 * minute && quietCommand(message) === "shush") silence.start(message);
+    }
     const mine = ordered.filter(message => message.author.id === message.client.user.id);
     const answered = new Set(mine.filter(({ content }) => !content.startsWith(sorry)).map(message => message.reference?.messageId));
     const missed = new Map();
     for (const message of ordered) {
       if (!eligible(message)) continue;
+      if (silence.active(message.channelId, message.createdTimestamp)) continue;
       const { users, repliedUser } = message.mentions;
       const id = message.client.user.id;
       if (!users.has(id) && repliedUser?.id !== id && !/\baris\b/i.test(message.content)) continue;
@@ -420,7 +436,8 @@ export function chat(scope, ask, offer, now = Date.now, {
         continue;
       }
       seen.add(message.id);
-      if (joined(message)) await join(message, answered.has(message.id) || message.createdTimestamp < from);
+      if (joined(message)) await join(message, answered.has(message.id) || message.createdTimestamp < from ||
+        silence.active(message.channelId, message.createdTimestamp));
       else if (eligible(message)) read(message);
       else if (mine.includes(message)) {
         const { repliedUser: other, members } = message.mentions;

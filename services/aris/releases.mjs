@@ -28,11 +28,12 @@ export function releases(github, run, post, file, tellStaff = async () => {}) {
     if (!release || published >= release.published) return;
     if (published) {
       const summary = await summarize(release);
-      await post({
+      const sent = await post({
         content: [`## Elaris ${release.name} is out 🎉`, summary, `[Release notes and downloads](<${release.url}>)`]
           .filter(Boolean).join("\n"),
         flags: MessageFlags.SuppressEmbeds, allowedMentions: { parse: [] },
       });
+      if (sent === false) return;
     }
     store.save({ name: release.name, published: release.published });
     const described = guideVersion();
