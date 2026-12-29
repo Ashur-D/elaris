@@ -155,7 +155,7 @@ pub(crate) struct Browser {
     pub(super) hosted_pages_allowed: bool,
     /// Each profile's page zoom, which its own tabs use wherever they are.
     pub(super) zoom: HashMap<ProfileId, Zoom>,
-    /// The current Ladybird page/video pacing hint, updated from known per-frame display rates.
+    /// The current display and refresh rate for this window's pages and video.
     pub(super) display: elaris::engine_api::DisplayMetadata,
     /// The tab whose zoom changed since the window last polled.
     pub(super) zoom_changed: Option<TabId>,

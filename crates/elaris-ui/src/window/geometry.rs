@@ -33,6 +33,12 @@ pub struct WindowGeometry {
     /// Whether the window is on an output (monitor). A Wayland window has none until the
     /// compositor maps it onto one.
     pub has_output: bool,
+    /// The current screen's `CGDirectDisplayID`, even when its rate matches the previous screen.
+    #[cfg(target_os = "macos")]
+    pub display_id: Option<u32>,
+    /// The display link's refresh rate in Hz, or the monitor's if the link is unavailable.
+    #[cfg(target_os = "macos")]
+    pub refresh_hz: Option<f64>,
     /// The current Wayland `wl_output` registry name. Absent on X11 or before output entry.
     #[cfg(target_os = "linux")]
     pub wayland_output: Option<u32>,
@@ -49,13 +55,21 @@ pub struct WindowGeometry {
 #[cfg(not(target_arch = "wasm32"))]
 impl WindowGeometry {
     /// Reads the native window now. On X11 the size is a blocking round trip to the server.
-    pub(in crate::window) fn sample(w: &Win) -> Self {
+    pub(in crate::window) fn sample(w: &mut Win) -> Self {
         let size = w.window.inner_size();
         let monitor = w.window.current_monitor();
+        #[cfg(target_os = "macos")]
+        let (display_id, refresh_hz) = crate::platform::display_link::monitor_timing(
+            monitor.as_ref(), w.native.pacing.as_mut(),
+        );
         WindowGeometry {
             physical_size: (size.width, size.height),
             scale_factor: w.window.scale_factor(),
             has_output: monitor.is_some(),
+            #[cfg(target_os = "macos")]
+            display_id,
+            #[cfg(target_os = "macos")]
+            refresh_hz,
             #[cfg(target_os = "linux")]
             wayland_output: monitor.as_ref().and_then(|m| {
                 use super::displays::Monitors;
@@ -79,7 +93,7 @@ impl<S: 'static> crate::App<S> {
     /// maximized/full-screen state. Runs when each native window is created (again after a
     /// Wayland close or a GPU release), after host chrome/window state sync and before its
     /// first focus and frame, then at idle whenever any of them changed, including a window
-    /// moving between Wayland outputs at scale 1, a Linux monitor's refresh rate changing,
+    /// moving between macOS or Wayland outputs at the same scale, a monitor's refresh rate changing,
     /// or a maximize/full-screen state change that keeps the same size. A sample equal to
     /// the last runs nothing and asks for no frame. Return whether state the view reads changed.
     ///
@@ -318,7 +332,7 @@ impl Host {
 
     /// At native creation: runs the hook now, before the window's first focus and frame.
     pub(in crate::window) fn creation_geometry(&mut self) {
-        let Some(w) = &self.win else { return };
+        let Some(w) = &mut self.win else { return };
         deliver_creation_geometry(
             self.app.as_mut(),
             &mut self.geometry_watch,
@@ -330,7 +344,7 @@ impl Host {
     /// requests go as an update's do. True when that finished the window (a close it asked for).
     pub(in crate::window) fn idle_geometry(&mut self, event_loop: &ActiveEventLoop) -> bool {
         if !self.started || self.life.finished() { return false; }
-        let Some(w) = &self.win else { return false };
+        let Some(w) = &mut self.win else { return false };
         if !queue_idle_geometry(
             self.app.as_mut(),
             &mut self.geometry_watch,

@@ -214,6 +214,7 @@ pub struct MacWindowOptions {
     pub(crate) document_edited: bool,
     pub(crate) show_title: bool,
     pub(crate) color_space: MacColorSpace,
+    pub(crate) prefer_display_rate: bool,
     pub(crate) restorable_state: Option<Vec<u8>>,
 }
 
@@ -225,6 +226,9 @@ impl MacWindowOptions {
         self
     }
     pub fn shadow(mut self, enabled: bool) -> Self { self.shadow = Some(enabled); self }
+    /// Keep unsteered animations at the display rate under mild thermal pressure. Low Power
+    /// Mode, serious or critical pressure, and explicit app frame limits still apply.
+    pub fn prefer_display_rate(mut self, enabled: bool) -> Self { self.prefer_display_rate = enabled; self }
     /// AppKit NSWindow.Level value (normal 0, floating 3, status 25).
     pub fn level(mut self, level: isize) -> Self { self.level = Some(level); self }
     /// AppKit NSWindow.CollectionBehavior bit mask. Replaces the existing mask.
