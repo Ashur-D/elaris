@@ -122,6 +122,7 @@ pub(super) fn start<B: Backend>(
     let (sender, updates) = channel();
     let wake = Wake::default();
     let updates = Arc::new(SharedUpdates {
+        tab_memory: Default::default(),
         extension_icons: Mutex::default(),
         extension_bindings: Mutex::default(),
         first_new_tab: std::sync::OnceLock::new(),
@@ -176,7 +177,8 @@ fn run<B: Backend>(
     mut startup: super::backend::Startup,
 ) {
     let transfers = Transfers::default();
-    let report = |update| {
+    let report = |mut update| {
+        shared.tab_memory.reported(&mut update);
         transfers.reported(&update);
         let tab = super::update_tab(&update);
         if updates.send(update).is_ok() {
@@ -357,6 +359,7 @@ fn begin_generation(
         *restarts += 1;
         *restarts
     };
+    shared.tab_memory.reset();
     failed.into_iter().for_each(report);
     report(Update::Restarted(restarted));
     true

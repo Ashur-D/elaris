@@ -66,8 +66,8 @@ pub(crate) struct Polled {
     pub(crate) window_links: Vec<(TabId, String, u64)>,
     /// What pages loaded in hidden views reported.
     pub(crate) fetched: Vec<super::Fetched>,
-    /// Tabs that fell asleep, for Memory Saver to count the memory they freed.
-    pub(crate) slept: Vec<TabId>,
+    /// Bytes freed by each tab that fell asleep, zero if unknown.
+    pub(crate) slept: Vec<u64>,
     /// The finished screenshots this window asked for: the profile that lists each, and whether
     /// it was saved.
     pub(crate) screenshots: Vec<(ProfileId, bool)>,

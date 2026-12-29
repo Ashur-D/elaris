@@ -64,7 +64,7 @@ enum Scope {
     Appearance,
     #[cfg(feature = "ladybird-bridge")]
     Application,
-    /// Reads or ends engine processes for the Task Manager, or stops the engine. Needs the
+    /// Reads or ends engine processes, or stops the engine. Needs the
     /// application's authority; a private window may hold it, since nothing here is stored.
     Diagnostic,
     /// Application controls exclusive to the default profile's ordinary windows.
@@ -88,7 +88,7 @@ impl Command {
             Self::ClearOnQuit(..) => Scope::Application,
             #[cfg(any(test, feature = "ladybird-bridge"))]
             Self::Shutdown => Scope::Diagnostic,
-            Self::Processes(_) | Self::EndProcess(..) => Scope::Diagnostic,
+            Self::Processes(_) | Self::MeasureMemory(_) | Self::EndProcess(..) => Scope::Diagnostic,
             Self::Extensions(..) | Self::SetSpareRenderer(_) => Scope::DefaultApplication,
             Self::StartDownload(..)
             | Self::DownloadAction(..)

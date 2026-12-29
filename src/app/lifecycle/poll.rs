@@ -318,7 +318,7 @@ fn poll_services(state: &mut AppState, clock: f64, tx: &mut Tx, polled: &mut Pol
     let mut changed = state.poll_history_page(tx);
     changed |= state.poll_clear_data(tx);
     changed |= state.poll_omnibox_history();
-    state.note_tab_memory(polled);
+    super::super::memory_saver::note_tab_memory(polled);
     changed |= state.poll_task_manager(polled, tx);
     changed |= state.poll_extensions(polled);
     state.poll_memory_saver(tx);

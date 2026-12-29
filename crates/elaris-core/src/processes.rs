@@ -405,10 +405,9 @@ fn usage_by_tab<'a>(
     usage
 }
 
-/// The memory each browser tab's page holds, in bytes, by the tab's view ID, as [`tab_usage`]
-/// shares it out.
+/// Memory Saver's share of memory per view, in bytes. Private tabs never sleep.
 pub fn tab_memory(processes: &[Process]) -> HashMap<u64, u64> {
-    tab_usage(processes)
+    usage_by_tab(processes.iter().filter(|process| !process.private))
         .into_iter()
         .map(|(view, usage)| (view, usage.memory))
         .collect()
@@ -455,7 +454,16 @@ mod tests {
         alone.tabs = vec![tab(9)];
         let mut helper = process(4, "MediaServer", "", 50);
         helper.owner = Some(3);
-        let memory = tab_memory(&[process(1, "Browser", "", 999), shared, alone, helper]);
+        let mut private = process(5, "WebContent", "private.example", 400);
+        private.private = true;
+        private.tabs = vec![tab(10)];
+        let memory = tab_memory(&[
+            process(1, "Browser", "", 999),
+            shared,
+            alone,
+            helper,
+            private,
+        ]);
         assert_eq!(memory[&7], 300);
         assert_eq!(memory[&8], 300);
         assert_eq!(memory[&9], 150);

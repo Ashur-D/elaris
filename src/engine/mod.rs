@@ -23,6 +23,7 @@ mod gpu;
 mod owner;
 #[cfg(feature = "ladybird-bridge")]
 mod runtime;
+mod tab_memory;
 #[cfg(feature = "ladybird-bridge")]
 mod thread;
 #[cfg(any(test, feature = "ladybird-bridge"))]
@@ -413,6 +414,7 @@ impl Drop for CommandBatch<'_> {
 pub(crate) type ExtensionIcons = Arc<HashMap<String, Pixels>>;
 
 struct SharedUpdates {
+    tab_memory: tab_memory::TabMemory,
     extension_icons: Mutex<ExtensionIcons>,
     extension_bindings: Mutex<Option<elaris::ladybird::ExtensionBindings>>,
     /// Whether the first bindings of this run named a New Tab page.
@@ -675,7 +677,7 @@ impl Engine {
     }
 
     /// This handle as the application's own interface uses it, for what is not any profile's:
-    /// the Task Manager and shutting the engine down. Windows hand it only
+    /// the Task Manager, Memory Saver and shutting the engine down. Windows hand it only
     /// to those paths. It carries the same owner, so a private window gains nothing persistent.
     pub(crate) fn application(&self) -> Self {
         Self {
@@ -1174,6 +1176,7 @@ impl Engine {
             application: false,
             generation: Arc::default(),
             updates: Arc::new(SharedUpdates {
+                tab_memory: Default::default(),
                 extension_icons: Mutex::default(),
                 extension_bindings: Mutex::default(),
                 first_new_tab: OnceLock::new(),

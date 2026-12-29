@@ -606,6 +606,7 @@ fn process_commands_need_the_applications_authority() {
         for command in commands(tab) {
             handle.send(command);
         }
+        handle.send(Command::MeasureMemory(Default::default()));
         handle.send(Command::Shutdown);
     }
     assert!(queued(&fake).is_empty(), "no ordinary handle may");
