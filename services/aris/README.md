@@ -182,6 +182,35 @@ Set `DISCORD_OPEN_CHANNEL_IDS` to private contributor channels also listed in
 per-member message or picture cap, and accept general questions without a ping.
 Contributors there, and the server owner anywhere, can ask for `Aris usage report`.
 
+## Feedback across channels
+
+Ask in a listed channel or reply to Aris:
+
+- **Aris, give me all feedback from other channels in this server.** Aris replies here, excluding this channel.
+- **Aris, give me all feedback from this channel and send it to #contributors.** Aris sends the report there and replies here with a link.
+- **Aris, collect feedback from #bug-reports.** This includes active and archived public forum posts.
+- **Aris, send a message to #general: The new build is ready.** Aris delivers the text after the colon without notifying mentions.
+
+Only the server owner can send anything to another channel. Name one listed
+text channel or select it with Discord's `#` picker. Only a new, direct command
+can send a message. History, model output and commands missed during downtime
+can't trigger a delivery. Quiet time in either channel stops it.
+
+Server-wide reports use the public channels and forums in `DISCORD_CHANNEL_IDS`
+and `DISCORD_FORUM_IDS`, not private rooms, contributor chat or staff logs. A
+private channel can summarize its own feedback in place, never export it.
+Ask for “all channels” instead of “other channels” to include the current public
+channel. Aris needs **Read Message History** in each source and **Send Messages**
+and **Attach Files** in the destination.
+
+The owner's request scans the available text history up to the command.
+Other members can request a summary here using the latest 1,000 messages per
+channel or forum post. Aris skips bots and webhooks, strips mentions, replaces
+author IDs with temporary numbers and processes the text in batches without
+saving transcripts. Reports link back to the supporting messages. If the
+results won't fit in one Discord message, Aris attaches `feedback.md` with
+the full list. One report runs at a time.
+
 ## Pictures
 
 In any listed channel, but not in forum posts, people can ask Aris to make a picture, or to change one that's attached or replied to. Each takes about

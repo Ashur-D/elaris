@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { Client, Events, GatewayIntentBits, MessageFlags, Options, Partials } from "discord.js";
 import { arena, arenaCommand } from "./arena.mjs";
+import { channelRequests } from "./channels.mjs";
 import { chat, link } from "./chat.mjs";
 import { codex, usageText } from "./codex.mjs";
 import { daily, dailyCommand } from "./daily.mjs";
@@ -133,7 +134,7 @@ const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { web: webSearch(), taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github),
   refresh: () => Promise.all([github.refresh(), code.refresh()]), commits: code.commits }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), draw: drawing(), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
-  notes: memory(new URL("memory.md", import.meta.url)), silence,
+  notes: memory(new URL("memory.md", import.meta.url)), silence, route: channelRequests(scope, run, silence),
 });
 
 client.on(Events.Error, () => console.error("Discord connection error."));

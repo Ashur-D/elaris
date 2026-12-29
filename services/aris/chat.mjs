@@ -12,7 +12,7 @@ const minute = 60_000;
 const working = { down: () => false, answered() {}, failed() {} };
 const brief = { memory: 10 * minute, lines: 20, quote: 300, question: 1500, answer: 350, turns: 2, attention: 2 * minute };
 const roomy = { memory: 60 * minute, lines: 60, quote: 1500, question: 4000, answer: 1900, turns: 10, attention: 5 * minute };
-const recall = /\b(?:recap|summari[sz]\w*|summary|catch me up|read back|earlier|yesterday|last night|midnight|this morning|chat|channels?|messages?|who said|what .{0,50}(?:said|say|find|found|reported|discussed|talked|asked))\b|<#\d+>/i;
+const recall = /\b(?:recap|summari[sz]\w*|summary|catch me up|read back|earlier|yesterday|last night|midnight|this morning|chat|channels?|(?<!voice )messages?|who said|what .{0,50}(?:said|say|find|found|reported|discussed|talked|asked))\b|<#\d+>/i;
 const bare = /^aris[?.!]*$/i;
 const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
@@ -45,7 +45,7 @@ export function link(text) {
 
 export function chat(scope, ask, offer, now = Date.now, {
   usage = () => 0, account = () => "", draw, limit = limits(now), health = working, unsure = async () => {}, bad = async () => {}, greet = () => null, notes, request, voice = voiceReplies(now),
-  silence = quietMode({ now }),
+  silence = quietMode({ now }), route,
 } = {}) {
   const sessions = new Map();
   const pending = new Map();
@@ -248,6 +248,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       return;
     }
     if (!open && !owner) limit.asked(user, member);
+    const routed = route?.(message, catchingUp, hush);
+    if (routed) return routed;
     // People often add details in several messages. The newest one gets a single answer that covers them all.
     const follows = (poster || answering) && !direct && !called;
     if (before && (extending || (poster || answering) && before.follows || direct && (!text || bare.test(text)))) before.replaced = true;
