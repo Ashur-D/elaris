@@ -381,20 +381,30 @@ impl Theme {
             self.overlay_panel
         };
         let frosted = paint(self.menu_glass(resting), backdrop);
+        let frosted_srgb = srgb_over(self.menu_glass(resting), backdrop);
         let frosted_context = paint(self.menu_glass(context_panel), backdrop);
+        let frosted_context_srgb = srgb_over(self.menu_glass(context_panel), backdrop);
         let hover = self.menu_hover();
         let press = self.menu_press();
         let surfaces = [
             resting,
             context_panel,
             frosted,
+            frosted_srgb,
             frosted_context,
+            frosted_context_srgb,
             paint(hover, resting),
+            srgb_over(hover, resting),
             paint(hover, frosted),
+            srgb_over(hover, frosted_srgb),
             paint(hover, paint(hover, frosted)),
+            srgb_over(hover, srgb_over(hover, frosted_srgb)),
             paint(press, paint(hover, frosted)),
+            srgb_over(press, srgb_over(hover, frosted_srgb)),
             paint(hover, paint(hover, frosted_context)),
+            srgb_over(hover, srgb_over(hover, frosted_context_srgb)),
             paint(press, paint(hover, frosted_context)),
+            srgb_over(press, srgb_over(hover, frosted_context_srgb)),
         ];
         ink_on(self.accent, &surfaces, 3.0)
     }
@@ -494,12 +504,18 @@ pub(crate) fn window_glass(state: &crate::app::AppState) -> bool {
     }
 }
 
-pub(crate) fn window_panel_glass(state: &crate::app::AppState) -> bool {
+pub(super) fn window_panel_glass(state: &crate::app::AppState) -> bool {
     if state.color_mix().is_some() {
         window_glass(state) && state.browser.fullscreen_tab().is_none()
     } else {
         panel_glass(&state.settings)
     }
+}
+
+/// Whether in-window menus and popovers frost over the window, honoring the user's glass setting
+/// on macOS as well as Linux.
+pub(crate) fn menu_panel_glass(state: &crate::app::AppState) -> bool {
+    window_glass(state) && (state.color_mix().is_none() || state.browser.fullscreen_tab().is_none())
 }
 
 pub(crate) fn panel_glass(look: &Settings) -> bool {

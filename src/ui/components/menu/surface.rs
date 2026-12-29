@@ -124,7 +124,7 @@ pub(crate) fn surface(
     theme: &Theme,
     content: El,
 ) -> El {
-    let glass = theme::window_panel_glass(state);
+    let glass = theme::menu_panel_glass(state);
     let tint = theme.menu_glass(fill);
     let panel = crate::ui::components::surface::popover(block_pointer(col()), radius, fill, theme)
         .glass_surface(glass, tint, theme::MENU_BACKDROP_BLUR, radius)

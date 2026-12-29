@@ -611,33 +611,35 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
             assert!(theme.menu_press().a > theme.menu_hover().a);
             let tick = theme.menu_accent_ink();
             for style in [theme.menu_style(false), theme.context_menu_style()] {
-                let frosted = paint(theme.menu_glass(style.panel), worst_backdrop);
-                for surface in [style.panel, frosted] {
-                    let focused = paint(style.focus, surface);
-                    let backgrounds = [
-                        surface,
-                        focused,
-                        paint(style.hover, surface),
-                        paint(style.press, surface),
-                        paint(style.hover, focused),
-                        paint(style.press, focused),
-                    ];
-                    for bg in backgrounds {
-                        assert!(
-                            contrast(style.text, bg) >= 4.5,
-                            "menu row text (dark={dark}, context={}, accent={accent:?})",
-                            style.context
-                        );
-                        assert!(
-                            contrast(theme.icon, bg) >= 3.0,
-                            "menu row icon (dark={dark}, context={}, accent={accent:?})",
-                            style.context
-                        );
-                        assert!(
-                            contrast(tick, bg) >= 3.0,
-                            "menu tick (dark={dark}, context={}, accent={accent:?})",
-                            style.context
-                        );
+                for composite in [paint as fn(Color, Color) -> Color, srgb_over] {
+                    let frosted = composite(theme.menu_glass(style.panel), worst_backdrop);
+                    for surface in [style.panel, frosted] {
+                        let focused = composite(style.focus, surface);
+                        let backgrounds = [
+                            surface,
+                            focused,
+                            composite(style.hover, surface),
+                            composite(style.press, surface),
+                            composite(style.hover, focused),
+                            composite(style.press, focused),
+                        ];
+                        for bg in backgrounds {
+                            assert!(
+                                contrast(style.text, bg) >= 4.5,
+                                "menu row text (dark={dark}, context={}, accent={accent:?})",
+                                style.context
+                            );
+                            assert!(
+                                contrast(theme.icon, bg) >= 3.0,
+                                "menu row icon (dark={dark}, context={}, accent={accent:?})",
+                                style.context
+                            );
+                            assert!(
+                                contrast(tick, bg) >= 3.0,
+                                "menu tick (dark={dark}, context={}, accent={accent:?})",
+                                style.context
+                            );
+                        }
                     }
                 }
             }
@@ -661,20 +663,22 @@ fn menu_surface_and_row_states_follow_theme_with_readable_contrast() {
         let mixed = for_mix(&settings, mix, dark);
         let tick = mixed.menu_accent_ink();
         for style in [mixed.menu_style(false), mixed.context_menu_style()] {
-            let frosted = paint(mixed.menu_glass(style.panel), worst_backdrop);
-            for surface in [style.panel, frosted] {
-                let focused = paint(style.focus, surface);
-                for bg in [
-                    surface,
-                    focused,
-                    paint(style.hover, surface),
-                    paint(style.press, surface),
-                    paint(style.hover, focused),
-                    paint(style.press, focused),
-                ] {
-                    assert!(contrast(style.text, bg) >= 4.5);
-                    assert!(contrast(mixed.icon, bg) >= 3.0);
-                    assert!(contrast(tick, bg) >= 3.0);
+            for composite in [paint as fn(Color, Color) -> Color, srgb_over] {
+                let frosted = composite(mixed.menu_glass(style.panel), worst_backdrop);
+                for surface in [style.panel, frosted] {
+                    let focused = composite(style.focus, surface);
+                    for bg in [
+                        surface,
+                        focused,
+                        composite(style.hover, surface),
+                        composite(style.press, surface),
+                        composite(style.hover, focused),
+                        composite(style.press, focused),
+                    ] {
+                        assert!(contrast(style.text, bg) >= 4.5);
+                        assert!(contrast(mixed.icon, bg) >= 3.0);
+                        assert!(contrast(tick, bg) >= 3.0);
+                    }
                 }
             }
         }

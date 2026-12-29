@@ -511,7 +511,7 @@ pub(crate) fn panel(
             .child(rows.max_h(theme::MENU_SEARCH_ROWS * style.row_height)),
         None => rows,
     };
-    let glass = theme::window_panel_glass(state);
+    let glass = theme::menu_panel_glass(state);
     let radius = style.panel_radius(header.is_some());
     let body_fill = if glass {
         theme.menu_glass(style.panel)
