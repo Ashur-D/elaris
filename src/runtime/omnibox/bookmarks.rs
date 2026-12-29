@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use super::addresses::CompletionOrigin;
 use super::{
     Action, Glyph, HistoryEntry, MIN_TOP_HIT_LENGTH, Section, Suggestion, Tab, display_host,
     editing_address, same_page, site_detail,
@@ -34,6 +35,7 @@ impl BookmarkPath {
 pub(crate) struct BookmarkHint {
     pub(super) title: Box<str>,
     pub(super) url: Box<str>,
+    pub(super) origin: Option<CompletionOrigin>,
     folders: Rc<BookmarkPath>,
     folded_title: Box<str>,
     // Most addresses are already lowercase.
@@ -43,17 +45,24 @@ pub(crate) struct BookmarkHint {
 
 impl BookmarkHint {
     pub(crate) fn new(title: &str, url: &str, folders: Rc<BookmarkPath>) -> Self {
-        let shown = editing_address(url);
+        let origin = CompletionOrigin::parse(url);
+        let folded_display_url = if origin.as_ref().is_some_and(CompletionOrigin::plain) {
+            None
+        } else {
+            let shown = editing_address(url);
+            (shown != url).then(|| shown.to_lowercase().into_boxed_str())
+        };
         Self {
             title: title.into(),
             url: url.into(),
+            origin,
             folders,
             folded_title: title.to_lowercase().into_boxed_str(),
             folded_url: url
                 .bytes()
                 .any(|byte| !byte.is_ascii() || byte.is_ascii_uppercase())
                 .then(|| url.to_lowercase().into_boxed_str()),
-            folded_display_url: (shown != url).then(|| shown.to_lowercase().into_boxed_str()),
+            folded_display_url,
         }
     }
 
