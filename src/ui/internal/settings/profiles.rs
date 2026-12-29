@@ -37,17 +37,24 @@ pub(super) static SHARE_SETTINGS: Entry = Entry::new(
 
 pub(super) static ASK_NEW_TAB_PROFILE: Entry = Entry::new(
     "ask-new-tab-profile",
-    "Ask which profile to use for each new tab",
-    "Clicking New Tab lists your profiles. The shortcut keeps a named container or uses the space’s profile.",
+    "Ask which profile to use for new tabs",
+    "Choose a profile when you click New Tab. The keyboard shortcut doesn’t ask.",
 )
-.keywords(&["new tab", "container", "profile", "menu"]);
+.keywords(&["each new tab", "container", "profile", "menu"]);
 
 pub(super) static PROFILE_TABS_IN_OWN_SPACE: Entry = Entry::new(
     "profile-tabs-in-own-space",
-    "Open tabs of another profile in that profile's space",
-    "A new tab in another profile goes to the space that profile last used, if it has one.",
+    "Open other profiles’ tabs in their own space",
+    "New tabs go to the space that profile last used. If it has none, they open in the current space.",
 )
-.keywords(&["new tab", "container", "profile", "space", "move"]);
+.keywords(&[
+    "new tab",
+    "container",
+    "another profile",
+    "profile's space",
+    "profile’s space",
+    "move",
+]);
 
 pub(super) fn profiles(cx: &mut PageContext) -> El {
     let create = Button::new("New Profile")

@@ -77,7 +77,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 - Default web browser: Make Default.
 - Show the Send feedback button: on by default.
 - Downloads: Download location; Ask where to save each file before downloading (off by default); Hide the Downloads button at startup (it appears after the first download).
-- Profiles: create, edit, switch and delete profiles. Switching profiles: Same window (default) or Open a new window. Close previous window. Share settings across profiles. Ask which profile to use for each new tab. Open tabs of another profile in that profile's space.
+- Profiles: create, edit, switch and delete profiles. Switching profiles: Same window (default) or Open a new window. Close previous window. Share settings across profiles. Ask which profile to use for new tabs. Open other profiles' tabs in their own space.
 - Site containers: New Container, delete containers.
 
 ### Appearance
@@ -91,15 +91,15 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 
 ### Tabs & sidebar
 - Browser layout: Vertical (default) or Horizontal, with a Compact option.
-- Vertical only: Sidebar position Left (default) or Right. Address bar in the Sidebar (default), Toolbar or Compact. When the sidebar is hidden: Keep toolbar (default) or Fill window. Compact toolbar: Docked or Floating. Show the Space name. Pinned tabs as a List (default) or Grid.
+- Vertical only: Sidebar position Left (default) or Right. Address bar in the Sidebar (default), Toolbar or Compact. When the sidebar is hidden: Keep toolbar (default) or Fill window. Compact toolbar: Docked or Floating. Show the space name. Pinned tabs as a List (default) or Grid.
 - Horizontal only: Tab style Separate (default) or Connected. Pinned tabs as Icons or Full tabs (default). When closing the last tab: Close the window (default) or Open a new tab. Empty window address bar width. Bookmarks bar: Always hide (default), Always show or New Tab page only.
 - New Tab button: Top (default), Bottom or None.
 - When closing a pinned tab: Reset, hibernate and switch (default), Hibernate and switch, Reset and switch, Switch only, Reset only, or Close the tab.
-- Open pinned pages on launch: return to the original page instead of the last one. Off by default.
+- Return pinned tabs to their original page on launch: when off, they reopen on the last page you visited. Off by default.
 - Open other sites in a new tab: typing another site's address in a pinned tab opens a new tab. On by default.
 - Separate favourites by space: off by default.
 - Ask before deleting a folder with tabs: on by default.
-- Archive tabs you haven't used: Off (default), or after 12 hours, 1 day, 3 days, 1 week or 30 days.
+- Archive inactive tabs: Off (default), or after 12 hours, 1 day, 3 days, 1 week or 30 days.
 - Open links in: where links from other apps open, with rules per website.
 - Split view: Maximum panes 2 (default) to 4. Pane titles: All titles (default) or Focused title only.
 
@@ -111,7 +111,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 
 ### Privacy & security
 - Elaris Shields: Block ads and trackers. Protection level is Standard or Aggressive. Aggressive can break sign-ins and embeds. Choose what to block: Ads and Trackers (on by default), Cookie banners, Pop-ups and distractions, and German, French or Spanish filters. Add a filter list from a link or file, or write your own rules. Update now refreshes lists. Sites without protection lists your exceptions.
-- Website privacy: Ask websites not to sell or share my personal information (Global Privacy Control). On by default. Change it in the default profile, then restart.
+- Website privacy: Ask websites not to sell or share your personal information (Global Privacy Control). On by default. Change it in the default profile, then restart.
 - Clear browsing data: pick history, cookies and site data, cached files and download history.
 - Clear on quit: nothing selected by default.
 - Privacy notice.

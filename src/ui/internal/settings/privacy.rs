@@ -19,10 +19,10 @@ use super::section;
 
 const GPC: Entry = Entry::new(
     "global-privacy-control",
-    "Ask websites not to sell or share my personal information",
-    "Send the Global Privacy Control signal in all profiles and private windows. Restart Elaris to apply changes.",
+    "Ask websites not to sell or share your personal information",
+    "Send the Global Privacy Control signal in all profiles and private windows. Restart Elaris to apply.",
 )
-.keywords(&["gpc", "sec-gpc", "do not sell", "website privacy"]);
+.keywords(&["gpc", "sec-gpc", "do not sell", "website privacy", "my personal information"]);
 const NOTICE: Entry = Entry::new(
     "privacy-notice",
     "How Elaris handles your data",
@@ -107,7 +107,7 @@ fn website_privacy(cx: &mut PageContext) -> El {
         described(
             cx,
             &GPC,
-            "Manage Global Privacy Control in a regular window of the default profile. Changes apply after you restart Elaris.",
+            "Manage Global Privacy Control in a regular window of the default profile. Restart Elaris to apply.",
             text(value).font(type_::BODY).color(cx.theme.text_muted),
         )
     };

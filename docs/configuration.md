@@ -182,7 +182,7 @@ news.example##.sponsor
 
 Global Privacy Control (GPC) asks websites not to sell or share your personal information.
 It is on by default. In a regular window of the default profile, go to **Settings → Privacy
-& security → Website privacy** and switch **Ask websites not to sell or share my personal
+& security → Website privacy** and switch **Ask websites not to sell or share your personal
 information** on or off. You can also set it in the default profile's `config.toml`:
 
 ```toml

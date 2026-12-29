@@ -1386,3 +1386,53 @@ fn the_shared_settings_dialog_changes_nothing_until_it_is_saved() {
         assert_eq!(ui.state.shared_groups().len(), 4);
     }
 }
+
+#[test]
+fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
+    for category in CATEGORIES {
+        for entry in category.entries {
+            assert!(
+                !entry.title.contains('\''),
+                "straight apostrophe in title of {}: {}",
+                entry.id,
+                entry.title
+            );
+            assert!(
+                !entry.description.contains('\''),
+                "straight apostrophe in description of {}: {}",
+                entry.id,
+                entry.description
+            );
+        }
+    }
+
+    let state = AppState::default();
+    let assert_target = |query: &str, target: &str| {
+        assert!(
+            search(query, &state, CATEGORIES)
+                .iter()
+                .any(|hit| hit.target == target),
+            "{query:?} should find {target}"
+        );
+    };
+    assert_target("Write your own rules", "setting-custom-filter-rules");
+    assert_target("Open pinned pages on launch", "setting-pinned-restore-home");
+    assert_target("Archive tabs you haven't used", "setting-auto-archive");
+    assert_target("Archive tabs you haven’t used", "setting-auto-archive");
+    assert_target(
+        "Ask which profile to use for each new tab",
+        "setting-ask-new-tab-profile",
+    );
+    assert_target(
+        "Open tabs of another profile in that profile's space",
+        "setting-profile-tabs-in-own-space",
+    );
+    assert_target(
+        "Open tabs of another profile in that profile’s space",
+        "setting-profile-tabs-in-own-space",
+    );
+    assert_target(
+        "Ask websites not to sell or share my personal information",
+        "setting-global-privacy-control",
+    );
+}

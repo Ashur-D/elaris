@@ -63,7 +63,7 @@ const GLASS_STYLE: Entry = Entry::new(
 const TRANSPARENCY: Entry = Entry::new(
     "glass-transparency",
     "Transparency",
-    "Drag right to let more of the desktop show through.",
+    "How much of your desktop shows through the window.",
 )
 .keywords(&["opacity", "tint", "glass"])
 .when(glass_on);
@@ -76,7 +76,7 @@ const GRAIN: Entry = Entry::new(
 const GRAIN_INTENSITY: Entry = Entry::new(
     "grain-intensity",
     "Grain intensity",
-    "Move right for a more pronounced texture.",
+    "How strong the paper-like texture looks.",
 )
 .keywords(&["noise", "strength"])
 .when(grain_on);

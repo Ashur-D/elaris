@@ -38,7 +38,7 @@ macro_rules! browser_entries {
 }
 
 browser_entries! {
-    Arc => "import-arc", "Keeps Spaces by profile. Favorites and pins also become bookmarks.";
+    Arc => "import-arc", "Keeps spaces by profile. Favorites and pins also become bookmarks.";
     Dia => "import-dia", "Close private windows first. Dia can share tabs from all open windows.";
     Ardia => "import-ardia", "Bookmarks and saved tabs. History stays in Ardia.";
     Helium => "import-helium", "All available Helium profiles, kept separate.";
@@ -59,7 +59,7 @@ browser_entries! {
 const TABS: Entry = Entry::new(
     "import-open-tabs",
     "Include open tabs",
-    "Restores saved windows and workspaces as Spaces. Sign-ins stay in your old browser.",
+    "Restores saved windows and workspaces as spaces. Sign-ins stay in your old browser.",
 );
 const HISTORY: Entry = Entry::new(
     "import-browsing-history",
@@ -78,7 +78,7 @@ const FILE: Entry = Entry::new(
 const ARC_TABS: Entry = Entry::new(
     "import-arc-tabs",
     "Recover unpinned Arc tabs",
-    "Choose StorableSidebar.json to save unpinned links as bookmarks by Space, without opening them.",
+    "Choose StorableSidebar.json to save unpinned links as bookmarks by space, without opening them.",
 )
 .keywords(&["arc", "recover", "today", "tabs", "spaces"]);
 const EXPORT: Entry = Entry::new(

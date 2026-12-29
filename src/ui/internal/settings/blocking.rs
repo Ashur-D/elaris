@@ -41,7 +41,7 @@ pub(super) const fn filter(list: ContentBlockList) -> Entry {
 pub(super) const MODE: Entry = Entry::new(
     "shields-mode",
     "Protection level",
-    "Aggressive blocks more tracking but can break sign-ins and embedded content.",
+    "Aggressive Shields protection blocks more tracking but can break sign-ins and embedded content.",
 )
 .keywords(&["standard", "aggressive", "shields"])
 .when(blocking_on);
@@ -61,10 +61,17 @@ pub(super) const FILTER_FILE: Entry = Entry::new(
 .when(blocking_on);
 pub(super) const CUSTOM_RULES: Entry = Entry::new(
     "custom-filter-rules",
-    "Write your own rules",
-    "Block or allow specific things, one rule per line.",
+    "Custom rules",
+    "Block or allow requests, or hide parts of a page. One rule per line.",
 )
-.keywords(&["filters", "adblock", "block", "custom"])
+.keywords(&[
+    "filters",
+    "adblock",
+    "block",
+    "custom",
+    "write your own rules",
+    "advanced",
+])
 .when(blocking_on);
 
 fn blocking_on(state: &AppState) -> bool {
@@ -364,7 +371,7 @@ fn custom_rules_dialog(cx: &mut PageContext) {
         .build(&cx.kit);
     filter_dialog(
         cx,
-        Dialog::new("custom-content-blocker-rules", "Advanced rules")
+        Dialog::new("custom-content-blocker-rules", "Custom rules")
             .width(CUSTOM_FILTER_DIALOG_WIDTH),
         "One rule per line. Use ||ads.example^ to block, @@ to allow, or example.org##.banner to hide an element. Invalid edits won’t replace saved rules.",
         editor,
