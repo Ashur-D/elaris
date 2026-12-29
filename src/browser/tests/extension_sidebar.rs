@@ -94,3 +94,42 @@ fn a_sidebar_link_opens_in_a_window_only_while_the_sidebar_shows() {
         .unwrap();
     assert!(click(url).is_empty());
 }
+
+/// Peek covers a tab, so a sidebar's links open as if no click previewed them.
+#[test]
+fn a_preview_click_in_a_sidebar_still_opens_the_link() {
+    use elaris::engine_api::{LinkClick, MouseKind};
+    use elaris_core::settings::PeekClick;
+    use elaris_ui::{Mods, PointerButton};
+
+    let (mut browser, fake) = ready();
+    let source = browser.open_tab("https://example.com").unwrap();
+    browser.poll();
+    browser.open_extension_sidebar(source, 1, "Fixture".into());
+    let id = browser.extension_sidebar.as_ref().unwrap().page.id();
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    for choice in [PeekClick::Shift, PeekClick::Alt, PeekClick::Off] {
+        browser.peek_click = choice;
+        for (mods, expected) in [(shift, LinkClick::Window), (alt, LinkClick::Engine)] {
+            sent(&fake);
+            for kind in [MouseKind::Down, MouseKind::Up] {
+                browser.drag_page(id, kind, [5.0, 5.0], PointerButton::Primary, mods, 1);
+            }
+            let release = sent(&fake)
+                .into_iter()
+                .rev()
+                .find_map(|command| match command {
+                    Command::View(tab, ViewCommand::Mouse(event)) if tab == id => Some(event),
+                    _ => None,
+                });
+            assert_eq!(release.unwrap().link_click, expected, "{choice:?} {mods:?}");
+        }
+    }
+}

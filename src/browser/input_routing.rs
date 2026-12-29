@@ -139,7 +139,7 @@ impl Browser {
             return false;
         }
         let link_click = if kind == MouseKind::Up && button == PointerButton::Primary {
-            super::peek::link_click(self.peek_click, mods)
+            super::peek::link_click(self.peek_click_in(id), mods)
         } else {
             LinkClick::default()
         };

@@ -161,6 +161,20 @@ impl Browser {
         (is_preview || self.visible_tabs().contains(&Some(source))) && opens_outside_page(url)
     }
 
+    /// The click that previews links in `source`. Peek covers a tab, so none does in the extension
+    /// sidebar.
+    pub(super) fn peek_click_in(&self, source: TabId) -> PeekClick {
+        if self
+            .extension_sidebar
+            .as_ref()
+            .is_some_and(|panel| panel.page.id() == source)
+        {
+            PeekClick::Off
+        } else {
+            self.peek_click
+        }
+    }
+
     /// Whether a link clicked in `source` may open in a new window. Unlike Peek, which covers a tab,
     /// a window can also come from the extension sidebar.
     pub(super) fn can_open_window(&self, source: TabId, url: &str) -> bool {
