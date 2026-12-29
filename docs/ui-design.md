@@ -68,6 +68,9 @@ with a Don't ask again box. Settings > Tabs > Ask before deleting a folder with 
 dialog back on. Delete then closes the folder, its subfolders and its tabs, and shows a toast
 whose Undo brings the whole folder back in its place. Reopen Closed Tab (Cmd/Ctrl+Shift+T)
 also restores a folder, Close Other Tabs or Clear Tabs as one action in its original Space.
+Closing several tabs at once, a pinned tab or a favourite shows a toast with Undo. Closing one
+ordinary tab does not: it is too common for a toast each time, and Reopen Closed Tab covers it.
+Removing bookmarks or bookmark folders shows a toast whose Undo puts them back where they were.
 Reopening a split pane puts it back next to its existing partners unless they moved or the
 layout changed. This history stays in the window and never goes into a saved session. Both Move to
 menus list the section's folders as an indented tree, each with its own icon and colour, under Top

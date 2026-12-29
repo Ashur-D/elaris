@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 
 mod file;
 mod merge;
+mod removed;
 
 pub use merge::FolderMerge;
+pub use removed::Removed;
 
 /// The file's format; a newer one is not read, so it is never overwritten with less.
 const VERSION: u32 = 1;
@@ -553,10 +555,6 @@ impl Bookmarks {
             .and_then(Bookmark::children_mut)
             .ok_or(Error::NotFound)?;
         Ok(children.remove(index))
-    }
-
-    pub fn remove_many(&mut self, ids: &HashSet<BookmarkId>) -> Result<(), Error> {
-        self.take_selected(ids, None).map(drop)
     }
 
     /// A drag uses the index before removal. A folder picker appends only newcomers.

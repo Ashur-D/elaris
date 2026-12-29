@@ -199,19 +199,10 @@ impl AppState {
 
     pub(crate) fn confirm_delete_bookmarks(&mut self, tx: &mut Tx) {
         let ids = self.bookmarks.page.selection();
-        if self
-            .change_bookmarks(|bookmarks| bookmarks.remove_many(&ids))
-            .is_ok()
-        {
+        if let Ok(removed) = self.change_bookmarks(|bookmarks| bookmarks.remove_many(&ids)) {
             self.bookmarks.page.clear_selection();
-            self.toasts.show(
-                tx,
-                if ids.len() == 1 {
-                    "Bookmark removed"
-                } else {
-                    "Bookmarks removed"
-                },
-            );
+            let list = self.bookmarks.shared_list();
+            self.show_bookmarks_removed(removed, self.bookmark_owner(), &list, tx);
         }
     }
 }

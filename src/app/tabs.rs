@@ -864,7 +864,11 @@ impl super::AppState {
             }
         };
         self.save_archived_tabs(&close.targets, false);
-        self.close_with_layout(close.targets, close.started);
+        let offer = self.close_undo_message(&close.targets);
+        let reservation = offer
+            .as_ref()
+            .map(|_| self.reserve_closed_history(close.targets.len()));
+        let closed = self.close_with_layout(close.targets, close.started, offer.is_some());
         if let Some(keep) = keep
             && close
                 .regular_space
@@ -880,6 +884,9 @@ impl super::AppState {
         } else if self.browser.tabs().is_empty() {
             self.open_omnibox(omnibox::Mode::New);
         }
+        if let (Some(message), Some(closed), Some(reservation)) = (offer, closed, reservation) {
+            self.offer_close_undo(message, closed, reservation);
+        }
         false
     }
 
@@ -889,15 +896,19 @@ impl super::AppState {
         &mut self,
         targets: Vec<TabId>,
         started: Instant,
-    ) -> Vec<(TabId, RecentlyClosedTab)> {
+    ) -> Vec<RecentlyClosedTab> {
         let before = self.browser.active_tab().map(Tab::id);
         elaris_core::perf::record(elaris_core::perf::Stage::TabClose, started.elapsed());
+        // The group itself lives in its layout. Only save the older entries it displaces.
+        self.closed_overflow
+            .borrow_mut()
+            .save(&self.recently_closed, targets.len());
         let mut remembered = Vec::with_capacity(targets.len());
         for tab in targets.into_iter().rev() {
             if let Some(tab_state) = self.browser.tab(tab) {
                 let entry = RecentlyClosedTab::from_tab(tab_state, &self.browser);
                 let entry = self.remember_closed(entry);
-                remembered.push((tab, entry));
+                remembered.push(entry);
                 self.browser.close_tab(tab);
             }
         }
@@ -938,7 +949,7 @@ impl super::AppState {
         {
             self.retire_unused_profiles();
         }
-        self.show_folder_closed_toasts(tx);
+        self.show_closed_toasts(tx);
     }
 
     /// Gives the page in `tab` its full time again to act on the user's answer to its prompt.
@@ -1107,6 +1118,7 @@ impl super::AppState {
         &self.recently_closed
     }
 
+    /// Adds `tab` to the closed list and returns it with its place in the closing order.
     pub(super) fn remember_closed(&mut self, mut tab: RecentlyClosedTab) -> RecentlyClosedTab {
         self.next_closed_order += 1;
         tab.order = self.next_closed_order;

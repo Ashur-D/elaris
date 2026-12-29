@@ -482,6 +482,63 @@ fn already_open_settings_do_not_block_reopening_an_older_tab() {
 }
 
 #[test]
+fn a_partial_reopen_keeps_the_split_for_a_later_shortcut() {
+    for via_toast in [true, false] {
+        let mut state = AppState::new(Some("keep.test"));
+        let keep = state.browser.active_tab().unwrap().id();
+        let page = state.browser.open_tab("plain.test").unwrap();
+        let settings = state.browser.open_tab("elaris://settings").unwrap();
+        state.browser.split = Split::of(&[page, settings], 0.4);
+        state.activate(page);
+        state.close_others(keep);
+        let replacement = state.browser.open_tab("elaris://settings").unwrap();
+        if via_toast {
+            undo(&mut state);
+        } else {
+            rescue(&mut state);
+        }
+        assert_eq!(closed_urls(&state), ["elaris://settings"]);
+        state.browser.navigate(replacement, "new.test").unwrap();
+        state.close(replacement);
+        rescue(&mut state);
+        assert_eq!(active_url(&state), "https://new.test");
+        rescue(&mut state);
+        assert_eq!(active_url(&state), "https://plain.test");
+        let split = state.browser.displayed_split().unwrap();
+        let panes: Vec<_> = split
+            .tabs()
+            .map(|id| state.browser.tab(id).unwrap().url.as_str())
+            .collect();
+        assert_eq!(panes, ["https://plain.test", "elaris://settings"]);
+    }
+}
+
+#[test]
+fn retrying_a_partial_reopen_respects_exit_split_view() {
+    let mut state = AppState::new(Some("first.test"));
+    let first = state.browser.active_tab().unwrap().id();
+    let keep = state.browser.open_tab("keep.test").unwrap();
+    state.browser.open_tab("elaris://settings").unwrap();
+    state.browser.split = Split::of(&[first, keep], 0.4);
+    state.activate(keep);
+    state.close_others(keep);
+    let replacement = state.browser.open_tab("elaris://settings").unwrap();
+
+    rescue(&mut state);
+    assert_eq!(closed_urls(&state), ["elaris://settings"]);
+    let reopened = state.browser.tabs()[0].id();
+    assert!(state.browser.displayed_split() == Split::of(&[reopened, keep], 0.4));
+    state.exit_split_of(keep, &mut Tx::default());
+    assert!(state.browser.splits().next().is_none());
+
+    state.browser.navigate(replacement, "new.test").unwrap();
+    rescue(&mut state);
+    assert_eq!(active_url(&state), "elaris://settings");
+    assert_eq!(state.browser.tabs().len(), 4);
+    assert!(state.browser.splits().next().is_none());
+}
+
+#[test]
 fn a_tab_of_a_deleted_container_does_not_block_older_closes() {
     let (_root, mut state, id) = window_with_container();
     let docs = state.browser.open_tab("docs.test").unwrap();
@@ -581,4 +638,515 @@ fn pages_left_out_of_a_large_group_stay_in_the_closed_list() {
     left.sort();
     assert_eq!(left, ["https://first.test", "https://last.test"]);
     crate::app::unregister_window(state.window_id);
+}
+
+/// Runs the close toast's Undo, after showing what closing queued as the next frame does.
+fn undo(state: &mut AppState) {
+    let id = close_toast(state).expect("closing offers Undo").0;
+    crate::toast::Toasts::run_action(state, id, &mut Tx::default());
+}
+
+fn close_toast(state: &mut AppState) -> Option<(u64, String)> {
+    state.show_closed_toasts(&mut Tx::default());
+    let shown = state.toasts.shown.last()?;
+    assert!(shown.toast.action.is_some());
+    Some((shown.id, shown.toast.message.clone()))
+}
+
+#[test]
+fn closing_other_tabs_offers_one_undo_that_restores_them_in_place() {
+    let (mut state, [a, b, c]) = window();
+    let folder = state.browser.create_folder(&[a], "Group").unwrap();
+    state.browser.restore_favicon(c, 1, 1, vec![9, 8, 7, 255]);
+    state.browser.rename_tab(c, "Mine");
+    state.activate(c);
+    let before = urls(&state)
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    state.close_others(b);
+    assert_eq!(urls(&state), ["https://middle.test"]);
+    assert_eq!(close_toast(&mut state).unwrap().1, "2 tabs closed");
+    undo(&mut state);
+    assert_eq!(urls(&state), before);
+    assert_eq!(state.browser.folder_tabs(folder).count(), 1);
+    let back = state.browser.active_tab().unwrap();
+    assert_eq!(back.url, "https://last.test");
+    assert_eq!(back.custom_title(), Some("Mine"));
+    assert_eq!(back.favicon_data.as_ref().unwrap().rgba(), [9, 8, 7, 255]);
+    assert!(state.recently_closed().is_empty());
+    rescue(&mut state);
+    assert_eq!(state.browser.tabs().len(), 3);
+}
+
+#[test]
+fn a_missed_sibling_does_not_push_a_reopened_tab_past_the_kept_tab() {
+    for in_folder in [false, true] {
+        let (mut state, [a, b, c]) = window();
+        if in_folder {
+            state.browser.create_folder(&[a, b, c], "Group").unwrap();
+        }
+        let blob = "blob:https://first.test/temporary";
+        state.browser.tab_mut(a).unwrap().url = blob.to_owned();
+        state.close_others(c);
+        undo(&mut state);
+        assert_eq!(urls(&state), ["https://middle.test", "https://last.test"]);
+        assert_eq!(closed_urls(&state), [blob]);
+    }
+}
+
+#[test]
+fn independent_closes_keep_sibling_order_in_either_undo_order() {
+    for section in [TabSection::Pinned, TabSection::Favourite] {
+        for count in [2, 3] {
+            for oldest_first in [true, false] {
+                let (mut state, tabs) = window();
+                for (slot, &id) in tabs[..count].iter().enumerate() {
+                    state.browser.move_tab_to(id, section, slot).unwrap();
+                }
+                state.close_now(tabs[0]);
+                let first = close_toast(&mut state).unwrap().0;
+                state.close_now(tabs[1]);
+                let second = close_toast(&mut state).unwrap().0;
+                let (first, second) = if oldest_first {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                crate::toast::Toasts::run_action(&mut state, first, &mut Tx::default());
+                let new = state.browser.open_tab("new.test").unwrap();
+                state.browser.move_tab_to(new, section, 0).unwrap();
+                crate::toast::Toasts::run_action(&mut state, second, &mut Tx::default());
+                assert_eq!(
+                    urls(&state),
+                    [
+                        "https://new.test",
+                        "https://first.test",
+                        "https://middle.test",
+                        "https://last.test",
+                    ]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn three_independent_closes_keep_their_order_across_pending_siblings() {
+    for section in [TabSection::Pinned, TabSection::Favourite] {
+        for order in [
+            [0, 2, 1],
+            [0, 1, 2],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let (mut state, tabs) = window();
+            let regular = state.browser.open_tab("regular.test").unwrap();
+            state.activate(regular);
+            for (slot, tab) in tabs.into_iter().enumerate() {
+                state.browser.move_tab_to(tab, section, slot).unwrap();
+            }
+            let actions = tabs.map(|tab| {
+                state.close_now(tab);
+                close_toast(&mut state).unwrap().0
+            });
+            let mut expected = vec![
+                "https://first.test",
+                "https://middle.test",
+                "https://last.test",
+            ];
+            for (step, index) in order.into_iter().enumerate() {
+                crate::toast::Toasts::run_action(&mut state, actions[index], &mut Tx::default());
+                // With C back first, A must find C through B even if slot zero has changed.
+                if step == 0 && index == 2 {
+                    let new = state.browser.open_tab("new.test").unwrap();
+                    state.browser.move_tab_to(new, section, 0).unwrap();
+                    expected.insert(0, "https://new.test");
+                }
+            }
+            let actual: Vec<_> = state
+                .browser
+                .section_tabs(section)
+                .map(|tab| tab.url.as_str())
+                .collect();
+            assert_eq!(actual, expected, "{section:?} undo order {order:?}");
+        }
+    }
+}
+
+#[test]
+fn undo_respects_a_pin_moved_between_closes() {
+    for mirrored in [false, true] {
+        let (mut state, [a, b, c]) = window();
+        let moved = state.browser.open_tab("moved.test").unwrap();
+        let regular = state.browser.open_tab("regular.test").unwrap();
+        state.activate(regular);
+        let mut pins = [a, b, c, moved];
+        if mirrored {
+            pins.reverse();
+        }
+        for (slot, pin) in pins.into_iter().enumerate() {
+            state
+                .browser
+                .move_tab_to(pin, TabSection::Pinned, slot)
+                .unwrap();
+        }
+        state.close_now(a);
+        let first = close_toast(&mut state).unwrap().0;
+        state.close_now(b);
+        state
+            .browser
+            .move_tab_to(moved, TabSection::Pinned, usize::from(mirrored))
+            .unwrap();
+        state.close_now(c);
+        let last = close_toast(&mut state).unwrap().0;
+
+        for action in [first, last] {
+            crate::toast::Toasts::run_action(&mut state, action, &mut Tx::default());
+        }
+        let mut expected = [
+            "https://first.test",
+            "https://moved.test",
+            "https://last.test",
+        ];
+        if mirrored {
+            expected.reverse();
+        }
+        let pins: Vec<_> = state
+            .browser
+            .section_tabs(TabSection::Pinned)
+            .map(|tab| tab.url.as_str())
+            .collect();
+        assert_eq!(pins, expected);
+        assert_eq!(closed_urls(&state), ["https://middle.test"]);
+    }
+}
+
+#[test]
+fn only_closes_that_lose_more_than_one_ordinary_tab_offer_undo() {
+    let (mut state, [a, b, _]) = window();
+    state.close(a);
+    assert!(close_toast(&mut state).is_none());
+    for (section, message) in [
+        (TabSection::Pinned, "Pinned tab closed"),
+        (TabSection::Favourite, "Favourite closed"),
+    ] {
+        let tab = state.browser.open_tab("kept.test").unwrap();
+        state.browser.move_tab_to(tab, section, 0).unwrap();
+        let page = state.browser.tab(tab).unwrap().pinned_page().cloned();
+        state.activate(b);
+        state.close_now(tab);
+        assert_eq!(close_toast(&mut state).unwrap().1, message);
+        undo(&mut state);
+        let back = state.browser.section_tabs(section).next().unwrap();
+        assert_eq!(back.pinned_page().cloned(), page);
+        assert_eq!(active_url(&state), "https://middle.test");
+    }
+}
+
+#[test]
+fn the_toast_and_the_shortcut_never_reopen_a_tab_twice() {
+    let (mut state, [a, ..]) = window();
+    state.close_others(a);
+    let (toast, _) = close_toast(&mut state).unwrap();
+    rescue(&mut state);
+    assert_eq!(state.browser.tabs().len(), 3);
+    crate::toast::Toasts::run_action(&mut state, toast, &mut Tx::default());
+    assert_eq!(state.browser.tabs().len(), 3);
+    let last = &state.toasts.shown.last().unwrap().toast;
+    assert_eq!(last.message, "Already reopened");
+
+    // One of them comes back alone first.
+    let a = state.browser.tabs()[0].id();
+    state.close_others(a);
+    let (toast, _) = close_toast(&mut state).unwrap();
+    state.reopen_recently_closed(0).unwrap();
+    crate::toast::Toasts::run_action(&mut state, toast, &mut Tx::default());
+    assert_eq!(state.browser.tabs().len(), 3);
+    assert!(state.recently_closed().is_empty());
+}
+
+#[test]
+fn a_group_in_overflow_tracks_individually_reopened_panes() {
+    let (mut state, [_, b, c]) = window();
+    let keep = state.browser.open_tab("keep.test").unwrap();
+    state.browser.split = Split::of(&[b, c], 0.4);
+    state.activate(b);
+    state.close_others(keep);
+    let (toast, _) = close_toast(&mut state).unwrap();
+    state.reopen_recently_closed(0).unwrap();
+
+    // Displace both remaining panes, then bring just the first one back into history.
+    for _ in 0..RECENTLY_CLOSED_LIMIT {
+        let newer = state.browser.open_tab("new.test").unwrap();
+        state.close(newer);
+    }
+    rescue(&mut state);
+    let index = RECENTLY_CLOSED_LIMIT - 1;
+    assert_eq!(state.recently_closed()[index].id, b);
+    let middle = state.reopen_recently_closed(index).unwrap();
+    state.activate(keep);
+    crate::toast::Toasts::run_action(&mut state, toast, &mut Tx::default());
+    assert_eq!(state.browser.active_tab().unwrap().id(), middle);
+    let split = state.browser.displayed_split().unwrap();
+    let last = split.tabs().nth(1).unwrap();
+    assert_eq!(state.browser.tab(last).unwrap().url, "https://last.test");
+    assert!(Some(split) == Split::of(&[middle, last], 0.4));
+}
+
+#[test]
+fn undo_returns_to_the_original_space_without_stealing_the_screen() {
+    let (mut state, [a, _, c]) = window();
+    state.activate(c);
+    state.close_others(a);
+    let home = state.browser.active_space();
+    let work = state
+        .browser
+        .create_space("Work", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    state.switch_space(work, &mut Tx::default());
+    let other = state.browser.open_tab("work.test").unwrap();
+    state.activate(other);
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), home);
+    assert_eq!(urls(&state).len(), 3);
+    assert_eq!(active_url(&state), "https://first.test");
+    assert_eq!(state.browser.tab(other).unwrap().space(), work);
+}
+
+#[test]
+fn undoing_a_large_close_gives_back_the_older_history_it_pushed_out() {
+    let (mut state, [a, b, _]) = window();
+    state.close(b);
+    let before = state.recently_closed().to_vec();
+    for _ in 0..RECENTLY_CLOSED_LIMIT + 2 {
+        state.browser.open_tab("another.test").unwrap();
+    }
+    state.close_others(a);
+    assert!(
+        !state
+            .recently_closed()
+            .iter()
+            .any(|entry| entry.is(&before[0]))
+    );
+    undo(&mut state);
+    assert_eq!(state.recently_closed(), before);
+}
+
+#[test]
+fn an_ordinary_close_displaces_the_oldest_history_while_pin_undo_is_live() {
+    let (mut state, [pin, ordinary, _]) = window();
+    for n in 0..RECENTLY_CLOSED_LIMIT {
+        let old = state.browser.open_tab(&format!("old{n}.test")).unwrap();
+        state.close(old);
+    }
+    let mut expected = state.recently_closed().to_vec();
+    expected.pop();
+    state
+        .browser
+        .move_tab_to(pin, TabSection::Pinned, 0)
+        .unwrap();
+    state.close_now(pin);
+    state.close(ordinary);
+    undo(&mut state);
+    assert_eq!(state.recently_closed()[0].url, "https://middle.test");
+    assert_eq!(&state.recently_closed()[1..], expected);
+}
+
+#[test]
+fn only_live_pin_actions_hold_displaced_history() {
+    let (mut state, _) = window();
+    for n in 0..RECENTLY_CLOSED_LIMIT * 4 {
+        let pin = state.browser.open_tab(&format!("pin{n}.test")).unwrap();
+        state
+            .browser
+            .move_tab_to(pin, TabSection::Pinned, 0)
+            .unwrap();
+        state.close_now(pin);
+        close_toast(&mut state).unwrap();
+    }
+    let live = state.toasts.shown.len();
+    assert_eq!(state.closed_overflow.borrow().entries.len(), live);
+    let oldest = state.toasts.shown[0].id;
+    assert!(state.toasts.dismiss(oldest));
+    assert_eq!(state.closed_overflow.borrow().entries.len(), live - 1);
+    for _ in 1..live {
+        undo(&mut state);
+    }
+    assert!(state.closed_overflow.borrow().entries.is_empty());
+    assert_eq!(state.recently_closed().len(), RECENTLY_CLOSED_LIMIT);
+    let newest = RECENTLY_CLOSED_LIMIT * 4 - live;
+    for (offset, entry) in state.recently_closed().iter().enumerate() {
+        assert_eq!(entry.url, format!("https://pin{}.test", newest - offset));
+    }
+}
+
+#[test]
+fn a_page_that_stays_closes_nothing_and_offers_no_undo() {
+    use crate::engine::{Engine, Update};
+    for approved in [false, true] {
+        let (mut state, [a, b, c]) = window();
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        for tab in [a, b, c] {
+            state.browser.tab_mut(tab).unwrap().engine.pending_load = None;
+        }
+        state.close_others(a);
+        for (tab, answer) in [(b, true), (c, approved)] {
+            assert!(close_toast(&mut state).is_none());
+            fake.updates
+                .send(Update::CloseDecision(tab, answer))
+                .unwrap();
+            let polled = state.browser.poll();
+            state.poll_tab_close(&polled, &mut Tx::default());
+        }
+        assert_eq!(state.browser.tabs().len(), if approved { 1 } else { 3 });
+        assert_eq!(close_toast(&mut state).is_some(), approved);
+    }
+}
+
+#[test]
+fn undoing_a_close_in_a_private_window_keeps_it_private() {
+    let mut state = AppState::new_private_window_with_url("https://a.example/");
+    let first = state.browser.active_tab().unwrap().id();
+    state.browser.open_tab("https://b.example/").unwrap();
+    state.browser.open_tab("https://c.example/").unwrap();
+    state.close_others(first);
+    undo(&mut state);
+    assert_eq!(state.browser.tabs().len(), 3);
+    assert!(state.browser.private && state.storage.is_none());
+}
+
+#[test]
+fn undo_stays_put_when_no_closed_page_can_reopen() {
+    let (mut state, [a, b, c]) = window();
+    for tab in [b, c] {
+        let tab = state.browser.tab_mut(tab).unwrap();
+        tab.set_profile(crate::profiles::other_profile_id());
+    }
+    state.close_others(a);
+    let work = state
+        .browser
+        .create_space("Work", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    state.switch_space(work, &mut Tx::default());
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), work);
+    assert_eq!(state.browser.tabs().len(), 1);
+    assert_eq!(state.recently_closed().len(), 2);
+}
+
+#[test]
+fn undo_shows_the_tab_that_was_active_when_another_cannot_reopen() {
+    let (_root, mut state, id) = window_with_container();
+    let home = state.browser.active_tab().unwrap().id();
+    open_client(&mut state, id, "https://client.test");
+    let active = state
+        .browser
+        .open_tab_as("active.test", ProfileId::DEFAULT)
+        .unwrap();
+    state.activate(active);
+    state.close_others(home);
+    let lease = Arc::clone(state.browser.profile_lease(ProfileId::DEFAULT).unwrap());
+    damage_container(&lease, id);
+    undo(&mut state);
+    assert_eq!(closed_urls(&state), ["https://client.test"]);
+    assert_eq!(active_url(&state), "https://active.test");
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn a_page_a_large_undo_cannot_reopen_stays_ahead_of_older_history() {
+    let (_root, mut state, id) = window_with_container();
+    let home = state.browser.active_tab().unwrap().id();
+    for _ in 0..RECENTLY_CLOSED_LIMIT {
+        let old = state
+            .browser
+            .open_tab_as("older.test", ProfileId::DEFAULT)
+            .unwrap();
+        state.close(old);
+    }
+    for _ in 0..RECENTLY_CLOSED_LIMIT + 1 {
+        state
+            .browser
+            .open_tab_as("plain.test", ProfileId::DEFAULT)
+            .unwrap();
+    }
+    // The last in the list closes first, so the closed list no longer holds it.
+    let site = state.browser.site(ProfileId::DEFAULT, id).unwrap();
+    let space = state.browser.active_space();
+    state
+        .browser
+        .restore_tab_into("last.test", "", true, TabSection::Regular, space, site)
+        .unwrap();
+    state.activate(home);
+    state.close_others(home);
+    let lease = Arc::clone(state.browser.profile_lease(ProfileId::DEFAULT).unwrap());
+    damage_container(&lease, id);
+    undo(&mut state);
+    let left = closed_urls(&state);
+    assert_eq!(left.len(), RECENTLY_CLOSED_LIMIT);
+    assert_eq!(left[0], "https://last.test");
+    assert!(left[1..].iter().all(|url| *url == "https://older.test"));
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn undo_stays_put_and_says_why_when_a_closed_address_cannot_reopen() {
+    let (mut state, [a, b, c]) = window();
+    for tab in [b, c] {
+        state.close(tab);
+    }
+    for _ in 0..2 {
+        let url = "blob:https://example.test/temporary";
+        state.browser.insert_tab(url.into(), ProfileId::DEFAULT);
+    }
+    state.close_others(a);
+    let work = state
+        .browser
+        .create_space("Work", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    state.switch_space(work, &mut Tx::default());
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), work);
+    assert_eq!(state.browser.tabs().len(), 1);
+    assert_eq!(state.recently_closed().len(), 4);
+    let shown = &state.toasts.shown.last().unwrap().toast.message;
+    assert_ne!(
+        shown,
+        "The profile or container of the closed page is unavailable"
+    );
+}
+
+#[test]
+fn a_close_that_finishes_in_another_space_still_undoes_in_its_own() {
+    use crate::engine::{Engine, Update};
+    let (mut state, [a, b, c]) = window();
+    let home = state.browser.active_space();
+    let work = state
+        .browser
+        .create_space("Work", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    for tab in [b, c] {
+        state.browser.tab_mut(tab).unwrap().engine.pending_load = None;
+    }
+    state.close_others(a);
+    state.switch_space(work, &mut Tx::default());
+    let current = state.browser.open_tab("work.test").unwrap();
+    state.activate(current);
+    for tab in [b, c] {
+        fake.updates.send(Update::CloseDecision(tab, true)).unwrap();
+        let polled = state.browser.poll();
+        state.poll_tab_close(&polled, &mut Tx::default());
+    }
+    assert_eq!(state.browser.active_tab().unwrap().id(), current);
+    assert_eq!(state.browser.space_tab_count(home), 1);
+    undo(&mut state);
+    assert_eq!(state.browser.active_space(), home);
+    assert_eq!(state.browser.space_tab_count(home), 3);
+    assert_eq!(state.browser.space_tab_count(work), 1);
 }

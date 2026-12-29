@@ -553,7 +553,7 @@ impl AppState {
         let Some(copies) = self.browser.reopen_space_tabs(edit.id, profile, approved) else {
             return;
         };
-        self.rebind_closed_tabs(&copies);
+        self.rebind_closed_tabs(&copies, &[]);
         for tab in &mut self.tab_selection {
             if let Some(&copy) = copies.get(tab) {
                 *tab = copy;
