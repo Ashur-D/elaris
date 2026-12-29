@@ -12,7 +12,10 @@ use elaris_ui::{El, Spring, el, row};
 use super::context_menu::open_tab_menu;
 use super::drag_handler::tab_drag_handler;
 use super::favicon_border;
-use super::icon::{Mark, Speaker, dim_if_asleep, looks_asleep, with_audio};
+use super::icon::{
+    Mark, Speaker, dim_if_asleep, favourite_split_fill, hint_if_asleep, looks_asleep, tile_fill,
+    with_audio,
+};
 use super::split;
 use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
@@ -299,7 +302,7 @@ pub(super) fn tab_tile(
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else {
-        tile = tile.fill(theme.address_field);
+        tile = tile.fill(tile_fill(tab.asleep, theme));
     }
     let border = (active && !pinned)
         .then(|| favicon_border::colors(tab, theme))
@@ -317,9 +320,8 @@ pub(super) fn tab_tile(
         tile.children(border.map(|colors| {
             favicon_border::view(format!("favicon-border-{}", id.raw()), colors, width)
         }));
-    if tab.asleep {
-        tile = tile.description_static("Hibernated");
-    }
+    let show_hint = tab.asleep && !active && tab_name::allows_tooltip(state, id);
+    tile = hint_if_asleep(tile, tab.asleep, show_hint, Some(tab.label()));
     tile = dim_if_asleep(tile, tab);
     if hidden {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
@@ -361,6 +363,9 @@ pub(super) fn favourite_split_tile(
             }
         });
     let mut tile = surface::split_tab(tile, item.shown, theme);
+    if !item.shown {
+        tile = tile.fill(favourite_split_fill(state, &item.panes, theme));
+    }
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -404,9 +409,8 @@ pub(super) fn favourite_split_tile(
         } else if item.shown && id == item.focus {
             pane = pane.fill(theme.address_field);
         }
-        if tab.asleep {
-            pane = pane.description_static("Hibernated");
-        }
+        let show_hint = tab.asleep && Some(id) != active && tab_name::allows_tooltip(state, id);
+        pane = hint_if_asleep(pane, tab.asleep, show_hint, Some(tab.label()));
         let members = item.panes.clone();
         pane = tab_drag_handler(dim_if_asleep(pane, tab), id, move |_| members.clone());
         tile = tile.child(hover::attach(pane, id));
@@ -438,6 +442,7 @@ pub(super) struct TabLook<'a> {
     mark: Mark<'a>,
     pub(super) speaker: Option<Speaker>,
     asleep: bool,
+    show_hint: bool,
     /// The title of the pinned page the tab has left, for the button back to it.
     left_page: Option<&'a str>,
     action: Option<EndAction>,
@@ -453,6 +458,7 @@ impl<'a> TabLook<'a> {
     pub(super) fn of(state: &'a AppState, tab: &'a Tab, section: TabSection, active: bool) -> Self {
         let id = tab.id();
         let owner = foreign_owner(state, tab);
+        let asleep = looks_asleep(tab);
         Self {
             id,
             section,
@@ -461,7 +467,8 @@ impl<'a> TabLook<'a> {
             title: tab.sidebar_title(),
             mark: Mark::of(state, tab),
             speaker: Speaker::of(tab),
-            asleep: looks_asleep(tab),
+            asleep,
+            show_hint: asleep && !active && tab_name::allows_tooltip(state, id),
             left_page: left_page(tab, section),
             action: end_action(state, tab, section),
             owner,
@@ -484,17 +491,15 @@ impl<'a> TabLook<'a> {
             self.end(theme),
             theme,
         );
-        self.pressable(self.alone(row, theme))
+        self.actions(self.alone(row, theme), false, None)
     }
 
     /// The row of a tab on its own whose name is being changed. The field in place of its title
     /// takes the presses and drags.
     pub(super) fn renamed_row(&self, state: &AppState, theme: &Theme) -> El {
         let field = tab_name::field(state, self.id, theme);
-        self.alone(
-            self.frame(self.leading(theme), field, self.end(theme), theme),
-            theme,
-        )
+        let row = self.frame(self.leading(theme), field, self.end(theme), theme);
+        self.actions(self.alone(row, theme), true, None)
     }
 
     pub(super) fn leading(&self, theme: &Theme) -> El {
@@ -562,8 +567,12 @@ impl<'a> TabLook<'a> {
         hover::attach(row, id)
     }
 
-    /// A press on `row` shows its tab, and a drag moves it.
-    pub(super) fn pressable(&self, row: El) -> El {
+    /// The name field takes presses and drags while renaming. The tab still announces sleep.
+    pub(super) fn actions(&self, row: El, renaming: bool, untitled: Option<&str>) -> El {
+        let row = hint_if_asleep(row, self.asleep, self.show_hint, untitled);
+        if renaming {
+            return row;
+        }
         let Self { id, section, .. } = *self;
         let row = row.on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx));
         tab_drag_handler(row, id, move |state| {
