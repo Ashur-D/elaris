@@ -70,13 +70,14 @@ fn recent_places(state: &AppState) -> std::collections::HashMap<TabId, usize> {
 /// Joins each split whose tabs all show in `section`, in one folder or none, into one unit, where
 /// its first tab is.
 pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]) -> Vec<Unit> {
-    units_and_joined_panes(state, section, items).0
+    units_and_joined_panes(state, state.browser.active_space(), section, items).0
 }
 
 /// Also count the rows saved by joining panes in the original section, before a drag
 /// replaces any of those panes with slots.
 pub(crate) fn units_and_joined_panes(
     state: &AppState,
+    space: SpaceId,
     section: TabSection,
     items: &[PreviewItem],
 ) -> (Vec<Unit>, usize) {
@@ -94,7 +95,7 @@ pub(crate) fn units_and_joined_panes(
     let mut groups = Vec::new();
     let mut group_of = HashMap::new();
     let mut joined = 0;
-    for panes in space_splits(state, state.browser.active_space(), section) {
+    for panes in space_splits(state, space, section) {
         joined += panes.len() - 1;
         if !panes.iter().all(|id| present.contains(id)) {
             continue;

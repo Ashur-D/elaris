@@ -167,26 +167,95 @@ fn ghost_grid(state: &AppState, section: TabSection) -> Option<(usize, f32)> {
         .then(|| super::drag::pinned_tiles(content_width(state)))
 }
 
-fn ghost_line_key(first: TabId, grid: bool) -> String {
-    let prefix = if grid { "ghost-line" } else { "ghost" };
-    format!("{prefix}-{}", first.raw())
+#[derive(Hash)]
+enum GhostRow {
+    Tab(TabId),
+    Tiles(Vec<TabId>),
+    Split(Vec<TabId>),
 }
 
-/// Only the virtual row has a key before its tiles mount.
-pub(super) fn ghost_key(state: &AppState, tab: &Tab) -> String {
-    let Some((columns, _)) = ghost_grid(state, tab.section()) else {
-        return ghost_line_key(tab.id(), false);
-    };
-    let mut first = tab.id();
-    for (index, id) in ghost_tabs(state, tab.space(), tab.section()).enumerate() {
-        if index.is_multiple_of(columns) {
-            first = id;
-        }
-        if id == tab.id() {
-            break;
+impl GhostRow {
+    fn key(&self) -> String {
+        match self {
+            Self::Tab(id) => format!("ghost-{}", id.raw()),
+            Self::Tiles(ids) | Self::Split(ids) => format!("ghost-line-{}", ids[0].raw()),
         }
     }
-    ghost_line_key(first, true)
+
+    fn view(&self, state: &AppState, width: f32, theme: &Theme) -> El {
+        let tabs = |id: &TabId| state.browser.tab(*id);
+        match self {
+            Self::Tab(id) => {
+                tabs(id).map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, theme))
+            }
+            Self::Tiles(ids) => elaris_ui::row().w_full().gap(theme::TAB_GAP).children(
+                ids.iter()
+                    .filter_map(tabs)
+                    .map(|tab| ghost_tile(state, tab, width, theme)),
+            ),
+            Self::Split(ids) => elaris_ui::row()
+                .w_full()
+                .h(theme::ROW_HEIGHT)
+                .center_y()
+                .px(theme::SPLIT_INSET)
+                .gap(theme::SPLIT_PANE_GAP)
+                .children(ids.iter().filter_map(tabs).map(|tab| {
+                    ghost_row(state, tab, theme)
+                        .w(0.0)
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .h(theme::ROW_HEIGHT - 2.0 * theme::SPLIT_INSET)
+                })),
+        }
+    }
+}
+
+/// Full-width splits end a run of tiles. Every pane targets the same virtual row.
+fn ghost_grid_rows(state: &AppState, space: SpaceId, columns: usize) -> Vec<GhostRow> {
+    use super::drag::PreviewItem;
+    use crate::ui::split_tabs::{Unit, units_and_joined_panes};
+
+    let section = TabSection::Pinned;
+    let items: Vec<_> = ghost_tabs(state, space, section)
+        .map(PreviewItem::Tab)
+        .collect();
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let (units, _) = units_and_joined_panes(state, space, section, &items);
+    let mut rows = Vec::new();
+    for unit in units {
+        match unit {
+            Unit::Split(split) => rows.push(GhostRow::Split(split.panes)),
+            Unit::Item(PreviewItem::Tab(id)) => {
+                if let Some(GhostRow::Tiles(ids)) = rows.last_mut()
+                    && ids.len() < columns
+                {
+                    ids.push(id);
+                } else {
+                    rows.push(GhostRow::Tiles(vec![id]));
+                }
+            }
+            Unit::Item(_) => unreachable!("a space preview has no drag slots"),
+        }
+    }
+    rows
+}
+
+/// Before the row mounts, target its virtual key and account for a pane's inset in it.
+pub(super) fn ghost_target(state: &AppState, tab: &Tab) -> (String, f32) {
+    if let Some((columns, _)) = ghost_grid(state, tab.section()) {
+        for row in ghost_grid_rows(state, tab.space(), columns) {
+            match &row {
+                GhostRow::Tiles(ids) if ids.contains(&tab.id()) => return (row.key(), 0.0),
+                GhostRow::Split(ids) if ids.contains(&tab.id()) => {
+                    return (row.key(), theme::SPLIT_INSET);
+                }
+                _ => {}
+            }
+        }
+    }
+    (GhostRow::Tab(tab.id()).key(), 0.0)
 }
 
 /// The tab list of `space` as it will look once a swipe brings it in: the same rows, without
@@ -195,12 +264,17 @@ pub(super) fn ghost_key(state: &AppState, tab: &Tab) -> String {
 pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &'static str) -> El {
     // Only the rows in view are built, however many tabs the space holds.
     let rows = |key: &'static str, section: TabSection| {
-        let ids: Rc<[TabId]> = ghost_tabs(state, space, section).collect();
-        let tiles = ghost_grid(state, section);
-        let grid = tiles.is_some();
-        let (columns, tile_width) = tiles.unwrap_or((1, 0.0));
-        (!ids.is_empty()).then(|| {
-            let (keys, version) = (Rc::clone(&ids), Rc::clone(&ids));
+        let (rows, width): (Rc<[GhostRow]>, _) = match ghost_grid(state, section) {
+            Some((columns, width)) => (ghost_grid_rows(state, space, columns).into(), width),
+            None => (
+                ghost_tabs(state, space, section)
+                    .map(GhostRow::Tab)
+                    .collect(),
+                0.0,
+            ),
+        };
+        (!rows.is_empty()).then(|| {
+            let (keys, version) = (Rc::clone(&rows), Rc::clone(&rows));
             let theme = theme.clone();
             col()
                 .key(key)
@@ -208,23 +282,12 @@ pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &
                 .gap(theme::TAB_GAP)
                 .growth(GrowthSpec::default())
                 .virtual_rows(
-                    ids.len().div_ceil(columns),
+                    rows.len(),
                     theme::ROW_HEIGHT,
-                    move |_: &AppState, index| ghost_line_key(keys[index * columns], grid).into(),
-                    move |state: &AppState, index| {
-                        if grid {
-                            let tiles = ids.iter().skip(index * columns).take(columns);
-                            return elaris_ui::row().w_full().gap(theme::TAB_GAP).children(
-                                tiles
-                                    .filter_map(|id| state.browser.tab(*id))
-                                    .map(|tab| ghost_tile(state, tab, tile_width, &theme)),
-                            );
-                        }
-                        let tab = state.browser.tab(ids[index]);
-                        tab.map_or_else(elaris_ui::el, |tab| ghost_row(state, tab, &theme))
-                    },
+                    move |_: &AppState, index| keys[index].key().into(),
+                    move |state: &AppState, index| rows[index].view(state, width, &theme),
                 )
-                .virtual_rows_version((version, grid, columns, tile_width.to_bits()))
+                .virtual_rows_version((version, width.to_bits()))
                 .virtual_overscan(0.0, 0.0)
         })
     };
