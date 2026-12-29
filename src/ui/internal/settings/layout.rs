@@ -131,6 +131,12 @@ const AUTO_ARCHIVE: Entry = Entry::new(
     "Archive tabs you haven\u{2019}t used",
     "Closes old tabs and keeps them in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
 ).keywords(&["automatically", "inactive", "cleanup", "idle", "history"]);
+pub(super) const LINK_ROUTES: Entry = Entry::new(
+    "link-routes",
+    "Open links in",
+    "Where links from Mail, Messages and other apps open. Add a rule to send a website somewhere else.",
+)
+.keywords(&["routing", "rules", "spaces", "mini", "domain", "default", "other apps"]);
 const SWITCH_TO_LINK_TABS: Entry = Entry::new(
     "switch-to-link-tabs",
     "Switch to links opened in new tabs",
@@ -147,12 +153,6 @@ const PEEK_CLICK: Entry = Entry::new(
     "Shows the page in Peek, over the current tab. Unless you choose it here, Shift-click opens a new window.",
 )
 .keywords(&["peek", "glance", "shift", "alt", "option", "modifier", "new window"]);
-pub(super) const LINK_ROUTES: Entry = Entry::new(
-    "link-routes",
-    "Open links in",
-    "Where links from Mail, Messages and other apps open. Add a rule to send a website somewhere else.",
-)
-.keywords(&["routing", "rules", "spaces", "mini", "domain", "default", "other apps"]);
 const SPACE_NAME: Entry = Entry::new(
     "show-space-name",
     "Show the Space name",
