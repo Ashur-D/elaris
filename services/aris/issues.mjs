@@ -3,6 +3,7 @@ import {
 } from "discord.js";
 import { validate } from "../feedback/worker.mjs";
 import { issueContent } from "../feedback/github.mjs";
+import { release } from "./draft.mjs";
 import { place } from "./forum.mjs";
 
 const endpoint = "https://elaris-feedback.theoslater1.workers.dev/v1/report";
@@ -16,7 +17,7 @@ export const command = new SlashCommandBuilder()
   .addStringOption(o => o.setName("title").setDescription("Short summary").setRequired(true).setMaxLength(100))
   .addStringOption(o => o.setName("description").setDescription("Steps, expected result and actual result, or your suggestion. No private data.")
     .setRequired(true).setMinLength(10).setMaxLength(500))
-  .addStringOption(o => o.setName("version").setDescription("Elaris version from Settings → About, without a leading v")
+  .addStringOption(o => o.setName("version").setDescription("Elaris version from Settings → About, e.g. 0.4.0 or v0.5.0 (dev)")
     .setRequired(true).setMaxLength(48))
   .addStringOption(o => o.setName("os").setDescription("Operating system").setRequired(true)
     .addChoices({ name: "macOS", value: "macos" }, { name: "Linux", value: "linux" }));
@@ -85,7 +86,7 @@ export function issues(scope, request = fetch, onFiled = () => {}) {
     const user = interaction.user.id;
     if (submitted.has(user)) return tell(limited);
     const fields = Object.fromEntries(command.options.map(({ name }) => [name, interaction.options.getString(name, true)]));
-    const report = validate({ ...fields, public: true });
+    const report = validate({ ...fields, version: release(fields.version.trim()), public: true });
     if (!report) return tell("Check your version (e.g. 0.1.0-beta.1), title and description (at least 10 characters).");
     const draft = preview(report, "in a DM");
     if (!draft) return tell("Too many lines to preview. Please shorten the description.");
