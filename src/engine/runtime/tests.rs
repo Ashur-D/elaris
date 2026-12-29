@@ -461,3 +461,94 @@ fn memory_saver_measures_real_views_without_a_task_manager_reply() {
     );
     runtime.close();
 }
+
+/// Reopen the same roots immediately after the last view closes. Time the engine thread through
+/// the retirement pass, after each renderer has reported the fixture's title.
+#[test]
+#[ignore = "requires a built Ladybird bridge and helper processes"]
+fn last_view_retires_its_session_before_reopen() {
+    use elaris_core::{paths::Paths, profiles::ProfileRegistry};
+
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::for_profile_root(&home.path().canonicalize().unwrap().join("app"));
+    let engine = paths.profile_dir.clone();
+    let private_downloads = engine.join("cache/PrivateDownloads");
+    let registry = ProfileRegistry::open(paths).unwrap();
+    let other = registry.create("Other").unwrap();
+    let default = registry.acquire(ProfileId::DEFAULT).unwrap();
+    let container = default.create_container("Work", "blue").unwrap();
+    let persistent = |lease: ProfileLease| ViewContext {
+        key: ContextKey::Persistent(lease.id(), lease.container_id()),
+        lease: Some(Arc::new(lease)),
+    };
+    let private = ViewContext {
+        key: ContextKey::Private(ProfileId::DEFAULT),
+        lease: None,
+    };
+    let (mut runtime, _) = Runtime::start(engine, None).unwrap();
+    let url = elaris_core::address::file_url(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/pages/idle.html"),
+    );
+    for (name, context) in [
+        ("profile", persistent(registry.acquire(other).unwrap())),
+        (
+            "container",
+            persistent(default.in_container(container).unwrap()),
+        ),
+        ("private", private),
+    ] {
+        for sample in 0..12 {
+            let tab = TabId::next();
+            let start = Instant::now();
+            runtime
+                .open(tab, bitmap_surface(), context.clone(), 60.0.into(), 0)
+                .unwrap();
+            let opened = start.elapsed();
+            let view = &mut runtime.views.get_mut(&tab).unwrap().view;
+            assert_eq!(view.context().key(), context.key);
+            match context.key {
+                ContextKey::Persistent(..) => assert!(runtime.sessions.contains_key(&context.key)),
+                ContextKey::Private(_) => {
+                    let mut entries = private_downloads.read_dir().unwrap();
+                    let generation = entries.next().unwrap().unwrap();
+                    assert!(generation.file_type().unwrap().is_dir());
+                }
+            }
+            view.resize(320, 240, 1.0).unwrap();
+            view.load(&url).unwrap();
+            loop {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "{name} title timeout"
+                );
+                runtime
+                    .ladybird
+                    .wait(Some(Duration::from_millis(10)))
+                    .unwrap();
+                if runtime.handle_events().iter().any(|update| {
+                    matches!(update, Update::Tab(id, TabUpdate::Title(title)) if *id == tab && title == "Idle")
+                }) {
+                    break;
+                }
+            }
+            let title = start.elapsed();
+            let close = Instant::now();
+            runtime.apply(Command::Close(tab));
+            runtime.handle_events();
+            let closed = close.elapsed();
+            match context.key {
+                ContextKey::Persistent(..) => assert!(!runtime.sessions.contains_key(&context.key)),
+                ContextKey::Private(_) => {
+                    assert!(private_downloads.read_dir().unwrap().next().is_none());
+                }
+            }
+            eprintln!(
+                "{name} {sample} open_us={} title_us={} close_us={}",
+                opened.as_micros(),
+                title.as_micros(),
+                closed.as_micros()
+            );
+        }
+    }
+    runtime.close();
+}
