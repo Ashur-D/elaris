@@ -233,6 +233,30 @@ fn a_swipe_between_spaces_with_more_or_fewer_favourites_previews_the_list_where_
     }
 }
 
+#[test]
+fn a_swipe_accounts_for_favourites_shared_only_within_a_profile() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    window.update(|state, _| {
+        let other = crate::profiles::other_profile_id();
+        state.browser.add_profile(other, None);
+        state.browser.set_space_profile(work, other);
+        assert!(!state.browser.separate_favourites());
+        state
+            .browser
+            .move_tab_to(tabs[0], TabSection::Favourite, 0)
+            .unwrap();
+    });
+    run(&mut window);
+    settle_mid_list(&mut window, &tabs);
+    let row = row_top(&window, tabs[60]).unwrap();
+    switch(&mut window, work);
+    assert!(window.presented("favourites-grid").is_none());
+    let previewed = swipe(&mut window, -1.0, tabs[60]);
+    let landed = row_top(&window, tabs[60]).unwrap();
+    assert!((previewed - row).abs() < 1.0, "{previewed} vs {row}");
+    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+}
+
 /// As a list scrolled by hand stays put, it also does across a visit to another space.
 #[test]
 fn a_list_left_scrolled_away_from_its_active_tab_comes_back_there() {
@@ -371,18 +395,27 @@ fn going_back_from_a_page_in_a_shorter_list_goes_back_to_where_it_was() {
 /// Its row comes back to the same place although the list above it changed.
 #[test]
 fn going_back_to_a_tab_from_another_space_goes_back_to_where_its_row_was() {
-    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
-    settle_mid_list(&mut window, &tabs);
+    let (mut window, [(_, tabs), (work, work_tabs)]) = two_spaces();
+    window.update(|state, _| state.set_separate_favourites(true));
+    run(&mut window);
+    window.update(|state, _| state.activate(tabs[60]));
+    run(&mut window);
     let row = row_top(&window, tabs[60]).unwrap();
+    let top = row - window.presented("tabs-scroll").unwrap().0[1];
     window.update(|state, _| state.activate(tabs[61]));
     run(&mut window);
     switch(&mut window, work);
     window.update(|state, _| {
+        state
+            .browser
+            .move_tab_to(work_tabs[0], TabSection::Favourite, 0)
+            .unwrap();
         for tab in &tabs[10..13] {
             state.browser.close_tab(*tab);
         }
     });
     run(&mut window);
+    assert!(top > window.state.tab_drag.list_height());
     window.update(|state, _| state.activate(tabs[60]));
     run(&mut window);
     let back = row_top(&window, tabs[60]).unwrap();

@@ -127,18 +127,29 @@ pub(crate) fn measure_row(state: &mut AppState) {
     }
 }
 
+/// How much lower the destination list starts than the one laid out. A shared grid moves
+/// both lists together on resize, but only spaces of the same profile can share a grid.
+fn list_shift(state: &AppState, space: SpaceId, start: Option<f32>) -> f32 {
+    let Some(listed) = state.sidebar.reveal.listed else {
+        return 0.0;
+    };
+    if listed == space
+        || (!state.browser.separate_favourites()
+            && state.browser.space_profile(listed) == state.browser.space_profile(space))
+    {
+        return 0.0;
+    }
+    start
+        .zip(state.tab_drag.sidebar_viewport())
+        .map_or(0.0, |(start, rect)| start - rect[1])
+}
+
 /// Scrolls the preview a swipe pulls in to where the list of `space` will open. Its folders show
 /// flat, so the active tab's row goes where it will be rather than the offset.
 pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let view = state.sidebar.reveal.left.get(&space);
     let left = view.map_or(0.0, |view| view.offset);
-    // The preview lies below the favourites of the space on screen, which can take more or less
-    // room than the ones of `space`.
-    let start = view.and_then(|view| view.start);
-    let shift = start
-        .filter(|_| state.browser.separate_favourites())
-        .zip(state.tab_drag.sidebar_viewport())
-        .map_or(0.0, |(start, rect)| start - rect[1]);
+    let shift = list_shift(state, space, view.and_then(|view| view.start));
     let Some(tab) = state.browser.tab_to_show(space) else {
         tx.scroll_from("space-ghost", (left - shift).max(0.0));
         return;
@@ -217,8 +228,8 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         leader: split_tabs::members(state, section, id).map(|panes| panes[0]),
     };
     let covering = covering_folder(state, tab);
-    let height = state.tab_drag.list_height();
     let last = &state.sidebar.reveal.view;
+    let height = state.tab_drag.list_height() - list_shift(state, space, last.start);
     // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
     // either.
     let cut_off = laid_out
