@@ -90,7 +90,7 @@ for the network, CSS and redirect subset, limitations and offline benchmark.
   `data/ContentBlocking/Lists`. Originals are not removed. Other profiles do
   not import that data. A private-only start reads the Elaris cache without
   migration or network updates.
-- A worker per profile in `src/shields` loads saved rules before engine startup,
+- A worker per profile in `src/shields` prepares saved rules while Ladybird starts,
   then checks enabled subscriptions on startup and hourly, refreshing copies
   at least 24 hours old. **Update Now** bypasses the age check. Fetching and
   validation do not run on the UI thread. A failed download or unusable response
@@ -103,6 +103,9 @@ for the network, CSS and redirect subset, limitations and offline benchmark.
   the global loader and timer, binds snapshots to browsing sessions and uses
   Ladybird's existing adblock-rust matcher in native loaders and WebContent.
   There is no second request matcher or per-request round trip to Elaris.
-  A changed snapshot still incurs native compilation in the engine and
-  renderer processes; a switch or site change does not rebuild the rules.
+  The browser waits for each profile’s first policy before opening its pages.
+  The worker reuses an authenticated compiled snapshot for the same rules and
+  Ladybird revision. On a miss it compiles the new rules while open pages keep
+  their existing filters. Site switches and pauses reuse the current snapshot.
+  Filters added in private windows stay in memory.
   UI-only builds do not download or apply lists.

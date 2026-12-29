@@ -274,7 +274,7 @@ impl AppState {
         };
         if !self.browser.engine_ready() {
             #[cfg(feature = "ladybird-bridge")]
-            if self.shields.starting {
+            if self.shields.starting.is_some() {
                 return;
             }
             self.extensions_page.load_error =

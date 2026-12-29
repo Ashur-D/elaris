@@ -77,7 +77,7 @@ pub(super) fn session_policies(
             handle.owner.key(),
             crate::shields::Policy {
                 enabled,
-                rules: Arc::new(std::ffi::CString::new(rules).unwrap()),
+                rules: Ok(Arc::new(std::ffi::CString::new(rules).unwrap().into())),
                 ..Default::default()
             },
         )

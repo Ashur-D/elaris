@@ -601,7 +601,7 @@ fn private_windows_hide_elements_only_until_they_close() {
     let rules = |state: &AppState, private| {
         let config = &state.settings.content_blocking;
         let policy = state.shared.shields.policy(config, private);
-        policy.rules.to_str().unwrap().to_owned()
+        policy.filters().unwrap().to_str().unwrap().to_owned()
     };
     let hide = |state: &mut AppState, tx: &mut elaris_ui::Tx| {
         state.start_shields_picker(tx);
@@ -796,7 +796,9 @@ fn the_engine_forgets_private_filters_with_the_last_private_window() {
         fake.commands
             .try_iter()
             .filter_map(|command| match command {
-                Command::Shields(_, policy) => Some(policy.rules.to_str().unwrap().to_owned()),
+                Command::Shields(_, policy) => {
+                    Some(policy.filters().unwrap().to_str().unwrap().to_owned())
+                }
                 _ => None,
             })
             .collect::<Vec<_>>()

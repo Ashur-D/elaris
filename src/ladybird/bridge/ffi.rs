@@ -364,11 +364,17 @@ unsafe extern "C" {
         logging: i32,
         json: *mut *mut c_char,
     ) -> i32;
-    pub(super) fn elaris_ladybird_set_view_shields(
+    pub(super) fn elaris_ladybird_prepare_shields(
+        data: *const u8,
+        size: usize,
+        compiled: i32,
+    ) -> i32;
+    pub(super) fn elaris_ladybird_set_prepared_shields(
         view: *mut RawView,
         enabled: i32,
         sites: *const c_char,
         rules: *const c_char,
+        fd: i32,
     ) -> i32;
     pub(super) fn elaris_ladybird_free_string(string: *mut c_char);
     pub(super) fn elaris_ladybird_clear_browsing_data(

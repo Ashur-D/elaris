@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use elaris_core::permissions::{PermissionKind, PermissionState};
 
+use super::ShieldsRules;
 use super::app::Owner;
 use super::ffi::*;
 use crate::engine_api::{LinkClick, MediaAction, MouseKind, PlaybackAction, WheelPhase};
@@ -43,14 +44,39 @@ impl WebView {
         sites: &[String],
         rules: Option<&std::ffi::CStr>,
     ) -> Result<(), String> {
+        self.apply_shields(enabled, sites, rules, -1)
+    }
+
+    pub fn set_prepared_shields(
+        &self,
+        enabled: bool,
+        sites: &[String],
+        rules: Option<&ShieldsRules>,
+    ) -> Result<(), String> {
+        self.apply_shields(
+            enabled,
+            sites,
+            rules.map(std::ops::Deref::deref),
+            rules.map_or(-1, ShieldsRules::fd),
+        )
+    }
+
+    fn apply_shields(
+        &self,
+        enabled: bool,
+        sites: &[String],
+        rules: Option<&std::ffi::CStr>,
+        fd: i32,
+    ) -> Result<(), String> {
         let json = CString::new(serde_json::to_vec(sites).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         status_result(unsafe {
-            elaris_ladybird_set_view_shields(
+            elaris_ladybird_set_prepared_shields(
                 self.raw.as_ptr(),
                 enabled.into(),
                 json.as_ptr(),
                 rules.map_or(std::ptr::null(), std::ffi::CStr::as_ptr),
+                fd,
             )
         })
     }

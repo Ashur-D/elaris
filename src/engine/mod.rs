@@ -369,6 +369,8 @@ pub(crate) use elaris_session::find::FindResult;
 #[cfg_attr(not(feature = "ladybird-bridge"), allow(dead_code))]
 #[derive(Clone)]
 pub(crate) struct Engine {
+    /// This browser can send profile settings but must defer views until Shields is ready.
+    pub(crate) waiting_for_shields: bool,
     commands: Sender<Command>,
     owner: Owner,
     /// The profile this owner's native session lives in, when it is not the engine's own.
@@ -627,7 +629,7 @@ impl Engine {
             Command::SetPermission(origin, kind, state) => {
                 SessionCommand::Permission(origin, kind, state)
             }
-            #[cfg(feature = "ladybird-bridge")]
+            #[cfg(any(test, feature = "ladybird-bridge"))]
             Command::SetPermissions(store) => SessionCommand::Permissions(store),
             other => return other,
         };
@@ -791,6 +793,7 @@ impl Engine {
         lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
     ) -> Self {
         Self {
+            waiting_for_shields: false,
             owner: Owner {
                 profile,
                 ..self.owner
@@ -1188,6 +1191,7 @@ impl Engine {
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
             commands,
+            waiting_for_shields: false,
             owner: Owner::DEFAULT,
             lease: None,
             ownership: Arc::default(),

@@ -154,6 +154,7 @@ pub(super) fn start<B: Backend>(
     });
     Ok(Engine {
         commands,
+        waiting_for_shields: false,
         owner: super::Owner::DEFAULT,
         lease: None,
         ownership: Default::default(),

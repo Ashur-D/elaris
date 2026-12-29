@@ -5,9 +5,11 @@
 mod app;
 mod callback;
 mod ffi;
+mod shields;
 mod view;
 
 pub use app::{Ladybird, Waker, gpu_frames_supported, request_gpu_frames, set_presentation_device};
+pub use shields::ShieldsRules;
 pub use view::WebView;
 
 pub fn display_address(url: &str, compact: bool) -> Option<String> {

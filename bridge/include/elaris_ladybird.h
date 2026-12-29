@@ -540,6 +540,11 @@ int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird*, uint64_t i
 int32_t elaris_ladybird_set_session_shields_rules(ElarisLadybird*, uint64_t id, char const* rules);
 int32_t elaris_ladybird_set_view_shields(ElarisLadybirdView*, int32_t enabled, char const* disabled_hosts_json,
                                          char const* rules);
+/* Worker safe. Returns an owned immutable descriptor or -1. Only pass compiled data authenticated by the host. */
+int32_t elaris_ladybird_prepare_shields(uint8_t const* data, size_t size, int32_t compiled);
+/* Borrows a descriptor returned by prepare_shields for exactly these rules. */
+int32_t elaris_ladybird_set_prepared_shields(ElarisLadybirdView*, int32_t enabled, char const* disabled_hosts_json,
+                                             char const* rules, int32_t fd);
 /* Clears a session's data while its views stay open; other sessions are untouched. */
 int32_t elaris_ladybird_clear_session_data(ElarisLadybird*, uint64_t id, int64_t since_ms, int32_t flags,
                                            uint64_t request_id);

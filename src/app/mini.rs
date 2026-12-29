@@ -203,7 +203,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             site,
             url,
             mut pending,
-        }) if state.browser.engine_ready() => {
+        }) if state.browser.can_open_views(site.profile) => {
             state
                 .browser
                 .adopt_prepared(pending.source, url, pending.request, true, site);
@@ -215,7 +215,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             source,
             request,
             site,
-        }) if state.browser.engine_ready() => {
+        }) if state.browser.can_open_views(site.profile) => {
             state.browser.adopt_popup(source, request, true, site);
             tx.focus(focus_key(&state.browser), false);
             true
@@ -376,7 +376,10 @@ mod tests {
         let mut popup = opener.popup_window(preview, 2).unwrap();
         assert!(popup.is_mini());
         assert_eq!(popup.window_profile(), work);
-        popup.browser.connect(engine);
+        popup.browser.connect_with_pending_profiles(engine, &[work]);
+        assert!(!super::poll(&mut popup, &mut elaris_ui::Tx::default()));
+        assert!(popup.browser.tabs().is_empty());
+        popup.browser.defer_profile_views(work, false);
         super::poll(&mut popup, &mut elaris_ui::Tx::default());
         let page = popup.browser.active_tab().unwrap();
         assert_eq!(page.container_id(), container);
@@ -428,7 +431,12 @@ mod tests {
             assert_eq!(window.window_profile(), work);
             super::poll(&mut window, &mut elaris_ui::Tx::default());
             assert!(window.browser.tabs().is_empty(), "it waits for the engine");
-            window.browser.connect(engine.clone());
+            window
+                .browser
+                .connect_with_pending_profiles(engine.clone(), &[work]);
+            assert!(!super::poll(&mut window, &mut elaris_ui::Tx::default()));
+            assert!(window.browser.tabs().is_empty());
+            window.browser.defer_profile_views(work, false);
             super::poll(&mut window, &mut elaris_ui::Tx::default());
             window.browser.poll();
             let page = window.browser.active_tab().unwrap();

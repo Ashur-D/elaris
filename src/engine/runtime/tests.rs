@@ -6,6 +6,7 @@ use super::*;
 
 mod frame_storage;
 mod previews;
+mod shields;
 
 #[test]
 #[ignore = "requires a built Ladybird bridge and helper processes"]
