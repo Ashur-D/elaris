@@ -140,6 +140,102 @@ fn alt(key: Key) -> KeyEvent {
     }
 }
 
+#[test]
+fn recording_the_default_keys_removes_the_override() {
+    let mut state = AppState::new(None);
+    let first_tab = Shortcut::SelectTab(0);
+    state.toggle_recording(first_tab);
+    assert!(state.record_key(&chord('1', false)));
+    assert_eq!(state.shortcut_recorder.recording, None);
+    assert!(state.settings.keybindings.is_empty());
+
+    state.toggle_recording(first_tab);
+    assert!(state.record_key(&chord('y', false)));
+    assert!(state.shortcut_customized(first_tab));
+    state.toggle_recording(first_tab);
+    assert!(state.record_key(&chord('1', false)));
+    assert!(state.settings.keybindings.is_empty());
+
+    // Clearing an action that has no keys by default changes nothing either.
+    state.clear_shortcut(Shortcut::OpenTaskManager);
+    assert!(state.settings.keybindings.is_empty());
+
+    // Zoom in shows its first default and keeps both.
+    state.toggle_recording(Shortcut::ZoomIn);
+    assert!(state.record_key(&chord('=', false)));
+    assert!(state.settings.keybindings.is_empty());
+    state.toggle_recording(Shortcut::ZoomIn);
+    assert!(state.record_key(&chord('=', true)));
+    assert!(state.shortcut_customized(Shortcut::ZoomIn));
+}
+
+#[test]
+fn saved_defaults_do_not_count_as_customized() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.show_settings_category("settings-keyboard");
+    state.shortcut_filter.text = "select tab".into();
+    let one = Chord::new('1', false, false);
+    let mut bindings = elaris_core::keybindings::KeyBindings::new();
+    bindings.insert("select_tab_1".into(), vec![one]);
+    state.settings.keybindings = bindings;
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    ui.frame(0.0);
+    assert!(find(&ui, "shortcut-keys-select_tab_1").is_some());
+    assert!(find(&ui, "shortcut-reset-select_tab_1").is_none());
+
+    // Another action holding the same keys is a conflict, which Reset still clears.
+    ui.update(|state, tx| {
+        tx.instant();
+        let bindings = &mut state.settings.keybindings;
+        bindings.insert("new_tab".into(), vec![one]);
+    });
+    ui.frame(1.0 / 120.0);
+    assert!(find(&ui, "shortcut-reset-select_tab_1").is_some());
+}
+
+#[test]
+fn a_refused_key_is_explained_in_the_row_that_is_listening() {
+    let mut state = AppState::new(Some("elaris://settings"));
+    state.show_settings_category("settings-keyboard");
+    state.shortcut_filter.text = "tab positions".into();
+    state.toggle_recording(Shortcut::SelectTab(0));
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    ui.frame(0.0);
+    for (press, expected) in [
+        (plain(Key::Text("1".into())), "Hold "),
+        (chord('c', false), "reserved for Copy"),
+        (chord('w', false), "already used by close tab"),
+    ] {
+        ui.key(press);
+        ui.frame(0.0);
+        let [_, y, _, h] = find(&ui, "shortcut-select_tab_1").unwrap();
+        let alerts: Vec<_> = ui
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains(expected)))
+            .map(|e| e.rect)
+            .collect();
+        // Said once, inside the row.
+        let [[_, top, _, height]] = alerts[..] else {
+            panic!("{expected}: {alerts:?}");
+        };
+        assert!(top >= y && top + height <= y + h, "{expected}");
+    }
+    ui.key(plain(Key::Escape));
+    ui.frame(0.0);
+    assert_eq!(ui.state.shortcut_recorder.notice, None);
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn alt_chords_record_run_and_leave_typing_alone() {

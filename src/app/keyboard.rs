@@ -96,6 +96,10 @@ impl AppState {
         }
         let mut bindings = self.settings.keybindings.clone();
         keybindings::assign(&mut bindings, name, chord);
+        // The keys the row shows by default need no override of their own.
+        if shortcut.default_chords().next() == Some(chord) {
+            bindings.remove(name);
+        }
         self.set_keybindings(bindings);
         self.shortcut_recorder = ShortcutRecorder {
             notice: other.map(|other| {
@@ -111,7 +115,11 @@ impl AppState {
     pub(crate) fn clear_shortcut(&mut self, shortcut: Shortcut) {
         if let Some(name) = shortcut.name() {
             let mut bindings = self.settings.keybindings.clone();
-            bindings.insert(name.to_owned(), Vec::new());
+            if shortcut.default_chords().next().is_some() {
+                bindings.insert(name.to_owned(), Vec::new());
+            } else {
+                bindings.remove(name);
+            }
             self.set_keybindings(bindings);
         }
     }
@@ -130,11 +138,12 @@ impl AppState {
         self.set_keybindings(KeyBindings::new());
     }
 
-    /// Whether `shortcut` has keys of its own in `[keybindings]`.
+    /// Whether `[keybindings]` gives `shortcut` other keys than its defaults.
     pub(crate) fn shortcut_customized(&self, shortcut: Shortcut) -> bool {
         shortcut
             .name()
-            .is_some_and(|name| self.settings.keybindings.contains_key(name))
+            .and_then(|name| self.settings.keybindings.get(name))
+            .is_some_and(|chords| !shortcut.default_chords().eq(chords.iter().copied()))
     }
 
     /// Keeps the keymap on this window's shortcuts while the window has it.

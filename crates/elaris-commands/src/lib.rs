@@ -87,6 +87,14 @@ impl Shortcut {
                 .find(|binding| binding.shortcut == self)
         })
     }
+
+    /// The chords this shortcut has without `[keybindings]`, the one menus show first.
+    pub fn default_chords(self) -> impl Iterator<Item = Chord> {
+        DEFAULTS
+            .iter()
+            .filter(move |binding| binding.shortcut == self)
+            .map(|binding| binding.chord)
+    }
 }
 
 /// The overrides in `[keybindings]` the keymap could not use.
