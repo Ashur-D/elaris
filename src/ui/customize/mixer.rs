@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use elaris_core::settings::Settings;
 use elaris_session::spaces::{SpaceTheme, ThemeMode, ThemePoint};
 use std::hash::{BuildHasher, RandomState};
 
@@ -118,6 +119,8 @@ pub(crate) enum Change {
     Point(usize, ThemePoint, bool),
     Intensity(u8),
     Noise(u8),
+    PreviewNoise(u8),
+    FinishNoise,
     Reset,
     Cancel,
     Close,
@@ -126,6 +129,7 @@ pub(crate) enum Change {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Mixer {
     pub(crate) theme: Option<SpaceTheme>,
+    pub(crate) grain_preview: Option<(bool, u8)>,
     pub(super) dragging: Option<usize>,
     pub(super) rolls: u32,
 }
@@ -138,10 +142,30 @@ impl Mixer {
         }
     }
 
-    pub(crate) fn apply(&mut self, change: Change) {
+    /// Returns the profile grain to save. Pointer motion previews it only in this window.
+    pub(crate) fn apply(&mut self, change: Change, settings: &Settings) -> Option<(bool, u8)> {
+        let preview = self.grain_preview.take();
+        let (enabled, grain) = preview.unwrap_or((settings.grain_enabled, settings.grain));
+        if let Change::Noise(value) | Change::PreviewNoise(value) = change
+            && self.theme.is_none_or(|mix| mix.noise_only)
+        {
+            self.theme = None;
+            let next = if value == 0 {
+                (false, grain)
+            } else {
+                (true, value.min(100))
+            };
+            if matches!(change, Change::PreviewNoise(_)) {
+                self.grain_preview = Some(next);
+                return None;
+            }
+            return Some(next);
+        }
         let mut mix = self.theme.unwrap_or_default();
-        mix.noise_only =
-            matches!(change, Change::Noise(_)) && (self.theme.is_none() || mix.noise_only);
+        if self.theme.is_none() && enabled {
+            mix.noise = grain;
+        }
+        mix.noise_only = false;
         self.dragging = None;
         match change {
             Change::Preset(i) => {
@@ -156,7 +180,7 @@ impl Mixer {
                 self.dragging = down.then_some(index);
             }
             Change::Intensity(value) => mix.intensity = value.min(100),
-            Change::Noise(value) => mix.noise = value.min(100),
+            Change::Noise(value) | Change::PreviewNoise(value) => mix.noise = value.min(100),
             Change::Add => {
                 let first = mix.colors[0];
                 match mix.count {
@@ -170,7 +194,7 @@ impl Mixer {
                         mix.colors[2] = mix.colors[1];
                         mix.colors[1] = between(first, mix.colors[2]);
                     }
-                    _ => return,
+                    _ => return preview,
                 }
                 mix.count += 1;
             }
@@ -189,11 +213,13 @@ impl Mixer {
             }
             Change::Reset => {
                 self.theme = None;
-                return;
+                return preview;
             }
-            Change::Close | Change::Cancel => return,
+            Change::FinishNoise | Change::Close => return preview,
+            Change::Cancel => return None,
         }
         self.theme = Some(mix);
+        preview
     }
 }
 
@@ -221,11 +247,11 @@ mod tests {
     fn adding_a_third_colour_crosses_red_instead_of_jumping_to_green() {
         let mut mixer = Mixer::new(Some(preset(1, ThemeMode::Dark)));
         let pair = mixer.theme.unwrap();
-        mixer.apply(Change::Add);
+        mixer.apply(Change::Add, &Settings::default());
         let [first, mid, last] = mixer.theme.unwrap().colors;
         assert_eq!([first, last], pair.colors[..2]);
         assert!(mid.hue < 10 || mid.hue > 350);
-        mixer.apply(Change::Remove);
+        mixer.apply(Change::Remove, &Settings::default());
         assert_eq!(mixer.theme, Some(pair));
     }
 }

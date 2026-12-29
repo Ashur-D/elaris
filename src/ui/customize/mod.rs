@@ -19,6 +19,8 @@ use elaris_ui::{Cx, El, Side, Tx, el};
 pub(crate) struct Customize {
     pub(crate) space: SpaceId,
     pub(crate) previous: Option<SpaceTheme>,
+    /// The profile value before our first dial edit, until another window changes it.
+    pub(crate) previous_grain: Option<(bool, u8)>,
     pub(crate) mixer: Mixer,
     /// The anchor in global screen points, once laid out, for the native popover.
     pub(crate) screen_anchor: Option<[f32; 4]>,
@@ -30,9 +32,18 @@ impl Customize {
         Self {
             space: state.browser.active_space(),
             previous,
+            previous_grain: None,
             mixer: Mixer::new(previous),
             screen_anchor: None,
         }
+    }
+}
+
+pub(crate) fn profile_grain(settings: &elaris_core::settings::Settings) -> u8 {
+    if settings.grain_enabled {
+        settings.grain
+    } else {
+        0
     }
 }
 
@@ -133,6 +144,7 @@ pub(crate) fn view(
     let (scrim, _) = dismissal("customize", close);
     let content = panel(
         open.mixer,
+        profile_grain(&state.settings),
         theme,
         theme::CUSTOMIZE_PADDING - theme::MENU_INSET,
         |state: &mut AppState, change, tx| {
@@ -174,11 +186,17 @@ pub(crate) fn view(
 
 pub(crate) fn panel<S: 'static>(
     mixer: Mixer,
+    profile_grain: u8,
     theme: &Theme,
     padding: f32,
     apply: fn(&mut S, Change, &mut Tx),
 ) -> El {
     let mix = mixer.theme.unwrap_or_default();
+    let noise = match mixer.grain_preview {
+        Some((true, value)) => value,
+        Some((false, _)) => 0,
+        None => mixer.theme.map_or(profile_grain, |theme| theme.noise),
+    };
     let inset = (theme::CUSTOMIZE_PADDING - padding) * 2.0;
     el().key("customize")
         .on_escape(move |state, tx| apply(state, Change::Cancel, tx))
@@ -195,7 +213,7 @@ pub(crate) fn panel<S: 'static>(
                 )
                 .child(controls::presets(mixer, theme, apply))
                 .child(controls::wave(mix, theme, apply))
-                .child(controls::noise(mix, theme, apply)),
+                .child(controls::noise(noise, theme, apply)),
         )
 }
 

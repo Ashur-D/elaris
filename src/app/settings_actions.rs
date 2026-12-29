@@ -610,6 +610,12 @@ impl super::AppState {
         if self.settings.pinned_close != next.pinned_close {
             self.forget_close_prompt();
         }
+        if let Some(open) = &mut self.customize
+            && (self.settings.grain_enabled, self.settings.grain)
+                != (next.grain_enabled, next.grain)
+        {
+            open.previous_grain = None;
+        }
     }
 
     /// Takes away the close shortcut's toast, which names what the old close setting would do.
@@ -902,6 +908,7 @@ impl super::AppState {
             self.show_settings_category("settings-experimental");
             return;
         }
+        self.close_customize();
         self.customize = Some(Customize::new(self));
         #[cfg(elaris_ui = "macos")]
         crate::platform::macos::customize::claim(self.window_id);
@@ -909,26 +916,60 @@ impl super::AppState {
 
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
+        if matches!(
+            change,
+            Change::Cancel | Change::Noise(_) | Change::FinishNoise
+        ) {
+            self.sync_shared_settings();
+        }
         let Some(open) = &mut self.customize else {
             return;
         };
         if open.space != self.browser.active_space() {
-            self.customize = None;
+            self.close_customize();
             return;
         }
         match change {
-            Change::Close => self.customize = None,
+            Change::Close => self.close_customize(),
             Change::Cancel => {
                 let previous = open.previous;
+                let previous_grain = open.previous_grain;
                 self.customize = None;
                 self.set_space_theme(previous);
+                if let Some((enabled, grain)) = previous_grain {
+                    self.set_grain_enabled(enabled);
+                    self.set_grain(grain);
+                }
             }
             _ => {
-                open.mixer.apply(change);
+                let grain = open.mixer.apply(change, &self.settings);
                 let next = open.mixer.theme;
                 self.set_space_theme(next);
+                if let Some((enabled, grain)) = grain {
+                    self.set_grain_from_dial(enabled, grain);
+                }
             }
         }
+    }
+
+    pub(crate) fn close_customize(&mut self) {
+        if let Some((enabled, grain)) = self
+            .customize
+            .take()
+            .and_then(|open| open.mixer.grain_preview)
+        {
+            self.sync_shared_settings();
+            self.set_grain_from_dial(enabled, grain);
+        }
+    }
+
+    pub(crate) fn set_grain_from_dial(&mut self, enabled: bool, grain: u8) {
+        if let Some(open) = &mut self.customize {
+            open.previous_grain
+                .get_or_insert((self.settings.grain_enabled, self.settings.grain));
+        }
+        self.set_grain_enabled(enabled);
+        self.set_grain(grain);
     }
 
     pub(crate) fn set_grain_enabled(&mut self, enabled: bool) {

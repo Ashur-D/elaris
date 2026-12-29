@@ -6,12 +6,16 @@ use elaris_session::spaces::ThemeMode;
 use elaris_ui::{Env, Runtime};
 
 fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    let Some(open) = state.customize else {
+        return el();
+    };
     let theme = theme::for_window(state, cx.system_dark());
     el().w_full()
         .h_full()
         .fill(theme.overlay_panel)
         .child(panel(
-            state.customize.unwrap().mixer,
+            open.mixer,
+            profile_grain(&state.settings),
             &theme,
             theme::CUSTOMIZE_PADDING,
             |state: &mut AppState, change, tx| {
@@ -42,6 +46,15 @@ fn click(ui: &mut Runtime<AppState>, key: &str) {
     ui.pointer_down(x, y);
     ui.pointer_up(x, y);
     ui.frame(0.016);
+}
+
+fn escape(ui: &mut Runtime<AppState>) {
+    ui.key(elaris_ui::KeyEvent {
+        key: elaris_ui::Key::Escape,
+        mods: Default::default(),
+    });
+    ui.frame(0.016);
+    assert!(ui.state.customize.is_none());
 }
 
 fn open_mixer(ui: &mut Runtime<AppState>) {
@@ -120,12 +133,7 @@ fn customize_appearance_opens_without_a_toolbar_button_in_both_layouts() {
             assert!(x + w <= 1100. && y + h <= 720.);
             click(&mut ui, "customize-shuffle");
             assert!(ui.state.space_theme().is_some());
-            ui.key(elaris_ui::KeyEvent {
-                key: elaris_ui::Key::Escape,
-                mods: Default::default(),
-            });
-            ui.frame(0.016);
-            assert!(ui.state.customize.is_none());
+            escape(&mut ui);
             assert_eq!(ui.state.space_theme(), None);
             open_mixer(&mut ui);
             click(&mut ui, "customize-shuffle");
@@ -259,11 +267,143 @@ fn turning_only_the_dial_preserves_the_profile_background() {
     ui.pointer_down(x, y - 18.);
     ui.pointer_up(x, y - 18.);
     ui.frame(0.016);
-    assert_eq!(ui.state.space_theme().unwrap().noise, 50);
+    assert_eq!(ui.state.space_theme(), None);
+    assert!(ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 50);
     assert_eq!(theme::for_window(&ui.state, false).digest(), original);
     click(&mut ui, "customize-preset-3");
     assert_ne!(theme::for_window(&ui.state, false).digest(), original);
     assert_eq!(ui.state.space_theme().unwrap().noise, 50);
+    escape(&mut ui);
+    assert!(!ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 40);
+}
+
+fn dial_percent(ui: &Runtime<AppState>) -> u8 {
+    ui.accessibility_tree()
+        .nodes
+        .iter()
+        .find(|(_, node)| node.author_id() == Some("customize-noise"))
+        .unwrap()
+        .1
+        .numeric_value()
+        .unwrap() as u8
+}
+
+#[test]
+fn escape_preserves_another_windows_grain_edits() {
+    for edit in [None, Some(Change::Preset(1)), Some(Change::Noise(45))] {
+        crate::profiles::ProfileShared::reset_test_windows();
+        let mut ui = runtime(true);
+        let mut other = AppState::new_in(&ui.state.shared, None);
+        if let Some(change) = edit {
+            ui.state.apply_customize(change);
+        }
+        other.sync_shared_settings();
+        other.set_grain_enabled(true);
+        other.set_grain(72);
+        ui.update(|state, _| assert!(state.sync_shared_settings()));
+        ui.frame(0.016);
+        escape(&mut ui);
+        other.sync_shared_settings();
+        assert_eq!(profile_grain(&other.settings), 72, "{edit:?}");
+    }
+}
+
+#[test]
+fn noise_drag_previews_each_step_and_saves_on_release() {
+    let root = tempfile::tempdir().unwrap();
+    let host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(root.path())).unwrap();
+    let profile = host
+        .services(elaris_core::context::ProfileId::DEFAULT)
+        .unwrap();
+    let storage = profile.storage();
+    let mut ui = runtime(true);
+    let (x, y) = ui.find("customize-noise").unwrap();
+    ui.pointer_move(x, y - 18.);
+    ui.pointer_down(x, y - 18.);
+    for (dx, dy, percent) in [(0., -18., 50), (18., -18., 67), (18., 0., 83)] {
+        ui.pointer_move(x + dx, y + dy);
+        ui.frame(0.016);
+        assert_eq!(dial_percent(&ui), percent);
+    }
+    assert!(!storage.config_changed_since(0));
+    // Releasing in the centre keeps the last valid angle.
+    ui.pointer_up(x, y);
+    ui.frame(0.016);
+    assert!(!storage.config_changed_since(2));
+    storage.flush_on_close().unwrap();
+    let saved = elaris_core::config::load_or_create(&profile.paths().config_file).unwrap();
+    assert_eq!(profile_grain(&saved.settings), 83);
+
+    ui.pointer_down(x, y - 18.);
+    ui.frame(0.016);
+    assert_eq!(dial_percent(&ui), 50);
+    escape(&mut ui);
+    storage.flush_on_close().unwrap();
+    let saved = elaris_core::config::load_or_create(&profile.paths().config_file).unwrap();
+    assert!(!saved.settings.grain_enabled);
+    assert_eq!(saved.settings.grain, 40);
+}
+
+#[test]
+fn noise_dial_syncs_with_profile_grain_settings_and_cancels_cleanly() {
+    use elaris_ui::{Key, KeyEvent};
+    let mut ui = runtime(true);
+    let key = |ui: &mut Runtime<AppState>, k| {
+        ui.update(|_, tx| tx.focus("customize-noise", true));
+        ui.frame(0.016);
+        ui.key(KeyEvent {
+            key: k,
+            mods: Default::default(),
+        });
+        ui.frame(1.0);
+    };
+
+    // With grain off and no space theme, the dial reflects 0%.
+    assert_eq!(dial_percent(&ui), 0);
+
+    // Another window's change supersedes the first dial edit.
+    key(&mut ui, Key::Right);
+    let mut other = AppState::new_in(&ui.state.shared, None);
+    other.set_grain(65);
+    ui.update(|state, tx| {
+        assert!(state.sync_shared_settings());
+        tx.instant();
+    });
+    ui.frame(0.016);
+    assert_eq!(dial_percent(&ui), 65);
+
+    // Adjusting the dial updates the profile grain setting directly without creating a space theme.
+    key(&mut ui, Key::Right);
+    assert_eq!(ui.state.space_theme(), None);
+    assert!(ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 66);
+    assert_eq!(dial_percent(&ui), 66);
+
+    // Dragging/stepping to 0% turns grain off while keeping the remembered intensity.
+    key(&mut ui, Key::Home);
+    assert_eq!(ui.state.space_theme(), None);
+    assert!(!ui.state.settings.grain_enabled);
+    assert_eq!(ui.state.settings.grain, 66);
+    assert_eq!(dial_percent(&ui), 0);
+
+    escape(&mut ui);
+    assert_eq!(profile_grain(&ui.state.settings), 65);
+
+    // Once a space colour theme is active, the dial edits only the space's noise.
+    ui.update(|state, _| {
+        state.set_grain_enabled(true);
+        state.set_grain(30);
+        state.open_customize();
+    });
+    ui.frame(0.016);
+    click(&mut ui, "customize-preset-1");
+    assert_eq!(ui.state.space_theme().unwrap().noise, 30);
+    key(&mut ui, Key::Right);
+    assert_eq!(ui.state.space_theme().unwrap().noise, 31);
+    assert_eq!(ui.state.settings.grain, 30);
 }
 
 #[test]
