@@ -158,6 +158,11 @@ impl CommitState {
     }
 
     #[inline]
+    pub(in crate::runtime) fn viewport_changed(&self, size: (f32, f32), scale: f32) -> bool {
+        self.commits > 0 && (self.reuse.window_size != size || self.reuse.scale != scale)
+    }
+
+    #[inline]
     pub(in crate::runtime) fn set_viewport_stepped(&mut self, stepped: bool) {
         self.viewport_stepped = stepped;
     }
