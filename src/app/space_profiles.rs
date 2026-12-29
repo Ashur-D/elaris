@@ -727,6 +727,8 @@ impl AppState {
     }
 
     pub(super) fn bind_profile(&mut self, services: Arc<ProfileServices>) {
+        // A pending grain preview belongs to the profile we're leaving.
+        self.close_customize();
         // Fetches fill the bookmarks they were started for, which are about to change.
         self.release_bookmark_fetches();
         self.browser.cancel_fetches();

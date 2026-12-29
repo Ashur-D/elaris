@@ -695,6 +695,32 @@ fn spaces_of_one_profile_have_their_own_accents() {
 }
 
 #[test]
+fn changing_profiles_saves_a_grain_preview_to_its_original_profile() {
+    use crate::ui::customize::Change;
+
+    let mut desk = Desk::new();
+    let office_config = desk.config(desk.work);
+    let office = desk.settings(desk.work);
+    desk.state.open_customize();
+    desk.state.apply_customize(Change::PreviewNoise(72));
+
+    // A foreground link can focus a space without going through switch_space.
+    assert!(desk.state.browser.focus_space(desk.office));
+    desk.state.follow_space_profile();
+    desk.state.apply_customize(Change::FinishNoise);
+
+    assert!(desk.state.customize.is_none());
+    assert_eq!(desk.state.window_profile(), desk.work);
+    assert_eq!(desk.state.settings.grain, office.grain);
+    assert_eq!(desk.state.settings.grain_enabled, office.grain_enabled);
+    assert_eq!(desk.config(desk.work), office_config);
+    let personal = desk.settings(ProfileId::DEFAULT);
+    assert!(personal.grain_enabled);
+    assert_eq!(personal.grain, 72);
+    assert!(desk.config(ProfileId::DEFAULT).contains("grain = 72"));
+}
+
+#[test]
 fn switching_and_restoring_spaces_of_one_profile_keeps_distinct_mixes() {
     use crate::ui::customize::Change;
     use elaris_session::spaces::ThemeMode;
