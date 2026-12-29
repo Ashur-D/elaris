@@ -3,6 +3,49 @@
 use super::*;
 use crate::el::row;
 
+#[test]
+fn tracked_layout_is_ready_before_scroll_and_stays_in_content_coordinates() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    #[derive(Default)]
+    struct State {
+        builds: Cell<u32>,
+        seen: Rc<Cell<([f32; 4], f32)>>,
+        inset: f32,
+    }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        s.builds.set(s.builds.get() + 1);
+        let mut item = el().key("item").w_full().h(40.0);
+        let rect = item.track_layout();
+        let seen = s.seen.clone();
+        col().w_full().h_full().pt(10.0).child(
+            col().key("list").w_full().h(120.0).scroll(crate::ScrollSpec::default())
+                .on_scroll_offset(move |pos| seen.set((rect.get(), pos.offset[1])))
+                .child(el().h(s.inset))
+                .child(item)
+                .child(el().h(300.0)),
+        )
+    }
+
+    let state = State { inset: 30.0, ..State::default() };
+    let mut rt = Runtime::new(state, view, (320.0, 200.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    assert_eq!(rt.state.builds.get(), 1);
+    assert_eq!(rt.state.seen.get(), ([0.0, 40.0, 320.0, 40.0], 0.0));
+    rt.wheel(100.0, 80.0, -25.0);
+    rt.frame(1.0 / 120.0);
+    let (rect, offset) = rt.state.seen.get();
+    assert!(offset > 0.0);
+    assert_eq!(rect, [0.0, 40.0, 320.0, 40.0]);
+    assert_eq!(rt.state.builds.get(), 1);
+    rt.update(|s, _| s.inset = 60.0);
+    rt.frame(1.0 / 120.0);
+    assert_eq!(rt.state.builds.get(), 2);
+    assert_eq!(rt.state.seen.get().0, [0.0, 70.0, 320.0, 40.0]);
+}
+
 struct Cells { width: f32, reads: usize, seen: std::rc::Rc<std::cell::RefCell<Vec<Option<[f32; 2]>>>> }
 
 fn view(s: &Cells, cx: &mut Cx<Cells>) -> El {
