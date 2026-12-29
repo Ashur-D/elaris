@@ -154,8 +154,9 @@ page process cannot provide Reader View.
 
 WebContent walks the top document's light DOM, skipping forms, editors, hidden
 text and embedded documents. It sends structural tags, rendered text, image
-descriptions and link destinations. The walk stops at 48 levels, 65,536 visited
-nodes or 1 MiB of projected fields. The base URL is limited to 8 KiB and the
+descriptions, link destinations and ordered list numbering (start, reversed
+and item values). The walk stops at 48 levels, 65,536 visited nodes or 1 MiB
+of projected fields. The base URL is limited to 8 KiB and the
 serialized reply to 4 MiB. Over-budget documents yield no partial article.
 
 Site Controls and the page menu enable Reader only after a fresh projection

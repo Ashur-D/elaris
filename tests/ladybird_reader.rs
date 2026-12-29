@@ -22,6 +22,7 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
         let page = format!(
             r#"<!doctype html><base href="/edition/"><article>
           <h1>Lake survey</h1><p>Follow the <a href="map" onclick="privateHandler()">map</a>.</p>
+          <ol start="5" reversed><li>Beach</li><li value="-9"></li><li>Ridge</li></ol>
           <img alt="Gravel beach" width="32" height="32" src="data:,">
           <p style="display:none">privateDisplay</p><p style="visibility:hidden">privateVisibility</p>
           <div style="visibility:hidden">privateParent<span>privateChild</span>{hidden}
@@ -80,7 +81,14 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
     );
     let json: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
     assert_eq!(json["base"], format!("{origin}/edition/"));
-    for expected in ["Lake survey", "Gravel beach", r#""href":"map""#] {
+    for expected in [
+        "Lake survey",
+        "Gravel beach",
+        r#""href":"map""#,
+        r#""start":5"#,
+        r#""reversed":true"#,
+        r#""value":-9"#,
+    ] {
         assert!(snapshot.contains(expected), "{snapshot}");
     }
     assert!(

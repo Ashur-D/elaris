@@ -60,7 +60,7 @@ pub(crate) enum Kind {
     Quote,
     Pre,
     Caption,
-    Item(Option<usize>),
+    Item(Option<i64>),
 }
 
 pub(crate) struct Link {

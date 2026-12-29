@@ -20,6 +20,9 @@ struct Node {
     tag: String,
     text: String,
     href: String,
+    start: Option<i32>,
+    reversed: bool,
+    value: Option<i32>,
     children: Vec<Node>,
 }
 
@@ -58,11 +61,47 @@ struct Extractor {
     blocks: Vec<Block>,
     current: Block,
     space: bool,
-    lists: Vec<Option<usize>>,
+    lists: Vec<Option<OrderedList>>,
     marker_pending: bool,
     best: Option<(u8, usize, Range<usize>)>,
     links: usize,
     link_bytes: usize,
+}
+
+struct OrderedList {
+    next: i64,
+    step: i64,
+}
+
+impl OrderedList {
+    fn new(list: &Node) -> Self {
+        let next = match list.start {
+            Some(start) => i64::from(start),
+            None if list.reversed => {
+                // Ladybird's reversed list counter stops counting at the first explicit reset.
+                let mut start = 0;
+                for item in list.children.iter().filter(|child| child.tag == "li") {
+                    if let Some(value) = item.value {
+                        start += i64::from(value);
+                        break;
+                    }
+                    start += 1;
+                }
+                start
+            }
+            None => 1,
+        };
+        Self {
+            next,
+            step: if list.reversed { -1 } else { 1 },
+        }
+    }
+
+    fn item(&mut self, value: Option<i32>) -> i64 {
+        let number = value.map_or(self.next, i64::from);
+        self.next = number + self.step;
+        number
+    }
 }
 
 impl Extractor {
@@ -208,15 +247,18 @@ impl Extractor {
                         "pre" => Kind::Pre,
                         "figcaption" | "caption" => Kind::Caption,
                         "ul" | "ol" | "menu" => {
-                            self.lists.push((tag == "ol").then_some(0));
+                            self.lists
+                                .push((tag == "ol").then(|| OrderedList::new(node)));
                             Kind::Paragraph
                         }
                         "li" => {
                             self.marker_pending = true;
-                            Kind::Item(self.lists.last_mut().and_then(Option::as_mut).map(|n| {
-                                *n += 1;
-                                *n
-                            }))
+                            Kind::Item(
+                                self.lists
+                                    .last_mut()
+                                    .and_then(Option::as_mut)
+                                    .map(|list| list.item(node.value)),
+                            )
                         }
                         _ => kind,
                     };
@@ -267,6 +309,56 @@ mod tests {
 
     const PROSE: &str = "A river bends across the floodplain. A line of trees marks the old channel, \
                          where the water ran before it found a shorter route to the sea.";
+
+    #[test]
+    fn reader_preserves_ordered_list_starts_reversals_and_item_values() {
+        let snapshot = json!({"base":"https://example.org/", "nodes":[
+            {"text":PROSE},
+            {"tag":"ol","start":5,"children":[
+                {"tag":"li","children":[{"text":"First"}]},
+                {"tag":"li","value":9,"children":[{"text":"Jump"}]},
+                {"tag":"li","children":[{"text":"Next"}]}
+            ]},
+            {"tag":"ol","reversed":true,"children":[
+                {"text":" "},
+                {"tag":"li","children":[{"text":"Two"}]},
+                {"tag":"li","children":[{"text":"One"}]}
+            ]},
+            {"tag":"ol","reversed":true,"children":[
+                {"tag":"li","children":[{"text":"A"}]},
+                {"tag":"li","value":9,"children":[{"text":"B"}]},
+                {"tag":"li","children":[{"text":"C"}]}
+            ]},
+            {"tag":"ol","start":5,"children":[
+                {"tag":"li","value":9},
+                {"tag":"li","children":[{"text":"After empty"}]}
+            ]},
+            {"tag":"ol","start":0,"reversed":true,"children":[
+                {"tag":"li","children":[{"text":"Zero"}]},
+                {"tag":"li","value":-4,"children":[{"text":"Reset"}]},
+                {"tag":"li","children":[{"text":"Last"}]}
+            ]}
+        ]});
+        let blocks = extract(&snapshot.to_string()).unwrap();
+        let labels: Vec<_> = blocks.iter().skip(1).map(|b| b.text.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "5. First",
+                "9. Jump",
+                "10. Next",
+                "2. Two",
+                "1. One",
+                "10. A",
+                "9. B",
+                "8. C",
+                "10. After empty",
+                "0. Zero",
+                "-4. Reset",
+                "-5. Last"
+            ]
+        );
+    }
 
     #[test]
     fn reader_marks_each_list_item_once_across_paragraphs_and_nested_lists() {
