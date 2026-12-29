@@ -87,12 +87,12 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
                 .wrap()
         }
         (None, 1, None) => problem(
-            "1 shortcut in config.toml can't be used. It's outlined in red below.",
+            "1 shortcut in config.toml can’t be used. It’s outlined in red below.",
             cx,
         ),
         (None, count, _) => problem(
             &format!(
-                "{count} shortcuts in config.toml can't be used. They're outlined in red below."
+                "{count} shortcuts in config.toml can’t be used. They’re outlined in red below."
             ),
             cx,
         ),

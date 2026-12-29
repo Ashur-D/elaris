@@ -1386,3 +1386,34 @@ fn the_shared_settings_dialog_changes_nothing_until_it_is_saved() {
         assert_eq!(ui.state.shared_groups().len(), 4);
     }
 }
+
+#[test]
+fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
+    for category in CATEGORIES {
+        for entry in category.entries {
+            assert!(
+                !entry.title.contains('\''),
+                "straight apostrophe in title of {}: {}",
+                entry.id,
+                entry.title
+            );
+            assert!(
+                !entry.description.contains('\''),
+                "straight apostrophe in description of {}: {}",
+                entry.id,
+                entry.description
+            );
+        }
+    }
+
+    let state = AppState::default();
+    let targets = |query: &str| -> Vec<String> {
+        search(query, &state, CATEGORIES)
+            .into_iter()
+            .map(|hit| hit.target)
+            .collect()
+    };
+    assert!(targets("write own rules").contains(&"setting-custom-filter-rules".to_owned()));
+    assert!(targets("open pinned pages").contains(&"setting-pinned-restore-home".to_owned()));
+    assert!(targets("haven't used").contains(&"setting-auto-archive".to_owned()));
+}

@@ -66,7 +66,7 @@ const FEEDBACK_BAR: Entry = Entry::new(
 const ASK_DOWNLOAD_LOCATION: Entry = Entry::new(
     "ask-download-location",
     "Ask where to save each file",
-    "Turn this off to save files straight to the download folder.",
+    "Choose a name and folder for each download. When off, files go straight to your download folder.",
 )
 .keywords(&["downloads", "folder", "prompt", "save as"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(

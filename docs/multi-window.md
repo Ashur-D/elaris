@@ -102,7 +102,7 @@ stays open (see [Private browsing](private-browsing.md)).
 
 Favourites and pinned tabs come back whichever way **When Elaris opens** is set. With **Open a
 blank window**, the first saved window opens with only those tabs, and each other window that has
-any does the same. **Open pinned pages on launch** decides whether they open on their pinned page
+any does the same. **Return pinned tabs to their original page on launch** decides whether they open on their pinned page
 or on the page they were last on.
 
 ## Mini windows

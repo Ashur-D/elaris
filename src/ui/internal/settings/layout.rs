@@ -104,14 +104,21 @@ const PINNED_CLOSE: Entry = Entry::new(
 ]);
 const PINNED_RESTORE: Entry = Entry::new(
     "pinned-restore-home",
-    "Open pinned pages on launch",
-    "Return to the original page instead of the last page you visited.",
+    "Return pinned tabs to their original page on launch",
+    "When off, they reopen on the last page you visited.",
 )
-.keywords(&["favourite", "restore", "session", "startup"]);
+.keywords(&[
+    "favourite",
+    "restore",
+    "session",
+    "startup",
+    "open",
+    "pinned pages",
+]);
 const PINNED_NEW_TAB: Entry = Entry::new(
     "pinned-other-sites",
     "Open other sites in a new tab",
-    "Typing a different site\u{2019}s address in a pinned tab leaves that tab where it is.",
+    "When you enter another site’s address in a pinned tab, it opens in a new tab.",
 )
 .keywords(&["favourite", "navigate"]);
 const SEPARATE_FAVOURITES: Entry = Entry::new(
@@ -128,9 +135,17 @@ const FOLDER_DELETE: Entry = Entry::new(
 .keywords(&["folder", "delete", "confirm", "close"]);
 const AUTO_ARCHIVE: Entry = Entry::new(
     "auto-archive",
-    "Archive tabs you haven\u{2019}t used",
+    "Archive inactive tabs",
     "Closes old tabs and keeps them in History → Tab archive. Pinned tabs, folders, splits and tabs playing audio stay open.",
-).keywords(&["automatically", "inactive", "cleanup", "idle", "history"]);
+).keywords(&[
+    "automatically",
+    "inactive",
+    "cleanup",
+    "idle",
+    "history",
+    "haven't used",
+    "haven’t used",
+]);
 pub(super) const LINK_ROUTES: Entry = Entry::new(
     "link-routes",
     "Open links in",
@@ -139,8 +154,8 @@ pub(super) const LINK_ROUTES: Entry = Entry::new(
 .keywords(&["routing", "rules", "spaces", "mini", "domain", "default", "other apps"]);
 const SPACE_NAME: Entry = Entry::new(
     "show-space-name",
-    "Show the Space name",
-    "Shows the current Space and its menu above your tabs.",
+    "Show the space name",
+    "Shows the current space and its menu above your tabs.",
 )
 .when(vertical);
 const SIDEBAR_SIDE: Entry = Entry::new(
@@ -180,7 +195,7 @@ const SPLIT_LIMIT: Entry = Entry::new(
 const SPLIT_ALL_TITLES: Entry = Entry::new(
     "split-all-titles",
     "Pane titles",
-    "Show every title or just the active page’s. Icons replace titles when space is tight.",
+    "In split view, show every pane’s title or only the focused one’s. Icons replace titles when space is tight.",
 )
 .keywords(&["split view", "pane", "icons", "every", "focused"]);
 
@@ -555,7 +570,7 @@ fn split_view(cx: &mut PageContext) -> El {
                 &SPLIT_ALL_TITLES,
                 state
                     .compact_tabs()
-                    .then_some("The compact bar keeps only the focused tab's title."),
+                    .then_some("The compact bar keeps only the focused tab’s title."),
                 Some(state.settings.split_all_titles),
                 [(true, "All titles"), (false, "Focused title only")]
                     .map(|(all, label)| {
