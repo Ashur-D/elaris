@@ -179,7 +179,8 @@ def count_attribute(body: str, counts: Counter, conditional: bool = False) -> No
 
 def hidden_lints(source: str) -> Counter:
     """How often `source` allows or expects each of HIDING_LINTS."""
-    code = rust_code(source)
+    # Normalize raw identifiers only after stripping literals, including raw strings.
+    code = re.sub(r"\br#(?=\w)", "", rust_code(source))
     counts = Counter()
     for start in ATTRIBUTE.finditer(code):
         depth, end = 1, start.end()

@@ -83,6 +83,9 @@ class LintAllowanceTests(unittest.TestCase):
     def test_every_way_to_hide_the_lints_is_counted(self):
         for source, lint in (
             ("#[allow(dead_code)]\nfn f() {}", "dead_code"),
+            ("#[allow(r#dead_code)]", "dead_code"),
+            ("#[r#allow(r#unused)]", "unused"),
+            ("#[r#cfg_attr(not(test), r#expect(r#deprecated))]", "deprecated"),
             ("#![allow(dead_code)]", "dead_code"),
             ("struct Held(#[allow(dead_code)] Guard);", "dead_code"),
             ("#[allow(\n    unused_variables,\n    dead_code\n)]\nfn f() {}", "dead_code"),
@@ -116,6 +119,8 @@ class LintAllowanceTests(unittest.TestCase):
     def test_conditions_comments_and_strings_are_not_counted(self):
         for source in (
             '#[cfg_attr(not(target_os = "linux"), allow(dead_code))]\nfn f() {}',
+            '#[r#cfg_attr(r#target_os = "linux", r#allow(r#dead_code))]',
+            "#[allow(clippy::dead_code, clippy::r#dead_code)]",
             '#[cfg_attr(any(x11, wayland_only), allow(dead_code))]',
             '#[cfg_attr(elaris_ui = "linux", allow(dead_code))]',
             '#[cfg_attr(not(any(test, feature = "svg")), allow(dead_code))]\nfn f() {}',
