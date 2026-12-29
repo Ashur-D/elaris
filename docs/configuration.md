@@ -258,9 +258,9 @@ In **Settings → General → Downloads**, select **Choose Folder…** next to *
 **Ask where to save each file** is off by default. Turn it on to choose
 a name and folder for each download. The dialog starts in the profile’s folder each time.
 
-**Hide the Downloads button at startup** keeps the button hidden until the first download
-of the session. You can still open the history with **Command+Shift+J** on macOS or
-**Ctrl+J** on Linux.
+**Show the Downloads button only after a download** keeps the button hidden at startup
+until the first download of the session. You can still open the history with
+**Command+Shift+J** on macOS or **Ctrl+J** on Linux.
 
 ```toml
 [downloads]

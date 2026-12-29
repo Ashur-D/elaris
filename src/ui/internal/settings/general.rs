@@ -76,10 +76,18 @@ const ASK_DOWNLOAD_LOCATION: Entry = Entry::new(
 .keywords(&["downloads", "folder", "location", "prompt", "save as"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
     "hide-idle-downloads",
-    "Hide the Downloads button at startup",
-    "The button appears after your first download and stays until you quit.",
+    "Show the Downloads button only after a download",
+    "Starts hidden each time you open Elaris. The keyboard shortcut still opens Downloads.",
 )
-.keywords(&["toolbar", "sidebar", "history", "hide", "downloads"]);
+.keywords(&[
+    "toolbar",
+    "sidebar",
+    "history",
+    "hide",
+    "downloads",
+    "startup",
+    "Hide the Downloads button at startup",
+]);
 pub(super) const ENTRIES: &[&Entry] = &[
     &DEFAULT_BROWSER,
     &STARTUP,

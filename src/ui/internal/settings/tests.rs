@@ -1672,6 +1672,10 @@ fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
         "setting-profile-tabs-in-own-space",
     );
     assert_target(
+        "Hide the Downloads button at startup",
+        "setting-hide-idle-downloads",
+    );
+    assert_target(
         "Ask websites not to sell or share my personal information",
         "setting-global-privacy-control",
     );
