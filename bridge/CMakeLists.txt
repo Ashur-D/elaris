@@ -28,7 +28,7 @@ file(GLOB_RECURSE compositor_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_
     "${CMAKE_SOURCE_DIR}/Services/Compositor/Rust/*.toml")
 elaris_stage_ladybird("${ELARIS_RUST_DIR}"
     "Cargo.lock;Cargo.toml;Meta/CMake/rust_crate.cmake;Meta/CMake/licenses.cmake;${compositor_sources}"
-    rust-dependencies compact-tile-surfaces ctrl-wheel-compositor)
+    rust-dependencies compact-tile-surfaces live-content-frame-size ctrl-wheel-compositor)
 file(GLOB rust_peers RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/Services/*" "${CMAKE_SOURCE_DIR}/Meta/*")
 list(REMOVE_ITEM rust_peers Services/Compositor Meta/CMake)
 foreach(peer IN ITEMS AK Libraries Tests Utilities ${rust_peers})
@@ -73,6 +73,7 @@ function(elaris_add_ladybird_bridge)
     elaris_patch_ladybird(extension-frame-canvas Libraries/LibWeb/Painting/PaintingRustBridge.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(shields-player Libraries/LibWeb/DOM/Document.cpp)
+    elaris_patch_ladybird(shields-repaint Services/WebContent/PageHost.cpp)
     configure_file("${ELARIS_BRIDGE_DIR}/src/shields/YouTubeFilter.h"
         "${CMAKE_BINARY_DIR}/elaris-shields-player/compiled/Libraries/LibWeb/DOM/YouTubeFilter.h" COPYONLY)
     elaris_patch_ladybird(external-url-host
@@ -130,7 +131,7 @@ function(elaris_add_ladybird_bridge)
         Services/WebContent/WebContentServer.ipc
         Services/WebContent/PageClient.cpp
         Services/WebContent/PageClient.h
-        THEN devtools-overlay devtools-invalidation)
+        THEN devtools-overlay devtools-invalidation reader-projection)
     elaris_patch_ladybird(private-session-blocks
         Libraries/LibWebView/PermissionManager.cpp
         Libraries/LibWebView/PermissionManager.h)

@@ -244,6 +244,9 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         }
         return true;
     }
+    if event.key == Key::Escape && state.dismiss_element_picker(tx) {
+        return true;
+    }
     if event.key == Key::Escape && state.browser.exit_web_fullscreen() {
         return true;
     }
@@ -292,6 +295,14 @@ pub(crate) fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> boo
         state.close_toolbar_customize(tx);
         return true;
     }
+    if event.key == Key::Escape
+        && !state.omnibox.open
+        && let Some(id) = state.browser.active_tab().map(|tab| tab.id())
+        && state.browser.exit_reader(id)
+    {
+        tx.focus(ui::viewport::focus_key(&state.browser), false);
+        return true;
+    }
     let Some(shortcut) = shortcut(event) else {
         return extension_shortcut(&state.browser, event, tx);
     };
@@ -338,7 +349,7 @@ pub(crate) fn dispatch_with_repeat(
     }
     if !matches!(
         shortcut,
-        Shortcut::PeekToTab | Shortcut::PeekToSplit | Shortcut::ClosePeek
+        Shortcut::PeekToTab | Shortcut::PeekToSplit | Shortcut::ClosePeek | Shortcut::ZapElement
     ) && ui::peek::dismiss(state, tx)
         && matches!(
             shortcut,
@@ -482,7 +493,7 @@ pub(crate) fn dispatch_with_repeat(
                 } else if state.browser.active_tab().is_some() {
                     tx.focus(ui::viewport::focus_key(&state.browser), false);
                 }
-            } else if shortcut == Shortcut::Close {
+            } else if shortcut == Shortcut::Close && state.close_requested(tx) {
                 tx.close_window();
             }
         }
@@ -566,6 +577,7 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::Reload => state.with_active_tab(Browser::reload),
         Shortcut::ReloadBypassingCache => state.with_active_tab(Browser::reload_bypassing_cache),
         Shortcut::ViewSource => state.with_active_tab(Browser::view_source),
+        Shortcut::ZapElement => state.toggle_element_picker(tx),
         Shortcut::ToggleDevTools => {
             if !state.is_mini() && state.browser.engine_ready() {
                 tx.instant();

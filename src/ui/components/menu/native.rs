@@ -209,6 +209,7 @@ fn append_entries(entries: &[Entry], menu: &mut PopupMenu, picks: &mut Vec<Optio
     let mut after_row = false;
     for entry in entries {
         let row = match entry {
+            Entry::Control(..) => continue,
             Entry::Item(item) => {
                 let row = item.popup_item(picks.len().to_string());
                 picks.push(item.selection());
@@ -306,6 +307,24 @@ mod tests {
         };
         let expected: elaris_ui::Shortcut = "mod+r".parse().unwrap();
         assert_eq!(item.key_equivalent_shortcut(), Some(&expected));
+    }
+
+    #[test]
+    fn every_default_binding_has_a_native_key_equivalent() {
+        for (_, shortcut, title) in crate::shortcuts::settings_list() {
+            let entries = [Entry::Item(Box::new(
+                MenuItem::new(title.as_str()).shortcut_of(*shortcut),
+            ))];
+            let (menu, _) = popup(&entries);
+            let Some(PopupEntry::Item(item)) = menu.entries().first() else {
+                panic!("expected an item for {title}");
+            };
+            assert_eq!(
+                item.key_equivalent_shortcut().is_some(),
+                shortcut.binding().is_some(),
+                "{title}"
+            );
+        }
     }
 
     #[test]

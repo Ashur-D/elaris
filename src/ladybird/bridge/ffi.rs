@@ -473,9 +473,16 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_preflight_close(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_find_end(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_selected_text(view: *mut RawView, request_id: u64) -> i32;
+    pub(super) fn elaris_ladybird_recheck_element(
+        view: *mut RawView,
+        request_id: u64,
+        depth: u8,
+    ) -> i32;
     pub(super) fn elaris_ladybird_preview_element(
         view: *mut RawView,
+        request_id: u64,
         depth: i32,
+        classes: u32,
         x: i32,
         y: i32,
     ) -> i32;
@@ -484,6 +491,7 @@ unsafe extern "C" {
         document: u64,
         command: *const c_char,
     ) -> i32;
+    pub(super) fn elaris_ladybird_request_reader(view: *mut RawView, request_id: u64) -> i32;
     pub(super) fn elaris_ladybird_pick_element(
         view: *mut RawView,
         request_id: u64,

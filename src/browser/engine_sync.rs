@@ -225,7 +225,12 @@ impl Browser {
                         polled.crashed.push((id, crash.clone()));
                     }
                     let progress = tab.load_progress;
+                    let reading = tab.reading();
                     polled.changed |= tab.update(update);
+                    if reading && !tab.reading() {
+                        sync_views = true;
+                        polled.changed = true;
+                    }
                     polled.progress_changed |= tab.load_progress != progress;
                     let started = !progress.resetting && tab.load_progress.resetting;
                     if committed {
@@ -415,6 +420,14 @@ impl Browser {
                             self.inspect(id, command);
                         }
                     }
+                }
+                Update::ElementOverlay(id, request, json) => {
+                    if self.input_page() == Some(id) {
+                        polled.element_overlays.push((id, request, json));
+                    }
+                }
+                Update::Reader(id, request, snapshot) => {
+                    self.receive_reader(id, request, snapshot, &mut polled);
                 }
                 Update::PickedElement(id, request, path) => {
                     if self.input_page() == Some(id) {

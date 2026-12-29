@@ -10,7 +10,7 @@ use objc2_app_kit_02::{NSApplication, NSEventModifierFlags, NSEventType};
 use objc2_foundation_02::MainThreadMarker;
 
 use super::dispatch::perform_action;
-use super::items::{Action, action_from_id};
+use super::items::{Action, EditAction, action_from_id};
 use super::window::apply_menu_state;
 use super::{ACTIVE_WINDOW, APP_HANDLES, MENU_STATE};
 use crate::app::AppState;
@@ -53,7 +53,7 @@ unsafe extern "C" fn menu_action(_: &AnyObject, _: Sel, sender: &AnyObject) {
     let handle = menu_window();
     // AppKit dispatches key equivalents before the window sees them. Read repeat state
     // now; the queued update's transaction doesn't carry this event.
-    let key_repeat = matches!(action, Action::Shortcut(_))
+    let key_repeat = matches!(action, Action::Shortcut(_) | Action::Edit(EditAction::Undo))
         && MainThreadMarker::new()
             .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
             .is_some_and(|event| {

@@ -17,9 +17,17 @@ block known third-party requests even before the first download. These include
 and [ThumbmarkJS](https://docs.thumbmarkjs.com/configuration/content-security-policy)
 endpoints and selected CDN scripts for FingerprintJS, ThumbmarkJS, ClientJS
 and [get-browser-fingerprint](https://github.com/damianobarbati/get-browser-fingerprint#cdn).
-Sites that use these scripts for fraud checks may need a site exception.
 The rules leave browser APIs unchanged. Sites can still run inline, self-hosted
 or repackaged fingerprinting code or proxy requests through their own domain.
+
+With **Trackers** on, Standard [allows specific requests](../crates/elaris-core/src/shields/payments.txt)
+for [Stripe](https://docs.stripe.com/risk/fraud/advanced-fraud-detection)
+device checks, event batches from Stripe payment forms and two
+[PayPal FraudNet](https://developer.paypal.com/pay-upon-invoice/fraudnet) images.
+These services can receive device and activity data wherever a merchant loads
+them, even before checkout. Aggressive omits these exceptions. An `important`
+blocking rule takes precedence in either mode. If a checkout uses a different
+fingerprinting service, you may still need to pause Shields for that site.
 
 ## For one site
 
@@ -33,6 +41,10 @@ When a space shows a page of another profile, these controls act on the page's
 own profile. **Settings and rules** and a picked element open in a space of that
 profile, so picking needs one in the window.
 
+- When Shields blocked something on a page that loaded, the Site Control Center
+  shows **Page not working? Try disabling Shields**. It pauses Shields for the
+  site in this session and reloads, like **Pause until restart**. It is not shown
+  on error pages: the engine doesn't say why a page failed to load.
 - The count is native blocked requests for the current page, including repeated
   requests to one host. It is not a count of ads, cosmetic matches, URL rewrites
   or unique hosts. A missing snapshot is not a zero. The panel polls while open.
@@ -40,10 +52,18 @@ profile, so picking needs one in the window.
   resource type and host, never path, query or page URL. It holds up to 32
   entries and shows the latest four. Turning it off or navigating clears it.
   It is off by default and unavailable in private windows.
-- **Block an element…** lets you click an element on a normal web page. Review
-  the host-scoped CSS rule in the editor before saving. Escape cancels selection.
-  The picker uses the inspector's node information, not page JavaScript.
-  Dynamic layouts may invalidate a selector. Delete its line to undo the rule.
+- **Hide an element…** or **Ctrl+Shift+X** (**Command+Shift+X** on macOS)
+  starts the picker with Shields on and Developer Tools closed. Click a
+  highlighted item, adjust the selection with **Larger** or **Smaller**, then
+  choose **Hide**. The picker stays on for the next element until Escape.
+  Rules made in a private window last until your private windows close.
+  Reassign `zap_element` in Keyboard Shortcuts.
+- **Undo** reverses the saved change. While the notice is in front and the
+  page has focus, Ctrl+Z or Command+Z also works until you edit the page,
+  including while the picker waits for the next element.
+  Later, choose **Restore hidden elements…** or remove the rule in Advanced
+  rules. If filters changed in another window or on disk, Elaris refuses
+  the stale edit. Reload the configuration before trying again.
 
 ## Lists and rules
 

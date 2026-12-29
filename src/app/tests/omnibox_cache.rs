@@ -249,6 +249,24 @@ fn adding_and_removing_a_bookmark_invalidate() {
 }
 
 #[test]
+fn inline_completion_refreshes_when_a_saved_site_changes() {
+    use elaris_core::bookmarks::BookmarkId;
+
+    let mut state = AppState::new(None);
+    let id = state
+        .change_bookmarks(|list| list.add_link(BookmarkId::BAR, "Docs", "https://docs.test/a", 1))
+        .unwrap();
+    state.open_omnibox(omnibox::Mode::New);
+    state.omnibox.input.replace_text("do");
+    state.omnibox_edited();
+    assert_eq!(state.omnibox.input.text, "docs.test/");
+    state.remove_bookmark(id);
+    state.omnibox.input.replace_text("doc");
+    state.omnibox_edited();
+    assert!(state.omnibox.completion().is_none());
+}
+
+#[test]
 fn opening_closing_and_navigating_tabs_invalidate() {
     let mut state = AppState::new(None);
     state.open_omnibox(omnibox::Mode::New);

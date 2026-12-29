@@ -20,8 +20,9 @@ pub(super) fn frame_mode() -> FrameMode {
     *MODE.get_or_init(|| {
         let wayland = wayland::session();
         let x11 = std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty());
-        let disabled = elaris_ui::is_headless()
-            || (cfg!(test) && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_some_and(|v| v == "1"))
+        // Unit tests model pages independently of the host compositor or hardware GPU.
+        let disabled = cfg!(test)
+            || elaris_ui::is_headless()
             || elaris_core::dev::var(super::GPU_FRAMES_VARIABLE).is_some_and(|value| value == "0");
         select_frames(
             wayland,

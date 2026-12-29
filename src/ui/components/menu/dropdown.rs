@@ -11,6 +11,7 @@ enum FieldStyle {
     Outlined,
     Filled,
     Pill(f32),
+    Badge(&'static elaris_ui::Icon),
 }
 
 /// A dropdown: a field showing the current choice, which opens a menu of every choice with the
@@ -64,6 +65,11 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         self
     }
 
+    pub(crate) fn badge(mut self, glyph: &'static elaris_ui::Icon) -> Self {
+        self.style = FieldStyle::Badge(glyph);
+        self
+    }
+
     pub(crate) fn setting(key: &'static str, label: impl Into<String>) -> Self {
         Self {
             style: FieldStyle::Filled,
@@ -99,6 +105,12 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             .find(|(value, _)| Some(value) == self.current.as_ref())
             .map_or("", |(_, label)| label.as_str());
         let field = match self.style {
+            FieldStyle::Badge(glyph) => row()
+                .h(theme::ICON_BUTTON)
+                .px(6.0)
+                .radius(theme::ICON_BUTTON / 2.0)
+                .fill(theme.press)
+                .child(icon(glyph, theme::ICON).color(theme.text).a11y_hidden()),
             FieldStyle::Pill(height) => row()
                 .h(height)
                 .px(14.0)
@@ -121,7 +133,11 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         field
             .key(format!("{}-field", self.key))
             .w(self.width)
-            .gap(theme::MENU_ICON_GAP)
+            .gap(if matches!(self.style, FieldStyle::Badge(_)) {
+                4.0
+            } else {
+                theme::MENU_ICON_GAP
+            })
             .center_y()
             .hover(theme.hover)
             .press(theme.press)

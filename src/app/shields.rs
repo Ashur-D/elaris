@@ -3,7 +3,6 @@
 use super::AppState;
 use super::space_profiles::preferences;
 use crate::engine::{Command, Engine};
-use crate::profiles::ProfileServices;
 use crate::shields::{Action, Job, Service, Site};
 use crate::tab::Tab;
 use elaris_core::context::{ContextKey, ProfileId};
@@ -20,7 +19,8 @@ pub(super) fn send_policy(engine: &Engine, shields: &Service, config: &ContentBl
 }
 
 /// Starts the filter service of a profile a window browses with besides its own.
-pub(super) fn configure(services: &ProfileServices) {
+#[cfg(any(test, feature = "ladybird-bridge"))]
+pub(super) fn configure(services: &crate::profiles::ProfileServices) {
     services.shared().shields.configure(
         services.lease(),
         &preferences(services).0.content_blocking,
@@ -135,7 +135,8 @@ impl AppState {
         };
         let (settings, _) = self.site_preferences();
         let config = &settings.content_blocking;
-        let snapshot = self.browser.active_tab()?.shields.as_ref();
+        let tab = self.browser.active_tab()?;
+        let snapshot = tab.shields.as_ref();
         let private = self.browser.private;
         let paused = shields.paused(private, &host);
         let excluded = config.disabled_sites.contains(&host);
@@ -146,15 +147,15 @@ impl AppState {
             excluded,
             paused,
             blocked: snapshot.map(|s| s.blocked),
+            failed: tab.load_failed || tab.crash.is_some(),
             logging,
             log: snapshot
                 .filter(|_| logging)
                 .map(|s| s.log.iter().rev().cloned().collect())
                 .unwrap_or_default(),
             picker: config.enabled && !paused && !excluded && self.can_start_shields_picker(),
-            hidden: !private
-                && self.can_start_shields_picker()
-                && Self::hidden_elements(&config.custom_filters, &host)
+            hidden: self.can_start_shields_picker()
+                && Self::hidden_elements(&self.page_filters(), &host)
                     .next()
                     .is_some(),
         })

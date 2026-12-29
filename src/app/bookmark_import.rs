@@ -8,6 +8,8 @@ mod report;
 #[cfg(test)]
 mod commit_tests;
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod message_tests;
 #[cfg(test)]
 mod migration_tests;
@@ -17,8 +19,8 @@ use report::imported_message;
 use elaris_bookmark_import::{Error, OpenTab, Source, Summary, TabKind};
 use elaris_core::context::ProfileId;
 use elaris_session::spaces::SpaceId;
-use elaris_ui::{Latest, Tx};
-use report::Report;
+use elaris_ui::{Latest, LiveRegion, Tx};
+use report::{Report, Tally};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
@@ -28,6 +30,7 @@ use super::AppState;
 use crate::browser::folders::IncomingTab;
 use crate::storage::Storage;
 use crate::tab::TabSection;
+use crate::toast::Toast;
 use load::Loaded;
 
 thread_local! {
@@ -86,12 +89,21 @@ pub(crate) struct BookmarkImport {
     pub(crate) running: Option<String>,
     /// Whether the read in flight, or last finished, was a picked file rather than a browser.
     from_file: bool,
+    /// Whether the read began in setup, which may close before the read ends.
+    pub(super) from_setup: bool,
     /// How the last import or export went, kept on the page until the next one.
     pub(crate) status: Option<Status>,
     /// The browsers found on this device, looked for once.
     available: OnceCell<Vec<Source>>,
 }
 
+/// What became of one kind of item, such as "Bookmarks" and "12 added".
+pub(crate) struct Row {
+    pub(crate) name: &'static str,
+    pub(crate) outcome: String,
+}
+
+#[derive(Default)]
 pub(crate) struct Status {
     /// Whether it came from a picked file, so the page shows it beside the file control.
     pub(crate) from_file: bool,
@@ -101,6 +113,16 @@ pub(crate) struct Status {
     pub(crate) needs_disk_access: bool,
     pub(crate) dia_export: bool,
     pub(crate) partial: bool,
+    /// It worked, but Elaris had everything already.
+    pub(crate) nothing_new: bool,
+    /// Each kind of item in turn; empty when nothing came over.
+    pub(crate) rows: Vec<Row>,
+    /// The browser read; `None` for a picked file.
+    pub(crate) source: Option<Source>,
+    /// Where the items came from, with how many profiles and spaces.
+    pub(crate) origin: String,
+    /// Why something is missing, one sentence each.
+    pub(crate) notes: Vec<String>,
 }
 
 impl BookmarkImport {
@@ -152,16 +174,14 @@ impl BookmarkImport {
         };
         let mut data = self.saving.take()?.data;
         match result {
-            Ok(summary) => {
-                data.report.bookmarks += summary.bookmarks;
-                data.report.history += summary.history;
-                data.report.warnings.extend(summary.warnings);
-                data.report.skipped += summary.skipped;
+            Ok(saved) => data.report.absorb(saved),
+            Err(reason) => {
+                data.report.bookmarks.incomplete = true;
+                data.report.history.incomplete = true;
+                data.report
+                    .warnings
+                    .push(format!("Couldn't import bookmarks. {reason}"));
             }
-            Err(reason) => data
-                .report
-                .warnings
-                .push(format!("Couldn't import bookmarks. {reason}")),
         }
         Some(data)
     }
@@ -192,6 +212,7 @@ impl BookmarkImport {
         self.running = Some(name.to_owned());
         self.from_file = from_file;
         self.destination = Some(destination);
+        self.from_setup = false;
         self.status = None;
         self.work.request((), move |()| read());
     }
@@ -203,8 +224,7 @@ impl BookmarkImport {
             message,
             failed: true,
             needs_disk_access: denied,
-            dia_export: false,
-            partial: false,
+            ..Default::default()
         });
     }
 }
@@ -296,6 +316,36 @@ impl AppState {
     }
 
     pub(super) fn poll_bookmark_import(&mut self, tx: &mut Tx) -> bool {
+        let changed = self.advance_import(tx);
+        if changed
+            && self.setup.is_none()
+            && self.bookmark_import.from_setup
+            && self.bookmark_import.running.is_none()
+        {
+            self.show_missed_import(tx);
+        }
+        changed
+    }
+
+    /// Says how an import went when setup moved on before showing it. Settings keeps the details.
+    pub(super) fn show_missed_import(&mut self, tx: &mut Tx) {
+        let Some(status) = &self.bookmark_import.status else {
+            return;
+        };
+        let message = if status.failed {
+            "Nothing was imported during setup".to_owned()
+        } else {
+            status.message.clone()
+        };
+        tx.announce(message.clone(), LiveRegion::Polite);
+        let toast = Toast::new(message).action("Details", |state, tx| {
+            super::open_settings(state, tx);
+            state.show_settings_category("settings-bookmarks");
+        });
+        self.toasts.show(tx, toast);
+    }
+
+    fn advance_import(&mut self, tx: &mut Tx) -> bool {
         let result = if self.bookmark_import.saving.is_some() {
             self.bookmark_import.take_saved().map(Ok)
         } else {
@@ -308,7 +358,7 @@ impl AppState {
             // A save already accepted by the original profile cannot be undone. Keep
             // its paths, source name and any pending tabs out of the new profile.
             if let Ok(data) = result
-                && (data.report.bookmarks > 0 || data.report.history > 0 || data.report.tabs > 0)
+                && data.report.added() > 0
             {
                 let partial = !data.tabs.is_empty()
                     || !data.bookmarks.bar.is_empty()
@@ -323,10 +373,8 @@ impl AppState {
                     } else {
                         "The import finished in the original profile."
                     }.to_owned(),
-                    failed: false,
-                    needs_disk_access: false,
-                    dia_export: false,
                     partial,
+                    ..Default::default()
                 });
             } else {
                 self.bookmark_import.fail(
@@ -354,8 +402,7 @@ impl AppState {
                         Ok(data)
                     });
                 } else {
-                    data.try_dia = false;
-                    data.report.dia_export = true;
+                    data.skip_dia_tabs();
                     self.apply_import(data, tx);
                 }
             }
@@ -391,8 +438,7 @@ impl AppState {
             });
             self.bookmark_import.save(data, move || {
                 save().map(|summary| Report {
-                    bookmarks: summary.added,
-                    skipped: summary.skipped,
+                    bookmarks: Tally::of(summary.added, summary.skipped),
                     ..Default::default()
                 })
             });
@@ -402,9 +448,9 @@ impl AppState {
         if !data.tabs.is_empty() {
             if self.at_import_destination() {
                 let (tabs, skipped) = self.restore_imported_tabs(data.tabs);
-                report.tabs = tabs;
-                report.skipped += skipped;
+                report.tabs.absorb(Tally::of(tabs, skipped));
             } else {
+                report.tabs.incomplete = true;
                 report.warnings.push(
                     "Tabs weren’t restored because the space changed. Switch back to import them."
                         .into(),
@@ -412,7 +458,7 @@ impl AppState {
             }
         }
         let status = report.status(&data.name, self.bookmark_import.from_file);
-        if self.setup.is_none() {
+        if self.setup.is_none() && !self.bookmark_import.from_setup {
             self.toasts.show(tx, status.message.clone());
         }
         self.bookmark_import.running = None;
