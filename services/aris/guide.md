@@ -1,12 +1,14 @@
 # Using Elaris
 
+Elaris is a free, open-source (GPL-3.0) browser inspired by Arc, written in Rust for macOS and Linux.
+It uses the Ladybird web engine, not Chromium, WebKit or Gecko. It is not affiliated with Ladybird.
+
 This guide describes the released version, 0.4.0 (public beta, December 2026). Features under
 "Coming after 0.4.0" are not in a release yet. Cmd/Ctrl means Command on macOS and Ctrl on Linux.
 Alt is Option on macOS.
 
 ## Basics and common questions
 
-- **What is Elaris?** A free, open-source (GPL-3.0) browser inspired by Arc, written in Rust. It uses the Ladybird web engine, not Chromium, WebKit or Gecko. It is not affiliated with Ladybird.
 - **Is it ready for daily use?** It is in public beta. Expect bugs, slow spots and sites that don't work. Keep another browser and back up your data.
 - **Which systems?** Apple Silicon Macs on macOS 14.4 or newer, and 64-bit Linux (x86-64 and ARM64) with glibc 2.39 or newer and a Vulkan driver. No Intel Mac, Windows, iOS or Android version, and no announced dates for them.
 - **Where do I download it?** https://github.com/obliqueco/elaris/releases. macOS: open the DMG and drag Elaris to Applications. Linux: AppImage, .deb, .rpm or tarball. No Flatpak or AUR package yet.
@@ -174,6 +176,7 @@ Open Task Manager (right-click the sidebar → Task Manager) to see what each ta
 ## Coming after 0.4.0 (built, not released)
 
 No release date is announced. The commits on main list everything. The main ones:
+- Reader View for articles is on main, **not in 0.4.0** (issue 330, merged in PR 918). On a development build, use Show Reader View in site controls or the page context menu.
 - Ctrl+scroll reaches canvas apps like Figma and tldraw instead of zooming the page (issue 909).
 - Clearer marking of the active space on glass (issue 901).
 - Shields can suggest pausing for a session when a page is blocked.
@@ -181,4 +184,4 @@ No release date is announced. The commits on main list everything. The main ones
 
 ## Requested, not available
 
-Reader View (issue 330), a full New Tab page in the vertical layout (809), macOS Passwords autofill (745), search suggestions (333), AUR package (772), Windows (752).
+A full New Tab page in the vertical layout (809), macOS Passwords autofill (745), search suggestions (333), AUR package (772), Windows (752).

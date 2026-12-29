@@ -1,10 +1,11 @@
 # Aris
 
-Aris is a Discord Gateway bot for Elaris support. In the channels you select,
-members can ask ordinary browser questions, mention Aris or reply to it.
-GPT-6 Luna gets the project overview and matching sections of the local guides.
-It shows a typing indicator and always answers mentions and replies. A bare ping answers the message before it. Otherwise it speaks only when a message is clearly an Elaris
-question, and stays quiet when unsure. Sometimes it reacts with an emoji instead. Replies are capped at 350 characters.
+Aris is the Discord Gateway bot for Elaris. In the channels you select, anyone
+can ask a browser question, or address Aris by name, mention or reply for help on
+any topic. Try “Aris, review PR 918”, “Aris, search the web for Opera Tab Islands”
+or “Aris, file a bug”. A bare `Aris` or ping picks up the
+member's preceding question. Direct answers can use 1,900 characters.
+Unprompted help stays short (350 characters) and out of other people's conversations.
 
 ## Connect Discord and Luna
 
@@ -37,8 +38,9 @@ question, and stays quiet when unsure. Sometimes it reacts with an emoji instead
    Channel IDs are comma-separated. Use dedicated text channels and tell
    members that **even unpinged messages may be sent to OpenAI**. For example:
 
-   > Aris reads this channel to answer Elaris questions using OpenAI. Don't share
-   > secrets or private data. Use `/issue` to preview a public bug or suggestion.
+   > Aris uses OpenAI to answer questions and review recent exchanges. Public
+   > research questions may be searched online. Don't share secrets or private
+   > data. Use `/issue` to preview a public bug or suggestion.
 
 Aris also reads the public issues and pull requests in `obliqueco/elaris`, without a GitHub token. It
 checks for changes every five minutes, and again right before answering a question about GitHub if the last check was over a minute ago. GitHub allows
@@ -47,20 +49,21 @@ checks for changes every five minutes, and again right before answering a questi
 `.github-cache.json`, so a restart only asks for what changed, and it waits when GitHub's hourly limit runs out.
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
-files aren't forwarded. Pictures are: up to three PNG, JPEG, WebP or GIF images go to OpenAI with a message Aris
-considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent. Aris keeps two exchanges per member and the last
-twenty messages per channel in memory for ten minutes, and starts each conversation afresh ten minutes after it began. It sends those recent messages, including replies between members, and everyone's
-display names along with each question so Luna can follow the conversation. It doesn't log message bodies and uses ephemeral Codex threads.
+non-image files aren't requests. Up to three PNG, JPEG, WebP or GIF images go to OpenAI with a message Aris
+considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent.
+Aris keeps six exchanges per member **per channel** for an hour after the last answer,
+plus the last 60 messages in each text channel for an hour. GPT-6 Luna sees the recent
+conversation (up to 16,000 characters), display names and reply targets. Aris doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release
 named at the top of it. When a newer stable release comes out, Aris switches to that release's docs and notes by itself, and tells the
 review channel that `guide.md` needs updating.
 
 ## Files you can edit
 
-Aris reads these for every message, so edits apply without a restart:
+Edits to these files apply without a restart:
 
 - `personality.md`: who Aris is and how it talks.
-- `rules.md`: the reminder it posts when several people keep pestering it.
+- `rules.md`: a short reminder about using Aris.
 - `guide.md`: what it knows about using Elaris.
 - `welcome.md`: how it greets new members.
 - `answers.md`: answers staff taught it. Git ignores it because it quotes members.
@@ -85,8 +88,28 @@ Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel*
 Aris posts the question and its answer there when someone reacts 👎 to a reply or tells it an answer
 was wrong, and when it can't answer an Elaris question. Everyone in that channel can read quotes from every channel Aris uses.
 
-Members with **Manage Server** can reply to a logged question with the right answer. Aris saves it in `answers.md` and uses it
-over the guide from then on, in every channel. Reply `undo` to remove it, or edit the file.
+Members with **Manage Server** can reply to a logged question with the right answer. Aris saves it in `answers.md` and retrieves
+matching corrections in every channel. Reply `undo` to remove one, or edit the file.
+
+## Quiet time and learning
+
+Say **Aris shush**, **Elaris shush** or **Aris stop replying**. Aris reacts 🤐 once
+and goes silent in that channel for 30 minutes. Mentions, replies, a restart and
+reconnecting don't end it. In-flight replies are dropped, and Aris won't answer
+missed pings from that period later. Public announcements wait; `/issue` still works
+privately. Other channels carry on. The owner or someone with **Manage Server**
+can simply say `shush` or `quiet`. For other members, the short command `Aris quiet`
+only pauses unsolicited replies until the next direct request or 30 minutes.
+
+During the break Aris refreshes GitHub and the stable release's official docs
+(`.release-docs.json`), even if the release hasn't changed. It reviews up to 100
+preceding messages (18,000 characters) from the same channel. Luna picks up to
+four relevant corrections from `quiet.mjs`, such as reusing supplied OS and build
+details or separating merged changes from released ones. Aris keeps up to six
+per channel and uses them on later turns. `.quiet.json` contains only channel IDs,
+deadlines and lesson keys. It doesn't save the transcript, rewrite code or turn a
+member's arbitrary text into permanent instructions. Keep these ignored files
+writable; a failed review never cancels quiet time.
 
 ## Welcomes and releases
 
@@ -118,41 +141,54 @@ On macOS, a LaunchAgent can start Aris at login and restart it after a crash. Ru
 Run **one copy** on a machine that stays awake, with outbound HTTPS and WebSocket
 access. No public port or Discord webhook is needed.
 
-Aris starts `codex app-server` and gives each question a new isolated thread with no
+Aris starts `codex app-server` and gives each ordinary question a new isolated thread with no
 tools, files, MCP servers or inherited instructions. It refuses to answer if Codex
 doesn't confirm that isolation. Codex 0.179.0 is known to work. Set `ARIS_CODEX_HOME`
-to use a different login folder. A reply that takes over 20 seconds is retried once.
+to use a different login folder. Most answers time out after 20 seconds; contributor
+turns, diffs and history reads allow 90. A timed-out chat turn is retried once.
 
 The ready log follows registration of `/issue`, `/daily`, `/arena` and `/vote` on the server. Test
 `How do I import my bookmarks?` without a ping, reply `What about Arc?`,
 then mention Aris. Check that other channels stay quiet.
 
-## Contributor channels
+## Context and research
 
-Set `DISCORD_OPEN_CHANNEL_IDS` to private channels, also listed in `DISCORD_CHANNEL_IDS`, where Aris should help with anything. It has no
-message or small-talk limits there, remembers an hour of conversation, writes up to 1,900 characters and can use up to 90 seconds.
-For each question there, it sends OpenAI:
+Anyone who addresses Aris in an enabled channel can use these. Aris retrieves
+matching guide sections and loads extra material only when relevant:
 
-- Up to 14,000 characters of matching source from `main`. Aris reads it from its own ref, so
-  your branches and files don't change. It never reads local edits.
-- Up to 300 earlier messages, or 40,000 characters, from that channel when someone talks to Aris, and from a listed public channel they name. They come from
-  Discord each time and aren't saved. Named channels must allow everyone to view the channel and read its message history;
-  public channels never get these older messages.
+- Up to 14,000 characters of matching public source from `main`. Aris reads it
+  from its own ref, so your branches and files don't change. For release
+  questions it uses the versioned docs rather than the development README.
+- Up to 300 earlier messages (40,000 characters) from the same text channel on
+  request, or up to 1,000 (90,000 characters) for a recap or time range. Times
+  are UTC. Named channels must be listed, outside the contributor set and allow
+  everyone to view the channel and read its history. The older messages come
+  from Discord on demand and aren't saved.
 - `AGENTS.md` and `CONTRIBUTING.md`, so its suggestions follow the project's rules.
 - The public diffs of pull requests someone asks about: by number, by author ("the PRs from Ash"), their own ("my PRs") or all the open ones.
   That's up to 12 pull requests and 500,000 characters. If it's more, the biggest lose tests and docs first, and Aris is told what it can't see.
 
-Aris still can't run anything or open files. Everyone in these channels shares the account's Codex limit, so keep them private.
+On macOS, “Aris search the web for …” starts a live search directly. Luna can
+also request one for current external facts. The separate search process gets
+only the member's question (and their preceding question for a contextual lookup),
+not channel history, private memory, attachments or credentials for Discord.
+It must complete a web search and return a source link. Search has a 35-second
+timeout and two slots. Both search and image generation use the macOS sandbox
+in `hosted.mjs`, not a shell or the ordinary chat thread. They're unavailable
+on hosts without that sandbox.
 
-People in these channels, and the server owner anywhere, can ask Aris how much of the Codex limits is used.
+Set `DISCORD_OPEN_CHANNEL_IDS` to private contributor channels also listed in
+`DISCORD_CHANNEL_IDS`. They are excluded from named history reads, have no
+per-member message or picture cap, and accept general questions without a ping.
+Contributors there, and the server owner anywhere, can ask for `Aris usage report`.
 
 ## Pictures
 
 In any listed channel, but not in forum posts, people can ask Aris to make a picture, or to change one that's attached or replied to. Each takes about
-half a minute, and Aris makes two at a time at most. Everyone gets two an hour, except in contributor channels, which have no cap. Pictures don't use up
-small talk. OpenAI says they use the account's limit three to five times faster than words, so they stop once either limit is 80% used.
+half a minute, and Aris makes two at a time at most. Everyone gets two an hour, except in contributor channels, which have no cap.
+Pictures stop once either account limit is 80% used.
 
-Codex can only offer its picture tool with isolation off, so `draw.mjs` starts a separate Codex for each picture with its other tools switched
+Codex can only offer its picture tool with isolation off, so `hosted.mjs` starts a separate Codex for each picture with its other tools switched
 off, inside a macOS sandbox. It can't run commands, read your files or change Aris's Codex settings. It can only use Aris's sign-in and an empty
 folder that's deleted afterwards. This needs macOS; on Linux, Aris says it can't make pictures.
 
@@ -168,25 +204,21 @@ two minutes without using the limit, picks up a new sign-in by itself, and then 
 
 | | Per member | Whole server |
 | --- | --- | --- |
-| Messages sent to Luna | 3 a minute, 15 an hour | 8 a minute, 60 an hour, 400 a day |
-| Small talk answered | 3 an hour | 10 an hour |
+| Direct requests, follow-ups and forum help | 15 a minute | 60 a minute |
+| Unsolicited checks | 3 a minute, 15 an hour | 8 a minute, 60 an hour, 400 a day |
 | Pictures | 2 an hour | 2 at a time |
 
-Once someone is out of small talk, Aris stops answering it and sometimes reacts with 🚫. Trying to get it to say sexual, romantic or
-silly things uses up their small talk for an hour straight away. If at least two people are turned down five times between them within
-30 minutes, Aris posts `rules.md` in that channel, at most once every three hours. Elaris questions, forum posts, `/issue` and the
-games still work.
+Unsolicited checks don't consume the direct-request budget. A conversation
+doesn't have an hourly small-talk cap. The server owner and contributor channels
+are exempt from the message caps. All requests still share the account's quota.
 
-Unpinged messages are only sent if they look like they're about Elaris, come within two minutes of Aris answering that
-member (five in contributor channels), or come within five minutes of Aris asking them something. In contributor channels, any question or mention
+Unpinged messages are only sent if they look like they're about Elaris or come within five minutes of Aris answering that
+member. In contributor channels, any question or mention
 of a pull request is sent too.
 
 Aris is told who the member was last talking with. If someone else has spoken since Aris answered them, or they've just replied to or
 pinged another person, it stays out unless the message is clearly for it. In public channels it still helps someone new with a question.
-Saying "aris quiet" stops all unpinged replies in that channel for 30 minutes, or until someone talks to Aris again.
-
-They pause for 15 minutes when the Codex allowance runs out. Aris checks the account's Codex limits every two minutes. Once either
-is 80% used, it stops small talk for everyone.
+Unprompted replies pause for 15 minutes when the Codex allowance runs out.
 
 ## Elaris Daily
 
@@ -266,8 +298,17 @@ their votes. Voting doesn't change GitHub or commit the project to a release.
 
 ## Public issues
 
-Ask Aris in chat to file a bug or suggestion, or use `/issue`. In chat, Luna drafts the
-issue from what the member said and asks for a missing version or OS. The draft is visible
+Ask Aris in chat to file a bug or suggestion, or use `/issue`. Include
+the OS and version. `v0.5.0 dev`, `v0.5.0 (dev)` and `0.5.0-dev` all work.
+For an immediate preview, put the request, build details and description on separate lines:
+
+```text
+Aris file a bug
+macOS v0.5.0 dev
+Scrolling stutters on a 120 Hz display.
+```
+
+For conversational reports Luna drafts from the member's own messages. The draft is visible
 in the channel, and only that member can post it.
 
 `/issue` takes a kind, title, description, Elaris version and OS. Only the
@@ -280,8 +321,9 @@ Report [security problems privately](https://github.com/obliqueco/elaris/securit
 
 Aris saves the issue number and the member's Discord ID in `.reports.json`. When the issue closes, and again when a
 release built after that comes out, it pings them in the channel, or in a DM if they used `/issue`. It then
-forgets them. It checks every ten minutes.
+forgets them. It checks every five minutes.
 
-Aris allows one submission per member every ten minutes. The Worker also
+Aris blocks repeat submissions of the same report by the same member for ten minutes.
+Different reports, including another OS, can go through immediately. The Worker also
 limits the host IP to eight per UTC hour and shares 60 per UTC day with
 other clients. If confirmation fails, check GitHub before trying again.

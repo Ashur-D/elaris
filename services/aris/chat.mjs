@@ -134,15 +134,13 @@ export function chat(scope, ask, offer, now = Date.now, {
   async function lookBack(message, text) {
     const nameOf = other => other.author.id === message.client.user.id ? "Aris" : named(other.member, other.author, message.guild?.ownerId);
     const everyone = message.guild?.roles?.everyone;
-    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(channel => {
-      const { id, name } = channel;
-      return id !== message.channelId && scope.channels.has(id) && !scope.open?.has(id) && everyone && channel.messages?.fetch &&
-        channel.permissionsFor?.(everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]) &&
-        (message.content.includes(`<#${id}>`) || /#|check|read|look|summar|recap|in |from /i.test(text) &&
-          new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text));
-    });
-    const requested = others.slice(0, 2);
-    if (recall.test(text) && !requested.length) requested.push(message.channel);
+    const others = [...message.guild?.channels?.cache?.values() ?? []].filter(({ id, name }) =>
+      id !== message.channelId && scope.channels.has(id) &&
+      (message.content.includes(`<#${id}>`) || /#|check|read|look|summar|recap|in |from /i.test(text) &&
+        new RegExp(`(?<![\\w-])${RegExp.escape(name)}(?![\\w-])`, "i").test(text)));
+    const requested = others.filter(channel => !scope.open?.has(channel.id) && everyone && channel.messages?.fetch &&
+      channel.permissionsFor?.(everyone)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])).slice(0, 2);
+    if (!others.length && recall.test(text)) requested.push(message.channel);
     const deep = /since|midnight|last night|yesterday|summar|recap|catch me up/i.test(text);
     const parts = await Promise.all(requested.map(async channel => {
       const found = await readBack(channel, nameOf, {
@@ -329,7 +327,7 @@ export function chat(scope, ask, offer, now = Date.now, {
           own: lines.filter(line => line.user === user && !line.aimed).slice(-12).map(line => line.text),
           speaks: !!voice, lastVoice: spoke.get(message.channelId),
           learned: silence.memory(channelId),
-          account: open || owner ? account() : "",
+          account: open || owner ? account() : undefined,
           // Pictures use the account several times faster than words, so they stop first.
           draws: !inForum && !!draw && usage() < 80,
           earlier: !files.length && !post,

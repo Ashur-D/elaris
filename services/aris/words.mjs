@@ -9,5 +9,5 @@ export function outsideCode(text, change) {
 
 export function terms(query) {
   return [...words(query)].filter(word =>
-    !/^(the|and|how|what|with|for|elaris|aris|can|does|from|this|that|are|you|have)$/.test(word));
+    !/^(the|and|how|what|with|for|elaris|aris|can|does|from|this|that|are|you|have|why|where|which|when|should|would|could|please|its|just|about|now|need|want|tell|there|work|hey|hello|thanks|your|did|were|was|who|them|too|they|those|again)$/.test(word));
 }
