@@ -256,7 +256,7 @@ fn customize_and_appearance_share_a_themed_spaces_grain() {
     assert_eq!(state.space_grain(), (true, 64));
 
     // Neither Escape nor the mixer's older copy may undo the edit made in Appearance.
-    state.set_space_grain(35);
+    state.grain_owner().set(&mut state, 35);
     state.apply_customize(Change::Cancel);
     assert_eq!(state.space_theme(), themed(35, false));
     state.open_customize();
@@ -273,7 +273,7 @@ fn grain_stays_the_profiles_without_a_space_theme_or_with_webpage_themes() {
         state.set_space_grain_enabled(false);
         assert!(!state.settings.grain_enabled);
         state.set_space_grain_enabled(true);
-        state.set_space_grain(strength);
+        state.grain_owner().set(state, strength);
         assert!(state.settings.grain_enabled);
         assert_eq!(state.settings.grain, strength);
     };
@@ -293,6 +293,55 @@ fn grain_stays_the_profiles_without_a_space_theme_or_with_webpage_themes() {
     assert!(!(super::SPACE_THEME.visible)(&state));
     state.set_webpage_themes(false);
     assert_eq!(state.space_theme(), saved);
+}
+
+#[test]
+fn a_removed_grain_owner_cannot_restore_a_theme_or_write_the_profile() {
+    let mut state = AppState::new(None);
+    state.set_space_theme(themed(70, false));
+    let owner = state.grain_owner();
+    let profile = state.settings.grain;
+    state.set_space_theme(None);
+    owner.set(&mut state, 70);
+    assert_eq!(state.space_theme(), None);
+    assert_eq!(state.settings.grain, profile);
+}
+
+#[test]
+fn switching_spaces_cancels_grain_on_the_original_owner() {
+    use crate::shortcuts::{Shortcut, dispatch};
+
+    for theme in [themed(70, false), None] {
+        let mut ui = appearance(1280.0, true);
+        let first = ui.state.browser.active_space();
+        ui.update(|state, _| {
+            state.settings.grain_enabled = true;
+            state.settings.grain = if theme.is_some() { 52 } else { 70 };
+            state.set_space_theme(theme);
+            let second = state
+                .browser
+                .create_space("Second", None, None, ProfileId::DEFAULT)
+                .unwrap();
+            state.browser.set_space_theme(second, themed(20, true));
+        });
+        ui.frame(0.016);
+        let profile = ui.state.settings.grain;
+        let [x, y, _, h] = rect(&ui, "grain-slider");
+        let x = x + super::SLIDER_KNOB / 2.0 + super::SLIDER_TRAVEL * 0.4;
+        ui.pointer_move(x, y + h / 2.0);
+        ui.pointer_down(x, y + h / 2.0);
+        ui.frame(0.016);
+        assert_eq!(ui.state.space_grain(), (true, 40));
+
+        ui.update(|state, tx| dispatch(state, Shortcut::NextSpace, tx));
+        ui.frame(0.016);
+        ui.frame(0.016);
+        ui.pointer_up(x, y + h / 2.0);
+        ui.frame(0.016);
+        assert_eq!(ui.state.space_theme(), themed(20, true));
+        assert_eq!(ui.state.browser.spaces().get(first).unwrap().theme, theme);
+        assert_eq!(ui.state.settings.grain, profile);
+    }
 }
 
 #[test]
