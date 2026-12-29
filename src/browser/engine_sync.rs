@@ -312,7 +312,7 @@ impl Browser {
                     polled.changed |= self.open_peek(source, url, request);
                 }
                 Update::WindowLink(source, url, request) => {
-                    self.send(source, ViewCommand::DiscardPrepared(request));
+                    self.discard_prepared(source, request);
                     if self.can_open_window(source, &url) {
                         polled.window_links.push((source, url));
                     }
@@ -323,7 +323,7 @@ impl Browser {
                     {
                         polled.mini_links.push((source, url, request));
                     } else {
-                        self.send(source, ViewCommand::DiscardPrepared(request));
+                        self.discard_prepared(source, request);
                     }
                 }
                 Update::Popup(source, request, activate, mini) => {
@@ -409,7 +409,7 @@ impl Browser {
                         }
                         polled.changed = true;
                     } else {
-                        self.send(source, ViewCommand::DiscardPrepared(request));
+                        self.discard_prepared(source, request);
                     }
                 }
                 Update::FindSelection(id, request_id, text)
@@ -570,6 +570,16 @@ impl Browser {
             .sort_unstable_by_key(|profile| profile.raw());
         polled.downloads_changed.dedup();
         polled
+    }
+
+    /// A replaced sidebar still owns its pending navigations until its view closes.
+    pub(crate) fn discard_prepared(&self, source: TabId, request: u64) {
+        let owner = self
+            .page(source)
+            .or_else(|| self.sidebar_pages().find(|page| page.id() == source));
+        if let Some(engine) = owner.and_then(|page| page.handle(&self.engines)) {
+            engine.send(Command::View(source, ViewCommand::DiscardPrepared(request)));
+        }
     }
 
     fn owns_view(&self, id: TabId) -> bool {

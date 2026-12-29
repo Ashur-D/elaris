@@ -191,7 +191,7 @@ impl Browser {
             .and_then(|tab| Some((tab.site(), tab.handle(&self.engines)?.into_owned())));
         if !self.can_peek(source, &url) || owner.is_none() {
             if let Some(request) = request {
-                self.send(source, ViewCommand::DiscardPrepared(request));
+                self.discard_prepared(source, request);
             }
             return false;
         }

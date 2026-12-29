@@ -133,3 +133,39 @@ fn a_preview_click_in_a_sidebar_still_opens_the_link() {
         }
     }
 }
+
+#[test]
+fn replaced_sidebar_discards_pending_links_until_its_view_closes() {
+    let (mut browser, fake) = ready();
+    let source = browser.open_tab("example.com").unwrap();
+    browser.open_extension_sidebar(source, 1, "First".into());
+    let old = browser.shown_sidebar().unwrap().page.id();
+    browser.open_extension_sidebar(source, 2, "Next".into());
+    browser.poll();
+    sent(&fake);
+
+    let url = "https://target.example/";
+    for update in [
+        Update::WindowLink(old, url.into(), 3),
+        Update::NewTab(old, url.into(), 4, true),
+        Update::MiniLink(old, url.into(), 5),
+        Update::Peek(old, url.into(), 6),
+    ] {
+        fake.updates.send(update).unwrap();
+    }
+    let polled = browser.poll();
+    assert!(polled.window_links.is_empty() && polled.mini_links.is_empty());
+    assert!(browser.peek.is_none());
+    assert_eq!(browser.tabs().len(), 1);
+    let commands = sent(&fake);
+    for request in 3..=6 {
+        assert!(commands.contains(&view(old, ViewCommand::DiscardPrepared(request))));
+    }
+
+    fake.updates
+        .send(Update::ExtensionSidebarClosed(old))
+        .unwrap();
+    browser.poll();
+    assert!(sent(&fake).contains(&Command::Close(old)));
+    assert!(browser.hidden_sidebars.is_empty());
+}
