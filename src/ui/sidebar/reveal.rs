@@ -184,9 +184,8 @@ fn list_shift(state: &AppState, space: SpaceId, start: Option<f32>) -> f32 {
         .map_or(0.0, |(start, rect)| start - rect[1])
 }
 
-/// Scrolling cannot move the preview down past offset zero. Put the extra space inside
-/// the scrollable content so it scrolls away along with the heading.
-pub(super) fn preview_padding(state: &AppState, space: SpaceId) -> f32 {
+/// A taller favourites grid moves the viewport itself so a reveal stops below the grid.
+pub(super) fn preview_inset(state: &AppState, space: SpaceId) -> f32 {
     let view = state.sidebar.reveal.left.get(&space);
     list_shift(state, space, view.and_then(|view| view.start)).max(0.0)
 }
@@ -197,6 +196,7 @@ pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let empty = View::default();
     let view = state.sidebar.reveal.left.get(&space).unwrap_or(&empty);
     let shift = list_shift(state, space, view.start);
+    // Only a shorter grid needs a scroll adjustment. The inset handles a taller one.
     let scroll = (-shift).max(0.0);
     let Some(tab) = state
         .browser
@@ -212,7 +212,7 @@ pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let row = super::tabs::ghost_key(state, tab);
     let height = state.tab_drag.list_height() - shift;
     if let Some(top) = top.filter(|top| fits(*top, height)) {
-        tx.scroll_key_to(row, top + shift);
+        tx.scroll_key_to(row, top - scroll);
     } else if top.is_some() || view.active != Some(at) {
         tx.scroll_into_view_in("space-ghost", row);
     }

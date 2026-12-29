@@ -193,6 +193,34 @@ fn a_swipe_previews_the_tab_that_stands_in_for_a_closed_one() {
 }
 
 #[test]
+fn a_swipe_reveals_a_replacement_tab_below_the_destination_favourites() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    window.update(|state, _| {
+        state.set_separate_favourites(true);
+        state
+            .browser
+            .move_tab_to(tabs[0], TabSection::Favourite, 0)
+            .unwrap();
+    });
+    run(&mut window);
+    settle_mid_list(&mut window, &tabs);
+    assert!(!in_view(&window, tabs[1]));
+    let top = window.presented("tabs-scroll").unwrap().0[1];
+    switch(&mut window, work);
+    assert!(top > window.presented("tabs-scroll").unwrap().0[1]);
+    window.update(|state, _| state.browser.close_tab(tabs[60]));
+    run(&mut window);
+    // The first regular tab has never been active, so it needs a reveal from deep in the list.
+    let previewed = swipe(&mut window, -1.0, tabs[1]);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), tabs[1]);
+    let landed = row_top(&window, tabs[1]).unwrap();
+    assert!((previewed - top).abs() < 1.0, "{previewed} vs {top}");
+    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+    run(&mut window);
+    assert!((row_top(&window, tabs[1]).unwrap() - previewed).abs() < 1.0);
+}
+
+#[test]
 fn a_swipe_reveals_the_first_pinned_tile_when_a_distant_tile_closed() {
     let (mut window, [(_, tabs), (work, _)]) = two_spaces();
     window.update(|state, _| {
