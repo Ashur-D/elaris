@@ -30,6 +30,33 @@ fn a_new_registry_holds_only_the_default_profile_at_its_legacy_paths() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_published_profile_can_be_opened_while_a_child_still_has_the_creation_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let id = registry.create("Work").unwrap();
+    let guard = registry.lock().unwrap();
+    let creating = registry.exclusive_lease_lock(id).unwrap();
+    // A duplicate retains the same open file description as a child between fork and exec.
+    let inherited = creating.try_clone().unwrap();
+    let mut document = registry.load().unwrap();
+    let record = document
+        .profiles
+        .iter_mut()
+        .find(|r| r.id == id.raw())
+        .unwrap();
+    record.state = ProfileState::Creating;
+    registry.save(&document).unwrap();
+
+    registry
+        .publish_created(&mut document, id, creating)
+        .unwrap();
+    drop(guard);
+    assert_eq!(registry.acquire(id).unwrap().id(), id);
+    drop(inherited);
+}
+
 #[test]
 fn a_missing_registry_preserves_profile_storage_until_the_registry_is_restored() {
     let dir = tempfile::tempdir().unwrap();
