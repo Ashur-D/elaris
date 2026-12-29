@@ -95,6 +95,8 @@ impl AppState {
         super::lifecycle::new_tab_as(self, Some(profile), tx);
     }
 
+    /// Only the URL travels to the destination profile's default container. Matching
+    /// container IDs can refer to different sessions across profiles.
     pub(crate) fn open_in_profile(
         &mut self,
         source: TabId,

@@ -465,7 +465,7 @@ pub(crate) const PASSKEY_SHEET_SCALE: f32 = 0.94;
 pub(crate) const PASSKEY_SHEET_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.46, 0.2), Spring::new(0.22, 0.0));
 pub(crate) const PASSKEY_STAGE_MOTION: Spring = Spring::new(0.42, 0.0);
-/// Outgoing content exits before incoming content fades in so passkey stages never overlap.
+/// Delaying the incoming fade reduces overlap between passkey stages.
 pub(crate) const PASSKEY_STAGE_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.36, 0.0), Spring::new(0.12, 0.0));
 pub(crate) const PASSKEY_STAGE_ENTER_DELAY: f32 = 0.09;
