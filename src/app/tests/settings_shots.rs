@@ -109,6 +109,54 @@ fn modal_actions_follow_the_panel_corners_and_stay_clear_of_content() {
 }
 
 #[test]
+fn ui_copy_uses_sentence_case_and_specific_crash_message() {
+    let texts = |state: AppState| -> Vec<String> {
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(true, 1.0),
+        );
+        ui.frame(1.0);
+        ui.elements()
+            .into_iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| e.text)
+            .collect()
+    };
+
+    let blocked = texts(fixture("page-blocked"));
+    assert!(blocked.iter().any(|t| t == "This page was blocked"));
+
+    let crashed = texts(fixture("page-crashed"));
+    assert!(crashed.iter().any(|t| t == "This page crashed"));
+    assert!(crashed.iter().any(|t| {
+        t == "The page process for example.com stopped unexpectedly. Reloading usually brings it back."
+    }));
+    assert!(!crashed.iter().any(|t| t.contains("Something went wrong")));
+    #[cfg(not(feature = "ladybird-bridge"))]
+    assert!(crashed.iter().any(|t| t == "UI-only mode"));
+
+    let edit = texts(fixture("library-edit"));
+    assert!(edit.iter().any(|t| t == "Edit bookmark"));
+
+    let mut picker_state = AppState::new(Some("https://example.com/"));
+    let first = picker_state.browser.active_tab().unwrap().id();
+    let second = picker_state
+        .browser
+        .open_tab("https://pinned.example/")
+        .unwrap();
+    picker_state
+        .browser
+        .move_tab_to(second, TabSection::Pinned, 0)
+        .unwrap();
+    picker_state.browser.activate_tab(first);
+    picker_state.begin_split_picker(first, 1);
+    let picker = texts(picker_state);
+    assert!(picker.iter().any(|t| t == "Pinned tabs"));
+}
+
+#[test]
 #[ignore = "writes screenshots to $ELARIS_SETTINGS_SHOTS"]
 fn settings_screenshots() {
     let dir = std::path::PathBuf::from(
@@ -267,6 +315,8 @@ fn settings_screenshots() {
                 "page-extensions-install",
                 "page-privacy",
                 "page-unknown",
+                "page-blocked",
+                "page-crashed",
                 "profiles",
                 "profiles-switch",
                 "profiles-actions",
@@ -732,6 +782,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "page-extensions-discover" => "elaris://extensions",
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
+        "page-blocked" | "page-crashed" => "https://example.com/",
         "sidebar-address-idle" => "google.com",
         "horizontal-browser-menu" | "sidebar-browser-menu" => "https://example.com/",
         "site-shields-summary" | "site-shields" => "https://news.example.com/",
@@ -1165,6 +1216,29 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "page-about"
         | "page-privacy"
         | "page-unknown" => (),
+        "page-blocked" => {
+            let id = state.browser.active_tab().unwrap().id();
+            let tab = state.browser.tab_mut(id).unwrap();
+            tab.update(crate::engine::TabUpdate::NavigationCommitted(
+                "https://example.com/".into(),
+            ));
+            tab.update(crate::engine::TabUpdate::LoadError(
+                "Elaris Shields blocked this page.".into(),
+            ));
+        }
+        "page-crashed" => {
+            let id = state.browser.active_tab().unwrap().id();
+            state
+                .browser
+                .tab_mut(id)
+                .unwrap()
+                .update(crate::engine::TabUpdate::Crashed(Some(
+                    elaris::engine_api::Crash {
+                        url: "https://example.com/".into(),
+                        out_of_memory: false,
+                    },
+                )));
+        }
         "page-processes" => seed_processes(&mut state),
         "page-extensions"
         | "page-extensions-install"
