@@ -45,7 +45,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -138,7 +138,7 @@ pub(crate) struct Surface {
     background: Arc<AtomicU32>,
     /// The top edge can differ from the right and bottom edges used for resize fills.
     top_edge: Arc<AtomicU32>,
-    pub(crate) preview_source: PreviewSource,
+    pub(crate) preview_source: Arc<PreviewSource>,
 }
 
 impl Default for Surface {
@@ -153,7 +153,7 @@ impl Default for Surface {
             frames: Arc::default(),
             background: Arc::default(),
             top_edge: Arc::default(),
-            preview_source: PreviewSource::default(),
+            preview_source: Arc::default(),
         }
     }
 }
@@ -196,13 +196,19 @@ impl Surface {
 
     pub(crate) fn request_preview_invalidation(&self) {
         self.top_edge.store(0, Ordering::Relaxed);
-        self.preview_source.0.fetch_add(1, Ordering::Relaxed);
+        self.preview_source.revision.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What the page painted at its edges as of its last sampled frame, for the pane to show
     /// wherever the page has yet to fill it, falling back to `fallback`.
     pub(crate) fn background_or(&self, fallback: elaris_ui::Color) -> elaris_ui::Color {
         Self::decode_color(self.background.load(Ordering::Relaxed), fallback)
+    }
+
+    pub(crate) fn set_toolbar_visible(&self, visible: bool) {
+        self.preview_source
+            .toolbar_visible
+            .store(visible, Ordering::Relaxed);
     }
 
     pub(crate) fn toolbar_background(&self, fallback: elaris_ui::Color) -> elaris_ui::Color {
@@ -314,29 +320,30 @@ impl PartialEq for ClearReply {
 static PROCESS_ENGINE: OnceLock<Result<(std::path::PathBuf, Engine), String>> = OnceLock::new();
 
 /// Identifies both an engine surface and the UI navigation requests sent to it.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct PreviewSource(Arc<AtomicU64>);
+#[derive(Debug, Default)]
+pub(crate) struct PreviewSource {
+    revision: AtomicU64,
+    toolbar_visible: AtomicBool,
+}
 
 impl PreviewSource {
     pub(super) fn revision(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
-    }
-
-    fn matches(&self, other: &Self, revision: u64) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) && self.revision() == revision
+        self.revision.load(Ordering::Relaxed)
     }
 }
 
 #[derive(Debug)]
 pub(crate) struct Thumbnail {
-    pub(crate) source: PreviewSource,
+    pub(crate) source: Arc<PreviewSource>,
     pub(crate) revision: u64,
     pub(crate) pixels: std::sync::Weak<Pixels>,
 }
 
 impl Thumbnail {
     pub(crate) fn get(&self, surface: &Surface) -> Option<Arc<Pixels>> {
-        if self.source.matches(&surface.preview_source, self.revision) {
+        if Arc::ptr_eq(&self.source, &surface.preview_source)
+            && self.source.revision() == self.revision
+        {
             self.pixels.upgrade()
         } else {
             None
