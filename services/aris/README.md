@@ -236,12 +236,16 @@ uv pip install --python ~/.local/share/aris/neutts/bin/python neutts==2.0.1
 ```
 
 Setup downloads the NeuTTS Mini 1 CPU weights and renders ten scripted victory
-lines locally with the built-in Amelia voice. Only the winning clip goes
+lines locally with the built-in Amelia voice. It also downloads the 107 MB dictionary the two Japanese voices need. Only the winning clip goes
 to Discord, as a separate voice note after the public result. Re-run `voice.py`
 after editing the lines. Remove `~/.local/share/aris/neutts-mini-1/arena-voice.json` to
 disable victory clips. Audio failures don’t affect payouts or replay a match.
 
 Restart Aris after setup. Try “Aris, send a voice note explaining Peek”.
+Aris has NeuTTS's 22 built-in voices: two English ones, and others for German, Spanish, French, Italian, Portuguese, Japanese, Korean and Chinese that
+can also speak English with an accent. It picks one itself, keeps it for that channel until someone wants another, and lists them if asked. Try “say hi as
+Oscar” or “say it in a German accent”. The list is in `voice.mjs`. People can ask Aris to remember the one they like.
+
 When addressed directly, Aris can also choose a spoken reply for a joke or
 celebration, at most once per channel every 30 minutes. “Text only” skips
 audio. Voice replies have no duplicate text. If generation or delivery fails,

@@ -7,7 +7,7 @@ import { MessageFlags, MessagePayload, MessageType } from "discord.js";
 import { arena } from "./arena.mjs";
 import { chat } from "./chat.mjs";
 import { luna } from "./luna.mjs";
-import { announce, voiceReplies } from "./voice.mjs";
+import { announce, pickVoice, voiceReplies, voices } from "./voice.mjs";
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), "aris-voice-"));
@@ -72,13 +72,16 @@ function conversation(render) {
   let answer;
   const sent = [];
   const spoken = [];
+  const asked = [];
+  const cast = [];
   const now = () => time;
-  const voice = voiceReplies(now, render ?? (async text => {
+  const voice = voiceReplies(now, render ?? (async (text, ...voice) => {
     spoken.push(text);
+    cast.push(voice.filter(Boolean).join(" "));
     return { duration: 1, waveform: "AA==", audio: "T2dnUw==" };
   }));
   const send = chat({ guildId: "server", channels: new Set(["help", "general"]) },
-    luna(async () => answer), undefined, now, { voice, limit: unlimited });
+    luna(async input => { asked.push(input); return answer; }), undefined, now, { voice, limit: unlimited });
   function message(content, channelId = "help") {
     return {
       type: MessageType.Default, guildId: "server", channelId, content,
@@ -88,7 +91,7 @@ function conversation(render) {
     };
   }
   return {
-    sent, spoken, advance(ms) { time += ms; },
+    sent, spoken, asked, cast, advance(ms) { time += ms; },
     ask(content, response, channel) {
       answer = response;
       return send(message(content, channel));
@@ -123,6 +126,26 @@ test("control words never show up in a message, and asking for a voice message w
   await chat.ask("ok", "VOICE SKIP");
   assert.deepEqual(chat.spoken, ["Here you go!", "I don't know that one."]);
   assert.deepEqual(chat.sent.map(data => data.content), ["Yep.", undefined, "I should have asked.", undefined]);
+});
+
+test("Aris picks a voice, keeps it for the channel, and can say which ones it has", async () => {
+  const chat = conversation();
+  await chat.ask("Aris, say hi as Oscar", "VOICE Oscar: Hi there!");
+  await chat.ask("Aris, say something in a voice message", "Here you go.");
+  await chat.ask("Aris, say hi in a German accent", "VOICE Lena DE: Hallo zusammen.");
+  await chat.ask("Aris, use another voice", "jonas: BAD Is this better?");
+  await chat.ask("Aris, send a voice message", "VOICE: Hello.", "general");
+  assert.deepEqual(chat.spoken, ["Hi there!", "Here you go.", "Hallo zusammen.", "Is this better?", "Hello."]);
+  assert.deepEqual(chat.cast, ["Oscar en", "Oscar", "Lena de", "Jonas en", "en"]);
+  assert.match(chat.asked[1].rules, /keep Oscar, the last one/);
+  await chat.ask("Aris, what voices do you have?", "Amelia and Oscar, for a start.");
+  assert.equal(chat.sent.at(-1).content, "Amelia and Oscar, for a start.");
+  assert.match(chat.asked.at(-1).rules, /You have 22 voices[^]*English: Amelia \(female\), Oscar \(male\); German: Lena/);
+  assert.deepEqual(pickVoice("Oscar is a good name: yes"), { text: "Oscar is a good name: yes", speaker: undefined, language: "en" });
+  const { mode } = voiceReplies(Date.now, async () => {});
+  assert.deepEqual(["say hi to Felix", "list your voices", "can you use a different voice", "talk like Giulia", "read it in Marco's voice", "switch to Kenji"].map(mode),
+    ["optional", "optional", "requested", "requested", "requested", "requested"]);
+  assert.equal(Object.keys(voices).length, 22);
 });
 
 test("spontaneous speech is scoped, rate limited and never replays missed chat or text-only replies", async () => {
