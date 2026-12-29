@@ -450,8 +450,9 @@ template <typename Done> static bool pump_until(ElarisLadybird* bridge, Done don
 // Drive the fixed-position link and input in smoke.html at scale one.
 static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_t view_id, EventsByView& all_events) {
     auto& events = all_events.at(view_id);
-    constexpr uint64_t menu_press = 41;
-    auto click = [&](int button, int mods, int y, uint64_t press = menu_press) {
+    static constexpr uint64_t menu_press = 41;
+    auto click = [&](int button, int mods, int y, uint64_t press = menu_press,
+                     ElarisLadybirdLinkClick link_click = ELARIS_LADYBIRD_LINK_DEFAULT) {
         ElarisLadybirdMouseEvent event{};
         event.x = 30;
         event.y = y;
@@ -466,6 +467,7 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
         event.buttons = 0;
         event.type = ELARIS_LADYBIRD_MOUSE_UP;
         event.press = 0;
+        event.link_click = link_click;
         return check(elaris_ladybird_mouse_event(view, &event), "mouse up");
     };
     auto edit = [&](ElarisEdit command, std::string const& text = {}) {
@@ -551,7 +553,7 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
         return false;
     elaris_ladybird_destroy_view(login);
     all_events.erase(105);
-    if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 20) ||
+    if (!click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 20, 0, ELARIS_LADYBIRD_LINK_PEEK) ||
         !expect([&] { return events.peek_url.ends_with("smoke.html#target"); }, "Shift-click requests Peek") ||
         events.committed_navigation != commits_before_peek || events.new_tabs != 3)
         return false;
@@ -586,7 +588,8 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     if (preview)
         elaris_ladybird_destroy_view(preview);
     all_events.erase(peek_id);
-    if (!error_reported || !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 52) ||
+    if (!error_reported ||
+        !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, ELARIS_LADYBIRD_MOD_SHIFT, 52, 0, ELARIS_LADYBIRD_LINK_PEEK) ||
         !expect([&] { return events.editing; }, "editable caret") || events.new_tabs != 3)
         return false;
     auto named_key = [&](ElarisLadybirdKey code, char const* name) {

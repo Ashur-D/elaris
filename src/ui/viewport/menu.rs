@@ -647,7 +647,7 @@ fn secondary_link_actions(menu: Menu, id: TabId, request: u64, url: &str) -> Men
     menu.item(
         item(id, "Open Link in Mini Window", move |s, _| {
             s.browser.send(id, ViewCommand::PrepareContext(request));
-            s.open_mini_link(id, mini_url.clone(), request);
+            s.open_prepared_link(id, mini_url.clone(), request, true);
         })
         .hint(if cfg!(target_os = "macos") {
             "⌥⌘Click"
@@ -657,8 +657,7 @@ fn secondary_link_actions(menu: Menu, id: TabId, request: u64, url: &str) -> Men
     )
     .item(item(id, "Peek Link", move |s, _| {
         let point = s.page_menu.point_in_page;
-        s.browser.note_peek_origin(id, point);
-        s.browser.send(id, ViewCommand::PeekContext(request));
+        s.browser.peek_context_link(id, point, request);
     }))
 }
 

@@ -168,6 +168,10 @@ impl Runtime {
                     updates.push(Update::MiniLink(tab, url, request));
                     continue;
                 }
+                Event::WindowLink { url, request } => {
+                    updates.push(Update::WindowLink(tab, url, request));
+                    continue;
+                }
                 Event::Peek { url, request } => {
                     updates.push(Update::Peek(tab, url, request));
                     continue;

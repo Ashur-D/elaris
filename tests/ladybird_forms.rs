@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris::ladybird::{
-    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, MouseEvent, MouseKind,
-    StartupOptions, WebView, WheelPhase,
+    AuthenticationCredentials, Event, FormPicker, Key, KeyEvent, Ladybird, LinkClick, MouseEvent,
+    MouseKind, StartupOptions, WebView, WheelPhase,
 };
 use elaris_core::context::{ContextKey, ProfileId};
 use std::io::{BufRead, BufReader, Write};
@@ -340,6 +340,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             clicks: 0,
             locked_movement: None,
             press: 0,
+            link_click: LinkClick::Engine,
         })
         .unwrap();
         view.preview_element(46, Some([20, 16]), None, 0).unwrap();

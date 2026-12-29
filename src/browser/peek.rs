@@ -4,7 +4,9 @@
 
 use super::split::Split;
 use super::{Browser, Command, Tab, TabId, ViewCommand};
+use elaris::engine_api::LinkClick;
 use elaris_core::context::ProfileId;
+use elaris_core::settings::PeekClick;
 
 pub(crate) const OUTSET: f32 = 4.0;
 pub(crate) const ACTION_SIZE: f32 = 32.0;
@@ -79,8 +81,26 @@ pub(crate) fn geometry([width, height]: [f32; 2]) -> Geometry {
     }
 }
 
-pub(crate) fn shift_only(mods: elaris_ui::Mods) -> bool {
-    mods.shift && !(mods.cmd || mods.ctrl || mods.alt || mods.logo)
+/// Who opens a link clicked with `mods` held, when `click` is the one that previews links. A
+/// Shift-click that does not preview opens a window, as in other browsers.
+pub(crate) fn link_click(click: PeekClick, mods: elaris_ui::Mods) -> LinkClick {
+    if mods.cmd || mods.ctrl || mods.logo || mods.shift == mods.alt {
+        return LinkClick::Engine;
+    }
+    match click {
+        PeekClick::Shift if mods.shift => LinkClick::Peek,
+        PeekClick::Alt if mods.alt => LinkClick::Peek,
+        _ if mods.shift => LinkClick::Window,
+        _ => LinkClick::Engine,
+    }
+}
+
+/// Whether `url` is of a kind that a link may open away from its page.
+fn opens_outside_page(url: &str) -> bool {
+    matches!(
+        url.split_once(':').map(|(scheme, _)| scheme),
+        Some("http" | "https" | "file")
+    )
 }
 
 impl Browser {
@@ -126,24 +146,52 @@ impl Browser {
         self.start_peek(source, url.to_owned(), None)
     }
 
-    fn start_peek(&mut self, source: TabId, url: String, request: Option<u64>) -> bool {
+    /// Opens the link the page menu `request` was opened on in Peek.
+    pub(crate) fn peek_context_link(&mut self, source: TabId, point: [f32; 2], request: u64) {
+        self.note_peek_origin(source, point);
+        self.send(source, ViewCommand::PeekContext(request));
+    }
+
+    /// Whether the page `source` is on screen, in Peek or a pane, and `url` is one Peek opens.
+    pub(super) fn can_peek(&self, source: TabId, url: &str) -> bool {
         let is_preview = self
             .peek
             .as_ref()
             .is_some_and(|peek| peek.page.id() == source);
+        (is_preview || self.visible_tabs().contains(&Some(source))) && opens_outside_page(url)
+    }
+
+    /// The click that previews links in `source`. Peek covers a tab, so none does in the extension
+    /// sidebar.
+    pub(super) fn peek_click_in(&self, source: TabId) -> PeekClick {
+        if self
+            .extension_sidebar
+            .as_ref()
+            .is_some_and(|panel| panel.page.id() == source)
+        {
+            PeekClick::Off
+        } else {
+            self.peek_click
+        }
+    }
+
+    /// Whether a link clicked in `source` may open in a new window. Unlike Peek, which covers a tab,
+    /// a window can also come from the extension sidebar.
+    pub(super) fn can_open_window(&self, source: TabId, url: &str) -> bool {
+        let in_sidebar = self
+            .shown_sidebar()
+            .is_some_and(|panel| panel.page.id() == source);
+        self.can_peek(source, url) || in_sidebar && opens_outside_page(url)
+    }
+
+    fn start_peek(&mut self, source: TabId, url: String, request: Option<u64>) -> bool {
         // Peek browses with the profile of the page it came from.
         let owner = self
             .page(source)
             .and_then(|tab| Some((tab.site(), tab.handle(&self.engines)?.into_owned())));
-        if (!is_preview && !self.visible_tabs().contains(&Some(source)))
-            || !matches!(
-                url.split_once(':').map(|(scheme, _)| scheme),
-                Some("http" | "https" | "file")
-            )
-            || owner.is_none()
-        {
+        if !self.can_peek(source, &url) || owner.is_none() {
             if let Some(request) = request {
-                self.send(source, ViewCommand::DiscardPrepared(request));
+                self.discard_prepared(source, request);
             }
             return false;
         }

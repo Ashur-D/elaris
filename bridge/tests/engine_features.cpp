@@ -76,6 +76,9 @@ struct Events {
     bool wake_released{};
     bool isolated_event{};
     int peeks{};
+    int window_links{};
+    std::string window_url;
+    int new_tabs{};
 };
 
 void on_event(void* context, ElarisLadybirdEvent const* event) {
@@ -144,6 +147,12 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
     }
     if (event->kind == ELARIS_LADYBIRD_PEEK)
         ++events.peeks;
+    if (event->kind == ELARIS_LADYBIRD_WINDOW_LINK) {
+        ++events.window_links;
+        events.window_url = event->text;
+    }
+    if (event->kind == ELARIS_LADYBIRD_NEW_TAB)
+        ++events.new_tabs;
     if (event->kind != ELARIS_LADYBIRD_TITLE)
         return;
     events.title = event->text ? event->text : "";
@@ -593,27 +602,41 @@ bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* 
     return true;
 }
 
-// A Shift-click on a link opens it in Peek, and only there: the page the link is on stays where it is. A plain click
-// follows the link, which shows the page notices that.
-bool shift_click_peeks_without_following(ElarisLadybird* bridge, Events& events, ElarisLadybirdView* tab) {
-    std::string const page =
-        "data:text/html,<title>start</title><body style=\"margin:0\"><a href=\"%23next\" style=\"display:block;"
-        "width:100px;height:100px\">link</a><script>addEventListener('hashchange',()=>document.title='followed')"
-        "</script>";
-    auto settle = [&](char const* title) {
+// The host says which clicks open a link in Peek or a window, whatever keys are held: the page the link is on stays
+// where it is and reads the keys that were really held. A plain click follows the link, which shows the page notices
+// that.
+bool marked_clicks_open_links_without_following(ElarisLadybird* bridge, Events& events, ElarisLadybirdView* tab,
+                                                std::filesystem::path const& profile) {
+    auto page = profile / "links.html";
+    std::ofstream(page) << R"html(<!doctype html><title>start</title>
+        <style>body { margin: 0 } body > a, svg { display: block; width: 100px; height: 60px }</style>
+        <a href="#next">link</a>
+        <a id="save" download="marked.txt">download</a>
+        <svg><a href="#svg"><rect width="100" height="60"/></a></svg>
+        <a href="#outer"><svg>
+            <a href="#inner"><rect width="50" height="60"/></a>
+            <rect x="50" width="50" height="60"/>
+        </svg></a>
+        <script>
+            document.querySelector('#save').href = URL.createObjectURL(new Blob(['marked'], {type: 'text/plain'}));
+            addEventListener('hashchange', () => document.title = location.hash);
+            addEventListener('click', e => document.title = 'clicked' + (e.shiftKey ? ' shift' : '') +
+                (e.altKey ? ' alt' : '') + (e.ctrlKey ? ' ctrl' : '') + (e.metaKey ? ' meta' : ''));
+        </script>)html";
+    auto wait = [&](auto ready) {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-        while (events.title != title && std::chrono::steady_clock::now() < deadline) {
-            if (!check(elaris_ladybird_pump(bridge), "pump"))
+        while (!ready()) {
+            if (std::chrono::steady_clock::now() >= deadline || !check(elaris_ladybird_pump(bridge), "pump"))
                 return false;
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        return events.title == title;
+        return true;
     };
-    auto click = [&](int32_t modifiers) {
+    auto click = [&](int32_t modifiers, ElarisLadybirdLinkClick link_click, int y = 20, int x = 20) {
         ElarisLadybirdMouseEvent press{};
         press.type = ELARIS_LADYBIRD_MOUSE_DOWN;
-        press.x = 20;
-        press.y = 20;
+        press.x = x;
+        press.y = y;
         press.button = ELARIS_LADYBIRD_BUTTON_PRIMARY;
         press.buttons = ELARIS_LADYBIRD_BUTTON_PRIMARY;
         press.modifiers = modifiers;
@@ -621,6 +644,7 @@ bool shift_click_peeks_without_following(ElarisLadybird* bridge, Events& events,
         auto release = press;
         release.type = ELARIS_LADYBIRD_MOUSE_UP;
         release.buttons = 0;
+        release.link_click = link_click;
         return check(elaris_ladybird_mouse_event(tab, &press), "press") &&
                check(elaris_ladybird_mouse_event(tab, &release), "release");
     };
@@ -634,20 +658,64 @@ bool shift_click_peeks_without_following(ElarisLadybird* bridge, Events& events,
         return true;
     };
     events.peeks = 0;
-    if (!check(elaris_ladybird_resize(tab, 200, 200, 1.0), "resize") ||
-        !check(elaris_ladybird_load(tab, page.c_str()), "load link page") || !settle("start") ||
-        !pump_for(std::chrono::milliseconds(300)) || !click(ELARIS_LADYBIRD_MOD_SHIFT) ||
-        !pump_for(std::chrono::seconds(2)))
+    if (!check(elaris_ladybird_resize(tab, 200, 260, 1.0), "resize") ||
+        !check(elaris_ladybird_load(tab, ("file://" + page.string()).c_str()), "load link page") ||
+        !wait([&] { return events.title == "start"; }) || !pump_for(std::chrono::milliseconds(300)))
         return false;
-    if (events.peeks != 1) {
-        std::cerr << "a Shift-click did not open Peek exactly once: " << events.peeks << '\n';
+    struct Click {
+        int32_t modifiers;
+        ElarisLadybirdLinkClick link_click;
+        char const* page_reads;
+        int peeks, windows;
+    };
+    for (auto const& [modifiers, link_click, page_reads, peeks, windows] : {
+             Click{ELARIS_LADYBIRD_MOD_SHIFT, ELARIS_LADYBIRD_LINK_PEEK, "clicked shift", 1, 0},
+             Click{ELARIS_LADYBIRD_MOD_ALT, ELARIS_LADYBIRD_LINK_PEEK, "clicked alt", 1, 0},
+             Click{ELARIS_LADYBIRD_MOD_SHIFT, ELARIS_LADYBIRD_LINK_WINDOW, "clicked shift", 0, 1},
+         }) {
+        events.peeks = events.window_links = events.new_tabs = 0;
+        if (!click(modifiers, link_click) || !pump_for(std::chrono::seconds(2)))
+            return false;
+        if (events.peeks != peeks || events.window_links != windows || events.new_tabs) {
+            std::cerr << "'" << page_reads << "' opened " << events.peeks << " previews, " << events.window_links
+                      << " windows and " << events.new_tabs << " tabs\n";
+            return false;
+        }
+        if (events.title != page_reads) {
+            std::cerr << "expected '" << page_reads << "' and the link not followed: " << events.title << '\n';
+            return false;
+        }
+    }
+    events.peeks = events.window_links = events.new_tabs = events.download_status = 0;
+    if (!click(ELARIS_LADYBIRD_MOD_ALT, ELARIS_LADYBIRD_LINK_PEEK, 90) ||
+        !wait([&] { return events.download_status == ELARIS_LADYBIRD_DOWNLOAD_COMPLETED; }) ||
+        std::filesystem::path(events.destination).filename() != "marked.txt" || events.peeks || events.window_links ||
+        events.new_tabs) {
+        std::cerr << "a marked download did not save the blob in place\n";
         return false;
     }
-    if (events.title != "start") {
-        std::cerr << "a Shift-click on a link also followed it in the page it is on\n";
+    if (!click(ELARIS_LADYBIRD_MOD_SHIFT, ELARIS_LADYBIRD_LINK_WINDOW, 150) ||
+        !wait([&] { return events.title == "#svg"; }) || events.peeks || events.window_links || events.new_tabs) {
+        std::cerr << "a marked SVG link did not follow its target in place\n";
         return false;
     }
-    if (!click(0) || !settle("followed")) {
+    if (!click(ELARIS_LADYBIRD_MOD_SHIFT, ELARIS_LADYBIRD_LINK_WINDOW, 210) ||
+        !wait([&] { return events.title == "#inner"; }) || events.peeks || events.window_links || events.new_tabs) {
+        std::cerr << "a nested SVG link must activate only its own destination\n";
+        return false;
+    }
+    if (!click(ELARIS_LADYBIRD_MOD_SHIFT, ELARIS_LADYBIRD_LINK_WINDOW, 210, 75) ||
+        !wait([&] { return events.window_links && events.title == "clicked shift"; }) ||
+        !events.window_url.ends_with("#outer") || events.window_links != 1 || events.peeks || events.new_tabs) {
+        std::cerr << "the adjacent SVG icon did not open its enclosing HTML link\n";
+        return false;
+    }
+    if (!click(0, ELARIS_LADYBIRD_LINK_DEFAULT, 210, 75) || !wait([&] { return events.title == "#outer"; }) ||
+        events.window_links != 1 || events.peeks || events.new_tabs) {
+        std::cerr << "a plain click on the SVG icon must follow the HTML link in place\n";
+        return false;
+    }
+    if (!click(0, ELARIS_LADYBIRD_LINK_DEFAULT) || !wait([&] { return events.title == "#next"; })) {
         std::cerr << "a plain click did not follow the link\n";
         return false;
     }
@@ -975,7 +1043,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !check(elaris_ladybird_mouse_event(tab, &release), "release drag") ||
         !wait(events.internal_drop, "internal drag data"))
         return false;
-    if (!extension_frame_is_transparent(bridge, tab) || !shift_click_peeks_without_following(bridge, events, tab))
+    if (!extension_frame_is_transparent(bridge, tab) ||
+        !marked_clicks_open_links_without_following(bridge, events, tab, profile))
         return false;
     auto removed = check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&
                    !events.serial;

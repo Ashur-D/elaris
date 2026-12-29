@@ -8,7 +8,7 @@ use super::clear_data;
 use super::downloads_page::DownloadsPage;
 use super::extensions::ExtensionsPage;
 use super::history::HistoryPage;
-use super::mini::MiniStart;
+use super::mini::WindowStart;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
 use super::task_manager::TaskManagerPage;
@@ -378,8 +378,8 @@ pub(crate) struct AppState {
     pub(super) saved_session_revision: u64,
     /// Whether this is a compact single-page window rather than a full browser window.
     pub(super) mini: bool,
-    /// What a mini window opens as soon as it can.
-    pub(super) mini_start: Option<MiniStart>,
+    /// What a window opens as soon as it can.
+    pub(super) window_start: Option<WindowStart>,
     #[cfg(feature = "ladybird-bridge")]
     pub(super) profile_dir: Option<PathBuf>,
     pub(super) config_file: Option<PathBuf>,

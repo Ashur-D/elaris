@@ -16,8 +16,8 @@ use crate::pinned_extensions::{PinnedExtension, PinnedExtensions};
 use crate::settings::{
     AddressBarPosition, BookmarksBar, BrowsingDataKind, CompactToolbarStyle, ContentBlockList,
     DownloadDirectory, MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle,
-    PinnedClose, ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode, TabLayout,
-    Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
+    PeekClick, PinnedClose, ProfileSwitchMode, Settings, SidebarSide, SiteForceDark, StartupMode,
+    TabLayout, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 use crate::shared_settings::{SettingsGroup, SharedSettings};
 use elaris_memory_saver::MemorySaver;
@@ -280,6 +280,21 @@ fn read(document: &DocumentMut) -> ConfigLoad {
     }
     if let Some(value) = bool_value(document, "pinned_tabs", "separate_favourites", &mut issues) {
         settings.separate_favourites = value;
+    }
+    if let Some(value) = bool_value(document, "tabs", "switch_to_link_tabs", &mut issues) {
+        settings.switch_to_link_tabs = value;
+    }
+    if let Some(value) = string_value(document, "tabs", "peek_click", &mut issues) {
+        if let Some(click) = PeekClick::ALL
+            .into_iter()
+            .find(|click| click.config_key() == value)
+        {
+            settings.peek_click = click;
+        } else {
+            issues.push(format!(
+                "Invalid value for [tabs].peek_click: {value:?}; expected shift, alt, or off"
+            ));
+        }
     }
     if let Some(hours) = integer_value(document, "tabs", "archive_hours", &mut issues) {
         match hours {

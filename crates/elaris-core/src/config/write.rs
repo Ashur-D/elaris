@@ -548,6 +548,10 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
             ("appearance", "show_space_name", value.to_string())
         }
         SettingsChange::ArchiveHours(hours) => ("tabs", "archive_hours", hours.to_string()),
+        SettingsChange::SwitchToLinkTabs(value) => {
+            ("tabs", "switch_to_link_tabs", value.to_string())
+        }
+        SettingsChange::PeekClick(value) => ("tabs", "peek_click", value.config_key().into()),
         SettingsChange::PinnedOtherSitesInNewTab(value) => {
             ("pinned_tabs", "other_sites_in_new_tab", value.to_string())
         }
@@ -671,6 +675,7 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         || key == "profile_tabs_in_own_space"
         || key == "close_previous_window"
         || key == "show_space_name"
+        || key == "switch_to_link_tabs"
     {
         Value::from(value == "true")
     } else if matches!(

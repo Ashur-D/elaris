@@ -13,7 +13,7 @@ use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::{
     AddressBarPosition, BookmarksBar, CompactToolbarStyle, LAYOUT_PRESETS, NewTabPosition,
-    PinnedClose, SidebarSide,
+    PeekClick, PinnedClose, SidebarSide,
 };
 
 use super::entry::Entry;
@@ -152,6 +152,22 @@ pub(super) const LINK_ROUTES: Entry = Entry::new(
     "Where links from Mail, Messages and other apps open. Add a rule to send a website somewhere else.",
 )
 .keywords(&["routing", "rules", "spaces", "mini", "domain", "default", "other apps"]);
+const SWITCH_TO_LINK_TABS: Entry = Entry::new(
+    "switch-to-link-tabs",
+    "Switch to links opened in new tabs",
+    if cfg!(target_os = "macos") {
+        "Applies when you \u{2318}-click, middle-click or use the menu. Add Shift to a \u{2318}-click to do the opposite."
+    } else {
+        "Applies when you Ctrl-click, middle-click or use the menu. Add Shift to a Ctrl-click to do the opposite."
+    },
+)
+.keywords(&["background", "foreground", "immediately", "focus", "new tab"]);
+const PEEK_CLICK: Entry = Entry::new(
+    "peek-click",
+    "Preview links with",
+    "Shows the page in Peek, over the current tab. Unless you choose it here, Shift-click opens a new window.",
+)
+.keywords(&["peek", "glance", "shift", "alt", "option", "modifier", "new window"]);
 const SPACE_NAME: Entry = Entry::new(
     "show-space-name",
     "Show the space name",
@@ -226,6 +242,8 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &SIDEBAR_PINNED,
     &FOLDER_DELETE,
     &AUTO_ARCHIVE,
+    &SWITCH_TO_LINK_TABS,
+    &PEEK_CLICK,
     &LINK_ROUTES,
     &PINNED_CLOSE,
     &PINNED_RESTORE,
@@ -249,6 +267,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         tabs(cx),
         pinned_tabs(cx),
         split_view(cx),
+        links(cx),
         super::link_routes::view(cx),
         super::row::related(cx, &["settings-appearance", super::KEYBOARD_CATEGORY]),
     ]);
@@ -410,6 +429,29 @@ fn tabs(cx: &mut PageContext) -> El {
         .build(state, theme, cx.overlays);
     rows.push(setting(cx, &AUTO_ARCHIVE, archive));
     section("Tabs", "What happens to old tabs and folders", theme, rows)
+}
+
+/// What clicking a page's link with a key held or the middle button does.
+fn links(cx: &mut PageContext) -> El {
+    let click = Dropdown::setting("peek-click", PEEK_CLICK.title)
+        .options(PeekClick::ALL.map(|click| (click, click.label())))
+        .current(cx.state.settings.peek_click)
+        .on_choose(AppState::set_peek_click)
+        .build(cx.state, cx.theme, cx.overlays);
+    section(
+        "Links",
+        "How links open when you hold a key or middle-click",
+        cx.theme,
+        [
+            preference(
+                cx,
+                &SWITCH_TO_LINK_TABS,
+                |s| s.settings.switch_to_link_tabs,
+                AppState::set_switch_to_link_tabs,
+            ),
+            setting(cx, &PEEK_CLICK, click),
+        ],
+    )
 }
 
 /// What favourites and pinned tabs do on close, on launch, and when the address bar leaves their

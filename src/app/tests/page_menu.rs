@@ -3,8 +3,9 @@
 use super::*;
 use crate::engine::{Command, Engine, FakeEngine, TabUpdate, Update, ViewCommand};
 use crate::tab::TabId;
-use elaris::engine_api::PageMenu;
-use elaris_ui::{Env, Key, KeyEvent, Runtime};
+use elaris::engine_api::{LinkClick, MouseKind, PageMenu};
+use elaris_core::settings::PeekClick;
+use elaris_ui::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 
 const PAGE: [f32; 2] = [700.0, 400.0];
 
@@ -713,6 +714,152 @@ fn visible_background_links_do_not_need_a_switch_toast() {
     assert_eq!(runtime.state.browser.tabs().len(), 2);
     assert_eq!(runtime.state.browser.active_tab().unwrap().id(), source);
     assert!(runtime.state.toasts.shown.is_empty());
+}
+
+#[test]
+fn switching_to_link_tabs_swaps_which_clicks_open_in_front() {
+    for (switch, activate) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut runtime, fake, source) = window(false);
+        runtime.update(|state, _| state.set_switch_to_link_tabs(switch));
+        let update = Update::NewTab(source, "https://target.example/".into(), 1, activate);
+        poll(&mut runtime, &fake, vec![update]);
+        assert_eq!(runtime.state.browser.tabs().len(), 2);
+        let in_front = runtime.state.browser.active_tab().unwrap().id() != source;
+        assert_eq!(in_front, switch != activate, "{switch} {activate}");
+    }
+}
+
+/// What the engine is told to do with a link clicked with `mods` held.
+fn link_click(
+    runtime: &mut Runtime<AppState>,
+    fake: &FakeEngine,
+    tab: TabId,
+    mods: Mods,
+) -> LinkClick {
+    fake.commands.try_iter().for_each(drop);
+    runtime.update(|state, _| {
+        for kind in [MouseKind::Down, MouseKind::Up] {
+            let point = [20.0, 20.0];
+            let button = PointerButton::Primary;
+            state.browser.drag_page(tab, kind, point, button, mods, 1);
+        }
+    });
+    let events = fake
+        .commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::View(_, ViewCommand::Mouse(event)) => Some(event),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [press, release] = events[..] else {
+        panic!("expected a press and a release: {events:?}");
+    };
+    // The page is told the keys that were really held.
+    assert_eq!(release.modifiers, crate::input::modifiers(mods));
+    assert_eq!(press.link_click, LinkClick::Engine);
+    release.link_click
+}
+
+#[test]
+fn the_chosen_click_previews_links_from_the_next_click() {
+    let (mut runtime, fake, tab) = window(false);
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    for (choice, with_shift, with_alt) in [
+        (PeekClick::Shift, LinkClick::Peek, LinkClick::Engine),
+        (PeekClick::Alt, LinkClick::Window, LinkClick::Peek),
+        (PeekClick::Off, LinkClick::Window, LinkClick::Engine),
+    ] {
+        runtime.update(|state, _| state.set_peek_click(choice));
+        poll(&mut runtime, &fake, vec![]);
+        let mut click = |mods| link_click(&mut runtime, &fake, tab, mods);
+        assert_eq!(click(shift), with_shift, "{choice:?}");
+        assert_eq!(click(alt), with_alt, "{choice:?}");
+        // Every other click stays the engine's: plain, new tab, new tab in front, mini window.
+        for (cmd, shift, alt) in [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+        ] {
+            let mods = Mods {
+                cmd,
+                shift,
+                alt,
+                ..Mods::default()
+            };
+            assert_eq!(click(mods), LinkClick::Engine, "{choice:?} {mods:?}");
+        }
+    }
+}
+
+#[test]
+fn a_choice_made_in_another_window_applies_from_the_next_click() {
+    let (mut runtime, fake, tab) = window(false);
+    let mut settings = runtime.state.settings.clone();
+    settings.peek_click = PeekClick::Off;
+    settings.switch_to_link_tabs = true;
+    runtime.state.shared.publish_settings(&settings);
+    poll(&mut runtime, &fake, vec![]);
+    assert!(runtime.state.browser.switch_to_link_tabs);
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    assert_eq!(
+        link_click(&mut runtime, &fake, tab, shift),
+        LinkClick::Window
+    );
+}
+
+#[test]
+fn a_link_clicked_to_open_in_a_window_does_not_preview() {
+    let (mut runtime, fake, tab) = window(false);
+    let url = "https://target.example/a";
+    fake.updates
+        .send(Update::WindowLink(tab, url.into(), 9))
+        .unwrap();
+    let polled = runtime.state.browser.poll();
+    assert_eq!(polled.window_links, [(tab, url.to_owned(), 9)]);
+    assert!(runtime.state.browser.peek.is_none());
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|command| command == Command::View(tab, ViewCommand::DiscardPrepared(9)))
+    );
+    fake.updates
+        .send(Update::WindowLink(tab, "javascript:void(0)".into(), 10))
+        .unwrap();
+    assert!(runtime.state.browser.poll().window_links.is_empty());
+    assert!(
+        fake.commands
+            .try_iter()
+            .any(|command| command == Command::View(tab, ViewCommand::DiscardPrepared(10)))
+    );
+}
+
+#[test]
+fn a_press_while_peek_link_is_pending_still_previews() {
+    let url = "https://target.example/a";
+    let (mut runtime, fake, tab) = window(false);
+    runtime.update(|state, _| state.set_peek_click(PeekClick::Off));
+    open_menu(&mut runtime, &fake, tab, link(url));
+    choose(&mut runtime, "Peek Link");
+    // The engine has not answered the menu yet when the page is clicked again.
+    link_click(&mut runtime, &fake, tab, Mods::default());
+    fake.updates.send(Update::Peek(tab, url.into(), 9)).unwrap();
+    let polled = runtime.state.browser.poll();
+    assert!(polled.window_links.is_empty());
+    assert!(runtime.state.browser.peek.is_some());
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 //! Routes pointer, wheel, and keyboard input for Peek and its backdrop.
 
-use elaris::engine_api::MouseKind;
+use elaris::engine_api::{LinkClick, MouseKind};
 use elaris_ui::{El, Phase, PointerButton, Transition, el};
 
 use crate::app::AppState;
@@ -96,7 +96,7 @@ pub(in crate::ui) fn backdrop(theme: &Theme) -> El {
             let point = drag.window_point();
             if drag.phase == Phase::Down {
                 if tx.button() == PointerButton::Primary
-                    && peek::shift_only(tx.mods())
+                    && peek::link_click(state.browser.peek_click, tx.mods()) == LinkClick::Peek
                     && let Some(side) = pane_at(state, point)
                 {
                     drag.data = side as f32 + 1.0;
@@ -115,7 +115,9 @@ pub(in crate::ui) fn backdrop(theme: &Theme) -> El {
                     id,
                     viewport::mouse_kind(
                         drag.phase,
-                        drag.cancelled() || !peek::shift_only(tx.mods()),
+                        drag.cancelled()
+                            || peek::link_click(state.browser.peek_click, tx.mods())
+                                != LinkClick::Peek,
                     ),
                     [point[0] - x, point[1] - y],
                     tx.button(),

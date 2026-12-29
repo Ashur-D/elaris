@@ -17,8 +17,9 @@ use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState, 
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
     AddressBarPosition, BookmarksBar, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
-    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, ProfileSwitchMode,
-    Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar,
+    LAYOUT_PRESETS, LayoutPresetId, NewTabPosition, PageStyle, PeekClick, PinnedClose,
+    ProfileSwitchMode, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode,
+    TabLayout, Toolbar,
 };
 use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
@@ -451,6 +452,20 @@ impl super::AppState {
         if self.settings.pinned_other_sites_in_new_tab != enabled {
             self.settings.pinned_other_sites_in_new_tab = enabled;
             self.save_setting(SettingsChange::PinnedOtherSitesInNewTab(enabled));
+        }
+    }
+
+    pub(crate) fn set_switch_to_link_tabs(&mut self, enabled: bool) {
+        if self.settings.switch_to_link_tabs != enabled {
+            self.settings.switch_to_link_tabs = enabled;
+            self.save_setting(SettingsChange::SwitchToLinkTabs(enabled));
+        }
+    }
+
+    pub(crate) fn set_peek_click(&mut self, click: PeekClick) {
+        if self.settings.peek_click != click {
+            self.settings.peek_click = click;
+            self.save_setting(SettingsChange::PeekClick(click));
         }
     }
 
