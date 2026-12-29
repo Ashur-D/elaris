@@ -181,14 +181,14 @@ fn hint_title(title: &str) -> String {
 pub(in crate::ui) fn hint_if_asleep(
     element: El,
     asleep: bool,
-    active: bool,
+    can_wake: bool,
     untitled: Option<&str>,
 ) -> El {
     if !asleep {
         return element;
     }
     let element = element.description_static("Hibernated");
-    if active {
+    if !can_wake {
         element
     } else if let Some(title) = untitled {
         element.help(hint_title(title)).help_row(SLEEP_HINT)
@@ -387,7 +387,40 @@ mod tests {
                 let spoken = (tab != awake).then_some("Hibernated");
                 assert_eq!(element.description.as_deref(), spoken, "{key}");
             }
+            if !horizontal {
+                window.update(|state, _| state.set_pinned_tabs_grid(true));
+                window.frame(0.5);
+            }
+            for id in [regular, pinned, favourite] {
+                check_rename_hint(&mut window, id);
+            }
         }
+    }
+
+    fn check_rename_hint(window: &mut Runtime<AppState>, id: TabId) {
+        let section = window.state.browser.tab(id).unwrap().section();
+        let key = super::super::tab_key(&window.state, id, section);
+        let tab = |window: &Runtime<AppState>| {
+            window
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(&key))
+                .unwrap()
+        };
+        window.update(|state, tx| state.start_tab_rename(id, tx));
+        window.frame(0.5);
+        assert_eq!(window.state.renaming_tab, Some(id));
+        let editing = tab(window);
+        assert_eq!(editing.help, None, "{key}");
+        assert_eq!(editing.description.as_deref(), Some("Hibernated"), "{key}");
+
+        window.update(|state, _| state.cancel_tab_rename());
+        window.frame(0.5);
+        let restored = tab(window).help;
+        assert!(
+            restored.is_some_and(|hint| hint.ends_with(SLEEP_HINT)),
+            "{key}"
+        );
     }
 
     #[test]
@@ -427,6 +460,7 @@ mod tests {
             let awake = fill(0);
             assert_eq!(fill(1), awake, "one pane awake, horizontal: {horizontal}");
             assert!(fill(2) < awake, "horizontal: {horizontal}");
+            check_rename_hint(&mut window, panes[0]);
         }
     }
 

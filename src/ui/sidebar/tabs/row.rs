@@ -320,7 +320,8 @@ pub(super) fn tab_tile(
         tile.children(border.map(|colors| {
             favicon_border::view(format!("favicon-border-{}", id.raw()), colors, width)
         }));
-    tile = hint_if_asleep(tile, tab.asleep, active, Some(tab.label()));
+    let can_wake = !active && !tab_name::renaming(state, id);
+    tile = hint_if_asleep(tile, tab.asleep, can_wake, Some(tab.label()));
     tile = dim_if_asleep(tile, tab);
     if hidden {
         tile = tile.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
@@ -408,7 +409,8 @@ pub(super) fn favourite_split_tile(
         } else if item.shown && id == item.focus {
             pane = pane.fill(theme.address_field);
         }
-        pane = hint_if_asleep(pane, tab.asleep, Some(id) == active, Some(tab.label()));
+        let can_wake = Some(id) != active && !tab_name::renaming(state, id);
+        pane = hint_if_asleep(pane, tab.asleep, can_wake, Some(tab.label()));
         let members = item.panes.clone();
         pane = tab_drag_handler(dim_if_asleep(pane, tab), id, move |_| members.clone());
         tile = tile.child(hover::attach(pane, id));
@@ -486,17 +488,15 @@ impl<'a> TabLook<'a> {
             self.end(theme),
             theme,
         );
-        self.pressable(self.hinted(self.alone(row, theme), None))
+        self.actions(self.alone(row, theme), false, None)
     }
 
     /// The row of a tab on its own whose name is being changed. The field in place of its title
     /// takes the presses and drags.
     pub(super) fn renamed_row(&self, state: &AppState, theme: &Theme) -> El {
         let field = tab_name::field(state, self.id, theme);
-        self.alone(
-            self.frame(self.leading(theme), field, self.end(theme), theme),
-            theme,
-        )
+        let row = self.frame(self.leading(theme), field, self.end(theme), theme);
+        self.actions(self.alone(row, theme), true, None)
     }
 
     pub(super) fn leading(&self, theme: &Theme) -> El {
@@ -564,13 +564,12 @@ impl<'a> TabLook<'a> {
         hover::attach(row, id)
     }
 
-    /// `row` with what it says while its tab sleeps, `untitled` when it does not show its title.
-    pub(super) fn hinted(&self, row: El, untitled: Option<&str>) -> El {
-        hint_if_asleep(row, self.asleep, self.active, untitled)
-    }
-
-    /// A press on `row` shows its tab, and a drag moves it.
-    pub(super) fn pressable(&self, row: El) -> El {
+    /// The name field takes presses and drags while renaming. The tab still announces sleep.
+    pub(super) fn actions(&self, row: El, renaming: bool, untitled: Option<&str>) -> El {
+        let row = hint_if_asleep(row, self.asleep, !self.active && !renaming, untitled);
+        if renaming {
+            return row;
+        }
         let Self { id, section, .. } = *self;
         let row = row.on_press_tx(move |state: &mut AppState, tx| activate_pressed(state, id, tx));
         tab_drag_handler(row, id, move |state| {
