@@ -8,7 +8,7 @@
  #include <LibWeb/HTML/RemoteNavigable.h>
  #include <LibWeb/HTML/Scripting/DevToolsConsole.h>
  #include <LibWeb/HTML/Scripting/Environments.h>
-@@ -2694,6 +2695,136 @@
+@@ -2694,6 +2695,139 @@
      async_did_get_debugger_object_properties(page_id, request_id, {}, properties.release_value());
  }
 
@@ -92,9 +92,12 @@
 +            if (content.is_empty() && !row.has("text"sv) && !(visible && tag.is_one_of("br"sv, "li"sv)))
 +                continue;
 +            if (tag == "a"sv) {
-+                if (auto href = attribute("href"_utf16_fly_string); href.has_value() && href->length_in_code_units() <= 4096
-+                    && !set("href"sv, *href))
-+                    return false;
++                if (auto href = attribute("href"_utf16_fly_string); href.has_value()) {
++                    if (href->length_in_code_units() > 4096)
++                        row.set("href"sv, String {});
++                    else if (!set("href"sv, *href))
++                        return false;
++                }
 +            } else if (tag.is_one_of("ol"sv, "li"sv)) {
 +                bool ordered = tag == "ol"sv;
 +                if (ordered && attribute("reversed"_utf16_fly_string).has_value()) {
@@ -145,7 +148,7 @@
  void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, u64 request_id, Optional<Web::UniqueNodeID> node_id, String url)
  {
      auto page = this->page(page_id);
-@@ -2702,6 +2833,11 @@
+@@ -2702,6 +2836,11 @@
          return;
      }
 

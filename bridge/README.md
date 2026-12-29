@@ -160,7 +160,8 @@ of projected fields. The base URL is limited to 8 KiB and the
 serialized reply to 4 MiB. Over-budget documents yield no partial article.
 
 Site Controls and the page menu enable Reader only after a fresh projection
-passes the article [extractor](../src/browser/reader/extract.rs). Live menus
+passes the article [extractor](../src/browser/reader/extract.rs). Link labels
+count as linked text even when Reader rejects the destination. Live menus
 opened during loading check when loading finishes. Native page menus snapshot
 their rows once and wait at most 100 ms before showing Reader disabled.
 The command rechecks the live document before showing it. A five-second timeout

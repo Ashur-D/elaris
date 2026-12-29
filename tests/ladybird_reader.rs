@@ -19,10 +19,12 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
         while matches!(lines.next(), Some(Ok(line)) if !line.is_empty()) {}
         // Discarded anchors alone would exhaust the 1 MiB projection budget.
         let hidden = format!(r#"<a href="{}">privateLink</a>"#, "x".repeat(4096)).repeat(256);
+        let oversized = "x".repeat(4097);
         let page = format!(
             r#"<!doctype html><base href="/edition/"><article>
           <h1>Lake survey</h1><p>Follow the <a href="map" onclick="privateHandler()">map</a>.</p>
           <ol start="5" reversed><li>Beach</li><li value="-9"></li><li>Ridge</li></ol>
+          <a href="{oversized}">Long link</a>
           <img alt="Gravel beach" width="32" height="32" src="data:,">
           <p style="display:none">privateDisplay</p><p style="visibility:hidden">privateVisibility</p>
           <div style="visibility:hidden">privateParent<span>privateChild</span>{hidden}
@@ -85,6 +87,8 @@ fn reader_projects_only_the_visible_document_and_yields_to_the_inspector() {
         "Lake survey",
         "Gravel beach",
         r#""href":"map""#,
+        r#""href":"""#,
+        "Long link",
         r#""start":5"#,
         r#""reversed":true"#,
         r#""value":-9"#,

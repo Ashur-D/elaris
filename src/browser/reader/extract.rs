@@ -19,7 +19,7 @@ struct Snapshot {
 struct Node {
     tag: String,
     text: String,
-    href: String,
+    href: Option<String>,
     start: Option<i32>,
     reversed: bool,
     value: Option<i32>,
@@ -48,9 +48,19 @@ pub(super) fn extract(json: &str) -> Option<Vec<Block>> {
     article.flush();
     article.consider(0, 0);
     let (_, _, range) = article.best?;
-    let mut blocks: Vec<_> = article.blocks.drain(range).collect();
-    for block in &mut blocks {
+    let mut blocks = Vec::with_capacity(range.len());
+    for (mut block, marker) in article.blocks.drain(range) {
         block.links.retain(|link| !link.url.is_empty());
+        // Add list markers after scoring so generated numbers never count as prose.
+        if marker && let Kind::Item(number) = block.kind {
+            let prefix = number.map_or_else(|| "• ".to_owned(), |n| format!("{n}. "));
+            block.text.insert_str(0, &prefix);
+            for link in &mut block.links {
+                link.range.start += prefix.len();
+                link.range.end += prefix.len();
+            }
+        }
+        blocks.push(block);
     }
     Some(blocks)
 }
@@ -58,7 +68,7 @@ pub(super) fn extract(json: &str) -> Option<Vec<Block>> {
 #[derive(Default)]
 struct Extractor {
     base: Option<Url>,
-    blocks: Vec<Block>,
+    blocks: Vec<(Block, bool)>,
     current: Block,
     space: bool,
     lists: Vec<Option<OrderedList>>,
@@ -108,18 +118,18 @@ impl Extractor {
     fn consider(&mut self, priority: u8, start: usize) {
         let mut prose = 0;
         let mut linked = 0;
-        for block in &self.blocks[start..] {
+        for (block, _) in &self.blocks[start..] {
             if !matches!(block.kind, Kind::Paragraph | Kind::Quote | Kind::Item(_)) {
                 continue;
             }
-            let length = prose_len(&block.text);
-            let links: usize = block
-                .links
-                .iter()
-                .map(|link| prose_len(&block.text[link.range.clone()]))
-                .sum();
-            linked += links;
-            let unlinked = length.saturating_sub(links);
+            let mut unlinked = 0;
+            let mut end = 0;
+            for link in &block.links {
+                unlinked += prose_len(&block.text[end..link.range.start]);
+                linked += prose_len(&block.text[link.range.clone()]);
+                end = link.range.end;
+            }
+            unlinked += prose_len(&block.text[end..]);
             if unlinked >= 40 {
                 prose += unlinked;
             }
@@ -137,17 +147,10 @@ impl Extractor {
 
     fn flush(&mut self) {
         if !self.current.text.is_empty() {
-            if let Kind::Item(number) = self.current.kind
-                && std::mem::take(&mut self.marker_pending)
-            {
-                let prefix = number.map_or_else(|| "• ".to_owned(), |n| format!("{n}. "));
-                self.current.text.insert_str(0, &prefix);
-                for link in &mut self.current.links {
-                    link.range.start += prefix.len();
-                    link.range.end += prefix.len();
-                }
-            }
-            self.blocks.push(std::mem::take(&mut self.current));
+            let marker = matches!(self.current.kind, Kind::Item(_))
+                && std::mem::take(&mut self.marker_pending);
+            self.blocks
+                .push((std::mem::take(&mut self.current), marker));
         }
         self.space = false;
     }
@@ -175,7 +178,7 @@ impl Extractor {
         if start < block.text.len() {
             block.kind = kind;
             if let Some(url) = link {
-                self.links += 1;
+                self.links += usize::from(!url.is_empty());
                 self.link_bytes += url.len();
                 // Past the budget only the text stays. The range still counts as linked in
                 // `consider`, so a long directory can't pass for prose.
@@ -217,8 +220,12 @@ impl Extractor {
                     }
                 }
                 "a" => {
-                    let url = self.link(&node.href);
-                    self.walk(&node.children, url.as_deref(), kind)?;
+                    // A rejected destination still marks linked text for article scoring.
+                    let url = node
+                        .href
+                        .as_deref()
+                        .map(|href| self.link(href).unwrap_or_default());
+                    self.walk(&node.children, url.as_deref().or(link), kind)?;
                 }
                 // Not prose, not rendered by the page itself, or able to take input.
                 "head" | "title" | "meta" | "link" | "base" | "script" | "style" | "noscript"
@@ -358,6 +365,45 @@ mod tests {
                 "-5. Last"
             ]
         );
+    }
+
+    #[test]
+    fn reader_does_not_score_list_markers_or_gaps_between_links_as_prose() {
+        let parts: Vec<_> = (0..120)
+            .flat_map(|_| [json!({"text":"é"}), json!({"tag":"br"})])
+            .collect();
+        let snapshot = json!({"base":"https://example.org/", "nodes":[
+            {"tag":"ol","children":[{"tag":"li","children":[
+                {"tag":"a","href":"javascript:void(0)","children":parts}
+            ]}]}
+        ]});
+        assert!(extract(&snapshot.to_string()).is_none());
+        let items = vec![json!({"tag":"li","children":[{"text":"x".repeat(39)}]}); 3];
+        let short = json!({"base":"https://example.org/", "nodes":[{"tag":"ol","children":items}]});
+        assert!(extract(&short.to_string()).is_none());
+    }
+
+    #[test]
+    fn reader_rejected_destinations_do_not_turn_link_labels_into_prose() {
+        let page = |anchor: &serde_json::Value| {
+            json!({"base":"https://example.org/", "nodes":[anchor]}).to_string()
+        };
+        let mut anchor =
+            json!({"tag":"a","children":[{"tag":"strong","children":[{"text":PROSE}]}]});
+        assert!(extract(&page(&anchor)).is_some());
+        for href in [
+            "/index",
+            "javascript:void(0)",
+            "",
+            "https://user:pass@example.org/",
+            &"x".repeat(4097),
+        ] {
+            anchor["href"] = json!(href);
+            assert!(
+                extract(&page(&anchor)).is_none(),
+                "linked text counted as prose"
+            );
+        }
     }
 
     #[test]
