@@ -421,6 +421,11 @@ impl Browser {
                         }
                     }
                 }
+                Update::ElementOverlay(id, request, json) => {
+                    if self.input_page() == Some(id) {
+                        polled.element_overlays.push((id, request, json));
+                    }
+                }
                 Update::Reader(id, request, snapshot) => {
                     self.receive_reader(id, request, snapshot, &mut polled);
                 }

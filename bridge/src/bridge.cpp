@@ -153,6 +153,12 @@
 #include <LibCompositing/PictureInPictureControls.h>
 #include <LibWebView/PictureInPictureManager.h>
 
+// Ladybird's Vector has a zero-length inline buffer when it has no inline capacity. GCC's -Wpedantic rejects that
+// inside a struct or a lambda capture. Clang accepts it and keeps the warning on.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wpedantic"
+#endif
+
 static Core::EventLoop* s_event_loop;
 static std::thread::id s_event_loop_thread;
 static Optional<AK::ByteString> s_download_directory_override;
@@ -262,6 +268,12 @@ struct Inspector {
     RefPtr<Core::Timer> refresh;
 };
 
+// A picked element or one around it, with the class names that the bits of a class mask stand for.
+struct PickedNode {
+    Web::UniqueNodeID id;
+    Vector<String> classes;
+};
+
 struct ReaderRequest {
     u64 id;
     RefPtr<Core::Timer> timeout;
@@ -282,10 +294,31 @@ struct ElarisLadybirdView {
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
     RefPtr<Core::Timer> element_pick_wait{};
+    // DOM trees carry no request ID either. The oldest `dom_trees_superseded` of those still due have no reader.
+    size_t dom_trees_due{};
+    size_t dom_trees_superseded{};
+    Function<void(JsonObject)> dom_tree_reader{};
     std::unique_ptr<Inspector> inspector{};
     std::unique_ptr<ReaderRequest> reader{};
-    bool hovering_element { false };
-    Vector<Web::UniqueNodeID> picked_nodes{};
+    bool hovering_element{};
+    uint64_t element_preview{};
+    Vector<Web::UniqueNodeID> element_overlay_nodes{};
+    JsonArray element_outlines{};
+    bool element_outlines_moved{};
+    ByteString element_outlines_sent{};
+    uint64_t element_outlines_sent_for{};
+    bool element_outlines_changed{};
+    Web::DevicePixelPoint element_hover_point{};
+    // Measures the outlined elements while the page scrolls.
+    RefPtr<Core::Timer> element_follow{};
+    // The last wheel event the page has yet to handle, and when a wheel was last sent or handled.
+    Optional<u64> wheel_due{};
+    Optional<MonotonicTime> wheel_time{};
+    i64 element_hovered_node{};
+    HashMap<i64, i64> element_containers{};
+    Optional<MonotonicTime> element_containers_read{};
+    Optional<Web::HTML::CrossProcessId> element_document{};
+    Vector<PickedNode> picked_nodes{};
     PendingPageDialog dialog{};
     uint64_t authentication_token{};
     uint64_t authentication_id{};
@@ -392,12 +425,6 @@ static void emit_discard(ElarisLadybirdView& handle, bool kept) {
 
 // What a sleeping tab had, kept until the tab wakes or closes: its session history, and the state Ladybird keeps for
 // it, such as its sessionStorage.
-// Ladybird's Vector has a zero-length inline buffer when it has no inline capacity. GCC's -Wpedantic rejects that
-// inside a struct, though Ladybird's own compilers accept it, so silence only this struct on GCC.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
-#endif
 struct DiscardedTab {
     WeakPtr<WebView::BrowsingSession> session;
     WebView::SessionHistorySnapshot history;
@@ -405,9 +432,6 @@ struct DiscardedTab {
     // A load from the address bar that had not committed, which the history doesn't have yet.
     Optional<URL::URL> pending_load;
 };
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 static std::map<uint64_t, DiscardedTab> s_discarded_tabs;
 
 // Ladybird holds the sessionStorage snapshot independently of the session and its views.

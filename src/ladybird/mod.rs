@@ -445,6 +445,7 @@ pub enum Event {
         text: String,
     },
     DevTools(u64, String),
+    ElementOverlay(u64, String),
     /// `None` when the page didn't answer, which says nothing about what it holds.
     Reader(u64, Option<ReaderSnapshot>),
     PickedElement {

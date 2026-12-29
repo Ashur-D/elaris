@@ -45,6 +45,7 @@ const FIND_RESULT: i32 = 13;
 const SELECTED_TEXT: i32 = 14;
 const PICKED_ELEMENT: i32 = 251;
 const DEVTOOLS: i32 = 252;
+const ELEMENT_OVERLAY: i32 = 253;
 const READER: i32 = 254;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
@@ -450,6 +451,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 text,
             },
             DEVTOOLS => Event::DevTools(raw.request_id, text),
+            ELEMENT_OVERLAY => Event::ElementOverlay(raw.request_id, text),
             READER => Event::Reader(
                 raw.request_id,
                 (raw.value != 0).then(|| crate::ladybird::ReaderSnapshot(text)),

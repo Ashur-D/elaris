@@ -30,6 +30,7 @@ pub(crate) struct SpaceEditor {
     pub(crate) engine: Option<String>,
     /// The profile to use for the space's tabs.
     pub(crate) profile: ProfileId,
+    pub(crate) separate_profile: bool,
     /// Re-selecting the current profile also brings mixed-profile tabs into it.
     profile_picked: bool,
     /// `profile`'s settings when it is not the window's own, for its search providers.
@@ -272,6 +273,20 @@ impl AppState {
 
     pub(crate) const SPACE_SEARCH_ENGINE_PICKER: &str = "space-search-engine";
     pub(crate) const SPACE_PROFILE_PICKER: &str = "space-profile";
+    pub(crate) const SPACE_ICON_PICKER: &str = "space-icon-picker";
+
+    fn dismiss_space_picker(&mut self) -> bool {
+        self.open_dropdown
+            .take_if(|key| {
+                [
+                    Self::SPACE_SEARCH_ENGINE_PICKER,
+                    Self::SPACE_PROFILE_PICKER,
+                    Self::SPACE_ICON_PICKER,
+                ]
+                .contains(key)
+            })
+            .is_some()
+    }
 
     /// Opens the editor to create a space, or to edit `target`.
     pub(crate) fn open_space_editor(&mut self, target: Option<SpaceId>, tx: &mut Tx) {
@@ -286,9 +301,7 @@ impl AppState {
             return;
         }
         // Replaces any editor open, without retiring the profiles it held.
-        self.open_dropdown.take_if(|key| {
-            [Self::SPACE_SEARCH_ENGINE_PICKER, Self::SPACE_PROFILE_PICKER].contains(key)
-        });
+        self.dismiss_space_picker();
         let profile = existing
             .as_ref()
             .map_or(self.browser.active_profile(), |space| {
@@ -297,6 +310,7 @@ impl AppState {
         self.spaces_ui.editor = Some(SpaceEditor {
             settings: self.draft_settings(profile),
             profile,
+            separate_profile: creating && crate::profiles::opened().is_some(),
             profile_picked: false,
             target: existing.as_ref().map(|space| space.id),
             name: TextEdit::new(existing.as_ref().map_or("", |space| space.name.as_str())),
@@ -324,7 +338,9 @@ impl AppState {
         if let Some(editor) = self.spaces_ui.editor.as_mut() {
             editor.engine = offered_engine(editor.engine.take(), &settings);
             editor.profile = profile;
+            editor.separate_profile = false;
             editor.profile_picked = true;
+            editor.error = None;
             editor.settings = (profile != window).then(|| Box::new(settings));
         }
     }
@@ -369,23 +385,34 @@ impl AppState {
     }
 
     pub(crate) fn close_space_editor(&mut self) {
-        self.open_dropdown.take_if(|key| {
-            [Self::SPACE_SEARCH_ENGINE_PICKER, Self::SPACE_PROFILE_PICKER].contains(key)
-        });
+        self.dismiss_space_picker();
         self.spaces_ui.editor = None;
         self.retire_unused_profiles();
     }
 
     pub(crate) fn dismiss_space_editor(&mut self) {
         // Escape on the trigger still reaches the editor, not the sibling menu panel.
-        if self
-            .open_dropdown
-            .take_if(|key| {
-                [Self::SPACE_SEARCH_ENGINE_PICKER, Self::SPACE_PROFILE_PICKER].contains(key)
-            })
-            .is_none()
-        {
+        if !self.dismiss_space_picker() {
             self.close_space_editor();
+        }
+    }
+
+    pub(crate) fn toggle_separate_profile(&mut self) {
+        if let Some(editor) = self
+            .spaces_ui
+            .editor
+            .as_mut()
+            .filter(|e| e.target.is_none())
+        {
+            editor.separate_profile = !editor.separate_profile;
+            editor.error = None;
+            self.dismiss_space_picker();
+        }
+    }
+
+    pub(crate) fn pick_space_icon(&mut self, icon: Option<&str>) {
+        if let Some(editor) = self.spaces_ui.editor.as_mut() {
+            editor.icon = icon.map(str::to_owned);
         }
     }
 
@@ -407,6 +434,7 @@ impl AppState {
             editor.profile,
             editor.profile_picked,
         );
+        let separate = editor.separate_profile;
         let saved = match target {
             Some(id) => {
                 let Some(space) = self.browser.spaces().get(id).cloned() else {
@@ -433,21 +461,60 @@ impl AppState {
                 }
                 started
             }
-            None if self.represent_profile(profile.raw()).is_none() => Err(CANNOT_OPEN.into()),
-            None => match self.browser.create_space(&name, None, engine, profile) {
-                Some(id) => {
-                    self.browser.set_space_icon(id, icon);
-                    self.switch_space(id, tx);
-                    Ok(())
-                }
-                None => Err(format!("A window holds up to {MAX_SPACES} spaces.")),
-            },
+            None => {
+                self.create_draft_space(&name, icon, engine, (!separate).then_some(profile), tx)
+            }
         };
         if let Err(error) = saved
             && let Some(editor) = self.spaces_ui.editor.as_mut()
         {
             editor.error = Some(error);
         }
+    }
+
+    fn create_draft_space(
+        &mut self,
+        name: &str,
+        icon: Option<String>,
+        engine: Option<String>,
+        shared: Option<ProfileId>,
+        tx: &mut Tx,
+    ) -> Result<(), String> {
+        let limit = || format!("A window holds up to {MAX_SPACES} spaces.");
+        if !self.has_spaces() || !self.can_add_space() {
+            return Err(limit());
+        }
+        let profile = match shared {
+            Some(profile) => profile,
+            None => {
+                let host = crate::profiles::opened().ok_or("Profiles are unavailable.")?;
+                let created = host.create(name).map_err(|error| error.to_string())?;
+                if let Some(issue) = host.take_sharing_issue() {
+                    self.report_profile_sharing_issue(issue, tx);
+                }
+                self.sync_profile_directory();
+                created
+            }
+        };
+        if self.represent_profile(profile.raw()).is_none() {
+            if shared.is_none()
+                && let Some(host) = crate::profiles::opened()
+            {
+                let removed = host.delete(profile);
+                self.sync_profile_directory();
+                removed.map_err(|error| {
+                    format!("{CANNOT_OPEN} Could not remove the new profile: {error}")
+                })?;
+            }
+            return Err(CANNOT_OPEN.into());
+        }
+        let id = self
+            .browser
+            .create_space(name, None, engine, profile)
+            .ok_or_else(limit)?;
+        self.browser.set_space_icon(id, icon);
+        self.switch_space(id, tx);
+        Ok(())
     }
 
     /// Saves `edit` with its profile, reopening the space's pinned and regular tabs of other

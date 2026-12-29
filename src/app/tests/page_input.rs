@@ -329,8 +329,44 @@ fn a_key_that_unfolds_the_floating_toolbar_rebuilds_it() {
 }
 
 #[test]
+fn native_pinch_reaches_the_page_only_outside_the_element_picker() {
+    let (mut window, fake) = page_window();
+    let pinch_count = |window: &mut Runtime<AppState>| {
+        Input::Pinch.begin(window);
+        pinch(window, GesturePhase::Moved, 1.0);
+        window.frame(0.016);
+        Input::Pinch.end(window);
+        Input::Pinch.reached(&fake)
+    };
+    let before = pinch_count(&mut window);
+    let id = start_element_picker(&mut window);
+    let picking = pinch_count(&mut window);
+    assert!(window.state.picking_element(id));
+    press(&mut window, Key::Escape);
+    settle(&mut window);
+    assert!(!window.state.picking_element(id));
+    assert_eq!([before, picking, pinch_count(&mut window)], [1, 0, 1]);
+}
+
+#[test]
 fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
     let (mut window, fake) = page_window();
+    check_ctrl_wheel(&mut window, &fake);
+}
+
+#[test]
+fn picker_ctrl_wheel_remeasures_the_hover_after_site_zoom() {
+    let (mut window, fake) = page_window();
+    let id = start_element_picker(&mut window);
+    check_ctrl_wheel(&mut window, &fake);
+    let mut commands = fake.commands.try_iter();
+    assert!(commands.any(|c| c == Command::View(id, ViewCommand::SetZoom(110))));
+    assert!(commands.any(|c| matches!(
+        c, Command::View(tab, ViewCommand::PreviewElement { point: Some(_), .. }) if tab == id
+    )));
+}
+
+fn check_ctrl_wheel(window: &mut Runtime<AppState>, fake: &FakeEngine) {
     let id = window.state.browser.active_tab().unwrap().id();
     let zoom = |window: &Runtime<AppState>| {
         window
@@ -343,7 +379,7 @@ fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
         event.ticks = ticks;
         window.magnify_event(event);
         window.frame(0.016);
-        assert_eq!(zoom(&window), 100);
+        assert_eq!(zoom(window), 100);
         assert!(fake.commands.try_iter().any(|command| matches!(command,
             Command::View(tab, ViewCommand::Mouse(mouse)) if tab == id
                 && mouse.kind == MouseKind::Wheel
@@ -361,7 +397,7 @@ fn ctrl_wheel_gives_the_canvas_first_refusal_before_site_zoom() {
             ))
             .unwrap();
         window.update_if(|state, tx| crate::app::poll(state, 1.0, tx));
-        assert_eq!(zoom(&window), expected);
+        assert_eq!(zoom(window), expected);
     }
 }
 
@@ -587,7 +623,7 @@ fn reader_owns_page_keys_and_size_until_escape() {
     settle(&mut ui);
     let paged = ui.presented(&block).unwrap().0[1];
     assert!(paged < spaced);
-    ui.wheel(500.0, 400.0, -60.0);
+    ui.wheel_event(elaris_ui::WheelEvent::new(0.0, -60.0).at(500.0, 400.0));
     settle(&mut ui);
     assert!(ui.presented(&block).unwrap().0[1] < paged);
     click(&mut ui, &format!("reader-{token}-larger"));
@@ -721,7 +757,7 @@ fn reader_drag_from_a_link_focuses_the_pane_without_navigating() {
     drag_in_inactive_reader("reader-7-block-0", "Read the", "chapter");
 }
 
-fn drag_in_inactive_reader(block: &str, start: &str, end: &str) {
+fn inactive_reader() -> (Runtime<AppState>, TabId) {
     let mut ui = reader_window();
     let reader = ui.state.browser.active_tab().unwrap().id();
     ui.update(|state, _| {
@@ -732,6 +768,26 @@ fn drag_in_inactive_reader(block: &str, start: &str, end: &str) {
     });
     settle(&mut ui);
     assert_ne!(ui.state.browser.active_tab().unwrap().id(), reader);
+    (ui, reader)
+}
+
+#[test]
+fn ctrl_wheel_over_an_inactive_reader_keeps_the_other_pane_focused() {
+    let (mut ui, _) = inactive_reader();
+    let other = ui.state.browser.active_tab().unwrap().id();
+    let [x, y, _, _] = ui.presented("reader-7-block-1").unwrap().0;
+    ui.magnify_event(
+        MagnifyEvent::new(0.2)
+            .at(x + 10.0, y + 10.0)
+            .wheel(true)
+            .ticks(1.0),
+    );
+    settle(&mut ui);
+    assert_eq!(ui.state.browser.active_tab().unwrap().id(), other);
+}
+
+fn drag_in_inactive_reader(block: &str, start: &str, end: &str) {
+    let (mut ui, reader) = inactive_reader();
     let [x, y, _, _] = ui.presented(block).unwrap().0;
     let y = y + 14.0;
     ui.pointer_down(x + 3.0, y);
@@ -755,4 +811,31 @@ fn drag_in_inactive_reader(block: &str, start: &str, end: &str) {
             Some(crate::ui::viewport::page_focus_key(&state.browser))
         )
     });
+}
+
+#[test]
+fn reader_wheel_scrolls_the_article_in_wide_and_narrow_panes() {
+    use crate::browser::reader::{Block, Reader};
+    for viewport in [(1600.0, 900.0), (420.0, 800.0)] {
+        let mut ui = reader_window();
+        let id = ui.state.browser.active_tab().unwrap().id();
+        ui.set_viewport(viewport, 1.0);
+        ui.update(|state, _| {
+            let Reader::Open(article) = &mut state.browser.tab_mut(id).unwrap().reader else { unreachable!() };
+            article.blocks.extend((1..=40).map(|n| Block {
+                text: format!("{n}. The river takes a different course each spring. A fresh line of gravel and sand shows where the water crossed the old floodplain."),
+                ..Default::default()
+            }));
+        });
+        settle(&mut ui);
+        let [x, y, width, height] = ui.presented("reader-scroll-7").unwrap().0;
+        let top = |ui: &Runtime<AppState>| ui.presented("reader-7-block-2").unwrap().0[1];
+        let before = top(&ui);
+        ui.wheel_event(
+            elaris_ui::WheelEvent::new(0.0, -160.0).at(x + width * 0.5, y + height * 0.5),
+        );
+        settle(&mut ui);
+        let after = top(&ui);
+        assert!(after < before, "{viewport:?}: {before} -> {after}");
+    }
 }

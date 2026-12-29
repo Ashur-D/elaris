@@ -32,8 +32,8 @@ pub(crate) fn mix_color(point: ThemePoint) -> Color {
     )
 }
 
-pub(super) fn glass(mix: SpaceTheme) -> bool {
-    mix.intensity > 0 && super::glass_supported() && !REDUCED_TRANSPARENCY.get()
+pub(super) fn glass_requested(mix: SpaceTheme) -> bool {
+    mix.intensity > 0 && !REDUCED_TRANSPARENCY.get()
 }
 
 fn tone(point: ThemePoint, dark: bool, strength: f32, depth: f32) -> Color {
@@ -59,15 +59,14 @@ fn tone(point: ThemePoint, dark: bool, strength: f32, depth: f32) -> Color {
 pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -> Theme {
     let dark = mix.dark(system_dark);
     let strength = f32::from(mix.intensity) / 100.0;
-    let glass = glass(mix);
+    let glass = super::glass_supported() && glass_requested(mix);
     let alpha = if !glass {
         1.0
     } else if cfg!(elaris_ui = "macos") && dark == system_dark {
         0.55 + 0.40 * strength
-    } else if dark {
-        0.92 + 0.07 * strength
     } else {
-        0.82 + 0.17 * strength
+        let minimum = super::min_glass_alpha(dark);
+        minimum + (0.99 - minimum) * strength
     };
     let points = &mix.colors[..usize::from(mix.count.clamp(1, 3))];
     let first = points[0];
@@ -118,10 +117,8 @@ pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -
     let pressed = colors.map(|stop| {
         let background = if cfg!(elaris_ui = "macos") && dark == system_dark {
             stop.alpha(1.0)
-        } else if dark {
-            paint(stop, Color::WHITE)
         } else {
-            super::srgb_over(stop, Color::BLACK)
+            super::over_desktop(stop, dark)
         };
         paint(theme.press, background)
     });

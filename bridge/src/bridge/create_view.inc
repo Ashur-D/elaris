@@ -151,11 +151,12 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
     }
     handle->view->on_finish_handling_mouse_event = [handle](auto const& event, auto result) {
         handle->view->did_finish_mouse_event(event.id);
-        if (event.type == Web::MouseEvent::Type::MouseWheel)
-            emit(handle, ELARIS_LADYBIRD_WHEEL_RESULT, {},
-                 result == Web::EventResult::Cancelled
-                     ? 1
-                     : (result == Web::EventResult::HandledScrolledHorizontally ? 2 : 0));
+        if (event.type != Web::MouseEvent::Type::MouseWheel)
+            return;
+        emit(handle, ELARIS_LADYBIRD_WHEEL_RESULT, {},
+             result == Web::EventResult::Cancelled ? 1
+                                                   : (result == Web::EventResult::HandledScrolledHorizontally ? 2 : 0));
+        wheel_finished(*handle, event.id);
     };
     handle->view->on_fullscreen_window = [handle] { set_web_fullscreen(*handle, true); };
     handle->view->on_exit_fullscreen_window = [handle] { set_web_fullscreen(*handle, false); };
@@ -303,6 +304,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
                  (view.can_navigate_forward() ? ELARIS_LADYBIRD_HISTORY_FORWARD : 0));
     };
     handle->view->on_top_level_navigation_commit = [handle] {
+        cancel_element_pick(handle);
+        end_element_preview(handle);
+        forget_dom_trees(*handle);
         cancel_reader(handle);
         if (handle->inspector)
             inspect_document(handle);
@@ -336,6 +340,7 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         handle->menu_target.clear();
         handle->menu_image_copyable = false;
         handle->pending_find_requests.clear();
+        forget_dom_trees(*handle);
         handle->source_requested = false;
         cancel_permissions(*handle);
         cancel_external_url(*handle);

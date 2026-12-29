@@ -102,7 +102,13 @@ pub(super) fn apply_to_view(
         ViewCommand::DevTools(document, command) => web.devtools(document, command),
         ViewCommand::RequestReader(request) => web.request_reader(request),
         ViewCommand::CancelReader => web.request_reader(0),
-        ViewCommand::PreviewElement { point, depth } => web.preview_element(point, depth),
+        ViewCommand::RecheckElement { request_id, depth } => web.recheck_element(request_id, depth),
+        ViewCommand::PreviewElement {
+            request_id,
+            point,
+            depth,
+            classes,
+        } => web.preview_element(request_id, point, depth, classes),
         ViewCommand::PickElement { request_id, point } => web.pick_element(request_id, point),
         ViewCommand::Screenshot { full } => web.take_screenshot(full),
         ViewCommand::Sleep {

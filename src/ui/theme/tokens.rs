@@ -525,6 +525,7 @@ pub(crate) const CUSTOMIZE_ANCHOR_GAP: f32 = space::S2;
 
 /// The compact floating Find in Page bar.
 pub(crate) const FIND_WIDTH: f32 = 376.0;
+pub(crate) const ELEMENT_PICKER_WIDTH: f32 = 264.0;
 pub(crate) fn find_surface() -> Color {
     elaris_ui::oklch(0.465, 0.008, 95.0)
 }
@@ -778,6 +779,8 @@ pub(crate) const SPACE_CELL_MAX: f32 = 24.0;
 /// The room above and below the sidebar's bottom row of buttons, which the dock shares.
 pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
 pub(crate) const SPACE_DOT_SQUEEZED: f32 = 6.0;
+/// The dot of the space on screen, where its cell has room.
+pub(crate) const SPACE_DOT_OPEN: f32 = 8.0;
 pub(crate) const SPACE_DOT_PITCH: f32 = 14.0;
 pub(crate) const SPACE_PILL_HEIGHT: f32 = 24.0;
 /// How faint the mark of a space that is not on screen is drawn.

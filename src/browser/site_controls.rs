@@ -150,7 +150,7 @@ impl SiteControlPresentation {
             ShieldsAction::TogglePause => site.enabled && !site.excluded,
             ShieldsAction::ToggleLog => !self.private,
             ShieldsAction::Pick => site.picker,
-            ShieldsAction::Restore => site.hidden && !self.private,
+            ShieldsAction::Restore => site.hidden,
             ShieldsAction::Settings => true,
         }
     }

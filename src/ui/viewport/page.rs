@@ -6,9 +6,16 @@ use crate::platform::haptics::{self, Haptic};
 use super::input::{mouse_kind, page_key};
 use super::panes::pane_key;
 use crate::app::AppState;
+use crate::ui::components::controls::{icon_button, icon_button_frame, keyboard_reachable};
+use crate::ui::components::keycap::keycaps;
+use crate::ui::components::rule::hairline;
+use crate::ui::components::surface::popover;
+use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
+use crate::ui::{icons, site_control_style as design};
 use elaris::engine_api::{FileDragStage, MouseKind};
-use elaris_ui::{El, Phase, PointerButton, Transition, el};
+use elaris_ui::{El, Phase, PointerButton, Spring, Transition, col, el, icon, row, text};
+use elaris_ui_kit::{Button, ButtonVariant, Switch};
 
 pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) -> El {
     use elaris_ui::tok::{radius, space, type_};
@@ -41,114 +48,239 @@ pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) 
     )
 }
 
+/// The element picker's floating box: a hint while it waits for a click, then a control card for
+/// the picked element, or for restoring hidden ones.
 fn element_picker(state: &AppState, theme: &Theme) -> El {
-    use elaris_ui::{col, row, text, tok::type_};
-    use elaris_ui_kit::{Button, ButtonVariant};
     let above = state.picker_above();
-    let panel = col()
-        .pin(
+    let place = |panel: El| {
+        panel.pin(
             Some(theme::ROW_PADDING),
             above.then_some(theme::ROW_PADDING),
             None,
             (!above).then_some(theme::ROW_PADDING),
         )
-        .fill(theme.overlay_panel)
-        .border(1.0, theme.overlay_border)
-        .radius(theme::FIELD_RADIUS)
-        .padding(theme::ROW_PADDING)
-        .gap(theme::TAB_GAP);
+    };
     let Some(review) = state.element_review() else {
-        return panel.key("shields-picker-hint").inert().child(
-            text("Click to select · Esc to cancel")
-                .font(type_::LABEL)
-                .color(theme.text),
-        );
+        let (hint, escape) = state.picker_hint();
+        return place(popover(
+            row(),
+            theme::FIELD_RADIUS,
+            theme.overlay_panel,
+            theme,
+        ))
+        .key("shields-picker-hint")
+        .inert()
+        .center_y()
+        .gap(design::ICON_GAP)
+        .padding(design::PADDING)
+        .label(format!("{hint}. {escape}"))
+        .child(icon(&icons::SHIELD, design::ROW_GLYPH).color(theme.accent))
+        .child(text(hint).font(design::ROW_TITLE).color(theme.text))
+        .child(keycaps(theme, &["Esc".into()]));
     };
     let index = review.index;
     let count = review.choices.len();
-    let rule = &review.choices[index];
+    let rule = review.rule();
     let (host, selector) = rule.split_once("##").unwrap_or_default();
     let restoring = review.restoring;
-    let title = if restoring {
-        format!("Hidden on {host} · {} of {count}", index + 1)
-    } else {
-        format!("Block this element on {host}?")
-    };
+    let pending = state.element_pending();
     let kit = theme.kit(theme.overlay_panel);
-    let pending = state.custom_filter_validation.is_pending();
-    let mut panel = panel
-        .key("shields-picker-review")
-        .w(280.0)
-        .gap(theme::ROW_PADDING)
+    let header = row()
+        .w_full()
+        .center_y()
+        .gap(design::ICON_GAP)
         .child(
-            text(title)
-                .font(type_::LABEL)
-                .color(theme.text)
-                .single_line()
-                .truncate_middle(),
+            el().size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+                .center()
+                .radius(theme::ICON_BUTTON_RADIUS)
+                .continuous_corners()
+                .fill(theme.accent.alpha(0.14))
+                .child(icon(&icons::SHIELD, design::ROW_GLYPH).color(theme.accent)),
         )
         .child(
-            text(selector.to_owned())
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .single_line()
-                .truncate_middle()
-                .help(rule.clone()),
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(if restoring {
+                        "Hidden elements"
+                    } else {
+                        "Hide element"
+                    })
+                    .font(design::TITLE)
+                    .color(theme.text)
+                    .single_line(),
+                )
+                .child(
+                    text(if state.browser.private && !restoring {
+                        "Until private windows close"
+                    } else {
+                        host
+                    })
+                    .font(design::SUBTITLE)
+                    .color(theme.text_muted)
+                    .single_line()
+                    .truncate_middle()
+                    .label(rule)
+                    .help(rule),
+                ),
+        )
+        .child(
+            icon_button("shields-picker-close", "Cancel", &icons::CLOSE, 24.0, theme).on_press_tx(
+                |state: &mut AppState, tx| {
+                    state.dismiss_element_picker(tx);
+                },
+            ),
         );
-    if count > 1 {
-        let step = |label: &'static str, to: usize| {
-            Button::new(label)
-                .variant(ButtonVariant::Neutral)
-                .disabled(pending || to >= count)
-                .on_press(move |state: &mut AppState| state.select_element(to))
-                .build(&kit)
+    let mut rows = col().w_full().gap(design::ROW_GAP);
+    if restoring || count > 1 {
+        let step = |key: &str, label: &str, glyph: El, to: usize| {
+            let button = icon_button_frame(key, label, 24.0, theme)
+                .radius(design::INNER_RADIUS)
+                .fill(theme.overlay_control)
+                .child(glyph.color(theme.icon));
+            if pending || to >= count {
+                return button.disabled(true).opacity(theme.disabled_opacity);
+            }
+            button.on_press_tx(move |state: &mut AppState, tx| {
+                state.select_element(to);
+                tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
+            })
         };
-        panel = panel.child(
-            row()
-                .gap(theme::TAB_GAP)
+        let chevron = || icon(&icons::CHEVRON_RIGHT, design::ROW_GLYPH);
+        let glyph = |glyph| icon(glyph, design::ROW_GLYPH);
+        let (label, previous, next) = if restoring {
+            (
+                selector,
+                ("Previous", chevron().rotate(std::f32::consts::PI)),
+                ("Next", chevron()),
+            )
+        } else {
+            (
+                "Size",
+                ("Smaller", glyph(&icons::MINIMIZE)),
+                ("Larger", glyph(&icons::PLUS)),
+            )
+        };
+        let mut stepper = control_row(label, theme);
+        if count > 1 {
+            stepper = stepper
                 .child(step(
-                    if restoring { "Previous" } else { "Smaller" },
+                    "shields-picker-previous",
+                    previous.0,
+                    previous.1,
                     index.wrapping_sub(1),
                 ))
-                .child(step(if restoring { "Next" } else { "Larger" }, index + 1)),
-        );
+                .child(
+                    text(format!("{} of {count}", index + 1))
+                        .font(design::SUBTITLE)
+                        .color(theme.text_muted)
+                        .single_line(),
+                )
+                .child(step("shields-picker-next", next.0, next.1, index + 1));
+        }
+        rows = rows.child(stepper);
+    }
+    let toggle = |key: &str, label: &str, on: bool, toggle: fn(&mut AppState)| {
+        let toggle_row = control_row(label, theme)
+            .key(key)
+            .radius(design::INNER_RADIUS)
+            .role("switch")
+            .checked(on)
+            .label(label)
+            .child(
+                Switch::new(on)
+                    .label(label)
+                    .hide_label()
+                    .build(&kit)
+                    .focusable(false)
+                    .inert()
+                    .a11y_hidden(),
+            );
+        if pending {
+            return toggle_row.disabled(true).opacity(theme.disabled_opacity);
+        }
+        keyboard_reachable(toggle_row)
+            .hover(theme.hover)
+            .press(theme.press)
+            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+            .on_press_tx(move |state: &mut AppState, tx| {
+                toggle(state);
+                tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
+            })
+    };
+    if let Some(similar) = &review.choices[index].similar {
+        rows = rows.child(toggle(
+            "shields-picker-similar",
+            &format!("Hide all {} similar", similar.count),
+            review.similar,
+            AppState::toggle_similar_elements,
+        ));
+    }
+    if review.can_unlock() {
+        rows = rows.child(toggle(
+            "shields-picker-unlock",
+            "Let the page scroll",
+            review.unlock,
+            AppState::toggle_scroll_unlock,
+        ));
     }
     if let Some(error) = &state.content_blocking_error {
-        panel = panel.child(
+        rows = rows.child(
             text(error.clone())
-                .font(type_::LABEL)
-                .color(theme.text)
+                .font(design::SUBTITLE)
+                .color(theme.danger)
+                .px(design::INSET)
                 .single_line()
                 .truncate()
                 .help(error.clone()),
         );
     }
-    panel.child(
-        row()
-            .w_full()
-            .gap(theme::TAB_GAP)
-            .child(
-                Button::new("Cancel")
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(AppState::cancel_shields_picker)
-                    .build(&kit),
-            )
-            .child(el().grow(1.0))
-            .child(
-                Button::new(if pending {
-                    "Checking…"
-                } else if restoring {
-                    "Restore"
-                } else {
-                    "Block"
-                })
-                .variant(ButtonVariant::Submit)
-                .disabled(pending)
-                .on_press_tx(AppState::save_custom_content_blocker_rules)
-                .build(&kit)
-                .key("shields-picker-confirm"),
-            ),
-    )
+    let confirm = Button::new(if pending {
+        "Checking…"
+    } else if restoring {
+        "Restore"
+    } else {
+        "Hide"
+    })
+    .variant(ButtonVariant::Submit)
+    .disabled(pending)
+    .on_press_tx(AppState::save_custom_content_blocker_rules)
+    .build(&kit)
+    .key("shields-picker-confirm");
+    place(block_pointer(popover(
+        col(),
+        design::OUTER_RADIUS,
+        theme.overlay_panel,
+        theme,
+    )))
+    .key("shields-picker-review")
+    .w(theme::ELEMENT_PICKER_WIDTH)
+    .padding(design::PADDING)
+    .gap(design::ICON_GAP)
+    .child(header)
+    .child(hairline(theme.overlay_border))
+    .child(rows)
+    .child(col().w_full().child(confirm))
+}
+
+/// A labelled row of the picker's card. Callers add the control at its end.
+fn control_row(label: &str, theme: &Theme) -> El {
+    row()
+        .w_full()
+        .h(design::ROW_HEIGHT)
+        .px(design::INSET)
+        .gap(design::ICON_GAP)
+        .center_y()
+        .child(
+            text(label)
+                .font(design::ROW_TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .truncate_middle(),
+        )
 }
 
 /// The interactive page content above the pane's backing surface.
@@ -195,7 +327,16 @@ pub(super) fn page(
                 return crate::ui::devtools::picker(page, tab.id(), side, tools, zoom, theme);
             }
         }
-        if state.picking_element(tab.id()) {
+        let picking = state.picking_element(tab.id());
+        if !tab.is_internal() && !tab.reading() {
+            let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
+            page = page_gestures(page, tab.id(), side, picking).child(state.swipe_motion.layer(
+                swipe,
+                theme,
+                reduced_motion,
+            ));
+        }
+        if picking {
             let id = tab.id();
             return page
                 .w_full()
@@ -212,25 +353,47 @@ pub(super) fn page(
                     elaris_ui::Cursor::Crosshair
                 })
                 .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
-                    state.preview_element(id, [pointer.x, pointer.y]);
-                    tx.live_only();
-                })
-                .label("Pick an element to hide. Press Escape to cancel.")
-                .on_key(|state: &mut AppState, event, _| {
-                    if event.key == elaris_ui::Key::Escape {
-                        state.cancel_shields_picker();
-                        return true;
+                    let highlighted = |state: &AppState| {
+                        state.browser.tab(id).map(|tab| state.element_bounds(tab))
+                    };
+                    let previous = highlighted(state);
+                    state.preview_element(id, Some([pointer.x, pointer.y]));
+                    if previous == highlighted(state) {
+                        tx.live_only();
                     }
-                    false
                 })
-                .on_secondary_press_local(|state: &mut AppState, _, _| {
-                    state.cancel_shields_picker()
+                .on_hover_change(move |state: &mut AppState, inside, _| {
+                    if !inside {
+                        state.preview_element(id, None);
+                    }
+                })
+                .label(
+                    "Pick an element to hide. Up and Down resize. Enter confirms. Escape cancels.",
+                )
+                .on_key(AppState::element_key)
+                .on_secondary_press_local(|state: &mut AppState, _, tx| {
+                    state.dismiss_element_picker(tx);
                 })
                 .on_press_tx(move |state: &mut AppState, tx| {
                     if let Some(p) = tx.press_point() {
                         state.pick_shields_element(id, [p.x, p.y]);
                     }
                 })
+                .children((0..).zip(state.element_bounds(tab)).map(
+                    |(index, [x, y, width, height])| {
+                        el().key(format!("shields-picker-highlight-{index}"))
+                            .instant_changes()
+                            .motion(Spring::NONE)
+                            .transition(Transition::none())
+                            .inert()
+                            .a11y_hidden()
+                            .absolute(x, y)
+                            .size(width, height)
+                            .fill(theme.accent.alpha(0.16))
+                            .border(2.0, theme.accent)
+                            .radius(theme::FIELD_RADIUS.min(width.min(height) / 2.0))
+                    },
+                ))
                 .child(element_picker(state, theme));
         }
         if let crate::browser::reader::Reader::Open(article) = &tab.reader {
@@ -295,10 +458,6 @@ pub(super) fn page(
         }
         if let Some(crash) = super::crash::crash_page(tab, theme) {
             page = page.child(crash);
-        }
-        if !internal {
-            let swipe = state.browser.swipe().filter(|swipe| swipe.tab == tab.id());
-            page = page.child(state.swipe_motion.layer(swipe, theme, reduced_motion));
         }
     } else {
         internal = true;
@@ -407,45 +566,6 @@ pub(super) fn page(
                 tx.live_only();
             }
         })
-        .on_wheel(move |state: &mut AppState, wheel, tx| {
-            if let Some(id) = id.filter(|_| !internal) {
-                // Ladybird paints the scroll. Only an existing history swipe can move
-                // or dismiss the arrow here, and a floating toolbar changing shape.
-                // Starting a swipe happens on the engine reply.
-                let folded = wheel.dy.abs() > wheel.dx.abs()
-                    && super::toolbar::scrolled(state, id, wheel.dy, tx);
-                if !folded && state.browser.swipe().is_none() {
-                    tx.live_only();
-                }
-                if state.browser.wheel_page(id, wheel) {
-                    haptics::play(Haptic::Snap);
-                }
-                true
-            } else {
-                false
-            }
-        })
-        .on_magnify(move |state: &mut AppState, magnify, tx| {
-            if let Some(id) = id.filter(|_| !internal) {
-                if magnify.wheel {
-                    // It focuses its pane, as a press does: the zoom shows only for the focused
-                    // tab, and notches turned over another pane don't count toward this one.
-                    if state.browser.active_tab().map(crate::tab::Tab::id) != Some(id) {
-                        state.activate(id);
-                        tx.focus(pane_key(side), false);
-                    }
-                    if let Some(step) = state.browser.ctrl_wheel(id, magnify, tx.mods()) {
-                        state.change_page_zoom(id, step);
-                    }
-                } else {
-                    tx.live_only();
-                    state.browser.pinch_page(id, magnify, tx.mods());
-                }
-                true
-            } else {
-                false
-            }
-        })
         // Files dragged in from another app reach the page as Ladybird's drag events.
         .on_drop_hover(move |state: &mut AppState, over, tx| {
             let Some(id) = id.filter(|_| !internal) else {
@@ -507,10 +627,55 @@ pub(super) fn page(
     page
 }
 
+fn page_gestures(page: El, id: crate::tab::TabId, side: usize, picking: bool) -> El {
+    let blocked = move |state: &AppState| {
+        picking && (state.element_review().is_some() || state.element_pending())
+    };
+    page.on_wheel(move |state: &mut AppState, wheel, tx| {
+        if blocked(state) {
+            return true;
+        }
+        if !picking {
+            // Ladybird paints the scroll. A swipe starts on the engine reply.
+            let folded = wheel.dy.abs() > wheel.dx.abs()
+                && super::toolbar::scrolled(state, id, wheel.dy, tx);
+            if !folded && state.browser.swipe().is_none() {
+                tx.live_only();
+            }
+        }
+        if state.browser.wheel_page(id, wheel) {
+            haptics::play(Haptic::Snap);
+        }
+        if picking {
+            state.refresh_element_preview(id, Some([wheel.x, wheel.y]));
+        }
+        true
+    })
+    .on_magnify(move |state: &mut AppState, magnify, tx| {
+        // Ladybird's client rectangles omit the visual viewport transform of a pinch.
+        if blocked(state) || (picking && !magnify.wheel) {
+            return true;
+        }
+        if magnify.wheel {
+            // Zoom follows the focused pane, and each pane counts its own notches.
+            if state.browser.active_tab().map(crate::tab::Tab::id) != Some(id) {
+                state.activate(id);
+                tx.focus(pane_key(side), false);
+            }
+            if let Some(step) = state.browser.ctrl_wheel(id, magnify, tx.mods()) {
+                state.change_page_zoom(id, step);
+            }
+        } else {
+            tx.live_only();
+            state.browser.pinch_page(id, magnify, tx.mods());
+        }
+        true
+    })
+}
+
 #[cfg(not(feature = "ladybird-bridge"))]
 fn ui_only_badge(theme: &Theme) -> El {
     use elaris_ui::tok::type_;
-    use elaris_ui::{row, text};
 
     row()
         .key("ui-only-mode")

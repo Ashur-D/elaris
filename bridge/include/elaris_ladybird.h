@@ -28,6 +28,7 @@ typedef enum {
     ELARIS_LADYBIRD_SEARCH_HOST = 250,
     ELARIS_LADYBIRD_PICKED_ELEMENT = 251,
     ELARIS_LADYBIRD_DEVTOOLS = 252,
+    ELARIS_LADYBIRD_ELEMENT_OVERLAY = 253,
     /* Echoes request_id. value: 1 when the page answered, with a bounded reader snapshot in text or an empty text for
      * a page over the limits; 0 when it didn't, which says nothing about the page. */
     ELARIS_LADYBIRD_READER = 254,
@@ -728,7 +729,10 @@ int32_t elaris_ladybird_pick_element(ElarisLadybirdView*, uint64_t request_id, i
 int32_t elaris_ladybird_devtools(ElarisLadybirdView*, uint64_t document, char const* command);
 /* Pass zero to release a pending reader request without a reply. */
 int32_t elaris_ladybird_request_reader(ElarisLadybirdView*, uint64_t request_id);
-int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, int32_t depth, int32_t x, int32_t y);
+/* At a picked depth, a nonzero mask of that element's reported classes also outlines the elements sharing them. */
+int32_t elaris_ladybird_preview_element(ElarisLadybirdView*, uint64_t request_id, int32_t depth, uint32_t classes,
+                                        int32_t x, int32_t y);
+int32_t elaris_ladybird_recheck_element(ElarisLadybirdView*, uint64_t request_id, uint8_t depth);
 /* Saves a PNG of the visible page, or of the whole page when full is nonzero, to the download directory. */
 int32_t elaris_ladybird_take_screenshot(ElarisLadybirdView*, int32_t full);
 /* Asks to put a hidden tab to sleep. Ladybird has its pages save their state, then answers with

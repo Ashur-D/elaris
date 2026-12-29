@@ -392,6 +392,18 @@ mod tests {
     }
 
     #[test]
+    fn element_picker_can_be_reassigned_without_taking_cut() {
+        assert_eq!(press('x', true), Some(Shortcut::ZapElement));
+        let (map, issues) = resolve(&overrides(&[("zap_element", &["mod+alt+x"])]));
+        assert!(issues.is_empty());
+        assert_eq!(shortcut_in(&map, Chord::new('x', true, false)), None);
+        assert_eq!(
+            shortcut_in(&map, Chord::new('x', false, true)),
+            Some(Shortcut::ZapElement)
+        );
+    }
+
+    #[test]
     fn menus_show_the_registry_chord() {
         let back = Shortcut::Back.binding().unwrap();
         assert_eq!(back.chord, Chord::new('[', false, false));
@@ -407,6 +419,6 @@ mod tests {
         assert_eq!(press('0', true), None);
         assert_eq!(press('q', false), None);
         assert_eq!(press('c', false), None);
-        assert_eq!(press('x', true), None);
+        assert_eq!(press('x', false), None);
     }
 }

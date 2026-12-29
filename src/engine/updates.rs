@@ -25,6 +25,7 @@ pub(crate) enum Update {
     /// Selected page text for the find bar's guarded initial query.
     FindSelection(TabId, u64, String),
     DevTools(TabId, u64, Box<elaris::engine_api::devtools::Event>),
+    ElementOverlay(TabId, u64, String),
     Reader(TabId, u64, Option<elaris::ladybird::ReaderSnapshot>),
     PickedElement(TabId, u64, String),
     NewTab(TabId, String, u64, bool),
@@ -251,6 +252,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::Thumbnail(id, _)
         | Update::FindSelection(id, _, _)
         | Update::DevTools(id, _, _)
+        | Update::ElementOverlay(id, _, _)
         | Update::Reader(id, _, _)
         | Update::PickedElement(id, _, _)
         | Update::NewTab(id, _, _, _)

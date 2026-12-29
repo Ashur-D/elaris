@@ -176,8 +176,8 @@ fn actions(private: bool, hidden: bool) -> impl Iterator<Item = Action> {
     ]
     .into_iter()
     .filter(move |a| match a {
-        Action::Restore => !private && hidden,
-        Action::ToggleLog | Action::Pick => !private,
+        Action::Restore => hidden,
+        Action::ToggleLog => !private,
         _ => true,
     })
 }
@@ -204,7 +204,7 @@ fn action_row<S: 'static>(
                 "Pause until restart"
             },
         ),
-        Action::Pick => ("site-shields-pick", &icons::SEARCH, "Block an element…"),
+        Action::Pick => ("site-shields-pick", &icons::SEARCH, "Hide an element…"),
         Action::Restore => (
             "site-shields-restore",
             &icons::HISTORY,

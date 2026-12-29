@@ -400,6 +400,10 @@ impl Runtime {
                     updates.push(Update::DevTools(tab, document, Box::new(event)));
                     continue;
                 }
+                Event::ElementOverlay(request, json) => {
+                    updates.push(Update::ElementOverlay(tab, request, json));
+                    continue;
+                }
                 Event::Reader(request, snapshot) => {
                     updates.push(Update::Reader(tab, request, snapshot));
                     continue;
