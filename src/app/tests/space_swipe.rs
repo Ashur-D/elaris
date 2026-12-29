@@ -992,7 +992,7 @@ fn space_icons_can_be_chosen_discarded_and_cleared() {
     assert_eq!(icon(&window), None);
     assert_eq!(
         window.presented(&mark).unwrap().0[2],
-        crate::ui::theme::SPACE_DOT_SQUEEZED
+        crate::ui::theme::SPACE_DOT_OPEN
     );
 }
 
