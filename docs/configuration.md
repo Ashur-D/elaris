@@ -232,8 +232,9 @@ Under **Settings → Privacy & security → Clear data on quit**, choose **Show 
 Select what Elaris should clear on a normal quit. Nothing is selected by default. Each profile used
 during the session has its own selection. Closing a window doesn't trigger cleanup, but a
 profile whose windows were all closed earlier is still cleared on quit if you opted in.
-Clearing cookies and site data signs you out. Clearing history or finished download records
-does not remove bookmarks, open tabs, or downloaded files.
+Clearing cookies and site data signs you out. Clearing history also removes archived tabs, and
+regular tabs won’t reopen the next time you start Elaris. Bookmarks, favourites and pinned tabs
+stay. Clearing finished download records does not remove the downloaded files.
 Force quit and power loss can interrupt cleanup. Elaris reports an unconfirmed cleanup in
 Privacy settings the next time it starts.
 
@@ -261,9 +262,9 @@ In **Settings → General → Downloads**, select **Choose Folder…** next to *
 **Ask where to save each file** is off by default. Turn it on to choose
 a name and folder for each download. The dialog starts in the profile’s folder each time.
 
-**Hide the Downloads button at startup** keeps the button hidden until the first download
-of the session. You can still open the history with **Command+Shift+J** on macOS or
-**Ctrl+J** on Linux.
+**Show the Downloads button only after a download** keeps the button hidden at startup
+until the first download of the session. You can still open the history with
+**Command+Shift+J** on macOS or **Ctrl+J** on Linux.
 
 ```toml
 [downloads]

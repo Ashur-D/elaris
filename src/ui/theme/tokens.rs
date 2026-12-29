@@ -633,19 +633,6 @@ pub(crate) const SPACE_DOT_PITCH: f32 = 14.0;
 pub(crate) const SPACE_PILL_HEIGHT: f32 = 24.0;
 pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
 
-pub(crate) const SPACE_GLOW_WIDTH: f32 = 90.0;
-pub(crate) const SPACE_GLOW_HEIGHT: f32 = 260.0;
-pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.22;
-pub(crate) const SPACE_GLOW_FLOOR: f32 = 0.5;
-pub(crate) const SPACE_EDGE_STRIP: f32 = 82.0;
-pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
-pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
-pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
-pub(crate) const SPACE_EDGE_RING: f32 = 1.75;
-pub(crate) const SPACE_EDGE_TRACK_ALPHA: f32 = 0.22;
-pub(crate) const SPACE_EDGE_READY_ALPHA: f32 = 0.16;
-pub(crate) const SPACE_EDGE_GLYPH: f32 = 14.0;
-pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
 /// Critically damped so a long flight to the dock stops at the mark without overshooting the window.
 pub(crate) const SPACE_CREATOR_LAND: Spring = Spring::new(0.4, 0.0);

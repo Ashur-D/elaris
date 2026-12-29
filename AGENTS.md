@@ -21,7 +21,10 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 
 - At the end of every task, commit the verified changes in logical groups before reporting completion. Make one Conventional Commit per focused change, including its tests. Leave unrelated work untouched, even if it is already staged.
 - Use `feat` for features, `fix` for fixes and `docs` for documentation. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
-- Don't commit individual edits or experiments. Don't push or open a PR unless asked.
+- Unless the user requests local-only work, push the verified commits to a task branch and open a pull request for review. Update the task's existing open PR instead of creating another. Check the full diff against the base branch first so unrelated commits stay out.
+- Report the PR link, or explain what blocked publication. Never merge without approval.
+- PRs are team policy, not a GitHub restriction. Target `main` for normal development, including work for 0.5.0. Permission to merge is not permission to tag or publish.
+- Do not create `release/0.5.0` in advance. When the release owner pushes `v0.5.0` at the tested `main` commit, the [Release workflow](docs/release.md#cut-a-release) creates the branch. This automation applies only to that exact tag.
 - Follow the [contributing guidelines](CONTRIBUTING.md#pull-request-volume-and-ai-assisted-work). Check for existing issues and PRs first. Never open duplicate PRs or split one fix into many PRs.
 
 ## Commit attribution
