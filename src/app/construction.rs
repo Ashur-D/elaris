@@ -344,7 +344,7 @@ impl AppState {
             launched: Default::default(),
             saved_session_revision: 0,
             mini: false,
-            mini_start: None,
+            window_start: None,
             launch_link,
             #[cfg(feature = "ladybird-bridge")]
             profile_dir,
@@ -521,7 +521,7 @@ impl AppState {
 
     /// Brings in the pins of the last window if it has closed. That window's session
     /// stays saved under this one until this window's first save replaces it.
-    fn adopt_closed_pins(&mut self) {
+    pub(super) fn adopt_closed_pins(&mut self) {
         if self.browser.private {
             return;
         }

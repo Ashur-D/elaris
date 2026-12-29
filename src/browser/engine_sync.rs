@@ -312,16 +312,14 @@ impl Browser {
                     polled.changed |= self.open_peek(source, url, request);
                 }
                 Update::WindowLink(source, url, request) => {
-                    self.discard_prepared(source, request);
                     if self.can_open_window(source, &url) {
-                        polled.window_links.push((source, url));
+                        polled.window_links.push((source, url, request));
+                    } else {
+                        self.discard_prepared(source, request);
                     }
                 }
                 Update::MiniLink(source, url, request) => {
-                    if self.page(source).is_some_and(|tab| !tab.is_internal())
-                        && self.opener_space(source).is_some()
-                        && !InternalRoute::is_internal_address(&url)
-                    {
+                    if self.can_open_link_tab(source, &url) {
                         polled.mini_links.push((source, url, request));
                     } else {
                         self.discard_prepared(source, request);
@@ -398,10 +396,7 @@ impl Browser {
                     let activate = activate != self.switch_to_link_tabs;
                     // The new tab browses with its opener's profile, in the opener's space,
                     // whichever space is on screen by the time the engine asks.
-                    if self.page(source).is_some_and(|tab| !tab.is_internal())
-                        && self.opener_space(source).is_some()
-                        && !InternalRoute::is_internal_address(&url)
-                    {
+                    if self.can_open_link_tab(source, &url) {
                         if let Some(tab) = self.insert_prepared(source, url, request, activate)
                             && !activate
                             && self.selection.active() != Some(tab)
@@ -571,6 +566,12 @@ impl Browser {
             .sort_unstable_by_key(|profile| profile.raw());
         polled.downloads_changed.dedup();
         polled
+    }
+
+    pub(crate) fn can_open_link_tab(&self, source: TabId, url: &str) -> bool {
+        self.page(source).is_some_and(|tab| !tab.is_internal())
+            && self.opener_space(source).is_some()
+            && !InternalRoute::is_internal_address(url)
     }
 
     /// A replaced sidebar still owns its pending navigations until its view closes.

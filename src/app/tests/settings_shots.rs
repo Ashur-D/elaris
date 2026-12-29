@@ -593,7 +593,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             .popup_window(opener.browser.active_tab().unwrap().id(), 1)
             .unwrap();
         crate::app::unregister_window(opener.window_id);
-        state.mini_start = None;
+        state.window_start = None;
         state.settings.glass_enabled = false;
         state.browser.open_tab("https://example.com/").unwrap();
         let mut tx = elaris_ui::Tx::default();

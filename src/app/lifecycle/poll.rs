@@ -58,7 +58,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     changed |= state.poll_content_blocker_results(&polled, tx);
     changed |= super::super::mini::poll(state, tx);
-    open_popups(state, &mut polled, tx);
+    open_popups(state, &mut polled);
     present_opened_tabs(state, &mut polled, tx);
     present_screenshots(state, &polled, tx);
     if !polled.downloads_changed.is_empty() && state.downloads_open {
@@ -494,13 +494,13 @@ fn started_message(started: &[String]) -> Option<String> {
 }
 
 /// Headless tooling opens no windows, so a popup is a tab there.
-fn open_popups(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
-    for (source, url) in std::mem::take(&mut polled.window_links) {
-        state.open_link_window(source, &url, state.browser.private, tx);
+fn open_popups(state: &mut AppState, polled: &mut Polled) {
+    for (source, url, request) in std::mem::take(&mut polled.window_links) {
+        state.open_prepared_link(source, url, request, false);
         polled.changed = true;
     }
     for (source, url, request) in std::mem::take(&mut polled.mini_links) {
-        state.open_mini_link(source, url, request);
+        state.open_prepared_link(source, url, request, true);
         polled.changed = true;
     }
     for (source, request, activate) in std::mem::take(&mut polled.popups) {

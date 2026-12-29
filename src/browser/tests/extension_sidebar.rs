@@ -138,7 +138,7 @@ fn a_sidebar_link_opens_in_a_window_only_while_the_sidebar_shows() {
         browser.poll().window_links
     };
     let url = "https://target.example/";
-    assert_eq!(click(url), [(id, url.to_owned())]);
+    assert_eq!(click(url), [(id, url.to_owned(), 3)]);
     assert!(click("javascript:void(0)").is_empty());
     fake.updates
         .send(Update::ExtensionSidebarVisibility(id, false))

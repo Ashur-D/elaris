@@ -345,7 +345,7 @@ impl Browser {
 
     /// Opens the link the page in `source` prepared as `request` in a new tab, with that page's
     /// profile and in its space. Ladybird already parsed and authorized the navigation, so the
-    /// tab takes it over instead of loading `url`, which keeps its referrer and origin. A mini
+    /// tab takes it over instead of loading `url`, which keeps its referrer and origin. A new
     /// window has not got the source, and opens the tab in its own space and profile.
     pub(crate) fn insert_prepared(
         &mut self,

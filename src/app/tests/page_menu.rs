@@ -826,10 +826,11 @@ fn a_link_clicked_to_open_in_a_window_does_not_preview() {
         .send(Update::WindowLink(tab, url.into(), 9))
         .unwrap();
     let polled = runtime.state.browser.poll();
-    assert_eq!(polled.window_links, [(tab, url.to_owned())]);
+    assert_eq!(polled.window_links, [(tab, url.to_owned(), 9)]);
     assert!(runtime.state.browser.peek.is_none());
     assert!(
-        fake.commands
+        !fake
+            .commands
             .try_iter()
             .any(|command| command == Command::View(tab, ViewCommand::DiscardPrepared(9)))
     );
@@ -837,6 +838,11 @@ fn a_link_clicked_to_open_in_a_window_does_not_preview() {
         .send(Update::WindowLink(tab, "javascript:void(0)".into(), 10))
         .unwrap();
     assert!(runtime.state.browser.poll().window_links.is_empty());
+    assert!(
+        fake.commands
+            .try_iter()
+            .any(|command| command == Command::View(tab, ViewCommand::DiscardPrepared(10)))
+    );
 }
 
 #[test]
