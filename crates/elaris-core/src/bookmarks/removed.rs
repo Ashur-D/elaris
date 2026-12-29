@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{Bookmark, BookmarkId, Bookmarks, Error};
@@ -62,6 +62,77 @@ fn renumber(item: &mut Bookmark, next_id: &mut u64) {
     }
 }
 
+/// An absent place means the original folder is gone or the list was reloaded.
+type Batch<'a> = Vec<(Option<&'a Place>, Bookmark)>;
+
+fn restore_into(folder: &mut Bookmark, batches: &mut HashMap<BookmarkId, Batch<'_>>) {
+    let id = folder.id;
+    let Some(children) = folder.children_mut() else {
+        return;
+    };
+    let batch = batches.remove(&id);
+    if !batches.is_empty() {
+        for child in &mut *children {
+            restore_into(child, batches);
+        }
+    }
+    let Some(batch) = batch else { return };
+
+    // The original siblings are shared and the batch is in their order. Each run
+    // goes after its preceding survivor, even when the survivors have moved.
+    let positions: HashMap<_, _> = children
+        .iter()
+        .enumerate()
+        .map(|(i, child)| (child.id, i))
+        .collect();
+    let capacity = children.len() + batch.len();
+    let mut after = HashMap::<BookmarkId, Vec<Bookmark>>::new();
+    let mut leading = Vec::new();
+    let mut at = 0;
+    let mut previous = None;
+    let mut cursor = 0;
+    for (place, item) in batch {
+        let Some(place) = place else {
+            children.push(item);
+            continue;
+        };
+        for sibling in &place.siblings[cursor..place.index] {
+            if positions.contains_key(sibling) {
+                previous = Some(*sibling);
+            }
+        }
+        cursor = place.index + 1;
+        if let Some(id) = previous {
+            after.entry(id).or_default().push(item);
+        } else {
+            if leading.is_empty() {
+                at = place.siblings[cursor..]
+                    .iter()
+                    .find_map(|id| positions.get(id).copied())
+                    .unwrap_or_else(|| place.index.min(children.len()));
+            }
+            leading.push(item);
+        }
+    }
+
+    // Insert the leading run first. A moved sibling can now immediately precede
+    // it, and that sibling's own run must stay next to it.
+    if !leading.is_empty() {
+        children.splice(at..at, leading);
+    }
+    if !after.is_empty() {
+        let original = std::mem::take(children);
+        children.reserve(capacity);
+        for child in original {
+            let run = after.remove(&child.id);
+            children.push(child);
+            if let Some(run) = run {
+                children.extend(run);
+            }
+        }
+    }
+}
+
 impl Bookmarks {
     /// Removes the bookmarks, and everything in those that are folders.
     pub fn remove_many(&mut self, ids: &HashSet<BookmarkId>) -> Result<Removed, Error> {
@@ -82,52 +153,46 @@ impl Bookmarks {
     /// its newer bookmark. `reloaded` says the list was read again, which gave every bookmark a new
     /// ID, so they go to the end of their root folder.
     pub fn restore(&mut self, removed: &Removed, reloaded: bool) -> usize {
-        let newer: HashSet<String> = self
-            .links()
-            .filter(|link| reloaded || link.id.0 >= removed.next_id)
-            .filter_map(|link| link.url().map(str::to_owned))
-            .collect();
+        let mut present = HashSet::from([BookmarkId::BAR, BookmarkId::OTHER]);
+        let mut newer = HashSet::new();
+        for item in self.items() {
+            present.insert(item.id);
+            if (reloaded || item.id.0 >= removed.next_id)
+                && let Some(url) = item.url()
+            {
+                newer.insert(url);
+            }
+        }
+
+        let mut batches = HashMap::<BookmarkId, Batch<'_>>::new();
+        let mut next_id = self.next_id;
         let mut restored = 0;
         for (place, item) in &removed.items {
             if item.url().is_some_and(|url| newer.contains(url))
-                || (!reloaded && self.get(item.id).is_some())
+                || (!reloaded && present.contains(&item.id))
             {
                 continue;
             }
             let mut item = item.clone();
             let known = if reloaded {
-                renumber(&mut item, &mut self.next_id);
+                renumber(&mut item, &mut next_id);
                 &place.folders[..1]
             } else {
                 &place.folders[..]
             };
-            let Some(folder) = known
-                .iter()
-                .rev()
-                .copied()
-                .find(|id| self.get(*id).is_some())
-            else {
+            let Some(&folder) = known.iter().rev().find(|id| present.contains(*id)) else {
                 continue;
             };
             let in_place = !reloaded && place.folders.last() == Some(&folder);
-            let Some(children) = self.get_mut(folder).and_then(Bookmark::children_mut) else {
-                continue;
-            };
-            let find = |id: &BookmarkId| children.iter().position(|child| child.id == *id);
-            let (before, after) = place.siblings.split_at(place.index);
-            let at = if in_place {
-                let previous = before.iter().rev().find_map(find);
-                previous
-                    .map(|index| index + 1)
-                    .or_else(|| after.iter().find_map(find))
-                    .unwrap_or(place.index)
-                    .min(children.len())
-            } else {
-                children.len()
-            };
-            children.insert(at, item);
+            batches
+                .entry(folder)
+                .or_default()
+                .push((in_place.then_some(place), item));
             restored += 1;
         }
+        self.next_id = next_id;
+        restore_into(&mut self.bar, &mut batches);
+        restore_into(&mut self.other, &mut batches);
         restored
     }
 }
@@ -172,6 +237,55 @@ mod tests {
             assert_eq!(list.restore(&removed, false), 0, "nothing returns twice");
             assert_eq!(list, before);
         }
+    }
+
+    #[test]
+    fn a_large_flat_selection_returns_in_order_before_new_links() {
+        let mut list = Bookmarks::default();
+        let mut ids: Vec<_> = (0..4096)
+            .map(|n| {
+                let url = format!("https://example.org/{n}");
+                list.add_link(BookmarkId::BAR, "page", &url, 7).unwrap()
+            })
+            .collect();
+        let removed = list.remove_many(&ids.iter().copied().collect()).unwrap();
+        let new = links(&mut list, BookmarkId::BAR, &["new"])[0];
+        list.add_link(BookmarkId::OTHER, "mine", "https://example.org/1", 8)
+            .unwrap();
+        ids.remove(1);
+        assert_eq!(list.restore(&removed, false), ids.len());
+        ids.push(new);
+        assert!(list.bar().iter().map(|item| item.id).eq(ids));
+        assert_eq!(list.restore(&removed, false), 0);
+    }
+
+    #[test]
+    fn reordered_survivors_keep_their_runs_when_two_runs_share_a_gap() {
+        let mut list = Bookmarks::default();
+        let bar = BookmarkId::BAR;
+        let ids = links(&mut list, bar, &["a", "b", "c", "d", "e"]);
+        let removed = list
+            .remove_many(&HashSet::from([ids[0], ids[2], ids[4]]))
+            .unwrap();
+        list.move_to(ids[3], bar, 0).unwrap();
+        assert_eq!(list.restore(&removed, false), 3);
+        assert_eq!(titles(&list, bar), ["d", "e", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_missing_subfolder_and_its_siblings_restore_into_one_folder() {
+        let mut list = Bookmarks::default();
+        let bar = BookmarkId::BAR;
+        let folder = list.add_folder(bar, "folder", 0).unwrap();
+        let inside = links(&mut list, folder, &["x", "y"]);
+        let beside = links(&mut list, bar, &["a", "b", "c"]);
+        let removed = list
+            .remove_many(&HashSet::from([inside[0], inside[1], beside[0], beside[2]]))
+            .unwrap();
+        list.remove(folder).unwrap();
+        links(&mut list, bar, &["new"]);
+        assert_eq!(list.restore(&removed, false), 4);
+        assert_eq!(titles(&list, bar), ["a", "b", "c", "new", "x", "y"]);
     }
 
     #[test]
