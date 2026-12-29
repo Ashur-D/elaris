@@ -335,6 +335,11 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
             Anim::from(theme::SPACE_SETTLE)
         })
         .child(page(active, content));
+    // The preview already accounts for the destination's favourites. Land the strip below
+    // them on the first frame while its horizontal offset keeps settling.
+    if state.sidebar.reveal.listed.is_some_and(|id| id != active) {
+        strip = strip.frame_motion(Anim::INSTANT);
+    }
     let pulled = state.neighbour_space(ui.ghost).filter(|id| *id != active);
     let left = ui.trail.filter(|id| *id != active && Some(*id) != pulled);
     // Two keys, so a space pulled back in starts from the top as its own list will.

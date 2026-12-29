@@ -298,6 +298,8 @@ fn a_swipe_between_spaces_with_more_or_fewer_favourites_previews_the_list_where_
             assert!((list - other).abs() > 20.0, "{list} vs {other}");
             let previewed = swipe(&mut window, -1.0, tab);
             assert_eq!(window.state.browser.active_space(), home);
+            let landed_list = window.presented("tabs-scroll").unwrap().0[1];
+            assert!((landed_list - list).abs() < 1.0, "{landed_list} vs {list}");
             run(&mut window);
             let landed = row_top(&window, tab).unwrap();
             assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
