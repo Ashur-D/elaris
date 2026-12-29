@@ -17,7 +17,7 @@
  enum class IsPrivate : u8 {
      No,
      Yes,
-@@ -41,8 +44,20 @@
+@@ -41,8 +44,21 @@
      , public Weakable<BrowsingSession> {
  public:
      static NonnullRefPtr<BrowsingSession> create(IsPrivate);
@@ -30,7 +30,8 @@
 +    bool extensions_enabled() const;
 +    bool retired() const { return m_retired; }
 +    void retire() { m_retired = true; }
-+    void clear_site_data_since(UnixDateTime);
++    void close_profile_stores();
++    bool clear_site_data_since(UnixDateTime);
 +    // Reports whether the host still owns this session's storage directories. Child processes
 +    // reopen them by path, so they must not start once the host has lost them.
 +    Function<bool()> storage_guard;
@@ -38,7 +39,7 @@
      IsPrivate is_private() const { return m_is_private; }
 
      // No two sessions of the application share an ID.
-@@ -91,6 +106,10 @@
+@@ -91,6 +107,10 @@
 
      u64 m_id { 0 };
      IsPrivate m_is_private { IsPrivate::No };
@@ -69,10 +70,22 @@
  #include <LibWebView/FileSystemStore.h>
  #include <LibWebView/HSTSStore.h>
  #include <LibWebView/IndexedDBRegistry.h>
-@@ -45,6 +49,64 @@
+@@ -45,6 +49,81 @@
      IndexedDBRegistry::the().remove_session(m_id);
  }
 
++void BrowsingSession::close_profile_stores()
++{
++    retire();
++    // The backends borrow their stores. Destroy them and flush pending registrations while
++    // the file system store still holds the exclusive lock.
++    IndexedDBRegistry::the().remove_session(m_id);
++    indexed_db_store = nullptr;
++    service_worker_registry = make<ServiceWorkerRegistry>(*this);
++    service_worker_store = nullptr;
++    service_worker_cache_store = nullptr;
++}
++
 +ErrorOr<NonnullRefPtr<BrowsingSession>> BrowsingSession::create_persistent(ByteString const& data, ByteString const& cache, bool restore_session_cookies)
 +{
 +    auto session = create(IsPrivate::No);
@@ -96,8 +109,9 @@
 +    auto service_worker_directory = LexicalPath::join(data, "ServiceWorkers"sv).string();
 +    session->service_worker_store = TRY(ServiceWorkerStore::create(database, service_worker_directory));
 +    session->service_worker_cache_store = TRY(ServiceWorkerCacheStore::create(database, service_worker_directory));
-+    session->service_worker_registry->load_stored_registrations();
-+    session->service_worker_registry->load_stored_caches();
++    // Never allocate new IDs until the greatest stored IDs are known.
++    if (!session->service_worker_registry->load_stored_caches() || !session->service_worker_registry->load_stored_registrations())
++        return Error::from_string_literal("Unable to load service worker storage");
 +    session->blob_url_store = make<BlobURLStore>();
 +    session->permission_manager = PermissionManager::create_for_ordinary_session(LexicalPath::join(data, "Permissions.json"sv).string());
 +    session->m_cache_root = cache;
@@ -119,7 +133,7 @@
 +    return !retired() && (this == &Application::default_session() || (is_private() == IsPrivate::Yes && private_extensions_enabled));
 +}
 +
-+void BrowsingSession::clear_site_data_since(UnixDateTime since)
++bool BrowsingSession::clear_site_data_since(UnixDateTime since)
 +{
 +    cookie_jar->expire_cookies_accessed_since(since);
 +    storage_jar->remove_items_accessed_since(since);
@@ -127,8 +141,12 @@
 +    authentication_store.remove_entries_created_since(since);
 +    if (file_system_store)
 +        file_system_store->remove_storage_keys_modified_since(since);
-+    IndexedDBRegistry::the().clear_site_data_since(*this, since);
-+    service_worker_registry->clear_site_data_since(since);
++    // These stores share a database. Avoid paying its busy timeout again for each remaining deletion.
++    if (!IndexedDBRegistry::the().clear_site_data_since(*this, since) || !service_worker_registry->clear_site_data_since(since))
++        return false;
++    // The registry must forget committed rows even when removing their files fails.
++    return (!service_worker_store || service_worker_store->retry_file_cleanup())
++        && (!service_worker_cache_store || service_worker_cache_store->retry_file_cleanup());
 +}
 +
  NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
@@ -290,24 +308,79 @@
 
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -3065,7 +3065,9 @@
+@@ -3007,6 +3007,11 @@
+     if (!m_browser_options.headless_mode.has_value() && !m_browser_options.webdriver_browser_endpoint.has_value())
+         m_tab_discarder = make<TabDiscarder>();
+
++    // NB: The entries of the origin private file systems are kept with the profile, unless nothing of it is.
++    auto file_system_store = m_browser_options.disable_sql_database == DisableSQLDatabase::No
++        ? FileSystemStore::create(LexicalPath::join(profile().paths().data, "FileSystem"sv).string())
++        : FileSystemStore::create_temporary();
++
+     if (m_browser_options.disable_sql_database == DisableSQLDatabase::No) {
+         auto database_path = profile().paths().data;
+         auto database = TRY(Database::Database::create(database_path, "Ladybird"sv));
+@@ -3065,7 +3070,11 @@
              // FIXME: The UI decides which windows to restore after the Hub opens the jar. Account for an explicit
              //        restart and for recovery stopping after repeated crashes.
              auto previous_session_cookies = CookieJar::PreviousSessionCookies::Discard;
 -            if (might_share_profile)
-+            if (auto restore = restore_session_cookies(); restore.has_value())
++            if (file_system_store.is_error())
++                previous_session_cookies = CookieJar::PreviousSessionCookies::Ignore;
++            else if (auto restore = restore_session_cookies(); restore.has_value())
 +                previous_session_cookies = *restore ? CookieJar::PreviousSessionCookies::Restore : CookieJar::PreviousSessionCookies::Discard;
 +            else if (might_share_profile)
                  previous_session_cookies = CookieJar::PreviousSessionCookies::Ignore;
              else if (m_settings->restore_previous_session())
                  previous_session_cookies = CookieJar::PreviousSessionCookies::Restore;
-@@ -4328,20 +4330,26 @@
+@@ -3084,16 +3093,20 @@
+         else
+             m_default_session->storage_jar = StorageJar::create();
+
+-        // Backends sharing a profile would overwrite each other's records; potentially shared profiles use memory only.
+-        if (indexed_db_outcome == Database::MigrationOutcome::Success && !might_share_profile)
++        // Elaris embeds Ladybird in manual mode. Only the process holding the persistent file system store's
++        // exclusive lock may use these backends. The temporary fallback below never grants ownership.
++        auto manual_session = m_browser_options.headless_mode == HeadlessMode::Manual && !m_browser_options.webdriver_browser_endpoint.has_value() && !m_stats_log && !profile().is_temporary();
++        auto keeps_records = !file_system_store.is_error() && (!might_share_profile || manual_session);
++        if (indexed_db_outcome == Database::MigrationOutcome::Success && keeps_records)
+             m_default_session->indexed_db_store = TRY(IndexedDBStore::create(database));
+
+-        if (service_workers_outcome == Database::MigrationOutcome::Success && !might_share_profile) {
++        if (service_workers_outcome == Database::MigrationOutcome::Success && keeps_records) {
+             auto service_worker_directory = LexicalPath::join(profile().paths().data, "ServiceWorkers"sv).string();
+             m_default_session->service_worker_store = TRY(ServiceWorkerStore::create(database, service_worker_directory));
+             m_default_session->service_worker_cache_store = TRY(ServiceWorkerCacheStore::create(database, service_worker_directory));
+-            m_default_session->service_worker_registry->load_stored_registrations();
+-            m_default_session->service_worker_registry->load_stored_caches();
++            // Never allocate new IDs until the greatest stored IDs are known.
++            if (!m_default_session->service_worker_registry->load_stored_caches() || !m_default_session->service_worker_registry->load_stored_registrations())
++                return Error::from_string_literal("Unable to load service worker storage");
+         }
+
+         if (downloads_outcome == Database::MigrationOutcome::Success)
+@@ -3116,10 +3129,6 @@
+
+     m_default_session->blob_url_store = make<BlobURLStore>();
+
+-    // NB: The entries of the origin private file systems are kept with the profile, unless nothing of it is.
+-    auto file_system_store = m_browser_options.disable_sql_database == DisableSQLDatabase::No
+-        ? FileSystemStore::create(LexicalPath::join(profile().paths().data, "FileSystem"sv).string())
+-        : FileSystemStore::create_temporary();
+     // NB: A browser that is already running on the profile has its store, as a headless run finds, for one.
+     if (file_system_store.is_error() && m_browser_options.disable_sql_database == DisableSQLDatabase::No)
+         file_system_store = FileSystemStore::create_temporary();
+@@ -4328,20 +4337,30 @@
  {
      RefPtr<Core::Promise<Empty>> promise;
      bool did_change_history = false;
 +    auto& target = options.session ? *options.session : *m_default_session;
 +    if (target.storage_guard && !target.storage_guard())
 +        return Core::Promise<Empty>::rejected(Error::from_string_literal("Session storage is no longer owned"));
++    // Clearing only the temporary stores would leave the profile's data behind.
++    if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes && !options.session && !target.indexed_db_store
++        && m_browser_options.headless_mode == HeadlessMode::Manual && m_browser_options.disable_sql_database == DisableSQLDatabase::No && !profile().is_temporary())
++        return Core::Promise<Empty>::rejected(Error::from_string_literal("Default site data is unavailable"));
 
      if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes) {
 -        promise = m_request_server_manager->clear_cache(options.since);
@@ -331,7 +404,7 @@
          if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
              dbgln("Unable to remove the websites of crash reports: {}", result.error());
          CrashReportOutbox::the().reports_changed();
-@@ -4349,29 +4357,10 @@
+@@ -4349,29 +4368,10 @@
      }
 
      if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
@@ -359,8 +432,838 @@
 -            private_session->service_worker_registry->clear_site_data_since(options.since);
 -        }
 -    }
-+    if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes)
-+        target.clear_site_data_since(options.since);
++    if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes && !target.clear_site_data_since(options.since))
++        return Core::Promise<Empty>::rejected(Error::from_string_literal("Unable to clear stored site data"));
 
      if (did_change_history)
          did_clear_history_since(options.since);
+--- a/Libraries/LibWebView/ServiceWorkerCacheStorage.cpp
++++ b/Libraries/LibWebView/ServiceWorkerCacheStorage.cpp
+@@ -196,7 +196,7 @@
+     };
+ }
+
+-void ServiceWorkerCacheStorage::load_stored_caches(ServiceWorkerCacheStore& store)
++bool ServiceWorkerCacheStorage::load_stored_caches(ServiceWorkerCacheStore& store)
+ {
+     VERIFY(!m_store);
+     VERIFY(m_caches.is_empty());
+@@ -204,10 +204,10 @@
+
+     // A request response list that lost its entry in a name to cache map stayed in the store for the Cache objects
+     // that represented it, which went with the browser that stored it.
+-    if (auto result = store.delete_items_of_no_cache(); result.is_error())
+-        warnln("Unable to delete the stored request response lists of the Cache API that have no name: {}", result.error());
++    if (store.delete_items_of_no_cache().is_error())
++        return false;
+
+-    take_up_stored_caches([](ServiceWorkerPartition const&) { return true; });
++    return take_up_stored_caches([](ServiceWorkerPartition const&) { return true; });
+ }
+
+ void ServiceWorkerCacheStorage::reload_stored_caches_for_testing(Function<bool(ServiceWorkerPartition const&)> const& matches)
+@@ -219,12 +219,12 @@
+     take_up_stored_caches(matches);
+ }
+
+-void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted)
++bool ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted)
+ {
+     auto stored = m_store->load_caches();
+     if (stored.is_error()) {
+         warnln("Unable to load the stored caches of the Cache API: {}", stored.error());
+-        return;
++        return false;
+     }
+
+     m_next_cache_id = max(m_next_cache_id, stored.value().greatest_cache_id);
+@@ -245,6 +245,7 @@
+         caches_of(partition).charged_size += charged_size_of_name(stored_cache.name) + (charged_size.is_error() ? 0 : charged_size.value());
+         m_caches.set(stored_cache.id, make<Cache>(partition, RequestResponseList {}, stored_cache.last_write, true, Vector<ClientWithCacheObjects> {}, false, charged_size.is_error() ? 0 : charged_size.value()));
+     }
++    return true;
+ }
+
+ CacheStorageResult ServiceWorkerCacheStorage::perform(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageRequest const& request)
+@@ -355,22 +356,15 @@
+     return {};
+ }
+
+-void ServiceWorkerCacheStorage::remove_stored_request_response_list(CacheId cache_id)
+-{
+-    if (!m_store)
+-        return;
+-    if (auto result = m_store->delete_items_of_cache(cache_id); result.is_error())
+-        warnln("Unable to delete the stored request response list of a cache of the Cache API: {}", result.error());
+-}
+-
+-void ServiceWorkerCacheStorage::remove_cache(CacheId cache_id)
++bool ServiceWorkerCacheStorage::remove_caches(ReadonlySpan<CacheId> cache_ids)
+ {
+-    if (m_store) {
+-        if (auto result = m_store->delete_cache(cache_id); result.is_error())
+-            warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
+-        remove_stored_request_response_list(cache_id);
+-    }
+-    forget_cache(cache_id);
++    if (cache_ids.is_empty())
++        return true;
++    if (m_store && m_store->delete_items_of_caches(cache_ids, ServiceWorkerCacheStore::DeleteNames::Yes).is_error())
++        return false;
++    for (auto cache_id : cache_ids)
++        forget_cache(cache_id);
++    return true;
+ }
+
+ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageNameRequest const& request)
+@@ -447,18 +441,18 @@
+         // NOTE: After this step, the existing DOM objects (i.e. the currently referenced Cache, Request, and Response
+         //       objects) should remain functional.
+         // NB: The request response list outlives its name while a client has a Cache object that represents it.
+-        if (auto cache_id = name_to_cache_map.take(request.cache_name); cache_id.has_value()) {
++        if (auto cache_id = name_to_cache_map.get(request.cache_name); cache_id.has_value()) {
+             auto& cache = *m_caches.get(*cache_id).value();
+-            cache.is_in_name_to_cache_map = false;
+-            caches_of(partition).charged_size -= charged_size_of_name(request.cache_name);
+-            if (m_store) {
+-                if (auto result = m_store->delete_cache(*cache_id); result.is_error())
+-                    warnln("Unable to delete a stored cache of the Cache API, which a browser that starts takes up again: {}", result.error());
+-            }
+             if (cache.clients_with_cache_objects.is_empty()) {
+-                remove_stored_request_response_list(*cache_id);
+-                forget_cache(*cache_id);
++                if (!remove_caches({ &*cache_id, 1 }))
++                    return CacheStorageError::InvalidStateError;
++            } else {
++                if (m_store && m_store->delete_cache(*cache_id).is_error())
++                    return CacheStorageError::InvalidStateError;
++                cache.is_in_name_to_cache_map = false;
+             }
++            name_to_cache_map.remove(request.cache_name);
++            caches_of(partition).charged_size -= charged_size_of_name(request.cache_name);
+             return true;
+         }
+         return false;
+@@ -767,6 +761,7 @@
+
+ void ServiceWorkerCacheStorage::client_released_cache_objects(Web::HTML::EnvironmentId const& client, ReadonlySpan<CacheId> caches)
+ {
++    Vector<CacheId> unrepresented_caches;
+     for (auto cache_id : caches) {
+         auto cache = m_caches.get(cache_id);
+         if (!cache.has_value())
+@@ -778,25 +773,22 @@
+         if (--clients[*index].count > 0)
+             continue;
+         clients.remove(*index);
+-        if (!(*cache)->is_in_name_to_cache_map && clients.is_empty()) {
+-            remove_stored_request_response_list(cache_id);
+-            forget_cache(cache_id);
+-        }
++        if (!(*cache)->is_in_name_to_cache_map && clients.is_empty())
++            unrepresented_caches.append(cache_id);
+     }
++    remove_caches(unrepresented_caches);
+ }
+
+ void ServiceWorkerCacheStorage::client_was_discarded(Web::HTML::EnvironmentId const& client)
+ {
+     Vector<CacheId> unrepresented_caches;
+     for (auto& [cache_id, cache] : m_caches) {
+-        cache->clients_with_cache_objects.remove_all_matching([&](auto const& candidate) { return candidate.client == client; });
+-        if (!cache->is_in_name_to_cache_map && cache->clients_with_cache_objects.is_empty())
++        auto& clients = cache->clients_with_cache_objects;
++        bool removed = clients.remove_all_matching([&](auto const& candidate) { return candidate.client == client; });
++        if (removed && clients.is_empty() && !cache->is_in_name_to_cache_map)
+             unrepresented_caches.append(cache_id);
+     }
+-    for (auto cache_id : unrepresented_caches) {
+-        remove_stored_request_response_list(cache_id);
+-        forget_cache(cache_id);
+-    }
++    remove_caches(unrepresented_caches);
+ }
+
+ void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches)
+@@ -806,28 +798,29 @@
+         if (matches(cache->partition))
+             removed_caches.append(cache_id);
+     }
+-    for (auto cache_id : removed_caches)
+-        remove_cache(cache_id);
++    if (!remove_caches(removed_caches))
++        return;
+     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
+ }
+
+-void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
++bool ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
+ {
+     Vector<CacheId> removed_caches;
+     for (auto const& [cache_id, cache] : m_caches) {
+         if (cache->last_write >= since)
+             removed_caches.append(cache_id);
+     }
+-    for (auto cache_id : removed_caches)
+-        remove_cache(cache_id);
++    if (!remove_caches(removed_caches))
++        return false;
+     for (auto& caches : m_name_to_cache_maps) {
+         caches->name_to_cache_map.remove_all_matching([&](auto const& cache_name, auto const& cache_id) {
+-            if (!removed_caches.contains_slow(cache_id))
++            if (m_caches.contains(cache_id))
+                 return false;
+             caches->charged_size -= charged_size_of_name(cache_name);
+             return true;
+         });
+     }
++    return true;
+ }
+
+ }
+--- a/Libraries/LibWebView/ServiceWorkerCacheStorage.h
++++ b/Libraries/LibWebView/ServiceWorkerCacheStorage.h
+@@ -45,7 +45,7 @@
+ class WEBVIEW_API ServiceWorkerCacheStorage {
+ public:
+     // Takes up the name to cache maps that the store has, and writes every change to the store from here on.
+-    void load_stored_caches(ServiceWorkerCacheStore&);
++    bool load_stored_caches(ServiceWorkerCacheStore&);
+
+     // Lets go of the caches of the partitions that match without removing them from the store, and takes up what the
+     // store has for those partitions.
+@@ -59,7 +59,7 @@
+     u64 usage(ServiceWorkerPartition const&) const;
+     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
+     void set_quota_for_testing(u64 quota) { m_quota = quota; }
+-    void remove_caches_written_since(UnixDateTime);
++    bool remove_caches_written_since(UnixDateTime);
+
+ private:
+     // An item of a request response list.
+@@ -128,9 +128,8 @@
+     RequestResponseList& request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
+     Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
+     Vector<Web::ServiceWorker::CachedRequestResponse> copies_for_first_match(RequestResponseList const&, ReadonlySpan<size_t> indices);
+-    void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
+-    void remove_cache(Web::ServiceWorker::CacheId);
+-    void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
++    bool take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
++    bool remove_caches(ReadonlySpan<Web::ServiceWorker::CacheId>);
+
+     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;
+     HashMap<Web::ServiceWorker::CacheId, NonnullOwnPtr<Cache>> m_caches;
+--- a/Libraries/LibWebView/ServiceWorkerRegistry.cpp
++++ b/Libraries/LibWebView/ServiceWorkerRegistry.cpp
+@@ -3234,7 +3234,11 @@
+     }
+
+     // 3. Remove registration map[(registration's storage key, job's scope url)].
+-    forget_stored_registration(*registration, KeepWorkersRunnable::Yes);
++    if (!forget_stored_registration(*registration, KeepWorkersRunnable::Yes)) {
++        reject_job_promise(job, ServiceWorkerJobError::TypeError);
++        finish_job(job_queue_key, job);
++        return;
++    }
+     m_unregistered_registrations.append(m_registration_map.take(registration->key).release_value());
+     auto& unregistered_registration = *m_unregistered_registrations.last();
+
+@@ -3546,8 +3550,8 @@
+
+ void ServiceWorkerRegistry::remove_registration(Registration& registration)
+ {
+-    forget_stored_registration(registration, KeepWorkersRunnable::No);
+-    m_registration_map.remove(registration.key);
++    if (forget_stored_registration(registration, KeepWorkersRunnable::No))
++        m_registration_map.remove(registration.key);
+ }
+
+ // https://w3c.github.io/ServiceWorker/#get-newest-worker-algorithm
+@@ -3704,7 +3708,7 @@
+     m_cache_storage.remove_caches_of_partitions_matching([&](Partition const& partition) { return is_of_test(partition); });
+ }
+
+-void ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
++bool ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
+ {
+     Vector<RegistrationKey> registration_keys;
+     for (auto& [key, registration] : m_registration_map) {
+@@ -3715,7 +3719,10 @@
+         auto registration = m_registration_map.take(key);
+         if (!registration.has_value())
+             continue;
+-        forget_stored_registration(**registration, KeepWorkersRunnable::No);
++        if (!forget_stored_registration(**registration, KeepWorkersRunnable::No)) {
++            m_registration_map.set(key, registration.release_value());
++            return false;
++        }
+         clear_registration(**registration);
+     }
+
+@@ -3728,15 +3735,14 @@
+     }
+     for (auto& registration : unregistered_registrations)
+         clear_registration(*registration);
++    return true;
+ }
+
+ // FIXME: Clear the registrations of an origin whose response has the `Clear-Site-Data` header with "storage".
+-void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
++bool ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
+ {
+-    // A registration that changed is written, with the time of the change, once what changed it is done.
+-    store_changed_registrations();
+-    clear_registrations_matching([&](Registration const& registration) { return registration.last_write >= since; });
+-    m_cache_storage.remove_caches_written_since(since);
++    return clear_registrations_matching([&](Registration const& registration) { return registration.last_write >= since; })
++        && m_cache_storage.remove_caches_written_since(since);
+ }
+
+ void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)
+@@ -3747,6 +3753,8 @@
+
+ void ServiceWorkerRegistry::schedule_storing(Registration& registration)
+ {
++    // A clear can include pending changes without first writing every registration to disk.
++    registration.last_write = UnixDateTime::now();
+     if (!m_registrations_to_store.contains_slow(registration.id))
+         m_registrations_to_store.append(registration.id);
+     if (m_storing_is_scheduled)
+@@ -3840,10 +3848,10 @@
+     }
+ }
+
+-void ServiceWorkerRegistry::forget_stored_registration(Registration& registration, KeepWorkersRunnable keep_workers_runnable)
++bool ServiceWorkerRegistry::forget_stored_registration(Registration& registration, KeepWorkersRunnable keep_workers_runnable)
+ {
+     if (!registration.is_stored)
+-        return;
++        return true;
+     auto* store = m_session.service_worker_store.ptr();
+     VERIFY(store);
+
+@@ -3856,15 +3864,20 @@
+             auto& worker = **m_service_workers.get(*worker_id);
+             if (!worker.script_resources_are_stored)
+                 continue;
+-            if (auto script_resources = script_resource_map_of(worker); script_resources.has_value())
+-                worker.script_resources = script_resources.release_value();
++            auto script_resources = script_resource_map_of(worker);
++            if (!script_resources.has_value())
++                return false;
++            worker.script_resources = script_resources.release_value();
+             worker.script_resources_are_stored = false;
+         }
+     }
+
+-    if (auto result = store->delete_registration(registration.id); result.is_error())
++    if (auto result = store->delete_registration(registration.id); result.is_error()) {
+         warnln("Unable to delete the stored service worker registration for the scope {}: {}", registration.scope_url, result.error());
++        return false;
++    }
+     registration.is_stored = false;
++    return true;
+ }
+
+ Optional<Vector<ServiceWorkerScriptResource>> ServiceWorkerRegistry::script_resource_map_of(ServiceWorkerRecord const& worker) const
+@@ -3881,26 +3894,27 @@
+     return script_resources.release_value();
+ }
+
+-void ServiceWorkerRegistry::load_stored_caches()
++bool ServiceWorkerRegistry::load_stored_caches()
+ {
+     if (auto* store = m_session.service_worker_cache_store.ptr())
+-        m_cache_storage.load_stored_caches(*store);
++        return m_cache_storage.load_stored_caches(*store);
++    return true;
+ }
+
+-void ServiceWorkerRegistry::load_stored_registrations()
++bool ServiceWorkerRegistry::load_stored_registrations()
+ {
+-    load_stored_registrations([](Partition const&) { return true; });
++    return load_stored_registrations([](Partition const&) { return true; });
+ }
+
+-void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition const&)> const& is_wanted)
++bool ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition const&)> const& is_wanted)
+ {
+     auto* store = m_session.service_worker_store.ptr();
+     if (!store)
+-        return;
++        return true;
+     auto stored = store->load_registrations();
+     if (stored.is_error()) {
+         warnln("Unable to load the stored service worker registrations: {}", stored.error());
+-        return;
++        return false;
+     }
+
+     m_next_registration_id = max(m_next_registration_id, stored.value().greatest_registration_id);
+@@ -3973,6 +3987,7 @@
+         if (auto* registry = weak_this.ptr())
+             registry->continue_activation_of_loaded_registrations(loaded_registrations);
+     });
++    return true;
+ }
+
+ // https://w3c.github.io/ServiceWorker/#on-user-agent-shutdown-algorithm
+--- a/Libraries/LibWebView/ServiceWorkerRegistry.h
++++ b/Libraries/LibWebView/ServiceWorkerRegistry.h
+@@ -130,11 +130,11 @@
+     void service_worker_did_post_message_to_client(Web::HTML::WorkerAgentId, String const& client_id, Web::HTML::SerializedTransferRecord);
+     void service_worker_process_did_exit(Web::HTML::WorkerAgentId);
+
+-    void load_stored_registrations();
+-    void load_stored_caches();
++    bool load_stored_registrations();
++    bool load_stored_caches();
+
+     // Clears the registrations that changed at or after the time, as an unregistration that waits for nothing does.
+-    void clear_site_data_since(UnixDateTime);
++    bool clear_site_data_since(UnixDateTime);
+     void clear_site_data_of(Web::StorageAPI::StorageKey const&);
+
+     void clear_registrations_for_testing(URL::Origin const& top_level_origin);
+@@ -418,14 +418,14 @@
+         Yes,
+     };
+
+-    void load_stored_registrations(Function<bool(Partition const&)> const& is_wanted);
++    bool load_stored_registrations(Function<bool(Partition const&)> const& is_wanted);
+     void continue_activation_of_loaded_registrations(Vector<Web::ServiceWorker::ServiceWorkerRegistrationId> const&);
+     void schedule_storing(Registration&);
+     void store_changed_registrations();
+     void store_registration(Registration&);
+-    void forget_stored_registration(Registration&, KeepWorkersRunnable);
++    bool forget_stored_registration(Registration&, KeepWorkersRunnable);
+     Optional<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> script_resource_map_of(ServiceWorkerRecord const&) const;
+-    void clear_registrations_matching(Function<bool(Registration const&)> const&);
++    bool clear_registrations_matching(Function<bool(Registration const&)> const&);
+     void finish_clients_request_if_described(u64 clients_request_id);
+     void finish_clients_request(u64 clients_request_id);
+     void for_each_process_in_partition(Partition const&, Function<void(ServiceWorkerClientConnection const&)> const&) const;
+--- a/Libraries/LibWebView/IndexedDBRegistry.cpp
++++ b/Libraries/LibWebView/IndexedDBRegistry.cpp
+@@ -101,11 +101,11 @@
+     return backend_for_session(session).usage(storage_key);
+ }
+
+-void IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDateTime since)
++bool IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDateTime since)
+ {
+     Vector<String> storage_keys;
+-    if (session.indexed_db_store)
+-        storage_keys = session.indexed_db_store->storage_keys_written_since(since);
++    if (session.indexed_db_store && !session.indexed_db_store->collect_storage_keys_written_since(since, storage_keys))
++        return false;
+
+     if (auto backend = m_backends.get(session.id()); backend.has_value()) {
+         for (auto& storage_key : (*backend)->storage_keys_written_since(since)) {
+@@ -113,7 +113,7 @@
+                 storage_keys.append(move(storage_key));
+         }
+     }
+-    clear_storage_keys(session, storage_keys);
++    return clear_storage_keys(session, storage_keys);
+ }
+
+ void IndexedDBRegistry::clear_site_data_of(BrowsingSession& session, String const& storage_key)
+@@ -121,27 +121,31 @@
+     clear_storage_keys(session, ReadonlySpan<String> { &storage_key, 1 });
+ }
+
+-void IndexedDBRegistry::clear_storage_keys(BrowsingSession& session, ReadonlySpan<String> storage_keys)
++bool IndexedDBRegistry::clear_storage_keys(BrowsingSession& session, ReadonlySpan<String> storage_keys)
+ {
+     // NB: A session that no agent used IndexedDB in yet has no backend, and only rows from earlier runs.
+-    Vector<String> kept;
+     if (auto backend = m_backends.get(session.id()); backend.has_value()) {
+         for (auto const& storage_key : storage_keys) {
+-            if (!(*backend)->clear_storage_key(storage_key)) {
++            bool cleared = session.indexed_db_store
++                ? session.indexed_db_store->clear_storage_key(**backend, storage_key)
++                : (*backend)->clear_storage_key(storage_key);
++            if (!cleared) {
+                 warnln("Unable to delete the IndexedDB databases of {} from the profile; they stay", storage_key);
+-                kept.append(storage_key);
++                deliver_events(**backend);
++                return false;
+             }
+         }
+         deliver_events(**backend);
+     }
+
+-    // Delete unloaded keys too, preserving failed deletions so persisted rows still match the backend.
++    // Delete unloaded keys too.
+     if (session.indexed_db_store) {
+         for (auto const& storage_key : storage_keys) {
+-            if (!kept.contains_slow(storage_key))
+-                session.indexed_db_store->delete_storage_key(storage_key);
++            if (!session.indexed_db_store->delete_storage_key(storage_key))
++                return false;
+         }
+     }
++    return true;
+ }
+
+ void IndexedDBRegistry::deliver_events(Web::IndexedDB::Backend& backend)
+--- a/Libraries/LibWebView/IndexedDBRegistry.h
++++ b/Libraries/LibWebView/IndexedDBRegistry.h
+@@ -46,7 +46,7 @@
+     void remove_owner(IndexedDBClientOwner&);
+     void remove_session(u64 session_id);
+
+-    void clear_site_data_since(BrowsingSession&, UnixDateTime);
++    bool clear_site_data_since(BrowsingSession&, UnixDateTime);
+     void clear_site_data_of(BrowsingSession&, String const& storage_key);
+
+     u64 usage(BrowsingSession&, String const& storage_key);
+@@ -54,7 +54,7 @@
+ private:
+     IndexedDBRegistry() = default;
+
+-    void clear_storage_keys(BrowsingSession&, ReadonlySpan<String> storage_keys);
++    bool clear_storage_keys(BrowsingSession&, ReadonlySpan<String> storage_keys);
+
+     struct Client {
+         u64 session_id { 0 };
+--- a/Libraries/LibWebView/IndexedDBStore.cpp
++++ b/Libraries/LibWebView/IndexedDBStore.cpp
+@@ -5,6 +5,7 @@
+  */
+
+ #include <AK/Array.h>
++#include <AK/TemporaryChange.h>
+ #include <LibWebView/IndexedDBStore.h>
+
+ namespace WebView {
+@@ -180,6 +181,8 @@
+ bool IndexedDBStore::end_write(bool durable)
+ {
+     auto writes = move(m_pending_writes);
++    if (m_clear_state == ClearState::Failed)
++        return false;
+     auto write = [&]() -> ErrorOr<void> {
+         ReadonlyBytes database_name = m_database_name;
+         for (auto const& write : writes) {
+@@ -207,6 +210,8 @@
+     };
+     auto result = durable ? m_database->durable_transaction(move(write)) : m_database->transaction(move(write));
+     if (result.is_error()) {
++        if (m_clear_state == ClearState::Clearing)
++            m_clear_state = ClearState::Failed;
+         warnln("Unable to persist an IndexedDB change: {}", result.error());
+         return false;
+     }
+@@ -216,6 +221,12 @@
+ Vector<String> IndexedDBStore::storage_keys_written_since(UnixDateTime since) const
+ {
+     Vector<String> storage_keys;
++    collect_storage_keys_written_since(since, storage_keys);
++    return storage_keys;
++}
++
++bool IndexedDBStore::collect_storage_keys_written_since(UnixDateTime since, Vector<String>& storage_keys) const
++{
+     auto result = m_database->try_execute_statement(
+         m_statements.select_storage_keys_written_since,
+         [&](auto statement_id) -> ErrorOr<void> {
+@@ -225,7 +236,7 @@
+         since.milliseconds_since_epoch());
+     if (result.is_error())
+         warnln("Unable to list the storage keys of IndexedDB databases: {}", result.error());
+-    return storage_keys;
++    return !result.is_error();
+ }
+
+ Vector<String> IndexedDBStore::storage_keys_in_range(String const& first, String const& end) const
+@@ -243,6 +254,13 @@
+     return storage_keys;
+ }
+
++bool IndexedDBStore::clear_storage_key(Web::IndexedDB::Backend& backend, StringView storage_key)
++{
++    // The backend tries every loaded database even after SQLite's busy timeout expires.
++    TemporaryChange clearing { m_clear_state, ClearState::Clearing };
++    return backend.clear_storage_key(storage_key);
++}
++
+ bool IndexedDBStore::delete_storage_key(StringView storage_key_view)
+ {
+     auto storage_key = MUST(String::from_utf8(storage_key_view));
+--- a/Libraries/LibWebView/IndexedDBStore.h
++++ b/Libraries/LibWebView/IndexedDBStore.h
+@@ -44,8 +44,10 @@
+     virtual bool end_write(bool durable) override;
+
+     Vector<String> storage_keys_written_since(UnixDateTime) const;
++    bool collect_storage_keys_written_since(UnixDateTime, Vector<String>&) const;
+     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
+
++    bool clear_storage_key(Web::IndexedDB::Backend&, StringView);
+     bool delete_storage_key(StringView storage_key);
+
+     // The bytes that the rows take, of every storage key, and of those whose databases changed at or after the time.
+@@ -93,6 +95,8 @@
+     String m_storage_key;
+     ByteBuffer m_database_name;
+     Vector<PendingWrite> m_pending_writes;
++    enum class ClearState { Idle, Clearing, Failed };
++    ClearState m_clear_state { ClearState::Idle };
+ };
+
+ }
+--- a/Libraries/LibWebView/ServiceWorkerCacheStore.cpp
++++ b/Libraries/LibWebView/ServiceWorkerCacheStore.cpp
+@@ -69,7 +69,7 @@
+     (void)m_body_files->remove_all_but(named_files);
+
+     return m_database->try_execute_statement(m_statements.select_greatest_item_id, [&](auto statement_id) -> ErrorOr<void> {
+-        m_greatest_item_id = static_cast<u64>(m_database->result_column<i64>(statement_id, 0));
++        m_greatest_item_id = max(m_greatest_item_id, static_cast<u64>(m_database->result_column<i64>(statement_id, 0)));
+         return {};
+     });
+ }
+@@ -494,10 +494,19 @@
+
+ ErrorOr<void> ServiceWorkerCacheStore::delete_items_of_cache(CacheId cache_id)
+ {
++    return delete_items_of_caches({ &cache_id, 1 }, DeleteNames::No);
++}
++
++ErrorOr<void> ServiceWorkerCacheStore::delete_items_of_caches(ReadonlySpan<CacheId> cache_ids, DeleteNames delete_names)
++{
+     Vector<ItemId> files_to_remove;
+     TRY(m_database->transaction([&]() -> ErrorOr<void> {
+-        TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_cache, collect_items_into(files_to_remove), row_id(cache_id)));
+-        TRY(m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id)));
++        for (auto cache_id : cache_ids) {
++            if (delete_names == DeleteNames::Yes)
++                TRY(delete_cache(cache_id));
++            TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_cache, collect_items_into(files_to_remove), row_id(cache_id)));
++            TRY(m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id)));
++        }
+         return {};
+     }));
+     for (auto file : files_to_remove)
+--- a/Libraries/LibWebView/ServiceWorkerCacheStore.h
++++ b/Libraries/LibWebView/ServiceWorkerCacheStore.h
+@@ -80,6 +80,8 @@
+     // Removes the cache's entry from its name to cache map. The request response list stays.
+     ErrorOr<void> delete_cache(Web::ServiceWorker::CacheId);
+
++    enum class DeleteNames { No, Yes };
++    ErrorOr<void> delete_items_of_caches(ReadonlySpan<Web::ServiceWorker::CacheId>, DeleteNames);
+     ErrorOr<void> delete_items_of_cache(Web::ServiceWorker::CacheId);
+
+     ErrorOr<void> delete_items_of_no_cache();
+@@ -97,6 +99,13 @@
+
+     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
+
++    bool retry_file_cleanup()
++    {
++        if (!m_body_files->needs_cleanup())
++            return true;
++        return !remove_body_files_that_no_item_names().is_error() && !m_body_files->needs_cleanup();
++    }
++
+ private:
+     struct Statements {
+         Database::StatementID select_caches { 0 };
+--- a/Libraries/LibWebView/ServiceWorkerStore.h
++++ b/Libraries/LibWebView/ServiceWorkerStore.h
+@@ -98,6 +98,14 @@
+
+     ErrorOr<void> delete_registration(Web::ServiceWorker::ServiceWorkerRegistrationId);
+     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
++
++    bool retry_file_cleanup()
++    {
++        if (!m_script_files->needs_cleanup())
++            return true;
++        return !remove_script_files_that_no_row_names().is_error() && !m_script_files->needs_cleanup();
++    }
++
+     // The storage keys from the first up to the end, but not the end, that have a registration or a cache kept.
+     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
+
+--- a/Libraries/LibWebView/ServiceWorkerStoredFiles.cpp
++++ b/Libraries/LibWebView/ServiceWorkerStoredFiles.cpp
+@@ -50,7 +50,7 @@
+         return FileSystem::move_file(path, temporary_path);
+     }();
+     if (written.is_error())
+-        (void)FileSystem::remove(temporary_path, FileSystem::RecursionMode::Disallowed);
++        remove_file(temporary_path);
+     return written;
+ }
+
+@@ -73,7 +73,14 @@
+         m_bytes_in_memory.remove(id);
+         return;
+     }
+-    (void)FileSystem::remove(path_of(id), FileSystem::RecursionMode::Disallowed);
++    remove_file(path_of(id));
++}
++
++void ServiceWorkerStoredFiles::remove_file(ByteString const& path)
++{
++    auto result = FileSystem::remove(path, FileSystem::RecursionMode::Disallowed);
++    if (result.is_error() && result.error().code() != ENOENT)
++        m_needs_cleanup = true;
+ }
+
+ ServiceWorkerStoredFiles::FileId ServiceWorkerStoredFiles::remove_all_but(HashTable<FileId> const& named)
+@@ -87,7 +94,14 @@
+         return greatest_id;
+     }
+
+-    Core::DirIterator iterator { *m_directory, Core::DirIterator::SkipParentAndBaseDir };
++    // Reconcile with current rows instead of queuing failed IDs that could be reused.
++    auto flags = static_cast<Core::DirIterator::Flags>(Core::DirIterator::SkipParentAndBaseDir | Core::DirIterator::NoStat);
++    Core::DirIterator iterator { *m_directory, flags };
++    if (iterator.has_error()) {
++        m_needs_cleanup = iterator.error().code() != ENOENT;
++        return greatest_id;
++    }
++    m_needs_cleanup = false;
+     while (iterator.has_next()) {
+         auto name = iterator.next_path();
+         auto id = name.to_number<FileId>();
+@@ -95,8 +109,15 @@
+             greatest_id = max(greatest_id, *id);
+         if (id.has_value() && named.contains(*id))
+             continue;
+-        (void)FileSystem::remove(ByteString::formatted("{}/{}", *m_directory, name), FileSystem::RecursionMode::Disallowed);
++        if (!id.has_value()) {
++            constexpr auto suffix = ".partial"sv;
++            if (!name.ends_with(suffix) || !name.substring_view(0, name.length() - suffix.length()).to_number<FileId>().has_value())
++                continue;
++        }
++        remove_file(ByteString::formatted("{}/{}", *m_directory, name));
+     }
++    if (iterator.has_error())
++        m_needs_cleanup = true;
+     return greatest_id;
+ }
+
+--- a/Libraries/LibWebView/ServiceWorkerStoredFiles.h
++++ b/Libraries/LibWebView/ServiceWorkerStoredFiles.h
+@@ -37,6 +37,7 @@
+     ErrorOr<void> write(FileId, ReadonlyBytes);
+     ErrorOr<ByteBuffer> read(FileId) const;
+     void remove(FileId);
++    bool needs_cleanup() const { return m_needs_cleanup; }
+
+     // Returns the greatest number that any file had.
+     FileId remove_all_but(HashTable<FileId> const& named);
+@@ -45,9 +46,11 @@
+     explicit ServiceWorkerStoredFiles(Optional<ByteString> directory);
+
+     ByteString path_of(FileId) const;
++    void remove_file(ByteString const&);
+
+     Optional<ByteString> m_directory;
+     HashMap<FileId, ByteBuffer> m_bytes_in_memory;
++    bool m_needs_cleanup { false };
+ };
+
+ }
+--- a/Libraries/LibWebView/FileSystemStore.h
++++ b/Libraries/LibWebView/FileSystemStore.h
+@@ -43,6 +43,7 @@
+     // A store whose entries are gone once it is destroyed.
+     static ErrorOr<NonnullOwnPtr<FileSystemStore>> create_temporary();
+     ~FileSystemStore();
++    static void close_after_writes(OwnPtr<FileSystemStore>);
+
+     // Identifies the connection that a request came over, so that the locks it took are released once it is gone.
+     using Owner = FlatPtr;
+@@ -137,6 +138,7 @@
+
+     // Whether the swap file of the handle took the place of its file, which it only does if `commit` is set.
+     bool release(u64 handle_id, bool commit);
++    bool drain_writers(MonotonicTime deadline);
+
+     struct StorageKeySizes {
+         u64 size { 0 };
+--- a/Libraries/LibWebView/FileSystemStore.cpp
++++ b/Libraries/LibWebView/FileSystemStore.cpp
+@@ -5,6 +5,7 @@
+  */
+
+ #include <AK/LexicalPath.h>
++#include <AK/NeverDestroyed.h>
+ #include <AK/ScopeGuard.h>
+ #include <LibCore/DirIterator.h>
+ #include <LibCore/Directory.h>
+@@ -20,6 +21,7 @@
+ #if defined(AK_OS_WINDOWS)
+ #    include <AK/Windows.h>
+ #else
++#    include <poll.h>
+ #    include <unistd.h>
+ #endif
+
+@@ -45,8 +47,17 @@
+     return Response::failure(error);
+ }
+
++static auto& draining_stores()
++{
++    static thread_local NeverDestroyed<Vector<OwnPtr<FileSystemStore>>> stores;
++    return *stores;
++}
++
+ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString directory)
+ {
++    // A writer may have closed between applications, while nothing pumped its notifier.
++    draining_stores().remove_all_matching([](auto& store) { return store->drain_writers(MonotonicTime::now()); });
++
+     TRY(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700));
+
+     // NB: The locks of the entries are kept by the one process that has the store, so no other process has it too.
+@@ -242,6 +253,40 @@
+     , m_statements(statements)
+     , m_is_temporary(is_temporary)
+ {
++}
++
++// Sync access handles write the entry itself, even after IPC disconnects. Wait for the
++// renderer's last copy of each lock pipe, sharing one deadline across all writers.
++bool FileSystemStore::drain_writers(MonotonicTime deadline)
++{
++    for (auto id : m_handles.keys()) {
++        auto& handle = m_handles.get(id).value();
++        if (!handle.swap_path.has_value() && m_locks.get(handle.entry)->mode != LockMode::ReadOnly) {
++            pollfd pipe { .fd = handle.lock_pipe.fd(), .events = POLLIN, .revents = 0 };
++            auto remaining = max<i64>(0, (deadline - MonotonicTime::now()).to_milliseconds());
++            auto ready = Core::System::poll({ &pipe, 1 }, remaining);
++            if (ready.is_error() || !(pipe.revents & POLLHUP))
++                continue;
++        }
++        release(id, false);
++    }
++    return m_handles.is_empty();
++}
++
++void FileSystemStore::close_after_writes(OwnPtr<FileSystemStore> store)
++{
++    if (!store || !store->m_lock_file || store->drain_writers(MonotonicTime::now() + AK::Duration::from_milliseconds(250)))
++        return;
++
++    // Retire each pipe as it closes, keeping the profile locked until the last one.
++    for (auto& [id, handle] : store->m_handles) {
++        handle.lock_notifier->on_activation = [self = store.ptr(), id] {
++            self->release(id, false);
++            if (self->m_handles.is_empty())
++                draining_stores().remove_first_matching([self](auto const& pending) { return pending.ptr() == self; });
++        };
++    }
++    draining_stores().append(move(store));
+ }
+
+ FileSystemStore::~FileSystemStore()

@@ -76,9 +76,33 @@ Drop it once upstream stops giving those frames one.
 Upstream now handles sandboxed extension resources and the accessibility selection IPC.
 The remaining accessibility patch supports selection in documents outside editable controls.
 
+Elaris uses manual headless mode to drive Ladybird's event loop. The
+[persistent-session patch](patches/persistent-session.patch) opens Default's origin
+private file system first. Its exclusive lock lets the ordinary session persist
+IndexedDB, service worker registrations and Cache Storage. A process that falls back
+to a temporary file system keeps these stores in memory and cannot clear the owner's
+site data or discard its session cookies. The lock leaves session recovery disabled.
+
+Startup fails if Ladybird cannot remove orphaned cache items or read stored worker
+and cache IDs, so it cannot reuse an ID belonging to another origin. Clearing these
+stores stops at the first failure to avoid waiting for the SQLite busy timeout on
+every entry. A clear deletes cache names and items together. If a page deletes a
+cache it still holds open, the items remain available until the last handle closes.
+Script and response files are removed after the database commits. If removal
+fails, clearing site data checks the affected store against its current rows and
+reports failure while unreferenced files remain. The same check runs at startup.
+Remove these changes once Ladybird supports exclusive storage for embedded
+browsers and reports failures loading or clearing these stores.
+
 Elaris tells the engine whether it is restoring tabs when opening each persistent session.
 On shutdown the bridge releases the disk-backed cookie jars before deferred session cleanup,
 so even a restart within the 30-second write interval sees the latest cookies.
+If a client still holds Default after the application shuts down, the bridge closes
+its database and worker backends before releasing the file system lock. A worker
+with a writable sync access handle can still write after IPC disconnects. Shutdown
+waits up to 250 ms for all such writers together. Each remaining writer keeps the
+profile locked until its pipe closes. Startup rechecks those pipes before acquiring
+the lock in case the last writer closed while the event loop was stopped.
 On a fresh start the cookie jar discards session cookies, not persistent cookies. The native
 `cargo test --locked --features ladybird-bridge --test ladybird_forms` fixture uses a loopback
 server to exercise HTTP authentication, datalist selection, links to selected text and both restart paths.

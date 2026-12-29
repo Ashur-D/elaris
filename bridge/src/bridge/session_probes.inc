@@ -186,8 +186,9 @@ extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, ui
         return 1;
     if (!roots.valid())
         return fail("session root changed during clear");
-    if (category == ClearCategory::SiteData)
-        session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0));
+    if (category == ClearCategory::SiteData &&
+        !session.clear_site_data_since(UnixDateTime::from_seconds_since_epoch(0)))
+        return fail("site database clear incomplete");
     bridge->session_downloads.erase(id);
     bridge->sessions.erase(id);
     auto marker = pending.marker;
