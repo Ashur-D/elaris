@@ -201,6 +201,48 @@ fn bitmap_surface() -> Surface {
 
 #[test]
 #[ignore = "requires a built Ladybird bridge and helper processes"]
+fn canvas_updates_are_deduplicated_per_document() {
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();
+    let tab = TabId::from_raw(1);
+    assert!(
+        runtime
+            .apply(Command::Open(
+                tab,
+                bitmap_surface(),
+                ViewContext::DEFAULT,
+                60.0.into(),
+                0,
+            ))
+            .is_none()
+    );
+    let dark = Some([15; 3]);
+    let light = Some([255; 3]);
+    for event in [
+        Event::BackgroundColor(dark),
+        Event::BackgroundColor(dark),
+        Event::NavigationCommitted("https://example.com/".into()),
+        Event::BackgroundColor(dark),
+        Event::BackgroundColor(light),
+        Event::BackgroundColor(None),
+        Event::BackgroundColor(None),
+    ] {
+        runtime.events.borrow_mut().push((1, event));
+    }
+    let colours: Vec<_> = runtime
+        .collect_updates()
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Tab(_, TabUpdate::BackgroundColor(color)) => Some(color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(colours, [dark, dark, light, None]);
+    runtime.close();
+}
+
+#[test]
+#[ignore = "requires a built Ladybird bridge and helper processes"]
 fn hidden_frames_keep_two_recent_views_and_restore_idle_tabs() {
     let profile = tempfile::tempdir().unwrap();
     let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();

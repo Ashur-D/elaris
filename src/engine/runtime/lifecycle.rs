@@ -243,6 +243,7 @@ impl Runtime {
                 showing_fallback: false,
                 preview_revision,
                 preview_committed: false,
+                background_color: None,
                 thumbnail_capture: ThumbnailCapture::default(),
                 timing: Timing::default(),
                 #[cfg(target_os = "linux")]

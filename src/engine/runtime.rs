@@ -55,6 +55,7 @@ struct View {
     showing_fallback: bool,
     preview_revision: u64,
     preview_committed: bool,
+    background_color: Option<[u8; 3]>,
     thumbnail_capture: ThumbnailCapture,
     timing: Timing,
     #[cfg(target_os = "linux")]
