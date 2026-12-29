@@ -157,6 +157,45 @@ fn a_favourite_source_counts_only_where_the_space_shows_it() {
 }
 
 #[test]
+fn visiting_another_space_and_back_keeps_the_way_back_to_a_shared_favourite() {
+    let (mut browser, fake, source, other) = source_and_other();
+    browser
+        .move_tab_to(source, TabSection::Favourite, 0)
+        .unwrap();
+    let home = browser.active_space();
+    let work = browser
+        .create_space("Work", None, None, browser.active_profile())
+        .unwrap();
+    // The other space was left on the favourite too, so it shows it again.
+    browser.focus_space(work);
+    browser.activate_tab(source);
+    browser.focus_space(home);
+    browser.activate_tab(source);
+    let link = open_link(&mut browser, &fake, source, true);
+    browser.focus_space(work);
+    assert_eq!(active(&browser), Some(source));
+    browser.focus_space(home);
+    assert_eq!(active(&browser), Some(link));
+
+    browser.close_tab(link);
+    assert_eq!(active(&browser), Some(source));
+    // The space is now on the favourite, and comes back on it.
+    browser.focus_space(work);
+    browser.focus_space(home);
+    assert_eq!(active(&browser), Some(source));
+
+    // A tab the other space shows instead was used in between, so the neighbour takes over.
+    let link = open_link(&mut browser, &fake, source, true);
+    browser.focus_space(work);
+    let theirs = browser.open_tab("https://work.example/").unwrap();
+    browser.activate_tab(theirs);
+    browser.focus_space(home);
+    assert_eq!(active(&browser), Some(link));
+    browser.close_tab(link);
+    assert_eq!(active(&browser), Some(other));
+}
+
+#[test]
 fn switching_away_and_back_before_closing_hands_over_to_the_neighbour() {
     let (mut browser, fake, source, other) = source_and_other();
     let link = open_link(&mut browser, &fake, source, true);
