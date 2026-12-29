@@ -24,7 +24,7 @@ pub(in crate::ui) use tab::{active_tab, icon_only};
 use tab::{divider, section_view};
 use toolbar::{navigation, navigation_contents, new_tab_button};
 pub(in crate::ui) use widths::full_tab;
-use widths::{fixed_width, joined, regular_widths, unit_width};
+use widths::{Widths, unit_width};
 
 pub(crate) const SCROLL: &str = "horizontal-tabs-scroll";
 const CONTENT: &str = "horizontal-tab-sections";
@@ -362,7 +362,6 @@ pub(super) fn view(
         .filter(|section| populated(section))
         .count()
         .saturating_sub(1);
-    let joined = joined(state);
     let edge = if state.connected_tabs() {
         theme::ICON_BUTTON_RADIUS
     } else {
@@ -399,13 +398,8 @@ pub(super) fn view(
         }
         total
     };
-    let fixed = state
-        .browser
-        .shown_tabs()
-        .iter()
-        .filter_map(|tab| fixed_width(joined.get(&tab.id()), tab).map(|width| (tab.id(), width)))
-        .collect();
-    let minimum = measure(&fixed);
+    let mut widths = Widths::minimum(state);
+    let minimum = measure(&widths.tabs);
     let overflow = minimum > viewport_width + 0.5;
     let columns = if overflow && !cx.system_screen_reader() {
         columns::Columns::new(state, &regular)
@@ -417,8 +411,13 @@ pub(super) fn view(
     } else {
         0.0
     };
-    let widths = regular_widths(state, &joined, &hidden, viewport_width - reserve - minimum);
-    let content_width = measure(&widths);
+    let spare = viewport_width - reserve - minimum;
+    widths.fit(state, &hidden, spare);
+    let content_width = if spare > 0.0 {
+        measure(&widths.tabs)
+    } else {
+        minimum
+    };
     let mut content = row()
         .key(CONTENT)
         .pl(leading_edge)

@@ -48,8 +48,7 @@ pub(super) enum Entry {
 
 pub(super) struct StripLine {
     pub(super) entry: Entry,
-    /// The holder's key, which a tab or folder keeps while it turns into its drag slot.
-    pub(super) key: String,
+    kind: RowKind,
     /// The open folders it sits in, outermost first. An open folder's chip sits in its own.
     folders: Vec<FolderId>,
     /// Draws its part of the folder line: its run of open folders shows a tab.
@@ -113,27 +112,37 @@ fn build(state: &AppState, section: TabSection, rows: &[PreviewRow]) -> Strip {
         })
         .collect();
     let units = units(state, section, &items);
-    // A unit shows where its first shown item is; a split's other panes add nothing.
-    let mut unit_at: HashMap<PreviewItem, usize> = HashMap::new();
-    for (index, unit) in units.iter().enumerate() {
-        let first = match unit {
-            Unit::Item(item) => Some(*item),
-            Unit::Split(split) => {
-                rows.iter()
-                    .filter(|row| !row.hidden)
-                    .find_map(|row| match row.kind {
-                        RowKind::Item(item @ PreviewItem::Tab(id)) if split.panes.contains(&id) => {
-                            Some(item)
-                        }
-                        _ => None,
-                    })
-            }
+    if units.len() == rows.len() && rows.iter().all(|row| !row.hidden) {
+        let lines = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| StripLine {
+                entry: Entry::Unit(index),
+                kind: row.kind,
+                folders: Vec::new(),
+                lined: false,
+            })
+            .collect();
+        return Strip {
+            section,
+            units,
+            lines,
+            outgoing: None,
         };
-        if let Some(first) = first {
-            unit_at.insert(first, index);
+    }
+    // A unit shows where its first shown item is; a split's other panes add nothing.
+    let mut unit_at = HashMap::with_capacity(items.len());
+    for (index, unit) in units.iter().enumerate() {
+        match unit {
+            Unit::Item(item) => {
+                unit_at.insert(*item, index);
+            }
+            Unit::Split(split) => {
+                unit_at.extend(split.panes.iter().map(|&id| (PreviewItem::Tab(id), index)));
+            }
         }
     }
-    let dragged_folder = state.tab_drag.dragged_folder();
+    let mut placed = vec![false; units.len()];
     // The folders the current row sits in, with their depths and whether each is open.
     let mut stack: Vec<(FolderId, usize, bool)> = Vec::new();
     let mut lines = Vec::new();
@@ -154,8 +163,11 @@ fn build(state: &AppState, section: TabSection, rows: &[PreviewRow]) -> Strip {
                 Entry::Chip(folder)
             }
             RowKind::Item(item) => match unit_at.get(&item) {
-                Some(&unit) => Entry::Unit(unit),
-                None => continue,
+                Some(&unit) if !placed[unit] => {
+                    placed[unit] = true;
+                    Entry::Unit(unit)
+                }
+                _ => continue,
             },
         };
         let folders = stack
@@ -165,7 +177,7 @@ fn build(state: &AppState, section: TabSection, rows: &[PreviewRow]) -> Strip {
             .collect();
         lines.push(StripLine {
             entry,
-            key: line_key(state, section, row.kind, dragged_folder, "strip-"),
+            kind: row.kind,
             folders,
             lined: false,
         });
@@ -278,15 +290,22 @@ pub(super) fn spans(
 /// in the colour of the innermost open folder it sits in, carried over the gap to the next entry
 /// while that one stays in the same run.
 pub(super) fn holder(
-    _state: &AppState,
+    state: &AppState,
     strip: &Strip,
     index: usize,
     element: El,
     theme: &Theme,
 ) -> El {
     let line = &strip.lines[index];
+    let key = line_key(
+        state,
+        strip.section,
+        line.kind,
+        state.tab_drag.dragged_folder(),
+        "strip-",
+    );
     let mut holder = row()
-        .key(line.key.as_str())
+        .key(key.as_str())
         .h(theme::HORIZONTAL_TAB_HEIGHT)
         .center_y()
         .child(element);
@@ -297,7 +316,7 @@ pub(super) fn holder(
             .is_some_and(|next| next.folders.first() == line.folders.first());
         let end = if next { -theme::TAB_GAP } else { LINE_END };
         holder = holder.child(
-            el().key(format!("{}-folder-line", line.key))
+            el().key(format!("{key}-folder-line"))
                 .pin(Some(0.0), None, Some(end), Some(-(LINE_GAP + LINE_HEIGHT)))
                 .h(LINE_HEIGHT)
                 .fill(theme.text_muted)
