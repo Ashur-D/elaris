@@ -800,6 +800,25 @@ fn the_chosen_click_previews_links_from_the_next_click() {
 }
 
 #[test]
+fn a_choice_made_in_another_window_applies_from_the_next_click() {
+    let (mut runtime, fake, tab) = window(false);
+    let mut settings = runtime.state.settings.clone();
+    settings.peek_click = PeekClick::Off;
+    settings.switch_to_link_tabs = true;
+    runtime.state.shared.publish_settings(&settings);
+    poll(&mut runtime, &fake, vec![]);
+    assert!(runtime.state.browser.switch_to_link_tabs);
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    assert_eq!(
+        link_click(&mut runtime, &fake, tab, shift),
+        LinkClick::Window
+    );
+}
+
+#[test]
 fn a_link_clicked_to_open_in_a_window_does_not_preview() {
     let (mut runtime, fake, tab) = window(false);
     let url = "https://target.example/a";

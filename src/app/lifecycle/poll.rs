@@ -80,6 +80,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let showing_privacy_settings = shows_privacy_settings(state);
     changed |= update_browsing_data_size(state, clock, tx, showing_privacy_settings);
     changed |= state.sync_shared_settings();
+    // Another window may have changed them, and a click can come before the next poll.
+    apply_link_settings(state);
     changed |= state.sync_separate_favourites();
     state.follow_keybindings();
     let gpc = showing_privacy_settings.then(|| state.gpc_switch_value());
@@ -132,6 +134,11 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || (changed && state.window_active != Some(false))
 }
 
+fn apply_link_settings(state: &mut AppState) {
+    state.browser.switch_to_link_tabs = state.settings.switch_to_link_tabs;
+    state.browser.peek_click = state.settings.peek_click;
+}
+
 fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     // A restarted engine starts from nothing, so it takes the settings before its pages open.
     let restarted = state.browser.notice_restart();
@@ -139,8 +146,7 @@ fn poll_browser(state: &mut AppState, tx: &mut Tx) -> Polled {
     if restarted {
         state.set_up_restarted_engine();
     }
-    state.browser.switch_to_link_tabs = state.settings.switch_to_link_tabs;
-    state.browser.peek_click = state.settings.peek_click;
+    apply_link_settings(state);
     let loading = state
         .browser
         .active_tab()

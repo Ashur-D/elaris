@@ -116,7 +116,8 @@ pub(crate) struct Browser {
     pub(crate) extension_sidebar: Option<super::extension_sidebar::ExtensionSidebar>,
     pub(super) hidden_sidebars: Vec<super::extension_sidebar::ExtensionSidebar>,
     pub(super) peek_origin: Option<(TabId, [f32; 2])>,
-    /// The window's settings of the same names, set before each poll.
+    /// The window's settings of the same names, copied as each poll starts and again once it has
+    /// other windows' changes.
     pub(crate) switch_to_link_tabs: bool,
     pub(crate) peek_click: PeekClick,
     pub(super) promoted_visit: Option<(TabId, elaris_core::context::ProfileId, String, String)>,
