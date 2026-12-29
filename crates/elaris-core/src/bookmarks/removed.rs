@@ -11,6 +11,8 @@ pub struct Removed {
     items: Vec<(Place, Bookmark)>,
     /// The first ID given to anything added after the removal.
     next_id: u64,
+    /// Surviving copies of removed URLs, for when a reload replaces every ID.
+    remaining_urls: HashMap<String, usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -149,9 +151,22 @@ impl Bookmarks {
         }
         let next_id = self.next_id;
         let items = self.take_selected(ids, None)?;
+        let mut remaining_urls: HashMap<_, usize> = items
+            .iter()
+            .filter_map(Bookmark::url)
+            .map(|url| (url.to_owned(), 0))
+            .collect();
+        if !remaining_urls.is_empty() {
+            for url in self.links().filter_map(Bookmark::url) {
+                if let Some(count) = remaining_urls.get_mut(url) {
+                    *count += 1;
+                }
+            }
+        }
         Ok(Removed {
             items: places.into_iter().zip(items).collect(),
             next_id,
+            remaining_urls,
         })
     }
 
@@ -161,13 +176,13 @@ impl Bookmarks {
     /// ID, so they go to the end of their root folder.
     pub fn restore(&mut self, removed: &Removed, reloaded: bool) -> usize {
         let mut present = HashSet::from([BookmarkId::BAR, BookmarkId::OTHER]);
-        let mut newer = HashSet::new();
+        let mut newer = HashMap::<&str, usize>::new();
         for item in self.items() {
             present.insert(item.id);
             if (reloaded || item.id.0 >= removed.next_id)
                 && let Some(url) = item.url()
             {
-                newer.insert(url);
+                *newer.entry(url).or_default() += 1;
             }
         }
 
@@ -175,9 +190,16 @@ impl Bookmarks {
         let mut next_id = self.next_id;
         let mut restored = 0;
         for (place, item) in &removed.items {
-            if item.url().is_some_and(|url| newer.contains(url))
-                || (!reloaded && present.contains(&item.id))
-            {
+            let bookmarked_again = item.url().is_some_and(|url| {
+                // Reloaded IDs cannot distinguish old duplicate links from new ones.
+                let surviving = if reloaded {
+                    removed.remaining_urls.get(url).copied().unwrap_or_default()
+                } else {
+                    0
+                };
+                newer.get(url).copied().unwrap_or_default() > surviving
+            });
+            if bookmarked_again || (!reloaded && present.contains(&item.id)) {
                 continue;
             }
             let mut item = item.clone();
@@ -221,6 +243,36 @@ mod tests {
                 list.add_link(folder, name, &url, 7).unwrap()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_reloaded_list_distinguishes_existing_duplicate_links_from_new_ones() {
+        for bookmarked_again in [false, true] {
+            let mut list = Bookmarks::default();
+            let url = "https://example.org/";
+            let removed_id = list.add_link(BookmarkId::BAR, "Removed", url, 7).unwrap();
+            list.add_link(BookmarkId::OTHER, "Survivor", url, 8)
+                .unwrap();
+            let removed = list.remove_many(&HashSet::from([removed_id])).unwrap();
+            if bookmarked_again {
+                list.add_link(BookmarkId::OTHER, "Newer", url, 9).unwrap();
+            }
+            let mut reloaded = Bookmarks::decode_toml(&list.encode_toml(), Some(&list)).unwrap();
+            assert_eq!(
+                reloaded.restore(&removed, true),
+                usize::from(!bookmarked_again)
+            );
+            assert_eq!(reloaded.links().count(), 2);
+            assert_eq!(
+                titles(&reloaded, BookmarkId::BAR),
+                if bookmarked_again {
+                    vec![]
+                } else {
+                    vec!["Removed"]
+                }
+            );
+            assert_eq!(reloaded.restore(&removed, true), 0);
+        }
     }
 
     #[test]
