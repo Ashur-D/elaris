@@ -19,7 +19,8 @@ use elaris_ui::{Cx, El, Side, Tx, el};
 pub(crate) struct Customize {
     pub(crate) space: SpaceId,
     pub(crate) previous: Option<SpaceTheme>,
-    pub(crate) previous_grain: (bool, u8),
+    /// The profile value before our first dial edit, until another window changes it.
+    pub(crate) previous_grain: Option<(bool, u8)>,
     pub(crate) mixer: Mixer,
     /// The anchor in global screen points, once laid out, for the native popover.
     pub(crate) screen_anchor: Option<[f32; 4]>,
@@ -31,7 +32,7 @@ impl Customize {
         Self {
             space: state.browser.active_space(),
             previous,
-            previous_grain: (state.settings.grain_enabled, state.settings.grain),
+            previous_grain: None,
             mixer: Mixer::new(previous),
             screen_anchor: None,
         }

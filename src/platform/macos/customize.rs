@@ -229,8 +229,7 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
             if edit.close != Some(Change::Cancel) {
                 state.set_space_theme(edit.mixer.theme);
                 if let Some((enabled, grain)) = edit.grain {
-                    state.set_grain_enabled(enabled);
-                    state.set_grain(grain);
+                    state.set_grain_from_dial(enabled, grain);
                 }
             }
             if let Some(change) = edit.close {

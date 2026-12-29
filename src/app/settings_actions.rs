@@ -610,6 +610,12 @@ impl super::AppState {
         if self.settings.pinned_close != next.pinned_close {
             self.forget_close_prompt();
         }
+        if let Some(open) = &mut self.customize
+            && (self.settings.grain_enabled, self.settings.grain)
+                != (next.grain_enabled, next.grain)
+        {
+            open.previous_grain = None;
+        }
     }
 
     /// Takes away the close shortcut's toast, which names what the old close setting would do.
@@ -909,6 +915,9 @@ impl super::AppState {
 
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
+        if matches!(change, Change::Cancel | Change::Noise(_)) {
+            self.sync_shared_settings();
+        }
         let Some(open) = &mut self.customize else {
             return;
         };
@@ -920,11 +929,13 @@ impl super::AppState {
             Change::Close => self.customize = None,
             Change::Cancel => {
                 let previous = open.previous;
-                let (previous_grain_enabled, previous_grain) = open.previous_grain;
+                let previous_grain = open.previous_grain;
                 self.customize = None;
                 self.set_space_theme(previous);
-                self.set_grain_enabled(previous_grain_enabled);
-                self.set_grain(previous_grain);
+                if let Some((enabled, grain)) = previous_grain {
+                    self.set_grain_enabled(enabled);
+                    self.set_grain(grain);
+                }
             }
             Change::Noise(value) if open.mixer.theme.is_none_or(|mix| mix.noise_only) => {
                 let value = value.min(100);
@@ -932,7 +943,12 @@ impl super::AppState {
                     open.mixer.theme = None;
                     self.set_space_theme(None);
                 }
-                self.set_grain_from_dial(value);
+                let grain = if value == 0 {
+                    self.settings.grain
+                } else {
+                    value
+                };
+                self.set_grain_from_dial(value != 0, grain);
             }
             _ => {
                 let profile_grain = self.settings.grain_enabled.then_some(self.settings.grain);
@@ -943,14 +959,13 @@ impl super::AppState {
         }
     }
 
-    pub(crate) fn set_grain_from_dial(&mut self, grain: u8) {
-        let grain = grain.min(100);
-        if grain == 0 {
-            self.set_grain_enabled(false);
-        } else {
-            self.set_grain_enabled(true);
-            self.set_grain(grain);
+    pub(crate) fn set_grain_from_dial(&mut self, enabled: bool, grain: u8) {
+        if let Some(open) = &mut self.customize {
+            open.previous_grain
+                .get_or_insert((self.settings.grain_enabled, self.settings.grain));
         }
+        self.set_grain_enabled(enabled);
+        self.set_grain(grain);
     }
 
     pub(crate) fn set_grain_enabled(&mut self, enabled: bool) {
