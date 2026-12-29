@@ -163,6 +163,19 @@ pub(in crate::ui) fn dim_if_asleep(element: El, tab: &Tab) -> El {
     }
 }
 
+/// Help uses control characters to separate rows and keycaps. Keep the wake hint in view.
+fn hint_title(title: &str) -> String {
+    const TITLE_CHARS: usize = 64;
+    let mut chars = title
+        .chars()
+        .filter(|&c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'));
+    let mut title: String = chars.by_ref().take(TITLE_CHARS).collect();
+    if chars.next().is_some() {
+        title.push('…');
+    }
+    title
+}
+
 /// Says that a sleeping tab hibernates: aloud, and in a tooltip where a click wakes it. A sleeping
 /// tab has no hover preview, so one that shows no title passes it as `untitled` to start the tooltip.
 pub(in crate::ui) fn hint_if_asleep(
@@ -178,7 +191,7 @@ pub(in crate::ui) fn hint_if_asleep(
     if active {
         element
     } else if let Some(title) = untitled {
-        element.help(title).help_row(SLEEP_HINT)
+        element.help(hint_title(title)).help_row(SLEEP_HINT)
     } else {
         element.help(SLEEP_HINT)
     }
@@ -295,6 +308,30 @@ mod tests {
             window.frame(1.0 / 60.0);
         }
         window.help_tooltip().map(|(text, _)| text.to_owned())
+    }
+
+    #[test]
+    fn sleeping_tiles_keep_one_bounded_title_above_the_wake_hint() {
+        let mut state = AppState::new(Some("https://active.example/"));
+        let active = state.browser.active_tab().unwrap().id();
+        let id = state.browser.open_tab("https://tile.example/").unwrap();
+        state
+            .browser
+            .move_tab_to(id, TabSection::Favourite, 0)
+            .unwrap();
+        state.browser.activate_tab(active);
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.asleep = true;
+        tab.title = format!("a\u{1e}b\u{1f}c\n\u{2028}{}", "界".repeat(1000));
+        let mut window = Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::default());
+        window.set_system_reduced_motion(true);
+        window.frame(0.0);
+        let key = format!("favourite-{}", id.raw());
+        let expected = format!("abc{}…\n{SLEEP_HINT}", "界".repeat(61));
+        assert_eq!(tooltip(&mut window, &key), Some(expected));
+
+        window.update(|state, _| state.browser.tab_mut(id).unwrap().title = "\u{1f}\u{1e}".into());
+        assert_eq!(tooltip(&mut window, &key).as_deref(), Some(SLEEP_HINT));
     }
 
     #[test]
