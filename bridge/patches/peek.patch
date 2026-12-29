@@ -4,7 +4,7 @@
  #include <LibWebCommon/HTML/SelectTypeAhead.h>
  #include <LibWebCommon/Infra/CharacterTypes.h>
  #include <LibWebCommon/Infra/Strings.h>
-+#include "link_click.h"
++#include "host_link.h"
 
  namespace Web::DOM {
 
@@ -15,7 +15,7 @@
 -            facts.platform_ctrl_key = mouse_event->platform_ctrl_key();
 -            auto only_platform_ctrl_key = facts.platform_ctrl_key && popcount(static_cast<u16>(mouse_event->modifiers & (UIEvents::MouseEventData::Ctrl | UIEvents::MouseEventData::Shift | UIEvents::MouseEventData::Alt | UIEvents::MouseEventData::Meta))) == 1;
 +            // Elaris opens the link of a click it marked, so the page must not follow it as well.
-+            auto const host_opens_link = event->is_trusted() && (mouse_event->modifiers & Elaris::dom_host_opens_link) && !as<Element>(*element).is_editable_or_editing_host();
++            auto const host_opens_link = event->is_trusted() && (mouse_event->modifiers & Elaris::dom_host_opens_link) && Elaris::can_open_link(as<Element>(*element));
 +            facts.platform_ctrl_key = mouse_event->platform_ctrl_key() || host_opens_link;
 +            auto only_platform_ctrl_key = mouse_event->platform_ctrl_key() && popcount(static_cast<u16>(mouse_event->modifiers & (UIEvents::MouseEventData::Ctrl | UIEvents::MouseEventData::Shift | UIEvents::MouseEventData::Alt | UIEvents::MouseEventData::Meta))) == 1;
              // NB: A page's own script may not open a tab that the user does not see. Script of another world may, and so
@@ -27,7 +27,7 @@
  #include <LibWebCommon/Clipboard/SystemClipboard.h>
  #include <LibWebCommon/Infra/Strings.h>
  #include <LibWebCommon/UIEvents/MouseButton.h>
-+#include "link_click.h"
++#include "host_link.h"
 
  namespace Web {
 
@@ -37,7 +37,7 @@
              };
 -            if (button == UIEvents::MouseButton::Primary && (modifiers & UIEvents::Mod_PlatformCtrl) != 0) {
 +            // Send a click that Elaris marked to the browser process, which opens its link in Peek or a window.
-+            auto const host_opens_link = Elaris::host_opens_link(modifiers) && !element.is_editable_or_editing_host();
++            auto const host_opens_link = Elaris::host_opens_link(modifiers) && Elaris::can_open_link(element);
 +            if (button == UIEvents::MouseButton::Primary && ((modifiers & UIEvents::Mod_PlatformCtrl) != 0 || host_opens_link)) {
                  m_navigable->page().client().page_did_click_link(navigation(), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers);
              } else if (button == UIEvents::MouseButton::Middle) {

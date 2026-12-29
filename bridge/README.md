@@ -363,10 +363,13 @@ Elaris also applies [disable-reporting.patch](patches/disable-reporting.patch) t
 
 If reporting is enabled later, only engine crashes can be reported. `ElarisApplication` overrides `captures_browser_crashes()` to `false`, so the Elaris host process never installs Ladybird's browser crash handler. Engine processes (WebContent, RequestServer, ImageDecoder, Compositor, and the other helpers) still capture crashes. Hub, which is part of the engine, still captures its own. Every report names `application` (`elaris`), `application_version` (from `Cargo.toml`) and `engine` (`ladybird`), next to the Ladybird build information. A future reporting backend can change the two switches and set `ReportSubmission::set_post_function` to its own transport.
 
-The [Peek patch](patches/peek.patch) uses Ladybird's verified link callback for links that open in Peek or a new window,
-and for Cmd+Option-click on macOS or Ctrl+Alt-click on Linux (mini window)
-on HTTP, HTTPS and file links. Normal links, downloads and other modifier combinations keep
-their upstream activation paths.
+The [Peek patch](patches/peek.patch) uses Ladybird's verified navigation for Peek, full windows and mini windows
+(Cmd+Option-click on macOS or Ctrl+Alt-click on Linux). A new window adopts the prepared request in the source
+session once its engine connects, preserving the initiating origin and referrer policy.
+
+DOM activation and mouse dispatch share [one eligibility check](src/host_link.h) for clicks marked for Peek or a
+full window. Only non-editable HTTP, HTTPS and file links that Ladybird's click lookup can reach qualify.
+Downloads and SVG anchors keep their normal activation, even on a marked click.
 
 People choose the click that previews a link, so the patch names no key for it. The host decides from its settings and
 sets `link_click` on the button release it sends: `LINK_PEEK` or `LINK_WINDOW`. The bridge adds a mark from

@@ -602,26 +602,34 @@ bool extension_frame_is_transparent(ElarisLadybird* bridge, ElarisLadybirdView* 
 // The host says which clicks open a link in Peek or a window, whatever keys are held: the page the link is on stays
 // where it is and reads the keys that were really held. A plain click follows the link, which shows the page notices
 // that.
-bool marked_clicks_open_links_without_following(ElarisLadybird* bridge, Events& events, ElarisLadybirdView* tab) {
-    std::string const page =
-        "data:text/html,<title>start</title><body style=\"margin:0\"><a href=\"%23next\" style=\"display:block;"
-        "width:100px;height:100px\">link</a><script>addEventListener('hashchange',()=>document.title='followed');"
-        "addEventListener('click',e=>document.title='clicked'+(e.shiftKey?' shift':'')+(e.altKey?' alt':'')+"
-        "(e.ctrlKey?' ctrl':'')+(e.metaKey?' meta':''))</script>";
-    auto settle = [&](char const* title) {
+bool marked_clicks_open_links_without_following(ElarisLadybird* bridge, Events& events, ElarisLadybirdView* tab,
+                                                std::filesystem::path const& profile) {
+    auto page = profile / "links.html";
+    std::ofstream(page) << R"html(<!doctype html><title>start</title>
+        <style>body { margin: 0 } body > a, svg { display: block; width: 100px; height: 60px }</style>
+        <a href="#next">link</a>
+        <a id="save" download="marked.txt">download</a>
+        <svg><a href="#svg"><rect width="100" height="60"/></a></svg>
+        <script>
+            document.querySelector('#save').href = URL.createObjectURL(new Blob(['marked'], {type: 'text/plain'}));
+            addEventListener('hashchange', () => document.title = location.hash);
+            addEventListener('click', e => document.title = 'clicked' + (e.shiftKey ? ' shift' : '') +
+                (e.altKey ? ' alt' : '') + (e.ctrlKey ? ' ctrl' : '') + (e.metaKey ? ' meta' : ''));
+        </script>)html";
+    auto wait = [&](auto ready) {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-        while (events.title != title && std::chrono::steady_clock::now() < deadline) {
-            if (!check(elaris_ladybird_pump(bridge), "pump"))
+        while (!ready()) {
+            if (std::chrono::steady_clock::now() >= deadline || !check(elaris_ladybird_pump(bridge), "pump"))
                 return false;
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        return events.title == title;
+        return true;
     };
-    auto click = [&](int32_t modifiers, ElarisLadybirdLinkClick link_click) {
+    auto click = [&](int32_t modifiers, ElarisLadybirdLinkClick link_click, int y = 20) {
         ElarisLadybirdMouseEvent press{};
         press.type = ELARIS_LADYBIRD_MOUSE_DOWN;
         press.x = 20;
-        press.y = 20;
+        press.y = y;
         press.button = ELARIS_LADYBIRD_BUTTON_PRIMARY;
         press.buttons = ELARIS_LADYBIRD_BUTTON_PRIMARY;
         press.modifiers = modifiers;
@@ -644,8 +652,8 @@ bool marked_clicks_open_links_without_following(ElarisLadybird* bridge, Events& 
     };
     events.peeks = 0;
     if (!check(elaris_ladybird_resize(tab, 200, 200, 1.0), "resize") ||
-        !check(elaris_ladybird_load(tab, page.c_str()), "load link page") || !settle("start") ||
-        !pump_for(std::chrono::milliseconds(300)))
+        !check(elaris_ladybird_load(tab, ("file://" + page.string()).c_str()), "load link page") ||
+        !wait([&] { return events.title == "start"; }) || !pump_for(std::chrono::milliseconds(300)))
         return false;
     struct Click {
         int32_t modifiers;
@@ -671,7 +679,20 @@ bool marked_clicks_open_links_without_following(ElarisLadybird* bridge, Events& 
             return false;
         }
     }
-    if (!click(0, ELARIS_LADYBIRD_LINK_DEFAULT) || !settle("followed")) {
+    events.peeks = events.window_links = events.new_tabs = events.download_status = 0;
+    if (!click(ELARIS_LADYBIRD_MOD_ALT, ELARIS_LADYBIRD_LINK_PEEK, 90) ||
+        !wait([&] { return events.download_status == ELARIS_LADYBIRD_DOWNLOAD_COMPLETED; }) ||
+        std::filesystem::path(events.destination).filename() != "marked.txt" || events.peeks || events.window_links ||
+        events.new_tabs) {
+        std::cerr << "a marked download did not save the blob in place\n";
+        return false;
+    }
+    if (!click(ELARIS_LADYBIRD_MOD_SHIFT, ELARIS_LADYBIRD_LINK_WINDOW, 150) ||
+        !wait([&] { return events.title == "#svg"; }) || events.peeks || events.window_links || events.new_tabs) {
+        std::cerr << "a marked SVG link did not follow its target in place\n";
+        return false;
+    }
+    if (!click(0, ELARIS_LADYBIRD_LINK_DEFAULT) || !wait([&] { return events.title == "#next"; })) {
         std::cerr << "a plain click did not follow the link\n";
         return false;
     }
@@ -1000,7 +1021,7 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !wait(events.internal_drop, "internal drag data"))
         return false;
     if (!extension_frame_is_transparent(bridge, tab) ||
-        !marked_clicks_open_links_without_following(bridge, events, tab))
+        !marked_clicks_open_links_without_following(bridge, events, tab, profile))
         return false;
     auto removed = check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_REMOVE, events.serial), "remove extension") &&
                    !events.serial;

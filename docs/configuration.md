@@ -270,7 +270,8 @@ by default, which is the other way round.
 
 **Preview links with** sets which click opens a link in Peek: **Shift-click** (the default),
 **Alt-click** (**Option-click** on macOS) or **Off**. With either of the others, Shift-click opens the
-link in a new window. A change applies from the next click, in pages that are already open too.
+link in a new window. Downloads and SVG links keep their normal behavior. A change applies from
+the next click, in pages that are already open too.
 **Peek Link** in the page menu always works.
 
 Some Linux desktops, Xfce for one, keep Alt-click or Alt-drag for moving windows, so the click never
