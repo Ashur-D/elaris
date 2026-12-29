@@ -537,6 +537,39 @@ fn a_list_scrolled_by_hand_on_a_page_does_not_go_back() {
 }
 
 #[test]
+fn switching_spaces_while_collapsed_restores_the_row_once_when_reopened() {
+    use crate::shortcuts::{Shortcut, dispatch};
+
+    let (mut window, [(home, tabs), (work, _)]) = two_spaces();
+    settle_mid_list(&mut window, &tabs);
+    let row = row_top(&window, tabs[60]).unwrap();
+    switch(&mut window, work);
+    window.update(crate::ui::toggle_sidebar);
+    run(&mut window);
+    assert!(window.presented("tabs-scroll").is_none());
+    window.update(|state, tx| {
+        for tab in &tabs[10..30] {
+            state.browser.close_tab(*tab);
+        }
+        dispatch(state, Shortcut::PreviousSpace, tx);
+    });
+    run(&mut window);
+    assert_eq!(window.state.browser.active_space(), home);
+    assert!(window.presented("tabs-scroll").is_none());
+    window.update(crate::ui::toggle_sidebar);
+    run(&mut window);
+    assert!((row_top(&window, tabs[60]).unwrap() - row).abs() < 1.0);
+
+    let [x, y, w, h] = window.presented("tabs-scroll").unwrap().0;
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    window.pointer_move(x, y);
+    window.wheel(x, y, 50_000.0);
+    run(&mut window);
+    assert!(in_view(&window, tabs[0]));
+    assert!(!in_view(&window, tabs[60]));
+}
+
+#[test]
 fn a_fold_or_a_hidden_sidebar_keeps_the_place() {
     let (mut window, [(_, tabs), _]) = two_spaces();
     let folder = &tabs[55..58];

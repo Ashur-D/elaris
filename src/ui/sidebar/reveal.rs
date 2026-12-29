@@ -99,6 +99,8 @@ pub(super) struct Reveal {
     view: View,
     /// The space `view` is of.
     space: Option<SpaceId>,
+    /// The sidebar may stay hidden through several switches before it can restore a row.
+    entering: bool,
     /// The lists of the spaces this window left, until it goes back to them.
     left: HashMap<SpaceId, View>,
     /// The space of the list that was laid out last, whose scroll offset is the live one.
@@ -134,6 +136,7 @@ impl Reveal {
         if self.space == Some(space) {
             return;
         }
+        self.entering = !horizontal;
         let mut view = std::mem::take(&mut self.view);
         if horizontal {
             self.space = Some(space);
@@ -155,7 +158,7 @@ impl Reveal {
 /// the rows of a space that was left.
 pub(crate) fn measure_row(state: &mut AppState) {
     let reveal = &mut state.sidebar.reveal;
-    if reveal.listed.is_some() && reveal.listed == reveal.space {
+    if !reveal.entering && reveal.listed.is_some() && reveal.listed == reveal.space {
         let view = &mut reveal.view;
         view.start = state.tab_drag.sidebar_viewport().map(|rect| rect[1]);
         view.row = view
@@ -238,11 +241,11 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     if reveal.by_hand.take() || state.tab_drag.drag_over() {
         reveal.view.back.clear();
     }
-    let entering = reveal.space != Some(space);
     reveal.enter(space, offset, horizontal, state.browser.spaces());
     if !has_list(state) {
         return false;
     }
+    let entering = std::mem::take(&mut state.sidebar.reveal.entering);
     // Until this space's own list is laid out, the offset and height are those of another.
     let laid_out = horizontal || state.sidebar.reveal.listed == Some(space);
     if state.tab_drag.drag_over() {
