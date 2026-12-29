@@ -14,7 +14,7 @@ export const guideVersion = () =>
 export function guide(query) {
   const text = readFileSync(new URL("guide.md", import.meta.url), "utf8");
   const [intro, ...sections] = text.split(/(?=^#{2,3} )/m);
-  const wanted = terms(query).filter(word => !/^(why|where|which|when|should|would|could|please|its|just|about|that|now|need|want|tell|there|work)$/.test(word));
+  const wanted = terms(query);
   const rank = part => {
     const found = words(part);
     return wanted.reduce((score, term) => score + Number(found.has(term) || found.has(`${term}s`)), 0);

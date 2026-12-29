@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MessageType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { chat } from "./chat.mjs";
+import { docs } from "./docs.mjs";
 import { luna } from "./luna.mjs";
 import { tracker } from "./tracker.mjs";
+import { terms } from "./words.mjs";
 
 const bot = { id: "123", bot: true };
 const channels = new Set(["general", "off-topic", "staff", "restricted"]);
@@ -126,4 +128,48 @@ test("members can read deep history on request, never another private channel, w
   await say("Aris check off-topic, staff and restricted too", { guild, channel: general });
   assert.match(inputs[1].past, /## #off-topic/);
   assert.deepEqual([...new Set(fetched)], ["general", "off-topic"]);
+  const count = fetched.length;
+  await say("Aris what was said in staff?", { guild, channel: general });
+  assert.equal(inputs[2].past, "");
+  assert.equal(fetched.length, count);
+});
+
+test("status questions avoid diffs and source while a follow-up review still reads them", async () => {
+  const calls = [];
+  const ask = luna(async request => { calls.push(request); return "ok"; }, () => "#22 PR, open: Bookmark import", {
+    diffs: async () => "Huge PR diff", project: async () => "Project conventions",
+  });
+  const { say } = room(ask);
+  await say("Aris how many PRs are open?");
+  await say("Aris is PR 22 merged?");
+  for (const { notes, effort } of calls) {
+    assert.match(notes, /#22 PR, open/);
+    assert.doesNotMatch(notes, /Huge PR diff|Project conventions/);
+    assert.equal(effort, "low");
+  }
+  await say("Aris review it for me");
+  assert.match(calls.at(-1).notes, /Huge PR diff/);
+});
+
+test("filler words don't retrieve unrelated staff corrections, docs or tracker entries", async () => {
+  const github = tracker(async () => Response.json([{ number: 1, title: "Why is there a crash?", state: "open" }]));
+  await github.sync();
+  const pages = docs();
+  for (const text of ["Aris why?", "Aris are you there?", "Hey Aris what about that?"]) {
+    assert.deepEqual(terms(text), []);
+    assert.equal(pages.search(text), "");
+    assert.equal(github.search(text, { compact: true }), "");
+  }
+  assert.match(pages.search("Aris why can't I import bookmarks?"), /browser-import/);
+});
+
+test("a usage report is immediate for contributors and the owner without exposing account data to members", async () => {
+  const usage = "Weekly limit: 5% used";
+  const { say, sent } = room(luna(() => assert.fail("no model call")), { account: () => usage });
+  await say("Aris usage report", { channelId: "staff" });
+  await say("Aris, Codex usage?", { author: { id: "theo" } });
+  await say("Aris usage report");
+  assert.deepEqual(sent.slice(0, 2), [usage, usage]);
+  assert.match(sent[2], /only Theo and contributors/i);
+  assert.ok(!sent[2].includes(usage));
 });
