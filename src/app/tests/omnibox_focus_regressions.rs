@@ -76,6 +76,7 @@ fn switching_to_new_tab_in_horizontal_mode_focuses_omnibox_input() {
     runtime.pointer_up(px + pw / 2.0, py + ph / 2.0);
     settle_frames(&mut runtime);
     assert!(!runtime.state.omnibox.open);
+    assert_eq!(focused(&mut runtime).as_deref(), Some(crate::ui::VIEWPORT));
 
     let ([bx, by, bw, bh], _) = runtime
         .presented(&crate::ui::horizontal_tabs::key(blank))
