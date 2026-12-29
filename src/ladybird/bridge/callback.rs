@@ -131,6 +131,7 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 copyable_image: raw.value & 128 != 0,
                 can_inspect_element: raw.value & 256 != 0,
                 editable: raw.value & 2 != 0,
+                has_highlight_range: raw.value & 512 != 0,
                 // SAFETY: The bridge lends both strings for the duration of the callback.
                 selection: unsafe { borrowed_text(raw.selection) },
                 highlight_url: (!raw.destination.is_null())

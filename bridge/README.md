@@ -88,9 +88,10 @@ comparing page JavaScript with the headers on navigation, page fetch and dedicat
 For **Copy Link to Highlight**, Ladybird generates the URL from the selected range and its
 document. The bridge pairs it with the menu before a native popup snapshots its rows.
 If the URL is still pending after 100 ms or generation fails, the menu opens without that
-command. A link menu can carry a highlight URL even when its selected text is empty.
-Elaris rejects URLs with credentials and applies its usual tracking cleanup. Ordinary **Copy**
-asks the page for the original selection so line breaks and formatting survive.
+command. Elaris rejects URLs with credentials and applies its usual tracking cleanup.
+Link menus omit the selected text, so a separate range flag keeps **Copy** available
+even when no highlight URL can be shared. **Copy** asks the page for the original
+selection so line breaks and formatting survive.
 
 The pinned engine exposes `globalPrivacyControl` on `Navigator` only. A dedicated worker
 shares its page's loader settings, so enabling GPC adds `Sec-GPC: 1` to its script load

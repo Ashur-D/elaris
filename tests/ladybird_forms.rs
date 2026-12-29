@@ -264,6 +264,7 @@ fn authentication_datalist_session_cookies_and_global_privacy_control() {
             });
             assert_eq!(menu.url, format!("{origin}/target"));
             assert!(menu.selection.is_empty());
+            assert!(menu.has_highlight_range);
             assert_eq!(menu.highlight_url, expected);
         }
         view.load(&format!("{origin}/picker")).unwrap();

@@ -340,7 +340,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     let id = *id;
     let request = info.request;
     let page_actions = state.page_menu.has_page_actions();
-    let selected = !info.selection.is_empty() || info.highlight_url.is_some();
+    let selected = !info.selection.is_empty() || info.has_highlight_range;
     if state.page_menu.reader_deadline.is_some() {
         return;
     }

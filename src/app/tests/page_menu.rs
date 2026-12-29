@@ -110,6 +110,7 @@ fn link(url: &str) -> PageMenu {
         can_inspect_element: false,
         editable: false,
         selection: String::new(),
+        has_highlight_range: false,
         highlight_url: None,
         media: None,
         extensions: Vec::new(),
@@ -1072,16 +1073,35 @@ fn a_link_opens_beside_its_page_in_split_view() {
 
 #[test]
 fn copy_has_the_page_copy_its_selection_as_the_shortcut_does() {
-    for editable in [false, true] {
+    let selected_link = PageMenu {
+        has_highlight_range: true,
+        ..link("https://target.example/")
+    };
+    let page = PageMenu {
+        selection: "Two paragraphs on one line".to_owned(),
+        ..link("")
+    };
+    for menu in [
+        PageMenu {
+            editable: true,
+            ..page.clone()
+        },
+        page,
+        PageMenu {
+            highlight_url: Some("https://user:secret@source.example/#:~:text=private".into()),
+            ..selected_link.clone()
+        },
+        selected_link,
+    ] {
         let (mut runtime, fake, tab) = window(false);
         let clipboard = elaris_ui::clipboard::memory();
         runtime.use_clipboard(&clipboard);
-        let menu = PageMenu {
-            selection: "Two paragraphs on one line".to_owned(),
-            editable,
-            ..link("")
-        };
         open_menu(&mut runtime, &fake, tab, menu);
+        assert!(
+            !labels(&runtime)
+                .iter()
+                .any(|label| label == "Copy Link to Highlight")
+        );
         choose(&mut runtime, "Copy");
         let copies = fake
             .commands
@@ -1142,6 +1162,7 @@ fn a_highlight_copies_the_engine_range_on_the_document_even_during_a_pending_loa
             .unwrap();
         let menu = PageMenu {
             selection: selection.into(),
+            has_highlight_range: true,
             highlight_url: Some(format!("{page}&text=before-,brown")),
             ..link(target)
         };
@@ -1166,6 +1187,7 @@ fn a_highlight_needs_a_shareable_engine_result_even_for_noneditable_text() {
         let (mut runtime, fake, tab) = window(false);
         let menu = PageMenu {
             selection: "private".into(),
+            has_highlight_range: url.is_some(),
             highlight_url: url.map(str::to_owned),
             ..link("")
         };
@@ -1187,6 +1209,7 @@ fn a_native_highlight_cannot_copy_after_navigation_or_over_a_newer_menu() {
         let clipboard = elaris_ui::clipboard::memory();
         runtime.use_clipboard(&clipboard);
         let menu = PageMenu {
+            has_highlight_range: true,
             highlight_url: Some("https://source.example/#:~:text=old".into()),
             ..link("https://target.example/")
         };
@@ -1223,6 +1246,7 @@ fn a_link_to_a_highlight_that_is_not_copied_says_so() {
     runtime.use_clipboard(&clipboard);
     let mut menu = link("");
     menu.selection = "text".to_owned();
+    menu.has_highlight_range = true;
     menu.highlight_url = Some("https://source.example/#:~:text=before-,text".into());
     open_menu(&mut runtime, &fake, tab, menu);
     choose(&mut runtime, "Copy Link to Highlight");

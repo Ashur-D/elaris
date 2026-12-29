@@ -469,7 +469,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.selection = selection.characters();
         event.destination = highlight_url.empty() ? nullptr : highlight_url.c_str();
         event.value = (menu.kind == WebView::ContextMenuKind::Image ? 1 : 0) | (menu.is_editable ? 2 : 0) |
-                      (handle->menu_image_copyable ? 128 : 0) | (menu.can_inspect_element ? 256 : 0);
+                      (handle->menu_image_copyable ? 128 : 0) | (menu.can_inspect_element ? 256 : 0) |
+                      (menu.makes_link_to_highlight ? 512 : 0);
         if (menu.kind == WebView::ContextMenuKind::Media && menu.media.has_value()) {
             // Bits 4 to 64: the menu is for media, and what state that media is in.
             event.value |= 4;

@@ -40,7 +40,9 @@ pub struct PageMenu {
     pub can_inspect_element: bool,
     pub editable: bool,
     pub selection: String,
-    /// Generated from the document range, even on links where `selection` is empty.
+    /// A link menu omits `selection` even when the engine has a range to copy.
+    pub has_highlight_range: bool,
+    /// The engine may be unable to generate a unique URL for that range.
     pub highlight_url: Option<String>,
     /// Set when the menu was opened on a video or audio element.
     pub media: Option<MediaMenu>,

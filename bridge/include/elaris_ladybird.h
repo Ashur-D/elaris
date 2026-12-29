@@ -20,8 +20,9 @@ typedef enum {
     ELARIS_LADYBIRD_HISTORY = 5, /* Whether the view can go back or forward changed. */
     ELARIS_LADYBIRD_FAVICON = 6,
     ELARIS_LADYBIRD_NEW_TAB,
-    /* Target URL in text, selected text in selection. The document's generated selection URL is in
-     * destination, null when unavailable. A link menu can have this URL with an empty selection. */
+    /* Target URL in text, selected text in selection. Bit 512 of value marks a selected range
+     * eligible for a highlight, even on a link with empty selection. Its generated URL is in
+     * destination, null when unavailable. */
     ELARIS_LADYBIRD_CONTEXT_MENU,
     ELARIS_LADYBIRD_CLIPBOARD, /* value: 1 for potentially sensitive text from an extension. */
     ELARIS_LADYBIRD_IME_CARET,
