@@ -675,6 +675,51 @@ fn independent_closes_keep_sibling_order_in_either_undo_order() {
 }
 
 #[test]
+fn three_independent_closes_keep_their_order_across_pending_siblings() {
+    for section in [TabSection::Pinned, TabSection::Favourite] {
+        for order in [
+            [0, 2, 1],
+            [0, 1, 2],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let (mut state, tabs) = window();
+            let regular = state.browser.open_tab("regular.test").unwrap();
+            state.activate(regular);
+            for (slot, tab) in tabs.into_iter().enumerate() {
+                state.browser.move_tab_to(tab, section, slot).unwrap();
+            }
+            let actions = tabs.map(|tab| {
+                state.close_now(tab);
+                close_toast(&mut state).unwrap().0
+            });
+            let mut expected = vec![
+                "https://first.test",
+                "https://middle.test",
+                "https://last.test",
+            ];
+            for (step, index) in order.into_iter().enumerate() {
+                crate::toast::Toasts::run_action(&mut state, actions[index], &mut Tx::default());
+                // With C back first, A must find C through B even if slot zero has changed.
+                if step == 0 && index == 2 {
+                    let new = state.browser.open_tab("new.test").unwrap();
+                    state.browser.move_tab_to(new, section, 0).unwrap();
+                    expected.insert(0, "https://new.test");
+                }
+            }
+            let actual: Vec<_> = state
+                .browser
+                .section_tabs(section)
+                .map(|tab| tab.url.as_str())
+                .collect();
+            assert_eq!(actual, expected, "{section:?} undo order {order:?}");
+        }
+    }
+}
+
+#[test]
 fn only_closes_that_lose_more_than_one_ordinary_tab_offer_undo() {
     let (mut state, [a, b, _]) = window();
     state.close(a);

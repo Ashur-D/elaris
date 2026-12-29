@@ -174,6 +174,20 @@ impl AppState {
         Some(closed)
     }
 
+    // A saved neighbour was still open at the time of the close. Following
+    // only later closes keeps the walk acyclic even if tabs have moved.
+    fn later_sibling(&self, from: &RecentlyClosedTab, to: &RecentlyClosedTab) -> bool {
+        if from.order >= to.order || from.section != to.section || from.folder != to.folder {
+            return false;
+        }
+        if from.section != TabSection::Favourite {
+            return from.space == to.space;
+        }
+        from.profile == to.profile
+            && (!self.browser.separate_favourites()
+                || self.reopen_space(from) == self.reopen_space(to))
+    }
+
     /// Recreated tabs can also be neighbours and split partners of pending closes.
     pub(super) fn rebind_closed_tabs(
         &mut self,
@@ -194,18 +208,22 @@ impl AppState {
                 .neighbours
                 .set(entry.neighbours.get().map(|node| rebind_node(node, copies)));
         }
-        // A later close could not see this tab. Give it the reverse link too.
+        // Every still-closed sibling up to the next live one needs this
+        // reverse link, since any of their toasts can be used next.
         for entry in restored {
             let Some(&copy) = copies.get(&entry.id) else {
                 continue;
             };
-            for (side, node) in entry.neighbours.get().into_iter().enumerate() {
-                if let Some(Node::Tab(id)) = node
-                    && let Some(other) = pending.get(&id)
+            for side in 0..2 {
+                let mut from = entry;
+                while let Some(Node::Tab(id)) = from.neighbours.get()[side]
+                    && let Some(&other) = pending.get(&id)
+                    && self.later_sibling(from, other)
                 {
                     let mut neighbours = other.neighbours.get();
                     neighbours[1 - side] = Some(Node::Tab(copy));
                     other.neighbours.set(neighbours);
+                    from = other;
                 }
             }
         }
@@ -465,6 +483,32 @@ impl AppState {
         Some(tab)
     }
 
+    fn reopen_neighbours(
+        &self,
+        closed: &RecentlyClosedTab,
+        copies: &HashMap<TabId, TabId>,
+    ) -> [Option<Node>; 2] {
+        let overflow = self.closed_overflow.borrow();
+        std::array::from_fn(|side| {
+            let mut from = closed;
+            loop {
+                let node = rebind_node(from.neighbours.get()[side], copies);
+                let Some(Node::Tab(id)) = node else {
+                    return node;
+                };
+                let Some(other) = self
+                    .recently_closed
+                    .iter()
+                    .chain(&overflow.entries)
+                    .find(|entry| entry.id == id && self.later_sibling(from, entry))
+                else {
+                    return node;
+                };
+                from = other;
+            }
+        })
+    }
+
     fn restore_closed_entry(
         &mut self,
         closed: &RecentlyClosedTab,
@@ -483,10 +527,7 @@ impl AppState {
                 && self.browser.folder_space(folder) == space
         });
         let slot = if parent == closed.folder {
-            let [previous, next] = closed
-                .neighbours
-                .get()
-                .map(|node| rebind_node(node, copies));
+            let [previous, next] = self.reopen_neighbours(closed, copies);
             let mut slot = closed.slot;
             for (index, node) in
                 RecentlyClosedTab::siblings(&self.browser, section, parent, space).enumerate()
