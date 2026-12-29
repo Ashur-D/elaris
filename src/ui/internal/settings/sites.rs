@@ -110,7 +110,7 @@ fn saved(cx: &mut PageContext) -> El {
         );
     }
     let all = cx.state.site_exceptions();
-    if all.is_empty() && cx.state.site_filter.text.is_empty() {
+    if all.is_empty() {
         let hint = text("No saved sites yet. Changes you make to a site’s permissions, zoom, autoplay or dark mode will appear here.")
             .font(type_::BODY)
             .color(cx.theme.text_muted)
@@ -132,6 +132,7 @@ fn saved(cx: &mut PageContext) -> El {
     );
     let query = cx.state.site_filter.text.trim().to_lowercase();
     let mut rows = vec![marked(cx, EXCEPTIONS.key(), filter)];
+    let last_site = all.len() == 1;
     let shown = all
         .into_iter()
         .filter(|site| site.host.contains(&query))
@@ -143,7 +144,18 @@ fn saved(cx: &mut PageContext) -> El {
             let host = site.host.clone();
             let reset = Button::new("Reset")
                 .variant(ButtonVariant::Neutral)
-                .on_press(move |state: &mut AppState| state.reset_site_exceptions(&host))
+                .on_press_tx(move |state: &mut AppState, tx| {
+                    state.reset_site_exceptions(&host);
+                    let target = if last_site {
+                        state.site_filter.clear();
+                        super::shell::SEARCH_FIELD
+                    } else {
+                        "site-filter"
+                    };
+                    if tx.by_keys() {
+                        tx.focus(target, true);
+                    }
+                })
                 .build(&cx.kit);
             setting_with(cx, &site.host, detail, reset).key(format!("site-{}", site.host))
         });

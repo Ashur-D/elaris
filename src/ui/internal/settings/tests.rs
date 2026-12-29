@@ -535,6 +535,10 @@ fn shortcut_filter_keeps_whole_matching_groups_and_only_matching_titles() {
 #[test]
 fn clearing_a_category_filter_leaves_the_other_filters_alone() {
     let mut state = settings_state(KEYBOARD_CATEGORY);
+    state
+        .settings
+        .site_zoom
+        .insert("https://example.com".into(), 125);
     state.site_filter.text = "example.com".into();
     state.shortcut_filter.text = "zzzz-no-match".into();
     let mut ui = runtime(state);
@@ -705,6 +709,39 @@ fn split_limit_switch_and_address_choices_stay_separate() {
         runtime.state.settings.address_bar,
         AddressBarPosition::Sidebar
     );
+}
+
+#[test]
+fn resetting_the_last_matching_site_only_drops_the_filter_when_no_sites_remain() {
+    for other_site in [false, true] {
+        let mut state = settings_state("settings-sites");
+        state
+            .settings
+            .site_zoom
+            .insert("https://example.com".into(), 125);
+        if other_site {
+            state
+                .settings
+                .site_zoom
+                .insert("https://other.test".into(), 125);
+        }
+        state.site_filter.replace_text("example");
+        let mut ui = runtime(state);
+        ui.update(|_, tx| tx.focus("site-example.com", true));
+        ui.frame(0.016);
+        press_key(&mut ui, elaris_ui::Key::Enter);
+
+        assert!(rect(&ui, "site-example.com").is_none());
+        assert_eq!(rect(&ui, "site-filter").is_some(), other_site);
+        assert_eq!(rect(&ui, "site-filter-empty-clear").is_some(), other_site);
+        if other_site {
+            assert_eq!(ui.state.site_filter.text, "example");
+            assert_eq!(ui.presented_focus_key(), Some("site-filter"));
+        } else {
+            assert!(ui.state.site_filter.text.is_empty());
+            assert_eq!(ui.presented_focus_key(), Some(super::shell::SEARCH_FIELD));
+        }
+    }
 }
 
 #[test]
