@@ -500,3 +500,12 @@ fn preview_and_stage_accept_phased_pinch_magnify_on_every_platform() {
     let zoomed = rect_of(&rt, "stage-picture");
     assert!(approx4(zoomed, [-136.0, -102.0, 672.0, 504.0]), "2x pinched stage rect: {zoomed:?}");
 }
+
+/// The zoom level keeps its own compact box, so it doesn't widen as the level passes 100%.
+#[test]
+fn preview_zoom_level_keeps_its_compact_metrics() {
+    let rt = opened(false);
+    let k = Kit::neutral(true);
+    let level = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("image-preview-zoom-level")).unwrap();
+    assert_eq!((level.rect[2], level.rect[3], level.radius), (58.0, 24.0, k.radius.sm));
+}
