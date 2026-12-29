@@ -166,6 +166,36 @@ fn open_find_closes_shortcuts_modal_and_focuses_find() {
 }
 
 #[test]
+fn find_dismisses_overlays_before_focusing_a_pages_own_search() {
+    for (url, search) in [
+        ("elaris://history", crate::ui::HISTORY_SEARCH),
+        ("elaris://extensions", crate::ui::DISCOVER_SEARCH),
+    ] {
+        let mut state = AppState::new(Some(url));
+        if state.active_extensions_tab().is_some() {
+            state.extensions_page.list = Some(Vec::new());
+            state.extensions_page.catalog.open = true;
+        }
+        let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 540.0), Default::default());
+        runtime.frame(0.0);
+        for toggle in [
+            crate::ui::toggle_shortcut_cheatsheet,
+            crate::ui::toggle_downloads,
+        ] {
+            runtime.update(toggle);
+            settle(&mut runtime);
+            assert!(runtime.state.shortcut_cheatsheet_open || runtime.state.downloads_open);
+            runtime.update(AppState::open_find);
+            settle(&mut runtime);
+            assert!(!runtime.state.shortcut_cheatsheet_open);
+            assert!(!runtime.state.downloads_open);
+            assert!(!runtime.state.find_open);
+            assert_eq!(focused(&mut runtime).as_deref(), Some(search));
+        }
+    }
+}
+
+#[test]
 fn empty_bookmarks_scope_enter_does_not_web_search() {
     let state = AppState::new(Some("https://example.com"));
     let initial = state.browser.tabs().len();

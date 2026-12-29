@@ -11,6 +11,8 @@ impl super::AppState {
         let Some(tab) = self.browser.active_tab() else {
             return;
         };
+        self.downloads_open = false;
+        self.shortcut_cheatsheet_open = false;
         if self.active_history_tab().is_some() {
             self.dismiss_find();
             self.omnibox.close();
@@ -46,8 +48,6 @@ impl super::AppState {
         };
         self.dismiss_page_menu();
         self.omnibox.close();
-        self.downloads_open = false;
-        self.shortcut_cheatsheet_open = false;
         self.find_open = true;
         self.find_tab = Some(id);
         self.replace_find_input(query, true);
