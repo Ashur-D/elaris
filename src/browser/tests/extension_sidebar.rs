@@ -74,6 +74,57 @@ fn sidebar_keeps_its_view_when_resized_and_across_tabs() {
 }
 
 #[test]
+fn sidebar_links_follow_the_active_space_and_tab_preference() {
+    let (mut browser, fake) = ready();
+    let source = browser.open_tab("example.com").unwrap();
+    browser.open_extension_sidebar(source, 1, "Fixture".into());
+    let sidebar = browser.shown_sidebar().unwrap().page.id();
+    let space = browser
+        .create_space("Work", None, None, browser.active_profile())
+        .unwrap();
+    browser.focus_space(space);
+    let front = browser.open_tab("work.example").unwrap();
+    let url = "https://target.example/";
+    for (request, switch) in [(2, false), (3, true)] {
+        browser.switch_to_link_tabs = switch;
+        fake.updates
+            .send(Update::NewTab(sidebar, url.into(), request, false))
+            .unwrap();
+        let polled = browser.poll();
+        let link = browser.tabs().iter().rfind(|tab| tab.url == url).unwrap();
+        assert_eq!(link.space(), space);
+        assert_eq!(link.profile(), browser.page(sidebar).unwrap().profile());
+        assert_eq!(
+            browser.active_tab().unwrap().id(),
+            if switch { link.id() } else { front }
+        );
+        assert_eq!(polled.background_tabs.contains(&link.id()), !switch);
+        assert!(sent(&fake).contains(&view(
+            link.id(),
+            ViewCommand::LoadPrepared {
+                source: sidebar,
+                request
+            }
+        )));
+    }
+
+    browser.set_sidebar_visible(sidebar, false);
+    fake.updates
+        .send(Update::NewTab(sidebar, url.into(), 4, false))
+        .unwrap();
+    fake.updates
+        .send(Update::MiniLink(sidebar, url.into(), 5))
+        .unwrap();
+    let count = browser.tabs().len();
+    assert!(browser.poll().mini_links.is_empty());
+    assert_eq!(browser.tabs().len(), count);
+    let commands = sent(&fake);
+    for request in [4, 5] {
+        assert!(commands.contains(&view(sidebar, ViewCommand::DiscardPrepared(request))));
+    }
+}
+
+#[test]
 fn a_sidebar_link_opens_in_a_window_only_while_the_sidebar_shows() {
     let (mut browser, fake) = ready();
     let source = browser.open_tab("https://example.com").unwrap();

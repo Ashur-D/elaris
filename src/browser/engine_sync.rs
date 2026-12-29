@@ -319,6 +319,7 @@ impl Browser {
                 }
                 Update::MiniLink(source, url, request) => {
                     if self.page(source).is_some_and(|tab| !tab.is_internal())
+                        && self.opener_space(source).is_some()
                         && !InternalRoute::is_internal_address(&url)
                     {
                         polled.mini_links.push((source, url, request));

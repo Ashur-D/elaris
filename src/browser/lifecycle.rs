@@ -390,10 +390,14 @@ impl Browser {
             .map_or(source, |peek| peek.source)
     }
 
-    /// The space a page `source` opens goes in: its tab's own, or for a favourite the one it
-    /// shows in.
+    /// A tab opens links in its home space. A visible sidebar follows the active space.
     pub(super) fn opener_space(&self, source: TabId) -> Option<SpaceId> {
-        self.home_space(self.tab(self.opener_tab(source))?)
+        if let Some(tab) = self.tab(self.opener_tab(source)) {
+            return self.home_space(tab);
+        }
+        self.shown_sidebar()
+            .filter(|panel| panel.page.id() == source)
+            .map(|_| self.active_space)
     }
 
     /// Opens a page tab in `space`, browsing with `profile`.
