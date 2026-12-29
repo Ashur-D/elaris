@@ -266,9 +266,10 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     let height = state.tab_drag.list_height() - list_shift(state, space);
     // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
-    // either.
+    // either. The open players take the end of the list's room only while they are in use.
     let cut_off = laid_out
         && last.shown
+        && !state.sidebar.players.open
         && height < last.height
         && state.tab_drag.row_whole_in(last.height, id, covering) != Some(false);
     let position = last.position(at, entering);
