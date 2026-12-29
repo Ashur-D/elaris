@@ -334,6 +334,7 @@ impl Browser {
         );
         if let Some(page) = self.tab_mut(tab) {
             page.engine.pending_load = None;
+            page.opener = Some(source);
         }
         self.send(tab, super::ViewCommand::LoadPrepared { source, request });
         self.place_split(tab, side);

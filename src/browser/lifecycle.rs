@@ -337,7 +337,11 @@ impl Browser {
             (space, site),
             Some((source, request)),
         );
-        self.join_source_folder(tab, self.opener_tab(source));
+        let opener = self.opener_tab(source);
+        if let Some(tab) = self.tab_mut(tab) {
+            tab.opener = Some(opener);
+        }
+        self.join_source_folder(tab, opener);
         if activate {
             self.activate_tab(tab);
         }
@@ -372,6 +376,7 @@ impl Browser {
         // Inserting the first tab can sync views as focus leaves the sidebar.
         page.engine.pending_load = None;
         page.link_source = Some(opener);
+        page.opener = Some(opener);
         let tab = self.insert_page_in(page, TabSection::Regular, space);
         self.send(tab, ViewCommand::LoadPrepared { source, request });
         self.join_source_folder(tab, opener);
@@ -503,13 +508,23 @@ impl Browser {
         }
     }
 
-    /// Closes the tab and activates its neighbor if it was active.
+    /// Closes the tab. If it was active, shows the tab it was opened from when that was the last
+    /// one used before it, else its neighbour.
     pub(crate) fn close_tab(&mut self, id: TabId) {
+        self.close_tab_showing(id, self.opener_to_show(id));
+    }
+
+    /// Closes one of several tabs closing together, which shows a neighbour if it was active.
+    pub(crate) fn close_tab_of_several(&mut self, id: TabId) {
+        self.close_tab_showing(id, None);
+    }
+
+    fn close_tab_showing(&mut self, id: TabId, next: Option<TabId>) {
         let Some(index) = self.tab_slot(id) else {
             return;
         };
         self.decline_pending_install(&self.tabs[index]);
-        let tab = self.remove_tab_at(index);
+        let tab = self.remove_tab_at(index, next);
         id.release();
         self.release_view(&tab);
     }
@@ -608,8 +623,9 @@ impl Browser {
         // past the folder holding the tab before it.
         let insertion = section.range(destination.shown_tabs(), Tab::section).start + index;
 
-        let mut tab = self.remove_tab_at(source_index);
+        let mut tab = self.remove_tab_at(source_index, None);
         tab.link_source = None;
+        tab.opener = None;
         let previous_zoom = self.page_zoom(&tab);
         if tab.engine.focused {
             if let Some(engine) = tab.handle(&self.engines) {
@@ -691,7 +707,20 @@ impl Browser {
         Ok(())
     }
 
-    fn remove_tab_at(&mut self, index: usize) -> Tab {
+    /// The tab that opened `id`, to show once `id` closes. Only while the active space shows it
+    /// and no other tab was used between the two, so a tab visited later never jumps back.
+    fn opener_to_show(&self, id: TabId) -> Option<TabId> {
+        if self.selection.active() != Some(id) {
+            return None;
+        }
+        let opener = self.tab(self.tab(id)?.opener?)?;
+        let used_last = self.selection.recent_index(opener.id()) == Some(1);
+        (used_last && self.shows(opener)).then_some(opener.id())
+    }
+
+    /// Takes the tab out of the list. If it was active, shows the rest of its split, focused on
+    /// `next` when that is a pane, else `next` alone, else its neighbour.
+    fn remove_tab_at(&mut self, index: usize, next: Option<TabId>) -> Tab {
         let id = self.tabs[index].id();
         if self.selection.active() == Some(id) {
             self.reset_input();
@@ -700,8 +729,12 @@ impl Browser {
         self.sync_tab_membership();
         self.mark_session_changed();
         self.remove_from_split(id);
-        if self.selection.remove(id)
-            && let Some(next) = self.neighbour_in_space(index)
+        if self.selection.remove(id) {
+            if let Some(next) = next.or_else(|| self.neighbour_in_space(index)) {
+                self.activate_tab(next);
+            }
+        } else if let Some(next) = next
+            && self.split.is_some_and(|split| split.contains(next))
         {
             self.activate_tab(next);
         }
