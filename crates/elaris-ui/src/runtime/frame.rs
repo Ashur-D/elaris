@@ -583,8 +583,13 @@ impl RuntimeCore {
         let other = ran || besides;
         self.count_layout_echo(ran_layout || read_moved, other);
         if other || ran_layout || read_moved {
-            if self.commit.relayout && !ran && !self.commit.dirty {
-                if self.commit.is_viewport_stepped() { tx.window_step = true } else { tx.relayout = true }
+            if self.commit.relayout {
+                let layout_only = !ran && !self.commit.dirty;
+                if self.commit.is_viewport_stepped() {
+                    tx.window_step = layout_only;
+                } else {
+                    tx.relayout = layout_only || self.commit.viewport_changed(self.cx_window_size(), self.env.scale);
+                }
             }
             match self.commit.pending_settle() {
                 commit::PendingSettle::PinBottom => tx.commit = Commit::Settle,

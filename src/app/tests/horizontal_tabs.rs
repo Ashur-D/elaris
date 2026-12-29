@@ -179,6 +179,60 @@ fn overflow_menu_lists_clipped_tabs_and_reveals_the_selection() {
 }
 
 #[test]
+fn the_strip_fits_the_current_window_on_each_resize_frame() {
+    for (compact, reduced) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut state = AppState::new(Some("first.example"));
+        state.set_tab_layout(TabLayout::Horizontal);
+        state.set_compact_tabs(compact);
+        state.set_reduce_motion(reduced);
+        for i in 1..24 {
+            state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+        }
+        let mut window = runtime(state, 1800.0);
+        assert!(window.presented("tab-overflow").is_none());
+        for (width, overflow) in [(680.0, true), (1800.0, false), (720.0, true)] {
+            window.set_viewport((width, 640.0), 1.0);
+            window.frame(1.0 / 120.0);
+            assert_eq!(
+                window.presented("tab-overflow").map(|(_, opacity)| opacity),
+                overflow.then_some(1.0),
+                "compact={compact}, reduced={reduced}, width={width}"
+            );
+            let [left, _, w, _] = rect(&window, horizontal_tabs::SCROLL);
+            assert!(
+                w > 0.0 && left + w <= width,
+                "compact={compact}, reduced={reduced}, width={width}, strip={left}+{w}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pinned_extensions_give_the_compact_strip_room_on_the_first_resize_frame() {
+    let mut state = AppState::new(Some("example.com"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_compact_tabs(true);
+    for i in 0..18 {
+        state
+            .settings
+            .pinned_extensions
+            .set_pinned(&format!("pin-{i}"), "Extension", true);
+    }
+    state.shared.publish_settings(&state.settings);
+    let mut window = runtime(state, 1800.0);
+    let wide = rect(&window, "horizontal-extension-pins")[2];
+    window.set_viewport((680.0, 640.0), 1.25);
+    window.frame(1.0 / 120.0);
+    let [left, _, pins, _] = rect(&window, "horizontal-extension-pins");
+    assert!(pins < wide, "{pins} was {wide}");
+    assert!(left >= 0.0 && left + pins <= 680.0);
+    assert!(rect(&window, "toolbar-address-bar")[2] >= theme::TOOLBAR_ADDRESS_MIN);
+    window.set_viewport((1800.0, 640.0), 1.25);
+    window.frame(1.0 / 120.0);
+    assert_eq!(rect(&window, "horizontal-extension-pins")[2], wide);
+}
+
+#[test]
 fn tabs_share_the_strip_down_to_square_icons_before_overflow() {
     let mut state = AppState::new(Some("first.example"));
     state.set_tab_layout(TabLayout::Horizontal);

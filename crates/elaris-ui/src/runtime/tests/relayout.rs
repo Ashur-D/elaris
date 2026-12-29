@@ -103,6 +103,26 @@ fn a_resize_with_a_state_change_runs_the_view() {
     assert_eq!(content(&rt, "t3").get(..2), Some("3."));
 }
 
+#[test]
+fn a_resize_with_a_state_change_still_tracks_the_window_on_that_frame() {
+    fn view(n: &u32, _: &mut Cx<u32>) -> El {
+        ran();
+        col().w_full().h_full()
+            .child(el().key("bar").w_full().h(24.0).fill(Color::WHITE))
+            .child(text(n.to_string()).key("count"))
+    }
+    let mut rt = Runtime::new(0, view, (900.0, 600.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt.update(|n, _| *n += 1);
+    assert_eq!(resize(&mut rt, 600.0, 2.0), 1);
+    assert_eq!(content(&rt, "count"), "1");
+    assert_eq!(rt.presented("bar").unwrap().0[2], 600.0);
+    rt.poll = Some(|n, _, _| { *n += 1; true });
+    assert_eq!(resize(&mut rt, 750.0, 2.0), 1);
+    assert_eq!(content(&rt, "count"), "2");
+    assert_eq!(rt.presented("bar").unwrap().0[2], 750.0);
+}
+
 /// A view can read the scale (`Cx::env`), and text lays out at it.
 #[test]
 fn a_new_scale_runs_the_view() {

@@ -280,6 +280,52 @@ fn keyboard_settings_can_transfer_control_tab_and_restore_the_switcher() {
 }
 
 #[test]
+fn shortcut_rows_update_both_ends_of_a_pending_reassignment() {
+    let state = AppState::new(Some("elaris://settings/keyboard"));
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    let field = |ui: &elaris_ui::Runtime<AppState>, key: &str| {
+        let item = ui
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap();
+        (item.label.unwrap(), item.border_color)
+    };
+    let new = "shortcut-keys-new_tab";
+    let close = "shortcut-keys-close_tab";
+    ui.frame(0.0);
+    let original = (field(&ui, new), field(&ui, close));
+    ui.update(|state, tx| {
+        tx.instant();
+        state.toggle_recording(Shortcut::NewTab);
+    });
+    ui.frame(1.0 / 120.0);
+    assert_eq!(field(&ui, new).0, "New tab: Press keys…");
+    assert_eq!(field(&ui, close), original.1);
+    ui.update(|state, tx| {
+        tx.instant();
+        assert!(state.record_key(&chord('w', false)));
+    });
+    ui.frame(1.0 / 120.0);
+    let pending = field(&ui, new);
+    let owner = field(&ui, close);
+    assert_eq!(pending.0, original.1.0.replace("Close tab:", "New tab:"));
+    assert_eq!(pending.1, owner.1);
+    assert_ne!(owner.1, original.1.1);
+    ui.update(|state, tx| {
+        tx.instant();
+        state.stop_recording();
+    });
+    ui.frame(1.0 / 120.0);
+    assert_eq!((field(&ui, new), field(&ui, close)), original);
+}
+
+#[test]
 fn the_keyboard_page_records_a_chord_before_it_runs_as_a_shortcut() {
     let mut state = AppState::new(Some("elaris://settings"));
     state.show_settings_category("settings-keyboard");

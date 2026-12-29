@@ -332,6 +332,7 @@ fn same_handlers(
         on_visible,
         on_mount,
         drawn_rect,
+        layout_rect,
         on_scroll_offset,
         selection_copy,
         selection_copy_html,
@@ -422,6 +423,7 @@ fn same_handlers(
             (Some(la), Some(lb)) => std::sync::Arc::ptr_eq(&la.source, &lb.source),
             _ => false,
         }
+        && opt_rc_eq(&a.layout_rect, layout_rect)
         && opt_rc_eq(&a.on_scroll_offset, on_scroll_offset)
         && opt_rc_eq(&a.selection_copy, selection_copy)
         && opt_rc_eq(&a.selection_copy_html, selection_copy_html)
