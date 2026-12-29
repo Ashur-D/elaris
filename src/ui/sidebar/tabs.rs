@@ -80,8 +80,19 @@ pub(crate) fn reveal_tab(state: &AppState, tab: &Tab, tx: &mut elaris_ui::Tx) {
     );
 }
 
-pub(crate) fn reveal_folder(folder: crate::tab::FolderId, tx: &mut elaris_ui::Tx) {
-    tx.scroll_into_view_in("tabs-scroll", format!("folder-line-{}", folder.raw()));
+pub(crate) fn reveal_folder(
+    state: &AppState,
+    folder: crate::tab::FolderId,
+    tx: &mut elaris_ui::Tx,
+) {
+    if state.horizontal_tabs() {
+        tx.scroll_into_view_in(
+            crate::ui::horizontal_tabs::SCROLL,
+            format!("strip-folder-line-{}", folder.raw()),
+        );
+    } else {
+        tx.scroll_into_view_in("tabs-scroll", format!("folder-line-{}", folder.raw()));
+    }
 }
 
 pub(in crate::ui) fn covering_folder(state: &AppState, tab: &Tab) -> Option<crate::tab::FolderId> {

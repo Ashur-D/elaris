@@ -364,3 +364,30 @@ fn wide_virtual_rows_in_scroll_xy_are_not_clipped_horizontally() {
         );
     }
 }
+
+#[test]
+fn sized_columns_reveal_past_unmounted_width_changes_without_rekeying() {
+    fn view(wide: &f32, _: &mut Cx<f32>) -> El {
+        let mut widths = vec![30.0; 200];
+        widths[100] = *wide;
+        row().key("scroll").size(300.0, 60.0).scroll_x().child(
+            row().key("cols").gap(2.0).virtual_cols_sized(
+                widths.into(),
+                |_: &f32, i| format!("c{i}").into(),
+                |w: &f32, i| el().size(if i == 100 { *w } else { 30.0 }, 60.0),
+            ).virtual_rows_version(0),
+        )
+    }
+    let mut rt = Runtime::new(100.0, view, (300.0, 60.0), Env::new(true, 1.0));
+    settle(&mut rt);
+    assert!(rt.find("c100").is_none());
+    assert_eq!(scroll_x_of(&rt, "scroll").1, 6168.0);
+    rt.update(|w, tx| {
+        *w = 200.0;
+        tx.scroll_into_view("c199");
+    });
+    settle(&mut rt);
+    assert_eq!(scroll_x_of(&rt, "scroll").1, 6268.0);
+    assert!(rt.find("c100").is_none());
+    assert_eq!(rt.presented("c199").unwrap().0[0], 270.0);
+}

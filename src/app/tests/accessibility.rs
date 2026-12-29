@@ -351,6 +351,40 @@ fn the_sidebar_exposes_tabs_in_a_tablist_with_the_active_one_selected() {
 }
 
 #[test]
+fn horizontal_tabs_expose_offscreen_folders_and_split_panes_to_assistive_clients() {
+    use crate::ui::horizontal_tabs::key;
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    let first = state.browser.tabs()[0].id();
+    for _ in 1..120 {
+        state.browser.open_tab("tab.example").unwrap();
+    }
+    let [a, b] = [118, 119].map(|i| state.browser.tabs()[i].id());
+    let folder = state.browser.create_folder(&[a, b], "Work").unwrap();
+    state.browser.begin_split(a, 0);
+    state.browser.place_split(b, 1);
+    state.activate(first);
+    let mut runtime = scene(state, (820.0, 640.0));
+    assert!(runtime.presented(&key(b)).is_none());
+    runtime.update(|state, _| state.browser.set_accessibility(true));
+    runtime.frame(1.0);
+    let tree = runtime.accessibility_json();
+    assert_eq!(
+        key_of(&tree, &format!("folder-{}", folder.raw()))["name"],
+        "Work"
+    );
+    for id in [a, b] {
+        let pane = key_of(&tree, &key(id));
+        assert_eq!(pane["role"], "tab");
+        assert!(is_named(pane));
+    }
+    assert!(has_state(key_of(&tree, &key(first)), "selected"));
+    runtime.update(|state, _| state.browser.set_accessibility(false));
+    runtime.frame(1.0);
+    assert!(runtime.presented(&key(b)).is_none());
+}
+
+#[test]
 fn the_folder_picker_is_a_named_dialog_of_radio_groups() {
     use elaris_session::folder_style::{FolderColor, FolderIcon};
     let mut state = AppState::new(Some("example.com"));

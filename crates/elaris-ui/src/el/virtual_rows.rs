@@ -137,12 +137,32 @@ impl El {
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn virtual_cols<S: 'static>(
-        mut self,
+        self,
         count: usize,
         estimated_col_width: f32,
         key: impl for<'a> Fn(&'a S, usize) -> Cow<'a, str> + 'static,
         build: impl Fn(&S, usize) -> El + 'static,
     ) -> Self {
+        self.column_source(estimated_col_width, RowSource::new(count, key, build))
+    }
+
+    /// Like [`El::virtual_cols`], with each column's width known before it mounts.
+    /// Supply the widths the builder lays out, excluding gaps. A change to the widths
+    /// updates offscreen positions even when the keys and their version stay the same.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn virtual_cols_sized<S: 'static>(
+        self,
+        widths: Rc<[f32]>,
+        key: impl for<'a> Fn(&'a S, usize) -> Cow<'a, str> + 'static,
+        build: impl Fn(&S, usize) -> El + 'static,
+    ) -> Self {
+        let mut rows = RowSource::new(widths.len(), key, build);
+        rows.widths = Some(widths);
+        self.column_source(1.0, rows)
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn column_source(mut self, estimate: f32, rows: RowSource) -> Self {
         if matches!(
             self.style.flex_direction(),
             taffy::style::FlexDirection::Column | taffy::style::FlexDirection::ColumnReverse
@@ -151,8 +171,8 @@ impl El {
         }
         let cold = self.cold_mut();
         cold.virtual_axis = Some(crate::el::virtual_list::VirtualAxis::Horizontal);
-        cold.virtual_rows = Some(Rc::new(RowSource::new(count, key, build)));
-        self.virtualize(estimated_col_width)
+        cold.virtual_rows = Some(Rc::new(rows));
+        self.virtualize(estimate)
     }
 
     /// Virtualized 2D wrapped grid of `count` tiles inside a vertical [`scroll`](El::scroll) or
@@ -554,6 +574,7 @@ pub(crate) struct RowSource {
     pub(crate) count: usize,
     pub(crate) key: Box<KeyFn>,
     pub(crate) build: Box<BuildFn>,
+    pub(crate) widths: Option<Rc<[f32]>>,
 }
 
 fn key_fn<F: for<'a> Fn(crate::states::StatesRef<'a>, usize) -> Cow<'a, str>>(f: F) -> F {
@@ -577,6 +598,7 @@ impl RowSource {
         RowSource {
             id,
             count,
+            widths: None,
             key: Box::new(key_fn(move |s, i| key(state::<S>(s), i))),
             build: Box::new(move |s, i| build(state::<S>(s), i)),
         }

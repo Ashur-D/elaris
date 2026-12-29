@@ -20,20 +20,17 @@ use crate::ui::theme::{self, Theme};
 
 type Rect = Rc<Cell<[f32; 4]>>;
 
+#[derive(Default)]
 pub(super) struct Tracker {
     enabled: bool,
     tabs: Vec<Rect>,
-    folded: HashMap<FolderId, usize>,
-    columns: Option<Rc<Columns>>,
+    pub(super) folded: HashMap<FolderId, usize>,
+    pub(super) columns: Option<Rc<Columns>>,
     regular: Option<Rect>,
 }
 
 impl Tracker {
-    pub(super) fn new(
-        enabled: bool,
-        columns: Option<Rc<Columns>>,
-        covering: &HashMap<TabId, FolderId>,
-    ) -> Self {
+    pub(super) fn new(enabled: bool, covering: &HashMap<TabId, FolderId>) -> Self {
         let mut folded = HashMap::new();
         if enabled {
             for &folder in covering.values() {
@@ -42,10 +39,8 @@ impl Tracker {
         }
         Self {
             enabled,
-            tabs: Vec::new(),
             folded,
-            columns,
-            regular: None,
+            ..Self::default()
         }
     }
 
@@ -107,14 +102,16 @@ fn menu_entries(
     let mut spans = Vec::with_capacity(tabs.len());
     for tab in tabs {
         let id = tab.id();
-        let bounds = columns.and_then(|(cols, x)| cols.span(id, x)).or_else(|| {
-            let target = covering
-                .get(&id)
-                .copied()
-                .map(folder_key)
-                .unwrap_or_else(|| key(id));
-            cx.layout_with(&target, |[x, _, w, _]| [x, w])
-        });
+        let bounds = columns
+            .and_then(|(cols, x)| cols.span(id, covering.get(&id).copied(), x))
+            .or_else(|| {
+                let target = covering
+                    .get(&id)
+                    .copied()
+                    .map(folder_key)
+                    .unwrap_or_else(|| key(id));
+                cx.layout_with(&target, |[x, _, w, _]| [x, w])
+            });
         if let Some([x, w]) = bounds {
             spans.push((id, x - start, x + w - start));
         }

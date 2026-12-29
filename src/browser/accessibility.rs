@@ -26,6 +26,10 @@ pub(crate) struct AccessibilityChanges {
 }
 
 impl Browser {
+    pub(crate) fn accessibility_active(&self) -> bool {
+        self.accessibility
+    }
+
     /// Starts or stops page accessibility for every page in this window.
     pub(crate) fn set_accessibility(&mut self, active: bool) {
         if self.accessibility == active {
