@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use elaris_core::context::ProfileId;
+use elaris_session::spaces::SpaceTheme;
 use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::app::AppState;
@@ -150,4 +152,144 @@ fn appearance_keeps_accent_and_glass_without_window_colours_or_themes() {
             assert!(ui.find(key).is_none(), "{key}");
         }
     }
+}
+
+fn themed(noise: u8, noise_only: bool) -> Option<SpaceTheme> {
+    Some(SpaceTheme {
+        noise,
+        noise_only,
+        ..SpaceTheme::default()
+    })
+}
+
+const GRAIN_SWITCH: &str = "page-switch-0-grain";
+
+#[test]
+fn grain_controls_edit_the_active_spaces_own_grain() {
+    for noise_only in [false, true] {
+        let mut ui = appearance(1280.0, true);
+        ui.update(|state, _| {
+            state.settings.grain_enabled = true;
+            state.settings.grain = 52;
+            state.set_space_theme(themed(30, noise_only));
+        });
+        ui.frame(0.016);
+        assert_eq!(ui.state.space_grain(), (true, 30));
+
+        click(&mut ui, "grain-slider");
+        assert_eq!(ui.state.space_theme(), themed(50, noise_only));
+        press(&mut ui, Key::Right);
+        assert_eq!(ui.state.space_theme(), themed(51, noise_only));
+
+        // Off is 0%, where the dial shows it too, and on brings the strength back.
+        click(&mut ui, GRAIN_SWITCH);
+        assert_eq!(ui.state.space_theme(), themed(0, noise_only));
+        click(&mut ui, GRAIN_SWITCH);
+        assert_eq!(ui.state.space_theme(), themed(51, noise_only));
+
+        // Reaching 0% keeps the slider under the pointer.
+        click(&mut ui, "grain-slider");
+        press(&mut ui, Key::Home);
+        assert_eq!(ui.state.space_grain(), (false, 0));
+        press(&mut ui, Key::Right);
+        assert_eq!(ui.state.space_theme(), themed(1, noise_only));
+
+        assert!(ui.state.settings.grain_enabled);
+        assert_eq!(ui.state.settings.grain, 52);
+    }
+}
+
+#[test]
+fn each_space_remembers_its_own_grain() {
+    let mut state = AppState::new(None);
+    let first = state.browser.active_space();
+    state.set_space_theme(themed(70, false));
+    state.set_space_grain_enabled(false);
+
+    let second = state
+        .browser
+        .create_space("Second", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    state.browser.focus_space(second);
+    assert_eq!(state.browser.active_space(), second);
+    state.set_space_theme(themed(20, false));
+    state.set_space_grain_enabled(false);
+    state.set_space_grain_enabled(true);
+    assert_eq!(state.space_grain(), (true, 20));
+
+    // Neither a removed theme nor older grain leaves its strength behind.
+    for newer in [None, themed(5, false)] {
+        state.set_space_theme(themed(80, false));
+        state.set_space_grain_enabled(false);
+        state.set_space_theme(newer);
+        state.set_space_theme(themed(0, false));
+        state.settings.grain = 45;
+        state.set_space_grain_enabled(true);
+        assert_eq!(state.space_grain(), (true, 45));
+    }
+
+    // A dial left at 0% has no strength to bring back, so the profile's is used.
+    state.set_space_theme(themed(0, false));
+    state.settings.grain = 45;
+    state.set_space_grain_enabled(true);
+    assert_eq!(state.space_grain(), (true, 45));
+    state.set_space_theme(themed(0, false));
+    state.settings.grain = 0;
+    state.set_space_grain_enabled(true);
+    assert_eq!(state.space_grain(), (true, SpaceTheme::default().noise));
+
+    state.browser.focus_space(first);
+    assert_eq!(state.space_grain(), (false, 0));
+    state.set_space_grain_enabled(true);
+    assert_eq!(state.space_grain(), (true, 70));
+}
+
+#[test]
+fn customize_and_appearance_share_a_themed_spaces_grain() {
+    use crate::ui::customize::Change;
+
+    let mut state = AppState::new(None);
+    state.set_space_theme(themed(10, false));
+    state.open_customize();
+    state.apply_customize(Change::Noise(64));
+    assert_eq!(state.space_grain(), (true, 64));
+
+    // Neither Escape nor the mixer's older copy may undo the edit made in Appearance.
+    state.set_space_grain(35);
+    state.apply_customize(Change::Cancel);
+    assert_eq!(state.space_theme(), themed(35, false));
+    state.open_customize();
+    assert_eq!(state.customize.unwrap().mixer.theme, themed(35, false));
+}
+
+#[test]
+fn grain_stays_the_profiles_without_a_space_theme_or_with_webpage_themes() {
+    use crate::engine::TabUpdate;
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    let tab = state.browser.active_tab().unwrap().id();
+    let grain = |state: &mut AppState, strength| {
+        state.set_space_grain_enabled(false);
+        assert!(!state.settings.grain_enabled);
+        state.set_space_grain_enabled(true);
+        state.set_space_grain(strength);
+        assert!(state.settings.grain_enabled);
+        assert_eq!(state.settings.grain, strength);
+    };
+    grain(&mut state, 33);
+    assert_eq!(state.space_theme(), None);
+
+    let saved = themed(12, false);
+    state.set_space_theme(saved);
+    state
+        .browser
+        .tab_mut(tab)
+        .unwrap()
+        .update(TabUpdate::ThemeColor(Some([0, 0, 255])));
+    state.set_webpage_themes(true);
+    assert!(state.space_theme().is_some());
+    grain(&mut state, 44);
+    assert!(!(super::SPACE_THEME.visible)(&state));
+    state.set_webpage_themes(false);
+    assert_eq!(state.space_theme(), saved);
 }

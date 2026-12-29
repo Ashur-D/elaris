@@ -694,8 +694,61 @@ impl super::AppState {
     }
 
     pub(crate) fn set_space_theme(&mut self, theme: Option<SpaceTheme>) {
-        self.browser
-            .set_space_theme(self.browser.active_space(), theme);
+        let space = self.browser.active_space();
+        // Newer grain, or no theme at all, replaces the strength kept for turning grain back on.
+        if theme.is_none_or(|mix| mix.noise > 0) {
+            self.space_grain.remove(&space);
+        }
+        self.browser.set_space_theme(space, theme);
+    }
+
+    /// The theme saved on the active space, or `None` while webpages choose the theme.
+    pub(crate) fn own_space_theme(&self) -> Option<SpaceTheme> {
+        self.space_theme().filter(|_| !self.settings.webpage_themes)
+    }
+
+    /// Whether grain is on, and its strength, for the active space: its own, else the profile's.
+    pub(crate) fn space_grain(&self) -> (bool, u8) {
+        match self.own_space_theme() {
+            Some(mix) => (mix.noise > 0, mix.noise),
+            None => (self.settings.grain_enabled, self.settings.grain),
+        }
+    }
+
+    /// Turns grain on or off where [`Self::space_grain`] reads it.
+    pub(crate) fn set_space_grain_enabled(&mut self, enabled: bool) {
+        let Some(mix) = self.own_space_theme() else {
+            self.set_grain_enabled(enabled);
+            return;
+        };
+        if enabled == (mix.noise > 0) {
+            return;
+        }
+        let space = self.browser.active_space();
+        let grain = if enabled {
+            self.space_grain
+                .remove(&space)
+                .or(Some(self.settings.grain).filter(|grain| *grain > 0))
+                .unwrap_or(SpaceTheme::default().noise)
+        } else {
+            self.space_grain.insert(space, mix.noise);
+            0
+        };
+        self.set_space_grain(grain);
+    }
+
+    /// Sets the grain strength where [`Self::space_grain`] reads it.
+    pub(crate) fn set_space_grain(&mut self, grain: u8) {
+        let Some(mix) = self.own_space_theme() else {
+            self.set_grain(grain);
+            return;
+        };
+        // Customize edits a copy of the theme, which would put the old grain back.
+        self.close_customize();
+        self.set_space_theme(Some(SpaceTheme {
+            noise: grain.min(100),
+            ..mix
+        }));
     }
 
     /// The accent the user gave the space on screen, if it is one Elaris knows.

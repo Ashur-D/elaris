@@ -51,7 +51,7 @@ const SPACE_THEME: Entry = Entry::new(
     "Use the profile’s window effects in this space.",
 )
 .keywords(&["reset", "customize", "tint", "blur", "grain"])
-.when(|state| state.space_theme().is_some());
+.when(|state| state.own_space_theme().is_some());
 const GLASS: Entry = Entry::new(
     "glass",
     "Glass",
@@ -86,7 +86,7 @@ const GRAIN_INTENSITY: Entry = Entry::new(
     "Higher values make the texture more visible.",
 )
 .keywords(&["noise", "strength"])
-.when(grain_on);
+.when(grain_intensity_shown);
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
@@ -154,7 +154,12 @@ fn glass_on(state: &AppState) -> bool {
 }
 
 fn grain_on(state: &AppState) -> bool {
-    state.settings.grain_enabled
+    state.space_grain().0
+}
+
+/// A space theme's grain is off at 0%, so its slider stays: hiding it would end a drag to 0%.
+fn grain_intensity_shown(state: &AppState) -> bool {
+    grain_on(state) || state.own_space_theme().is_some()
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
@@ -267,20 +272,20 @@ fn material(cx: &mut PageContext) -> El {
     let state = cx.state;
     let mut rows = glass_rows(cx);
     let grain = cx.switch(GRAIN.id, GRAIN.title, grain_on, |state, next, tx| {
-        state.set_grain_enabled(next);
+        state.set_space_grain_enabled(next);
         tx.animated();
     });
     rows.push(toggle(cx, &GRAIN, grain));
-    if grain_on(state) {
+    if grain_intensity_shown(state) {
         rows.push(material_slider(
             cx,
             &GRAIN_INTENSITY,
             "grain-slider",
-            |state| state.settings.grain,
-            AppState::set_grain,
+            |state| state.space_grain().1,
+            AppState::set_space_grain,
         ));
     }
-    if let Some(mix) = state.space_theme() {
+    if let Some(mix) = state.own_space_theme() {
         let reset = crate::ui::components::controls::settings_button("Remove Space Theme")
             .on_press(|s: &mut AppState| s.set_space_theme(None))
             .build(&cx.kit);
@@ -289,9 +294,9 @@ fn material(cx: &mut PageContext) -> El {
             "Window effects",
             &SPACE_THEME,
             Some(if mix.noise_only {
-                "This space uses its own grain intensity instead of the profile default."
+                "This space uses its own grain instead of the profile default. Grain changes below apply only here."
             } else {
-                "This space uses its own tint, blur and grain instead of the profile defaults below."
+                "This space uses its own tint and blur instead of the profile defaults. Grain changes below apply only here."
             }),
             Some(reset),
             rows,
