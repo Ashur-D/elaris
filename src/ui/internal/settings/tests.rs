@@ -526,6 +526,37 @@ fn choosing_a_result_opens_its_page_highlights_the_row_and_the_highlight_ends() 
 }
 
 #[test]
+fn search_reveals_the_whole_highlight_without_moving_the_control_when_it_fades() {
+    for width in [640.0, 1280.0] {
+        for (category, target, control) in [
+            ("settings-sites", "setting-autoplay", "setting-autoplay"),
+            (KEYBOARD_CATEGORY, "shortcut-find", "shortcut-keys-find"),
+        ] {
+            let mut ui = runtime_sized(settings_state("settings-general"), (width, 480.0));
+            ui.update(|state, tx| state.open_setting(category, target.to_owned(), tx));
+            for _ in 0..30 {
+                ui.frame(1.0 / 120.0);
+            }
+            let [_, top, _, h] = rect(&ui, SCROLL).unwrap();
+            let [x, y, w, height] = rect(&ui, "setting-highlight").unwrap();
+            assert!(
+                y >= top - 0.5 && y + height <= top + h + 0.5,
+                "{target}: highlight {y}+{height} in {top}+{h} at {width}"
+            );
+            let field @ [left, field_top, field_width, field_height] = rect(&ui, control).unwrap();
+            assert!(left >= x && left + field_width <= x + w);
+            assert!((field_top + field_height / 2.0 - y - height / 2.0).abs() < 1.0);
+            ui.update(|state, tx| assert!(state.settle_settings_highlight(tx.clock() + 60.0, tx)));
+            for _ in 0..60 {
+                ui.frame(1.0 / 120.0);
+            }
+            assert!(rect(&ui, "setting-highlight").is_none());
+            assert_eq!(rect(&ui, control), Some(field));
+        }
+    }
+}
+
+#[test]
 fn clearing_an_empty_result_returns_to_the_page_and_refocuses_search() {
     for width in [640.0, 1280.0] {
         let mut state = settings_state("settings-privacy");
