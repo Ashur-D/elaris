@@ -2,7 +2,7 @@
 
 """Check the workspace's architectural boundaries (see "Boundaries" in docs/architecture.md).
 
-Three rules, driven by the tables below:
+Four rules, driven by the tables below:
 
 1. Domain crates (settings, session, commands, ...) never depend on Elaris UI or on a windowing or graphics crate.
 2. Elaris UI crates never depend on a browser crate. The framework knows nothing about tabs or history.
@@ -10,6 +10,10 @@ Three rules, driven by the tables below:
    graphics code. Shared browser logic reaches the OS through a facade in `src/platform/`. Where a file uses
    `cfg(target_os)` is deliberately not checked: a conditional that selects a facade or a field is fine,
    and counting them rewards hiding them.
+4. No new `allow` or `expect` that hides dead code or a deprecated API. Clippy already denies both warnings, so these
+   attributes are the only way in. `tools/lint_allow_baseline.json` holds how many each file still has: delete some and
+   run this with `--update` to lower it. A `cfg_attr(.., allow(dead_code))` for a platform or feature is fine, but not one
+   that depends only on `test`: code that only tests use is dead.
 
 Dependencies come from `cargo metadata --no-deps`, so this needs no network and runs in a second.
 """
@@ -19,6 +23,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +50,20 @@ OS_CRATE_USE = re.compile(
 # Where those crates belong: the platform layer, and the engine's graphics presentation (Metal, dmabuf, Wayland).
 OS_CODE_HOMES = ("src/platform/", "src/engine/gpu.rs", "src/engine/wayland.rs", "src/engine/wayland/")
 SCANNED_ROOTS = ("src", *(f"crates/{name}/src" for name in DOMAIN_CRATES))
+
+ALLOW_BASELINE = ROOT / "tools" / "lint_allow_baseline.json"
+RUST_ROOTS = ("build.rs", "src", "crates", "tests", "examples", "benchmarks", "tools")
+# `unused` and `warnings` are groups that contain the two lints.
+HIDING_LINTS = ("dead_code", "deprecated", "unused", "warnings")
+# Comments, strings and character literals, where text that looks like an attribute or a bracket means nothing.
+RUST_NON_CODE = re.compile(
+    r'//[^\n]*|/\*.*?\*/|\b[bc]?r(?P<hashes>#*)".*?"(?P=hashes)|"(?:\\.|[^"\\])*"|\'(?:\\[^\n]+?|[^\\\'\n])\'',
+    re.DOTALL,
+)
+ATTRIBUTE = re.compile(r"#\s*!?\s*\[")
+# What a `cfg_attr` condition can say without naming a platform, feature or build setting.
+UNCONDITIONAL = {"cfg_attr", "all", "any", "not", "test"}
+LINT_LEVEL = re.compile(r"\b(?:allow|expect)\s*\(([^()]*)\)")
 
 
 def workspace_packages() -> dict:
@@ -104,10 +123,72 @@ def os_framework_violations(users: list) -> list:
     ]
 
 
+def hidden_lints(source: str) -> Counter:
+    """How often `source` allows or expects each of HIDING_LINTS."""
+    code = RUST_NON_CODE.sub(" ", source)
+    counts = Counter()
+    for start in ATTRIBUTE.finditer(code):
+        depth, end = 1, start.end()
+        while depth and end < len(code):
+            depth += {"[": 1, "]": -1}.get(code[end], 0)
+            end += 1
+        body = code[start.end():end - 1]
+        for level in LINT_LEVEL.finditer(body):
+            before = body[:level.start()]
+            conditional = "cfg_attr" in before and not set(re.findall(r"\w+", before)) <= UNCONDITIONAL
+            for lint in re.findall(r"[\w:]+", level[1]):
+                if lint in HIDING_LINTS and not (conditional and lint != "deprecated"):
+                    counts[lint] += 1
+    return counts
+
+
+def lint_allowances(root: Path = ROOT) -> dict:
+    """Hidden lints per Rust file, relative to `root`, leaving out files with none."""
+    found = {}
+    for name in RUST_ROOTS:
+        start = root / name
+        for path in sorted(start.rglob("*.rs")) if start.is_dir() else [start] * start.is_file():
+            relative = path.relative_to(root)
+            if "target" not in relative.parts:
+                counts = hidden_lints(path.read_text(encoding="utf-8", errors="replace"))
+                if counts:
+                    found[relative.as_posix()] = dict(counts)
+    return found
+
+
+def allowance_violations(baseline: dict, current: dict) -> list:
+    return [
+        f"{path} has {have} `{lint}` allowance(s), up from {baseline.get(path, {}).get(lint, 0)}; "
+        "delete the unused code or use the current API (if the code only moved, move its entry in the baseline)"
+        for path, lints in sorted(current.items())
+        for lint, have in sorted(lints.items())
+        if have > baseline.get(path, {}).get(lint, 0)
+    ]
+
+
+def lowered_baseline(baseline: dict, current: dict) -> dict:
+    """`baseline` with every count that has since fallen. Counts never rise."""
+    lowered = {}
+    for path, lints in baseline.items():
+        left = {lint: min(count, current.get(path, {}).get(lint, 0)) for lint, count in lints.items()}
+        left = {lint: count for lint, count in left.items() if count}
+        if left:
+            lowered[path] = left
+    return lowered
+
+
 def main() -> int:
-    argparse.ArgumentParser(description=__doc__.split("\n\n")[0]).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--update", action="store_true", help="lower the lint allowance baseline to the current counts")
+    args = parser.parse_args()
     try:
+        baseline, allowances = json.loads(ALLOW_BASELINE.read_text(encoding="utf-8")), lint_allowances()
+        if args.update:
+            lowered = lowered_baseline(baseline, allowances)
+            ALLOW_BASELINE.write_text(json.dumps(lowered, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            baseline = lowered
         problems = dependency_violations(workspace_packages()) + os_framework_violations(os_framework_users())
+        problems += allowance_violations(baseline, allowances)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"architecture check could not run: {error}", file=sys.stderr)
         return 1

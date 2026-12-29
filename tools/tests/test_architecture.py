@@ -6,7 +6,11 @@ from pathlib import Path
 
 from check_architecture import (
     SCANNED_ROOTS,
+    allowance_violations,
     dependency_violations,
+    hidden_lints,
+    lint_allowances,
+    lowered_baseline,
     os_framework_users,
     os_framework_violations,
     workspace_closure,
@@ -70,6 +74,61 @@ class OsFrameworkTests(unittest.TestCase):
         for user in ("src/app/detach.rs", "src/app/cross_window_drag.rs"):
             with self.subTest(user=user):
                 self.assertEqual(len(os_framework_violations([user])), 1)
+
+
+class LintAllowanceTests(unittest.TestCase):
+    def test_every_way_to_hide_the_lints_is_counted(self):
+        for source, lint in (
+            ("#[allow(dead_code)]\nfn f() {}", "dead_code"),
+            ("#![allow(dead_code)]", "dead_code"),
+            ("struct Held(#[allow(dead_code)] Guard);", "dead_code"),
+            ("#[allow(\n    unused_variables,\n    dead_code\n)]\nfn f() {}", "dead_code"),
+            ('#[allow(dead_code, reason = "kept [for] (now)")]\nfn f() {}', "dead_code"),
+            ("#[expect(deprecated)]\nfn f() {}", "deprecated"),
+            ("#[cfg_attr(unix, allow(deprecated))]\nfn f() {}", "deprecated"),
+            ("#[allow(unused)]\nfn f() {}", "unused"),
+            ("#[cfg_attr(not(test), allow(dead_code))]\nfn f() {}", "dead_code"),
+            ("#[cfg_attr(all(), allow(dead_code))]\nfn f() {}", "dead_code"),
+            ('let s = cr#"a " b"#;\n#[allow(dead_code)]\nfn f() {}', "dead_code"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(hidden_lints(source), {lint: 1})
+
+    def test_conditions_comments_and_strings_are_not_counted(self):
+        for source in (
+            '#[cfg_attr(not(target_os = "linux"), allow(dead_code))]\nfn f() {}',
+            '#[cfg_attr(not(any(test, feature = "svg")), allow(dead_code))]\nfn f() {}',
+            "// #[allow(dead_code)]\n/* #[allow(deprecated)] */",
+            'let s = "#[allow(dead_code)]";',
+            'let s = r#"say "hi" #[allow(dead_code)]"#;',
+            "#[deny(dead_code)]\n#[allow(unused_variables, clippy::deprecated)]\nfn f() {}",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(hidden_lints(source), {})
+
+    def test_quotes_in_character_literals_do_not_hide_what_follows(self):
+        source = "fn f<'a>(c: &'a char) { c == '\"' || c == '\\'' }\n#[allow(dead_code)]\nfn g() {}"
+        self.assertEqual(hidden_lints(source), {"dead_code": 1})
+
+    def test_files_are_scanned_without_build_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("src/a.rs", "tools/guard/target/b.rs", "vendor/c.rs"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("#[allow(dead_code)]\nfn f() {}")
+            self.assertEqual(lint_allowances(root), {"src/a.rs": {"dead_code": 1}})
+
+    def test_only_a_rise_fails(self):
+        baseline = {"src/a.rs": {"dead_code": 2}}
+        self.assertEqual(allowance_violations(baseline, {"src/a.rs": {"dead_code": 2}}), [])
+        self.assertEqual(allowance_violations(baseline, {}), [])
+        self.assertEqual(len(allowance_violations(baseline, {"src/a.rs": {"dead_code": 3}})), 1)
+        self.assertEqual(len(allowance_violations(baseline, {"src/b.rs": {"deprecated": 1}})), 1)
+
+    def test_updating_lowers_the_baseline_and_never_raises_it(self):
+        baseline = {"src/a.rs": {"dead_code": 2}, "src/gone.rs": {"deprecated": 1}}
+        current = {"src/a.rs": {"dead_code": 1, "deprecated": 1}, "src/new.rs": {"dead_code": 1}}
+        self.assertEqual(lowered_baseline(baseline, current), {"src/a.rs": {"dead_code": 1}})
 
 
 if __name__ == "__main__":
