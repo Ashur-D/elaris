@@ -620,7 +620,7 @@ fn a_loading_tab_keeps_the_title_width_it_learned_while_overflowing() {
     });
     window.set_viewport((5200.0, 640.0), 1.0);
     settle(&mut window);
-    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_MAX);
+    assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_ROOMY);
     window.update(|state, _| state.browser.tab_mut(first).unwrap().loading = false);
     settle(&mut window);
     assert_eq!(rect(&window, &key)[2], theme::HORIZONTAL_TAB_MIN);
@@ -854,6 +854,203 @@ fn tabs_compress_before_overflow_and_the_strip_does_not_scroll() {
     );
     assert!(window.presented("tab-overflow").is_none());
     assert_eq!(window.state.tab_drag.scroll_live().get(), [0.0, 0.0]);
+}
+
+/// A horizontal window with a finished tab for each title, the first one active.
+fn titled_window(titles: &[&str], width: f32) -> (Runtime<AppState>, Vec<TabId>) {
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    for index in 1..titles.len() {
+        state
+            .browser
+            .open_tab(&format!("tab-{index}.example"))
+            .unwrap();
+    }
+    let ids: Vec<_> = state.browser.tabs().iter().map(Tab::id).collect();
+    for (&id, &title) in ids.iter().zip(titles) {
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.title = title.into();
+        tab.loading = false;
+    }
+    state.activate(ids[0]);
+    let mut window = runtime(state, width);
+    settle(&mut window);
+    (window, ids)
+}
+
+fn tab_widths(window: &Runtime<AppState>) -> Vec<f32> {
+    let tabs = window.state.browser.tabs();
+    tabs.iter()
+        .map(|tab| rect(window, &horizontal_tabs::key(tab.id()))[2])
+        .collect()
+}
+
+const LONG_TITLE: &str = "How to repair a wooden garden bench at home, step by step - Example";
+
+#[test]
+fn long_titles_use_free_room_up_to_a_limit_and_leave_some_to_drag_the_window() {
+    let search = "garden benches - Example Search";
+    let (window, _) = titled_window(&["Me", search, LONG_TITLE], 1600.0);
+    let widths = tab_widths(&window);
+    assert_eq!(widths[0], theme::HORIZONTAL_TAB_MIN);
+    assert!(widths[1] > theme::HORIZONTAL_TAB_MAX, "{widths:?}");
+    assert_eq!(widths[2], theme::HORIZONTAL_TAB_ROOMY);
+
+    let mut last = theme::HORIZONTAL_TAB_ROOMY;
+    for count in 1..=30 {
+        let (window, _) = titled_window(&vec![LONG_TITLE; count], 1280.0);
+        let width = tab_widths(&window)[0];
+        assert!(width <= last, "{count} tabs: {width} after {last}");
+        last = width;
+        if width > theme::HORIZONTAL_TAB_MAX {
+            let empty = rect(&window, "horizontal-window-drag")[2];
+            assert!(
+                empty >= theme::HORIZONTAL_DRAG_ROOM - 0.5,
+                "{count} tabs leave {empty}"
+            );
+        }
+    }
+    assert!(last < theme::HORIZONTAL_TAB_MIN);
+}
+
+#[test]
+fn short_titles_stay_whole_while_long_ones_give_way() {
+    let mut titles = vec![LONG_TITLE; 8];
+    titles.insert(0, "Weather");
+    let (mut window, _) = titled_window(&titles, 5200.0);
+    let whole = tab_widths(&window)[0];
+    assert!(whole > theme::HORIZONTAL_TAB_MIN);
+    window.set_viewport((1500.0, 640.0), 1.0);
+    settle(&mut window);
+    let widths = tab_widths(&window);
+    assert_eq!(widths[0], whole);
+    assert!(widths[1] < theme::HORIZONTAL_TAB_MAX, "{widths:?}");
+}
+
+#[test]
+fn the_next_close_button_lands_under_the_pointer_until_it_leaves_the_strip() {
+    let titles = [
+        "News",
+        LONG_TITLE,
+        "garden benches - Example Search",
+        "Example Mail Inbox",
+        LONG_TITLE,
+        "Weather",
+        LONG_TITLE,
+    ];
+    for width in [900.0, 1300.0, 5200.0] {
+        let (mut window, ids) = titled_window(&titles, width);
+        let close = |id: TabId| format!("close-{}", id.raw());
+        let [x, y] = center(rect(&window, &close(ids[1])));
+        window.pointer_move(x, y);
+        settle(&mut window);
+        for &id in &ids[1..=4] {
+            let [left, _] = center(rect(&window, &close(id)));
+            assert!((left - x).abs() < 0.5, "{width}: {id:?} at {left}, {x}");
+            window.pointer_down(x, y);
+            window.pointer_up(x, y);
+            settle(&mut window);
+            assert!(window.state.browser.tab(id).is_none());
+        }
+        window.pointer_move(x, 400.0);
+        settle(&mut window);
+        let (fresh, _) = titled_window(&["News", "Weather", LONG_TITLE], width);
+        assert_eq!(tab_widths(&window), tab_widths(&fresh), "{width}");
+    }
+}
+
+#[test]
+fn held_widths_regrow_smoothly_or_at_once_under_reduced_motion() {
+    for reduced in [false, true] {
+        let (mut window, ids) = titled_window(&[LONG_TITLE; 8], 1300.0);
+        window.update(|state, _| state.set_reduce_motion(reduced));
+        let [x, y] = center(rect(&window, &format!("close-{}", ids[1].raw())));
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        settle(&mut window);
+        let shown = |window: &Runtime<AppState>| {
+            let (rect, _) = window.presented(&horizontal_tabs::key(ids[0])).unwrap();
+            rect[2]
+        };
+        let held = shown(&window);
+        window.pointer_move(x, 400.0);
+        window.frame(1.0 / 120.0);
+        window.frame(1.0 / 120.0);
+        let early = shown(&window);
+        settle(&mut window);
+        let regrown = shown(&window);
+        assert!(regrown > held + 1.0, "{held} to {regrown}");
+        if reduced {
+            assert_eq!(early, regrown);
+        } else {
+            assert!(early < regrown - 1.0, "{held}, {early}, {regrown}");
+        }
+    }
+}
+
+#[test]
+fn a_last_tab_that_stays_open_when_closed_keeps_the_held_widths() {
+    let (mut window, ids) = titled_window(&[LONG_TITLE; 9], 1300.0);
+    window.update(|state, _| {
+        state
+            .browser
+            .move_tab_to(ids[8], TabSection::Pinned, 0)
+            .unwrap();
+    });
+    settle(&mut window);
+    let width = |window: &Runtime<AppState>| rect(window, &horizontal_tabs::key(ids[0]))[2];
+    let held = width(&window);
+    let [x, y] = center(rect(&window, &format!("close-{}", ids[1].raw())));
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(&mut window);
+    assert_eq!(width(&window), held);
+
+    let [x, y] = center(rect(&window, &horizontal_tabs::key(ids[8])));
+    window.pointer_move(x, y);
+    window.button_down(x, y, elaris_ui::PointerButton::Middle);
+    window.button_up(x, y, elaris_ui::PointerButton::Middle);
+    settle(&mut window);
+    assert!(window.state.browser.tab(ids[8]).is_some());
+    assert_eq!(width(&window), held);
+    window.pointer_move(x, 400.0);
+    settle(&mut window);
+    assert!(width(&window) > held);
+}
+
+#[test]
+fn a_new_tab_or_a_narrower_window_lets_go_of_held_widths() {
+    let close_second = || {
+        let (mut window, ids) = titled_window(&[LONG_TITLE; 8], 1300.0);
+        let [x, y] = center(rect(&window, &format!("close-{}", ids[1].raw())));
+        let before = tab_widths(&window)[0];
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        settle(&mut window);
+        assert_eq!(tab_widths(&window), vec![before; 7]);
+        window
+    };
+    let mut window = close_second();
+    window.set_viewport((700.0, 640.0), 1.0);
+    settle(&mut window);
+    let (fresh, _) = titled_window(&[LONG_TITLE; 7], 700.0);
+    assert_eq!(tab_widths(&window), tab_widths(&fresh));
+
+    let mut window = close_second();
+    window.update(|state, _| {
+        let id = state.browser.open_tab("new.example").unwrap();
+        let tab = state.browser.tab_mut(id).unwrap();
+        tab.title = "New".into();
+        tab.loading = false;
+    });
+    settle(&mut window);
+    let mut titles = vec![LONG_TITLE; 7];
+    titles.push("New");
+    let (fresh, _) = titled_window(&titles, 1300.0);
+    assert_eq!(tab_widths(&window), tab_widths(&fresh));
 }
 
 #[test]

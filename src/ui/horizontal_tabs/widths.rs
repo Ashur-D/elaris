@@ -3,6 +3,7 @@
 //! How wide each tab in the strip is, from its title and the room left.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
@@ -95,10 +96,13 @@ impl Widths {
     /// selection takes its share where it lands.
     pub(super) fn fit(&mut self, state: &AppState, hidden: &HashMap<TabId, FolderId>, spare: f32) {
         let tabs = state.browser.shown_tabs();
-        let mut preferred = state.sidebar.preferred_tab_widths.borrow_mut();
-        let freeze = state.tab_drag.has_preview();
+        let mut strip = state.sidebar.strip_widths.borrow_mut();
+        let StripWidths {
+            preferred, held, ..
+        } = &mut *strip;
+        let dragging = state.tab_drag.has_preview();
         for tab in tabs {
-            if freeze || tab.loading {
+            if dragging || tab.loading {
                 preferred
                     .entry(tab.id())
                     .or_insert_with(|| preferred_width(tab.label()));
@@ -121,8 +125,7 @@ impl Widths {
             Some((section, rows)) => (Some(section), rows.concat()),
             None => (None, Vec::new()),
         };
-        let mut extra = 0.0;
-        let mut flexible = 0;
+        let mut flexible = Vec::with_capacity(tabs.len());
         for tab in tabs {
             let id = tab.id();
             let shown_in = if moving.contains(&id) {
@@ -133,34 +136,147 @@ impl Widths {
             if shown_in.is_some_and(|section| full_tab(state, section))
                 && !self.tabs.contains_key(&id)
             {
-                flexible += 1;
-                extra += preferred[&id] - theme::HORIZONTAL_TAB_MIN;
+                flexible.push(id);
             }
         }
-        let square = theme::HORIZONTAL_COMPACT_TAB;
-        let title_room = (theme::HORIZONTAL_TAB_MIN - square) * flexible as f32;
-        let shared = (square + spare / flexible.max(1) as f32).min(theme::HORIZONTAL_TAB_MIN);
-        let fraction = if extra > 0.0 {
-            ((spare - title_room) / extra).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let room = theme::HORIZONTAL_COMPACT_TAB * flexible.len() as f32 + spare;
         self.tabs.reserve(tabs.len() - self.tabs.len());
+        if let Some(widths) = held
+            .as_mut()
+            .filter(|_| !dragging)
+            .and_then(|held| held.widths(&flexible, room, |id| preferred.contains_key(&id)))
+        {
+            self.tabs.extend(widths);
+        } else {
+            *held = None;
+        }
+        let mut wanted: Vec<_> = flexible.iter().map(|id| preferred[id]).collect();
+        wanted.sort_by(f32::total_cmp);
+        let widest = widest(&wanted, room);
         for (&id, &width) in preferred.iter() {
-            self.tabs
-                .entry(id)
-                .or_insert(shared + (width - theme::HORIZONTAL_TAB_MIN) * fraction);
+            self.tabs.entry(id).or_insert(width.min(widest));
         }
     }
 }
 
-/// About how wide `title` draws on one line, up to its first 32 characters. The real text is
-/// shaped and truncated when drawn.
+/// The widest a tab gets when tabs that want the `wanted` widths, narrowest first, share `room`.
+/// The longest titles give way first. Past [`theme::HORIZONTAL_TAB_MAX`] tabs only take room that
+/// dragging the window can spare.
+fn widest(wanted: &[f32], room: f32) -> f32 {
+    let share = |mut room: f32| {
+        for (index, &width) in wanted.iter().enumerate() {
+            let share = room / (wanted.len() - index) as f32;
+            if width > share {
+                return share;
+            }
+            room -= width;
+        }
+        theme::HORIZONTAL_TAB_ROOMY
+    };
+    let widest = share(room);
+    if widest <= theme::HORIZONTAL_TAB_MAX {
+        return widest;
+    }
+    share(room - theme::HORIZONTAL_DRAG_ROOM).max(theme::HORIZONTAL_TAB_MAX)
+}
+
+/// What the strip remembers of its tabs' widths from one view to the next.
+#[derive(Default)]
+pub(in crate::ui) struct StripWidths {
+    /// The width each title asks for. A loading tab keeps that of its last title.
+    preferred: HashMap<TabId, f32>,
+    shown: Option<Rc<Widths>>,
+    pointer_inside: bool,
+    held: Option<Held>,
+}
+
+/// The widths tabs keep after one closes under the pointer, until the pointer leaves the strip.
+struct Held {
+    widths: HashMap<TabId, f32>,
+    /// The closing tab and the one that takes its place and width, which puts that one's close
+    /// button under the pointer. Without one, the widths let go once the tab has closed.
+    closing: Option<(TabId, Option<TabId>)>,
+}
+
+impl Held {
+    /// The held widths of the `flexible` tabs, unless one is new or they no longer fit `room`.
+    fn widths(
+        &mut self,
+        flexible: &[TabId],
+        room: f32,
+        open: impl Fn(TabId) -> bool,
+    ) -> Option<Vec<(TabId, f32)>> {
+        if let Some((closed, next)) = self.closing
+            && !open(closed)
+        {
+            let next = next?;
+            self.closing = None;
+            if let Some(width) = self.widths.remove(&closed) {
+                self.widths.insert(next, width);
+            }
+        }
+        let widths = flexible
+            .iter()
+            .map(|id| Some((*id, *self.widths.get(id)?)))
+            .collect::<Option<Vec<_>>>()?;
+        let total: f32 = widths.iter().map(|(_, width)| width).sum();
+        (total <= room + 0.5).then_some(widths)
+    }
+}
+
+impl StripWidths {
+    pub(super) fn show(&mut self, widths: &Rc<Widths>) {
+        self.shown = Some(widths.clone());
+    }
+
+    /// Notes whether the pointer is on the strip, and lets go of held widths once it leaves.
+    /// Returns whether there were any.
+    pub(super) fn set_pointer_inside(&mut self, inside: bool) -> bool {
+        self.pointer_inside = inside;
+        !inside && self.held.take().is_some()
+    }
+}
+
+/// Keeps the strip's widths while the pointer closes `id`, which its page may still refuse.
+/// Once the last tab has closed the others take its room, as nothing follows it to the pointer.
+pub(in crate::ui) fn hold_for_close(state: &mut AppState, id: TabId) {
+    let next = state.browser.tab(id).and_then(|tab| {
+        state
+            .browser
+            .section_tabs(tab.section())
+            .skip_while(|other| other.id() != id)
+            .nth(1)
+            .map(|next| (next.id(), next.folder() == tab.folder()))
+    });
+    let strip = state.sidebar.strip_widths.get_mut();
+    let shown = strip.shown.as_ref().filter(|_| strip.pointer_inside);
+    strip.held = shown.map(|shown| Held {
+        widths: state
+            .browser
+            .shown_tabs()
+            .iter()
+            .map(|tab| tab.id())
+            .filter(|id| !matches!(shown.joined.get(id), Some(Joined::Segment { folded: true })))
+            .map(|id| {
+                let width = shown.tabs.get(&id).copied();
+                (id, width.unwrap_or(theme::HORIZONTAL_COMPACT_TAB))
+            })
+            .collect(),
+        closing: match next {
+            Some((next, true)) => Some((id, Some(next))),
+            Some((_, false)) => None,
+            None => Some((id, None)),
+        },
+    });
+}
+
+/// About how wide `title` draws on one line, up to the 64 characters that fill the widest tab
+/// even in narrow letters. The real text is shaped and truncated when drawn.
 pub(super) fn label_width(title: &str) -> f32 {
     use elaris_ui::tok::space;
     title
         .chars()
-        .take(32)
+        .take(64)
         .map(|ch| match ch {
             'i' | 'l' | 'I' | ' ' | '.' | ':' | '!' => space::S1,
             'm' | 'w' | 'M' | 'W' => space::S3,
@@ -174,7 +290,7 @@ pub(super) fn preferred_width(title: &str) -> f32 {
     let label = label_width(title);
     let chrome =
         theme::ICON + theme::COMPACT_CLOSE_BUTTON + 1.5 * theme::ROW_PADDING + 2.0 * theme::ROW_GAP;
-    (label + chrome).clamp(theme::HORIZONTAL_TAB_MIN, theme::HORIZONTAL_TAB_MAX)
+    (label + chrome).clamp(theme::HORIZONTAL_TAB_MIN, theme::HORIZONTAL_TAB_ROOMY)
 }
 
 /// The room a split's own background takes around and between its `panes` in `section`.
