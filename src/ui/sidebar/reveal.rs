@@ -199,7 +199,7 @@ pub(crate) fn place_preview(state: &AppState, space: SpaceId, tx: &mut Tx) {
     let at = Place::new(state, space, tab);
     let Position { offset, top, .. } = view.position(at, true);
     tx.scroll_from("space-ghost", (offset - shift).max(0.0));
-    let row = format!("ghost-{}", tab.id().raw());
+    let row = super::tabs::ghost_key(state, tab);
     let height = state.tab_drag.list_height() - shift;
     if let Some(top) = top.filter(|top| fits(*top, height)) {
         tx.scroll_key_to(row, top + shift);

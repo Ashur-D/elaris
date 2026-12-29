@@ -193,6 +193,31 @@ fn a_swipe_previews_the_tab_that_stands_in_for_a_closed_one() {
 }
 
 #[test]
+fn a_swipe_reveals_the_first_pinned_tile_when_a_distant_tile_closed() {
+    let (mut window, [(_, tabs), (work, _)]) = two_spaces();
+    window.update(|state, _| {
+        state.set_pinned_tabs_grid(true);
+        for (index, tab) in tabs[1..101].iter().enumerate() {
+            state
+                .browser
+                .move_tab_to(*tab, TabSection::Pinned, index)
+                .unwrap();
+        }
+        state.activate(tabs[100]);
+    });
+    run(&mut window);
+    assert!(in_view(&window, tabs[100]));
+    assert!(!in_view(&window, tabs[1]));
+    switch(&mut window, work);
+    window.update(|state, _| state.browser.close_tab(tabs[100]));
+    run(&mut window);
+    let previewed = swipe(&mut window, -1.0, tabs[1]);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), tabs[1]);
+    let landed = row_top(&window, tabs[1]).unwrap();
+    assert!((landed - previewed).abs() < 1.0, "{landed} vs {previewed}");
+}
+
+#[test]
 fn a_swipe_in_a_window_that_got_smaller_previews_the_active_tab() {
     let (mut window, [(_, tabs), (work, _)]) = two_spaces();
     window.update(|state, _| state.activate(tabs[60]));

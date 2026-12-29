@@ -10,6 +10,7 @@ use crate::app::AppState;
 use crate::tab::{Tab, TabId, TabSection};
 use crate::ui::theme::{self, Theme};
 use elaris_core::settings::NewTabPosition;
+use elaris_session::spaces::SpaceId;
 
 mod context_menu;
 mod drag_handler;
@@ -119,35 +120,59 @@ pub(crate) fn folder_icon_open(
     }
 }
 
+fn ghost_tabs(
+    state: &AppState,
+    space: SpaceId,
+    section: TabSection,
+) -> impl Iterator<Item = TabId> {
+    state
+        .browser
+        .tabs()
+        .iter()
+        .filter(move |tab| tab.space() == space && tab.section() == section)
+        .map(Tab::id)
+}
+
+fn ghost_grid(state: &AppState, section: TabSection) -> Option<(usize, f32)> {
+    (section == TabSection::Pinned && state.pinned_grid()).then(|| {
+        super::drag::pinned_tiles(
+            state.sidebar.width - super::leading_padding(state) - super::trailing_padding(state),
+        )
+    })
+}
+
+fn ghost_line_key(first: TabId, grid: bool) -> String {
+    let prefix = if grid { "ghost-line" } else { "ghost" };
+    format!("{prefix}-{}", first.raw())
+}
+
+/// Only the virtual row has a key before its tiles mount.
+pub(super) fn ghost_key(state: &AppState, tab: &Tab) -> String {
+    let Some((columns, _)) = ghost_grid(state, tab.section()) else {
+        return ghost_line_key(tab.id(), false);
+    };
+    let mut first = tab.id();
+    for (index, id) in ghost_tabs(state, tab.space(), tab.section()).enumerate() {
+        if index.is_multiple_of(columns) {
+            first = id;
+        }
+        if id == tab.id() {
+            break;
+        }
+    }
+    ghost_line_key(first, true)
+}
+
 /// The tab list of `space` as it will look once a swipe brings it in: the same rows, without
 /// their buttons, drawn beside the page the swipe is carrying away. Folders show flat, which the
 /// real list replaces when the swipe lands. It scrolls like the real list, under `key`.
-pub(super) fn ghost_page(
-    state: &AppState,
-    theme: &Theme,
-    space: elaris_session::spaces::SpaceId,
-    key: &'static str,
-) -> El {
-    let tabs = |section: TabSection| {
-        state
-            .browser
-            .tabs()
-            .iter()
-            .filter(move |tab| tab.space() == space && tab.section() == section)
-    };
+pub(super) fn ghost_page(state: &AppState, theme: &Theme, space: SpaceId, key: &'static str) -> El {
     // Only the rows in view are built, however many tabs the space holds.
     let rows = |key: &'static str, section: TabSection| {
-        let ids: Rc<[TabId]> = tabs(section).map(Tab::id).collect();
-        let grid = section == TabSection::Pinned && state.pinned_grid();
-        let (columns, tile_width) = if grid {
-            super::drag::pinned_tiles(
-                state.sidebar.width
-                    - super::leading_padding(state)
-                    - super::trailing_padding(state),
-            )
-        } else {
-            (1, 0.0)
-        };
+        let ids: Rc<[TabId]> = ghost_tabs(state, space, section).collect();
+        let tiles = ghost_grid(state, section);
+        let grid = tiles.is_some();
+        let (columns, tile_width) = tiles.unwrap_or((1, 0.0));
         (!ids.is_empty()).then(|| {
             let (keys, version) = (Rc::clone(&ids), Rc::clone(&ids));
             let theme = theme.clone();
@@ -159,10 +184,7 @@ pub(super) fn ghost_page(
                 .virtual_rows(
                     ids.len().div_ceil(columns),
                     theme::ROW_HEIGHT,
-                    move |_: &AppState, index| {
-                        let prefix = if grid { "ghost-line" } else { "ghost" };
-                        format!("{prefix}-{}", keys[index * columns].raw()).into()
-                    },
+                    move |_: &AppState, index| ghost_line_key(keys[index * columns], grid).into(),
                     move |state: &AppState, index| {
                         if grid {
                             let tiles = ids.iter().skip(index * columns).take(columns);
