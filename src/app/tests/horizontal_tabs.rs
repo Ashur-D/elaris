@@ -233,6 +233,38 @@ fn pinned_extensions_give_the_compact_strip_room_on_the_first_resize_frame() {
 }
 
 #[test]
+fn resizing_past_extension_pin_breakpoints_keeps_the_last_tab_visible() {
+    let mut state = AppState::new(Some("first.example"));
+    state.set_tab_layout(TabLayout::Horizontal);
+    state.set_compact_tabs(true);
+    for i in 0..18 {
+        state
+            .settings
+            .pinned_extensions
+            .set_pinned(&format!("pin-{i}"), "Extension", true);
+    }
+    state.shared.publish_settings(&state.settings);
+    for i in 1..24 {
+        state.browser.open_tab(&format!("tab-{i}.example")).unwrap();
+    }
+    let last = state.browser.tabs().last().unwrap().id();
+    state.activate(last);
+    let mut window = runtime(state, 1800.0);
+    settle(&mut window);
+    for step in 0..=120 {
+        let width = 1700.0 - step.min(120 - step) as f32 * 10.0;
+        window.set_viewport((width, 640.0), 2.0);
+        window.frame(1.0 / 120.0);
+        let [left, _, w, _] = rect(&window, horizontal_tabs::SCROLL);
+        let [x, _, tab, _] = rect(&window, &horizontal_tabs::key(last));
+        assert!(
+            x >= left - 0.5 && x + tab <= left + w + 0.5,
+            "step {step}, width {width}: {x}+{tab} in {left}+{w}"
+        );
+    }
+}
+
+#[test]
 fn a_loading_tab_keeps_the_title_width_it_learned_while_overflowing() {
     let mut state = AppState::new(Some("one.example"));
     state.set_tab_layout(TabLayout::Horizontal);

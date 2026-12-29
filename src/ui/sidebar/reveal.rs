@@ -3,12 +3,16 @@
 //! Scrolling the tab list to the active tab's row when that row changes, or when the list gets too
 //! short for it. A list scrolled away by hand otherwise stays where it is.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use elaris_session::spaces::SpaceId;
 use elaris_ui::Tx;
 
 use super::tabs::{covering_folder, reveal_folder, reveal_tab};
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
+use crate::ui::horizontal_tabs;
 use crate::ui::split_tabs;
 
 /// Which row stands for the active tab, and in which list.
@@ -86,6 +90,14 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     let covering = covering_folder(state, tab);
     let height = state.tab_drag.list_height();
     let last = &state.sidebar.reveal;
+    if state.horizontal_tabs() && last.active == Some(at) && tx.viewport_changed() {
+        let key = covering.map_or_else(
+            || horizontal_tabs::reveal_key(state, tab),
+            super::tabs::folder_key,
+        );
+        keep_visible_on_resize(at, key, tx);
+        return false;
+    }
     // A row scrolled away in the frame that made the list shorter wouldn't show at the old height
     // either.
     let cut_off = last.shown
@@ -117,4 +129,30 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         reveal.asked = Some(tx.clock());
     }
     asks
+}
+
+fn keep_visible_on_resize(at: Place, key: String, tx: &mut Tx) {
+    let viewport = Rc::new(Cell::new(None));
+    let read = viewport.clone();
+    tx.read_layout_if(horizontal_tabs::SCROLL, move |_: &mut AppState, rect, _| {
+        read.set(rect);
+        false
+    });
+    tx.read_layout_if(key.clone(), move |state: &mut AppState, rect, tx| {
+        let Some([left, _, width, _]) = viewport.get() else {
+            return false;
+        };
+        let reveal = &mut state.sidebar.reveal;
+        if !state.tab_drag.drag_over() && reveal.active == Some(at) {
+            reveal.height = width;
+            reveal.offset = state.tab_drag.scroll_live().get()[0];
+            reveal.shown =
+                rect.is_some_and(|[x, _, w, _]| x >= left - 0.5 && x + w <= left + width + 0.5);
+            if reveal.shown {
+                reveal.asked = Some(tx.clock());
+                tx.scroll_into_view_in(horizontal_tabs::SCROLL, key);
+            }
+        }
+        false
+    });
 }
