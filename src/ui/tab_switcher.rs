@@ -376,6 +376,7 @@ fn entry(state: &AppState, tab: &Tab, selected: bool, theme: &Theme) -> El {
 
 #[cfg(test)]
 mod tests {
+    use elaris_core::settings::AddressBarPosition;
     use elaris_ui::{Env, Mods, Runtime};
 
     use super::*;
@@ -592,6 +593,7 @@ mod tests {
     #[test]
     fn changing_the_active_tab_during_a_cycle_keeps_the_new_focus() {
         let (mut runtime, _) = runtime();
+        runtime.update(|state, _| state.settings.address_bar = AddressBarPosition::Toolbar);
         cycle(&mut runtime, false);
         runtime.update(|state, tx| {
             crate::app::new_tab(state, tx);
@@ -657,6 +659,7 @@ mod tests {
     #[test]
     fn switching_away_and_back_restores_a_new_tabs_omnibox() {
         let (mut runtime, ids) = runtime();
+        runtime.update(|state, _| state.settings.address_bar = AddressBarPosition::Toolbar);
         runtime.poll = Some(crate::app::poll);
         runtime.update(crate::app::new_tab);
         runtime.frame(0.0);

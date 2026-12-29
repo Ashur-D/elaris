@@ -511,6 +511,7 @@ pub(in crate::ui) fn view(
 
 #[cfg(test)]
 mod tests {
+    use elaris_core::settings::AddressBarPosition;
     use elaris_ui::{Env, KeyEvent, Mods, Runtime};
 
     use super::*;
@@ -733,6 +734,9 @@ mod tests {
     #[test]
     fn picking_a_new_tab_in_a_collapsed_folder_focuses_its_omnibox() {
         let mut window = window((1000.0, 640.0));
+        window
+            .runtime
+            .update(|state, _| state.settings.address_bar = AddressBarPosition::Toolbar);
         let browser = &mut window.runtime.state.browser;
         let blank = browser.open_tab("elaris://newtab").unwrap();
         browser.move_into_folder(&[blank], window.folder);
