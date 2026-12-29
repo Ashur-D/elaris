@@ -12,7 +12,7 @@ use crate::app::AppState;
 use crate::ui::components::widgets::actions;
 use crate::ui::components::{
     controls,
-    menu::{Menu, MenuItem},
+    menu::{Dropdown, Menu, MenuItem},
 };
 use crate::ui::internal::PageContext;
 use crate::ui::{icons, profiles, theme};
@@ -26,6 +26,14 @@ pub(super) static PROFILES: Entry = Entry::new(
     "Profiles keep history, bookmarks and site data separate. They share passkeys and system credentials.",
 )
 .keywords(&["accounts", "people", "users", "switch", "work", "personal", "sign-ins", "new profile", "edit", "delete"]);
+
+pub(super) static DEFAULT_PROFILE: Entry = Entry::new(
+    "default-profile",
+    "Default profile",
+    "Choose which profile opens at startup and in new windows. Automatic keeps your last space at startup and uses the current profile for new windows.",
+)
+.keywords(&["launch", "start", "new window", "profile"])
+.when(|state| !state.browser.private && (state.openable_profiles().count() > 1 || state.app_setting(|settings| settings.default_profile.is_some())));
 
 pub(super) static SHARE_SETTINGS: Entry = Entry::new(
     "share-settings",
@@ -90,6 +98,25 @@ pub(super) fn profiles(cx: &mut PageContext) -> El {
     }
     for profile in cx.state.profile_list() {
         rows.push(profile_row(cx, profile));
+    }
+    if (DEFAULT_PROFILE.visible)(cx.state) {
+        let current = cx.state.app_setting(|settings| settings.default_profile);
+        let mut choices = vec![(None, "Automatic".to_owned())];
+        choices.extend(
+            cx.state
+                .openable_profiles()
+                .map(|info| (Some(info.id), info.name.clone())),
+        );
+        if current.is_some() && !choices.iter().any(|(key, _)| *key == current) {
+            choices.push((current, "Unavailable profile".to_owned()));
+        }
+        let select = Dropdown::setting("settings-default-profile", DEFAULT_PROFILE.title)
+            .width(super::shell::control_width(cx))
+            .current(current)
+            .options(choices)
+            .on_choose(AppState::set_default_profile)
+            .build(cx.state, cx.theme, cx.overlays);
+        rows.push(super::row::setting(cx, &DEFAULT_PROFILE, select));
     }
     rows.extend(super::general::profile_switch(cx));
     rows.push(super::row::preference(
@@ -247,8 +274,8 @@ fn profile_row(cx: &mut PageContext, profile: &ProfileInfo) -> El {
         Some("Not ready")
     } else if current {
         Some("This space")
-    } else if id == ProfileId::DEFAULT {
-        Some("Default")
+    } else if cx.state.app_setting(|settings| settings.default_profile) == Some(id) {
+        Some("Opens on startup")
     } else {
         None
     };

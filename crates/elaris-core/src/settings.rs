@@ -51,6 +51,7 @@ use std::path::PathBuf;
 
 use crate::address::{CustomSearchEngine, SearchEngine};
 use crate::appearance::{Accent, AccentColor, GlassStyle};
+use crate::context::ProfileId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StartupMode {
@@ -893,6 +894,7 @@ pub struct Settings {
     pub confirm_folder_delete: bool,
     /// A left click on the New Tab button asks which profile the tab browses with.
     pub ask_new_tab_profile: bool,
+    pub default_profile: Option<ProfileId>,
     /// A tab opened in another profile from the New Tab menu goes to that profile's space.
     pub profile_tabs_in_own_space: bool,
     pub show_space_name: bool,
@@ -1010,6 +1012,7 @@ impl Default for Settings {
             confirm_quit: true,
             confirm_folder_delete: true,
             ask_new_tab_profile: false,
+            default_profile: None,
             profile_tabs_in_own_space: false,
             show_space_name: true,
             automatic_update_checks: true,
@@ -1347,6 +1350,7 @@ pub enum SettingsChange {
     ConfirmQuit(bool),
     ConfirmFolderDelete(bool),
     AskNewTabProfile(bool),
+    DefaultProfile(Option<ProfileId>),
     ProfileTabsInOwnSpace(bool),
     ShowSpaceName(bool),
     AutomaticUpdate {

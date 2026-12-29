@@ -12,6 +12,57 @@ use std::path::PathBuf;
 
 const ORIGIN: &str = "https://example.test";
 
+#[test]
+fn the_chosen_default_opens_its_space_and_new_windows_without_reassigning_tabs() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = Paths::for_profile_root(root.path());
+    let host = crate::profiles::host(paths.clone()).unwrap();
+    let home = ProfileId::DEFAULT;
+    let work = host.create("Work").unwrap();
+    let mut state = AppState::new(Some(ORIGIN));
+    state.represent_profile(work.raw()).unwrap();
+    let space = state
+        .browser
+        .create_space("Office", None, None, work)
+        .unwrap();
+    let saved = state.session_snapshot();
+    state.set_default_profile(Some(work));
+    assert_eq!(state.window_profile(), home);
+    host.services(home)
+        .unwrap()
+        .storage()
+        .flush_on_close()
+        .unwrap();
+    assert_eq!(
+        elaris_core::config::load_or_create(&paths.config_file)
+            .unwrap()
+            .settings
+            .default_profile,
+        Some(work)
+    );
+    let mut launch = AppState::new(None);
+    launch.open_start_page(None, Some(&saved));
+    assert_eq!(launch.browser.active_space(), space);
+    assert_eq!(launch.window_profile(), work);
+    assert_eq!(launch.browser.tabs().len(), 1);
+    assert_eq!(launch.browser.tabs()[0].profile(), home);
+    let fresh = state.related_window(None, false).unwrap();
+    assert_eq!(fresh.browser.active_tab().unwrap().profile(), work);
+    let explicit = AppState::new_window_for_profile(home).unwrap();
+    assert_eq!(explicit.browser.active_tab().unwrap().profile(), home);
+    let private = state.related_window(None, true).unwrap();
+    assert_eq!(private.browser.active_profile(), home);
+    assert!(private.browser.private);
+    launch.set_default_profile(None);
+    assert_eq!(
+        launch.app_setting(|settings| settings.default_profile),
+        None
+    );
+    for window in [private, explicit, fresh, launch, state] {
+        crate::app::unregister_window(window.window_id);
+    }
+}
+
 fn profile_window(services: std::sync::Arc<crate::profiles::ProfileServices>) -> AppState {
     AppState::launch(services, None).swap_remove(0)
 }

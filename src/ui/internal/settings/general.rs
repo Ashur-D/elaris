@@ -88,6 +88,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
     &ASK_DOWNLOAD_LOCATION,
     &HIDE_IDLE_DOWNLOADS,
     &super::profiles::PROFILES,
+    &super::profiles::DEFAULT_PROFILE,
     &PROFILE_SWITCH,
     &CLOSE_PREVIOUS,
     &super::profiles::ASK_NEW_TAB_PROFILE,

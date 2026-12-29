@@ -725,6 +725,14 @@ fn read(document: &DocumentMut) -> ConfigLoad {
             }
         };
     }
+    if let Some(value) = integer_value(document, "profiles", "default", &mut issues) {
+        settings.default_profile = u64::try_from(value)
+            .ok()
+            .and_then(crate::context::ProfileId::from_raw);
+        if settings.default_profile.is_none() {
+            issues.push("[profiles].default must be a positive profile ID".into());
+        }
+    }
     if let Some(value) = bool_value(document, "profiles", "close_previous_window", &mut issues) {
         settings.close_previous_window = value;
     }

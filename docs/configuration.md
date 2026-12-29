@@ -73,6 +73,12 @@ keep_spare_renderer = false
 
 ## Switching profiles
 
+To start in a particular profile, choose **Settings → General → Profiles → Default profile**.
+Elaris shows a space for that profile in the first window, creating one if needed, and uses
+it for new regular windows. It doesn't change the profiles of saved tabs. Choose **Automatic**
+to return to your last space at startup and open new windows in the current profile.
+This choice doesn't move extensions or change which profile stores shared application data.
+
 In **Settings → General → Profiles**, **Same window** gives the current space the selected
 profile and reopens its pinned and regular tabs there, except those in a named container.
 Other spaces do not change. The space's favourites stay with their profile and return when
