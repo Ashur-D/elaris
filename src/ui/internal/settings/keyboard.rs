@@ -46,7 +46,7 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
             let glow = highlight(cx, &key, [0.0; 2]);
             widgets::padded_row().key(key).children(glow).child(row)
         });
-        let group = super::settings_group(cx.theme)
+        let group = widgets::group(cx.theme)
             .instant_changes()
             .children(widgets::divided_rows(cx.theme, rows));
         sections.push(super::section_content(heading, "", cx.theme, None, group));
