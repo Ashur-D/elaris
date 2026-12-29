@@ -225,7 +225,12 @@ impl Browser {
                         polled.crashed.push((id, crash.clone()));
                     }
                     let progress = tab.load_progress;
+                    let reading = tab.reading();
                     polled.changed |= tab.update(update);
+                    if reading && !tab.reading() {
+                        sync_views = true;
+                        polled.changed = true;
+                    }
                     polled.progress_changed |= tab.load_progress != progress;
                     let started = !progress.resetting && tab.load_progress.resetting;
                     if committed {
@@ -415,6 +420,14 @@ impl Browser {
                             self.inspect(id, command);
                         }
                     }
+                }
+                Update::ElementOverlay(id, request, json) => {
+                    if self.input_page() == Some(id) {
+                        polled.element_overlays.push((id, request, json));
+                    }
+                }
+                Update::Reader(id, request, snapshot) => {
+                    self.receive_reader(id, request, snapshot, &mut polled);
                 }
                 Update::PickedElement(id, request, path) => {
                     if self.input_page() == Some(id) {
@@ -645,9 +658,17 @@ impl Polled {
             self.changed |= first;
         }
         #[cfg(target_os = "linux")]
-        if let Some(gpu) = &surface.gpu {
-            let bitmap = gpu.shows_bitmap();
-            self.changed |= std::mem::replace(&mut tab.engine.bitmap, bitmap) != bitmap;
+        {
+            if let Some(gpu) = &surface.gpu {
+                let bitmap = gpu.shows_bitmap();
+                self.changed |= std::mem::replace(&mut tab.engine.bitmap, bitmap) != bitmap;
+            }
+            let failed = surface.graphics_error();
+            self.changed |= std::mem::replace(&mut tab.engine.graphics_error, failed) != failed;
+            if failed && tab.loading {
+                tab.update(crate::engine::TabUpdate::Loading(false));
+                self.changed = true;
+            }
         }
         first
     }

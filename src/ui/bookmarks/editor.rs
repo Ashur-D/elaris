@@ -8,6 +8,7 @@ use crate::app::AppState;
 use crate::ui::components::controls::{self, CommandHint};
 use crate::ui::components::hover_highlight;
 use crate::ui::components::menu::{Menu, MenuItem, Popover};
+use crate::ui::components::widgets;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use elaris_core::bookmarks::BookmarkId;
@@ -95,7 +96,12 @@ pub(in crate::ui) fn editor(state: &AppState, theme: &Theme, overlays: &mut Vec<
     let Some(editor) = &state.bookmarks.editor else {
         return el();
     };
-    let kit = theme.kit(theme.overlay_panel);
+    let modal = editor.origin == crate::app::BookmarkEditorOrigin::Page;
+    let kit = if modal {
+        theme.dialog_kit()
+    } else {
+        theme.kit(theme.overlay_panel)
+    };
     let id = editor.id;
     let is_link = state
         .bookmarks()
@@ -139,40 +145,52 @@ pub(in crate::ui) fn editor(state: &AppState, theme: &Theme, overlays: &mut Vec<
             theme,
         ));
     }
-    body.child(labelled(
-        "Folder",
-        folder_picker(state, editor.folder, id, theme, overlays),
-        theme,
-    ))
-    .children(state.bookmarks.error.as_ref().map(|error| {
-        text(error.clone())
-            .font(type_::LABEL)
-            .color(theme.text)
-            .wrap()
-            .role("alert")
-    }))
-    .child(
-        row()
+    let fields = body
+        .child(labelled(
+            "Folder",
+            folder_picker(state, editor.folder, id, theme, overlays),
+            theme,
+        ))
+        .children(state.bookmarks.error.as_ref().map(|error| {
+            text(error.clone())
+                .font(type_::LABEL)
+                .color(theme.text)
+                .wrap()
+                .role("alert")
+        }));
+    let remove = Button::new("Remove")
+        .variant(if modal {
+            ButtonVariant::Danger
+        } else {
+            ButtonVariant::Ghost
+        })
+        .on_press_tx(move |state: &mut AppState, tx| state.remove_bookmark_with_toast(id, tx))
+        .build(&kit);
+    let done = Button::new("Done")
+        .variant(ButtonVariant::Submit)
+        .on_press_tx(|state: &mut AppState, tx| state.save_bookmark_editor_with_toast(tx))
+        .build(&kit);
+    if modal {
+        col()
             .w_full()
-            .gap(space::S2)
-            .justify_between()
-            .child(
-                Button::new("Remove")
-                    .variant(ButtonVariant::Ghost)
-                    .on_press_tx(move |state: &mut AppState, tx| {
-                        state.remove_bookmark_with_toast(id, tx)
-                    })
-                    .build(&kit),
-            )
-            .child(
-                Button::new("Done")
-                    .variant(ButtonVariant::Submit)
-                    .on_press_tx(|state: &mut AppState, tx| {
-                        state.save_bookmark_editor_with_toast(tx)
-                    })
-                    .build(&kit),
-            ),
-    )
+            .shrink()
+            .min_h(0.0)
+            .child(widgets::dialog_fields(
+                "bookmark-fields",
+                fields.w_full().py(0.0),
+                &kit,
+            ))
+            .child(widgets::dialog_actions(&kit, [remove, done]))
+    } else {
+        fields.child(
+            row()
+                .w_full()
+                .gap(space::S2)
+                .justify_between()
+                .child(remove)
+                .child(done),
+        )
+    }
 }
 
 fn labelled(label: &str, control: El, theme: &Theme) -> El {

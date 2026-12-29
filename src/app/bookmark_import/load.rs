@@ -2,7 +2,7 @@
 
 use elaris_bookmark_import::{BrowserData, Categories, Error, Import, OpenTab, Source};
 
-use super::report::Report;
+use super::report::{Report, Tally};
 
 #[derive(Default)]
 pub(super) struct Loaded {
@@ -24,6 +24,10 @@ impl Loaded {
         });
         let mut data = Self {
             name: source.label().to_owned(),
+            report: Report {
+                source: Some((source, options)),
+                ..Default::default()
+            },
             ..Default::default()
         };
         if options.tabs && migration.spaces.is_empty() {
@@ -36,6 +40,7 @@ impl Loaded {
             );
         } else if let Some(error) = migration.tab_error.take() {
             data.report.denied |= matches!(error, Error::Denied(_));
+            data.report.tabs.incomplete = true;
             data.report
                 .warnings
                 .push("Some saved tabs couldn’t be read.".into());
@@ -53,6 +58,7 @@ impl Loaded {
                 return Err(error);
             }
             if !matches!(error, Error::Empty | Error::NotFound(_)) {
+                data.report.bookmarks.incomplete = true;
                 data.report.warnings.push("Couldn’t read bookmarks.".into());
             }
         }
@@ -63,10 +69,10 @@ impl Loaded {
     fn history(&mut self, result: Result<(usize, usize), Error>) {
         match result {
             Ok((added, skipped)) => {
-                self.report.history = added;
-                self.report.skipped = skipped;
+                self.report.history = Tally::of(added, skipped);
             }
             Err(error) => {
+                self.report.history.incomplete = true;
                 self.report.denied |= matches!(error, Error::Denied(_));
                 self.report.warnings.push("Couldn’t import history.".into());
             }
@@ -79,6 +85,7 @@ impl Loaded {
             _ if source == Source::Dia => self.try_dia = true,
             Err(Error::Denied(_)) => {
                 self.report.denied = true;
+                self.report.tabs.incomplete = true;
                 self.report
                     .warnings
                     .push("Access to saved tabs was denied.".into());
@@ -86,10 +93,22 @@ impl Loaded {
             Ok(_) | Err(Error::NotFound(_)) => {
                 self.report.warnings.push("No saved web tabs found.".into())
             }
-            Err(_) => self
-                .report
-                .warnings
-                .push("Couldn’t read saved tabs.".into()),
+            Err(_) => {
+                self.report.tabs.incomplete = true;
+                self.report
+                    .warnings
+                    .push("Couldn’t read saved tabs.".into());
+            }
+        }
+    }
+
+    /// The user kept Dia's tabs out of the import, which isn't a failure.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn skip_dia_tabs(&mut self) {
+        self.try_dia = false;
+        self.report.dia_export = true;
+        if let Some((_, options)) = &mut self.report.source {
+            options.tabs = false;
         }
     }
 
@@ -103,6 +122,7 @@ impl Loaded {
             }
         } else {
             self.report.dia_export = true;
+            self.report.tabs.incomplete = true;
             self.report
                 .warnings
                 .push("For tabs, export Markdown from Dia or retry with Dia open.".into());
@@ -131,7 +151,7 @@ mod tests {
     fn denied_tabs_keep_the_recovery_action_after_bookmarks_import() {
         let mut data = Loaded::default();
         data.saved_tabs(Source::Safari, Err(Error::Denied("Safari")));
-        data.report.bookmarks = 2;
+        data.report.bookmarks.added = 2;
         let status = data.report.status("Safari", false);
         assert!(status.partial);
         assert!(status.needs_disk_access);
@@ -161,7 +181,7 @@ mod tests {
     #[test]
     fn failed_automation_keeps_other_results_and_offers_a_file_without_retrying() {
         let mut data = Loaded::default();
-        data.report.history = 1;
+        data.report.history.added = 1;
         data.saved_tabs(Source::Dia, Err(Error::Empty));
         data.dia_response(None);
         assert!(!data.try_dia);

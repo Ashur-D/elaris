@@ -15,8 +15,8 @@ use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 use crate::ui::{icons, viewport};
 
-const MIN_ZOOM: u16 = 30;
-const MAX_ZOOM: u16 = 500;
+pub(in crate::ui) const MIN_ZOOM: u16 = 30;
+pub(in crate::ui) const MAX_ZOOM: u16 = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ZoomAnchor {
@@ -121,10 +121,7 @@ fn zoom_control(
     overlays: &mut Vec<El>,
     anchor: ZoomAnchor,
 ) -> Option<El> {
-    let tab = state
-        .browser
-        .active_tab()
-        .filter(|tab| !tab.is_internal())?;
+    let tab = state.browser.page_zoom_target()?;
     let id = tab.id();
     let flashing = state.zoom_chip.is_some_and(|(shown, _)| shown == id);
     let menu = state.zoom_menu.filter(|(tab, _)| *tab == id);

@@ -109,7 +109,11 @@ impl Browser {
 
     /// Takes `node` out of the tree, wherever it is.
     pub(super) fn detach(&mut self, node: Node) {
-        for root in &mut self.folder_roots {
+        for root in self
+            .folder_roots
+            .iter_mut()
+            .chain(self.parked_roots.values_mut().flatten())
+        {
             root.retain(|child| *child != node);
         }
         for folder in &mut self.folders {

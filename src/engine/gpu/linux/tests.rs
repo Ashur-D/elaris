@@ -6,6 +6,85 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::super::{Completion, GpuSurface, RuneFrame};
 
 #[test]
+fn unit_tests_do_not_require_gpu_presentation() {
+    assert_eq!(super::frame_mode(), super::FrameMode::Bitmap);
+}
+
+#[test]
+fn desktop_frame_failures_are_not_software_opt_ins() {
+    use super::{FrameMode, select_frames};
+    let unused = || panic!("unexpected GPU probe");
+    for (wayland, x11) in [(false, true), (true, false), (true, true)] {
+        assert_eq!(
+            select_frames(wayland, x11, false, || true, || false),
+            FrameMode::Unavailable
+        );
+        assert_eq!(
+            select_frames(wayland, x11, false, || true, || true),
+            FrameMode::Gpu
+        );
+        assert_eq!(
+            select_frames(wayland, x11, true, unused, unused),
+            FrameMode::Bitmap
+        );
+    }
+    assert_eq!(
+        select_frames(true, true, false, || false, unused),
+        FrameMode::Unavailable
+    );
+    assert_eq!(
+        select_frames(false, false, false, unused, unused),
+        FrameMode::Bitmap
+    );
+}
+
+#[test]
+fn an_import_error_from_before_retry_cannot_stop_the_new_frames() {
+    let gpu = GpuSurface::new();
+    let linux = gpu.linux();
+    let read = |serial| {
+        linux.completion.rune_submitted(serial);
+        RuneFrame {
+            linux: linux.clone(),
+            serial,
+        }
+    };
+    let previous = read(4);
+    gpu.fail_presentation(5);
+    gpu.retry_presentation(false);
+    let current = read(6);
+    previous.import_failed();
+    drop(previous);
+    assert!(!gpu.feedback().rune_failed);
+    assert_eq!(gpu.completed(), 5);
+    current.import_failed();
+    drop(current);
+    assert!(gpu.feedback().rune_failed);
+    assert_eq!(gpu.completed(), 6);
+}
+
+#[test]
+fn failed_presentation_retires_only_stores_without_readers() {
+    let gpu = GpuSurface::new();
+    let linux = gpu.linux();
+    assert!(linux.completion.display(7));
+    linux.completion.wayland_submitted(7);
+    linux.completion.rune_submitted(8);
+    gpu.fail_presentation(9);
+    assert!(gpu.presentation_failed());
+    assert!(!gpu.shows_bitmap());
+    assert_eq!(gpu.completed(), 6);
+    linux.completion.wayland_finished(7);
+    assert_eq!(gpu.completed(), 7);
+    linux.completion.rune_finished(8);
+    assert_eq!(gpu.completed(), 9);
+    gpu.retry_presentation(false);
+    assert!(!gpu.presentation_failed());
+    assert!(!linux.completion.display(9));
+    assert!(linux.completion.display(10));
+}
+
+#[test]
 fn x11_tries_vulkan_without_wayland_feedback() {
     let unasked = || panic!("X11 has no Wayland modifier list");
     assert!(super::wants_dmabufs(false, true, false, unasked));

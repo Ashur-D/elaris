@@ -21,6 +21,7 @@ pub(super) struct HistorySnapshot {
     pub(super) stale_searches: HashSet<String>,
     pub(super) search_revision: u64,
     pub(super) list_revision: HistoryListRevision,
+    pub(super) last_clear: Option<u64>,
 }
 
 pub(super) enum SearchResults {

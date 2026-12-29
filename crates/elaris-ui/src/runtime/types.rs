@@ -56,6 +56,7 @@ pub(crate) struct NodeCold {
     pub(super) transition: Option<Box<Transition>>,
     pub(super) transition_motion: Option<Box<(elaris_ui_motion::Anim, elaris_ui_motion::Anim)>>,
     pub(super) enter_in_instant: bool,
+    pub(super) mount_together: bool,
     /// `El::matched` id, with the element's own (not inherited) layout spring.
     pub(super) matched: Option<(Rc<str>, Option<Spring>)>,
     pub(super) matched_motion: Option<Box<elaris_ui_motion::Anim>>,
@@ -120,6 +121,7 @@ impl crate::cold::Empty for NodeCold {
         transition: None,
         transition_motion: None,
         enter_in_instant: false,
+        mount_together: false,
         matched: None,
         matched_motion: None,
         above: None, above_boundary: None, resolved_anchor: None,

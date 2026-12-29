@@ -98,7 +98,7 @@ fn windowed_icons_remount_and_reveal_unmounted_tabs_from_keyboard_and_overflow()
 fn four_digit_overflow_counts_fit_as_the_strip_scrolls() {
     let mut window = strip();
     window.set_system_reduced_motion(true);
-    window.set_viewport((642.0, 395.0), 2.0);
+    window.set_viewport((theme::WINDOW_MIN_SIZE.0, 395.0), 2.0);
     window.update(|state, _| {
         for _ in state.browser.tabs().len()..1018 {
             state.browser.open_tab("tab.example").unwrap();
@@ -116,7 +116,9 @@ fn four_digit_overflow_counts_fit_as_the_strip_scrolls() {
         );
         window.frame(1.0 / 144.0);
         let visible = check_visible(&window);
-        let count = format!("+{}", window.state.browser.tabs().len() - visible.len());
+        let hidden = window.state.browser.tabs().len() - visible.len();
+        assert!(hidden >= 1000, "the badge must still have four digits");
+        let count = format!("+{hidden}");
         let style = elaris_ui::tok::type_::LABEL.features("'tnum' 1");
         assert!(
             elaris_ui::text::advance(&count, style) <= width + 0.5,

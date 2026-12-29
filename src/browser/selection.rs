@@ -12,7 +12,7 @@ impl Browser {
     }
 
     pub(crate) fn clear_active_tab(&mut self) {
-        self.leave_fullscreen_tab();
+        self.leave_active_tab();
         self.reset_input();
         if self.selection.active().is_some() || self.split.is_some() {
             self.mark_session_changed();
@@ -48,7 +48,7 @@ impl Browser {
     /// Shows no tab, keeping every tab, their order and their splits: the blank page once the last
     /// awake tab sleeps. Unlike [`Self::clear_active_tab`], the recent tabs stay as they were.
     pub(crate) fn show_no_tab(&mut self) {
-        self.leave_fullscreen_tab();
+        self.leave_active_tab();
         self.reset_input();
         if self.selection.active().is_some() || self.split.is_some() {
             self.mark_session_changed();
@@ -58,22 +58,25 @@ impl Browser {
         self.sync_engine();
     }
 
-    fn leave_fullscreen_tab(&mut self) {
-        if let Some(tab) = self
-            .active_tab()
-            .filter(|tab| tab.web_fullscreen || tab.wants_fullscreen())
-            .map(Tab::id)
-            && let Some(page) = self.tab_mut(tab)
-        {
+    fn leave_active_tab(&mut self) {
+        let Some(id) = self.selection.active() else {
+            return;
+        };
+        let Some(page) = self.tab_mut(id) else {
+            return;
+        };
+        if page.web_fullscreen || page.wants_fullscreen() {
             page.leave_fullscreen();
-            self.send(tab, ViewCommand::ExitWebFullscreen);
+            self.send(id, ViewCommand::ExitWebFullscreen);
+        } else if matches!(page.reader, super::reader::Reader::Pending(_)) {
+            self.exit_reader(id);
         }
     }
 
     pub(super) fn set_active(&mut self, id: TabId) {
         self.focus_extension_sidebar(false);
         if self.selection.active() != Some(id) {
-            self.leave_fullscreen_tab();
+            self.leave_active_tab();
         }
         if self.selection.select(id) {
             self.advance_session_revision();

@@ -29,7 +29,7 @@ pub(super) fn poll_idle(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
                 not(all(feature = "update-preview", debug_assertions))
             ))]
             if crate::app::linux_updates::request_restart() && state.update_can_restart(tx) {
-                crate::app::linux_updates::preflight_restart();
+                crate::app::quit::begin(crate::app::quit::Action::Restart, None);
             }
             tx.animated();
         }
@@ -70,6 +70,7 @@ pub(super) fn poll_interactions(state: &mut AppState, tx: &mut Tx) -> bool {
     {
         changed |= crate::platform::macos::customize::poll(state);
         changed |= crate::platform::macos::folder_style::poll(state);
+        changed |= crate::platform::macos::space_icons::poll(state);
         changed |= crate::platform::macos::site_controls::poll(state, tx);
     }
     crate::app::detach::poll(state, tx);
@@ -88,17 +89,6 @@ pub(super) fn settle_chrome(state: &mut AppState, clock: f64, tx: &mut Tx) -> bo
     changed |= crate::ui::press_ripple::advance(state, clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
     changed |= crate::ui::components::animated_icon::settle(state, clock, tx);
-    let cpu_notice = !state.cpu_notice_shown && crate::engine::cpu_fallback();
-    if cpu_notice {
-        state.cpu_notice_shown = true;
-        state.toasts.show(
-            tx,
-            crate::toast::Toast::new("GPU unavailable. Using CPU rendering")
-                .icon(&crate::ui::icons::INFO)
-                .detail("Scrolling and animations may be slower.")
-                .persistent(),
-        );
-    }
     let toast_settled = state.toasts.settle(clock);
     if toast_settled {
         tx.animated();
@@ -117,7 +107,7 @@ pub(super) fn settle_chrome(state: &mut AppState, clock: f64, tx: &mut Tx) -> bo
     if zoom_chip_settled || zoom_chip_shown {
         tx.animated();
     }
-    changed || cpu_notice || toast_settled || zoom_chip_settled || zoom_chip_shown
+    changed || toast_settled || zoom_chip_settled || zoom_chip_shown
 }
 
 pub(super) fn sync_fullscreen(
@@ -164,12 +154,8 @@ pub(super) fn poll_backdrop(state: &mut AppState, tx: &mut Tx, page_fullscreen: 
     use elaris_ui::WindowBackdrop;
 
     let changed = state.blur.poll();
-    let enabled = if state.color_mix().is_some() {
-        crate::ui::theme::window_glass(state)
-    } else {
-        state.settings.glass_enabled
-    };
-    let backdrop = if enabled && !state.blur.disabled && !page_fullscreen {
+    let enabled = crate::ui::theme::window_glass_requested(state);
+    let backdrop = if enabled && !state.blur.disabled() && !page_fullscreen {
         WindowBackdrop::Blur
     } else {
         WindowBackdrop::None

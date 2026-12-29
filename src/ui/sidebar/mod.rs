@@ -1069,6 +1069,9 @@ pub(super) fn site_controls(theme: &Theme, size: f32) -> El {
         state.site_permissions_open = open;
         if open {
             state.refresh_private_site_permissions();
+            if let Some(id) = state.browser.active_tab().map(|tab| tab.id()) {
+                state.browser.check_reader(id);
+            }
             #[cfg(elaris_ui = "macos")]
             crate::platform::macos::site_controls::claim(state.window_id);
         }

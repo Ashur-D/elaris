@@ -441,6 +441,47 @@ fn closed_urls(state: &AppState) -> Vec<&str> {
 }
 
 #[test]
+fn an_unrestorable_address_does_not_block_older_tabs_or_create_an_empty_folder() {
+    for in_folder in [false, true] {
+        let (mut state, [_, docs, _]) = window();
+        state.close(docs);
+        let url = "blob:https://example.test/temporary";
+        let blob = state.browser.insert_tab(url.into(), ProfileId::DEFAULT);
+        if in_folder {
+            let folder = state.browser.create_folder(&[blob], "Files").unwrap();
+            state.close_folder(folder, &mut Tx::default());
+        } else {
+            state.close(blob);
+        }
+
+        rescue(&mut state);
+        assert_eq!(active_url(&state), "https://middle.test");
+        assert_eq!(closed_urls(&state), [url]);
+        rescue(&mut state);
+        assert!(state.browser.folders().is_empty());
+        assert_eq!(closed_urls(&state), [url]);
+    }
+}
+
+#[test]
+fn already_open_settings_do_not_block_reopening_an_older_tab() {
+    let (mut state, [_, docs, _]) = window();
+    state.close(docs);
+    let settings = state.browser.open_tab("elaris://settings").unwrap();
+    state.close(settings);
+    let replacement = state.browser.open_tab("elaris://settings").unwrap();
+
+    rescue(&mut state);
+    assert_eq!(active_url(&state), "https://middle.test");
+    assert!(state.browser.tab(replacement).is_some());
+    assert_eq!(closed_urls(&state), ["elaris://settings"]);
+    state.browser.navigate(replacement, "example.test").unwrap();
+    rescue(&mut state);
+    assert_eq!(active_url(&state), "elaris://settings");
+    assert!(state.recently_closed().is_empty());
+}
+
+#[test]
 fn a_tab_of_a_deleted_container_does_not_block_older_closes() {
     let (_root, mut state, id) = window_with_container();
     let docs = state.browser.open_tab("docs.test").unwrap();

@@ -90,6 +90,7 @@ impl AnchoredPanel {
                 theme::OMNIBOX_MOTION
             })
             .transition(Transition::none())
+            .mount_together()
             .diagnostic_animation_source(MotionSource::Panels)
             .children(self.native_glass().then(|| {
                 el().absolute(0.0, 0.0)

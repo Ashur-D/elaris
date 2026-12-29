@@ -123,6 +123,10 @@ impl AppState {
                 reasons.push(reason);
             }
         };
+        // What the page is doing comes before the choices that keep any such tab awake.
+        for reason in &tab.kept_awake {
+            add(*reason);
+        }
         if self.browser.private {
             add(AwakeReason::PrivateWindow);
         }
@@ -136,9 +140,6 @@ impl AppState {
             && self.memory_saver_of(tab.profile()) == MemorySaver::Balanced
         {
             add(AwakeReason::Favourite);
-        }
-        for reason in &tab.kept_awake {
-            add(*reason);
         }
         reasons
     }

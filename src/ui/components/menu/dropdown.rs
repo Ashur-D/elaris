@@ -10,7 +10,8 @@ use crate::ui::theme::{self, Theme};
 enum FieldStyle {
     Outlined,
     Filled,
-    Pill,
+    Pill(f32),
+    Badge(&'static elaris_ui::Icon),
 }
 
 /// A dropdown: a field showing the current choice, which opens a menu of every choice with the
@@ -59,8 +60,13 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         self
     }
 
-    pub(crate) fn pill(mut self) -> Self {
-        self.style = FieldStyle::Pill;
+    pub(crate) fn pill(mut self, height: f32) -> Self {
+        self.style = FieldStyle::Pill(height);
+        self
+    }
+
+    pub(crate) fn badge(mut self, glyph: &'static elaris_ui::Icon) -> Self {
+        self.style = FieldStyle::Badge(glyph);
         self
     }
 
@@ -99,10 +105,16 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             .find(|(value, _)| Some(value) == self.current.as_ref())
             .map_or("", |(_, label)| label.as_str());
         let field = match self.style {
-            FieldStyle::Pill => row()
-                .h(40.0)
+            FieldStyle::Badge(glyph) => row()
+                .h(theme::ICON_BUTTON)
+                .px(6.0)
+                .radius(theme::ICON_BUTTON / 2.0)
+                .fill(theme.press)
+                .child(icon(glyph, theme::ICON).color(theme.text).a11y_hidden()),
+            FieldStyle::Pill(height) => row()
+                .h(height)
                 .px(14.0)
-                .radius(20.0)
+                .radius(height / 2.0)
                 .fill(theme.dialog_well()),
             FieldStyle::Filled => row()
                 .h(theme::ACTION_HEIGHT)
@@ -121,7 +133,11 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
         field
             .key(format!("{}-field", self.key))
             .w(self.width)
-            .gap(theme::MENU_ICON_GAP)
+            .gap(if matches!(self.style, FieldStyle::Badge(_)) {
+                4.0
+            } else {
+                theme::MENU_ICON_GAP
+            })
             .center_y()
             .hover(theme.hover)
             .press(theme.press)

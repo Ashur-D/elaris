@@ -15,13 +15,13 @@ use crate::ui::internal::PageContext;
 use elaris_core::settings::{DownloadDirectory, ProfileSwitchMode, StartupMode};
 
 use super::entry::Entry;
-use super::row::{described, preference, setting, with_detail};
+use super::row::{described, page_link, preference, setting, with_detail};
 use super::section;
 
 const STARTUP: Entry = Entry::new(
     "startup",
     "When Elaris opens",
-    "Reopen your tabs or start with a blank window.",
+    "Reopen your last set of tabs or start with a blank window.",
 )
 .keywords(&[
     "launch", "restore", "session", "startup", "continue", "previous",
@@ -35,7 +35,7 @@ const QUIT: Entry = Entry::new(
 const DEFAULT_BROWSER: Entry = Entry::new(
     "default-browser",
     "Default web browser",
-    "Open web links from other apps in Elaris.",
+    "Open links from other apps in Elaris.",
 )
 .keywords(&["links", "make default"]);
 const DOWNLOADS: Entry = Entry::new(
@@ -47,7 +47,7 @@ const DOWNLOADS: Entry = Entry::new(
 const PROFILE_SWITCH: Entry = Entry::new(
     "profile-switch",
     "Switching profiles",
-    "Set the current space’s profile, or open the other profile in a new window.",
+    "Use the new profile in this space or open it in a separate window.",
 )
 .keywords(&["profiles", "window", "personal", "work"]);
 const CLOSE_PREVIOUS: Entry = Entry::new(
@@ -60,13 +60,13 @@ const CLOSE_PREVIOUS: Entry = Entry::new(
 const FEEDBACK_BAR: Entry = Entry::new(
     "feedback-button",
     "Show the Send feedback button",
-    "Closing the button hides it only until you restart Elaris.",
+    "Closing it in the sidebar hides it until you restart. Turn it off here to keep it hidden.",
 )
 .keywords(&["feedback", "report", "bug", "suggestion", "sidebar", "hide"]);
 const ASK_DOWNLOAD_LOCATION: Entry = Entry::new(
     "ask-download-location",
-    "Ask where to save each file before downloading",
-    "",
+    "Ask where to save each file",
+    "Turn this off to save files straight to the download folder.",
 )
 .keywords(&["downloads", "folder", "prompt", "save as"]);
 const HIDE_IDLE_DOWNLOADS: Entry = Entry::new(
@@ -94,19 +94,20 @@ pub(super) const ENTRIES: &[&Entry] = &[
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     let browser = section(
         "Browser",
+        "Your default browser and imports",
         cx.theme,
         [
             default_browser(cx),
-            preference(
+            page_link(
                 cx,
-                &FEEDBACK_BAR,
-                |s| s.settings.show_feedback_bar,
-                AppState::set_show_feedback_bar,
+                "settings-bookmarks",
+                Some("Import from another browser"),
             ),
         ],
     );
     let launch = section(
         "Startup & quitting",
+        "What happens to open tabs",
         cx.theme,
         [
             startup(cx),
@@ -123,18 +124,37 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         launch,
         downloads(cx),
         super::profiles::profiles(cx),
+        section(
+            "Help & feedback",
+            "Check for updates or report a problem",
+            cx.theme,
+            [
+                page_link(cx, super::ABOUT_CATEGORY, Some("Version and updates")),
+                preference(
+                    cx,
+                    &FEEDBACK_BAR,
+                    |s| s.settings.show_feedback_bar,
+                    AppState::set_show_feedback_bar,
+                ),
+            ],
+        ),
     ]
 }
 
 fn startup(cx: &mut PageContext) -> El {
     const OPTIONS: [StartupMode; 2] = [StartupMode::RestoreSession, StartupMode::BlankWindow];
+    let startup = cx.state.app_setting(|settings| settings.startup);
+    let description = match startup {
+        StartupMode::RestoreSession => "Reopen the tabs you had open when you quit.",
+        StartupMode::BlankWindow => "Start with no page open. Pinned tabs stay available.",
+    };
     let select = Dropdown::setting("settings-startup", "Startup behavior")
         .width(super::shell::control_width(cx))
         .options(OPTIONS.map(|option| (option, option.label())))
-        .current(cx.state.app_setting(|settings| settings.startup))
+        .current(startup)
         .on_choose(AppState::set_startup)
         .build(cx.state, cx.theme, cx.overlays);
-    setting(cx, &STARTUP, select)
+    described(cx, &STARTUP, description, select)
 }
 
 pub(super) fn profile_switch(cx: &mut PageContext) -> Vec<El> {
@@ -194,6 +214,7 @@ fn downloads(cx: &mut PageContext) -> El {
         .build(&cx.kit);
     section(
         "Downloads",
+        "Where files are saved",
         cx.theme,
         [
             with_detail(cx, &DOWNLOADS, path, actions([change, restore]).flex_wrap()),

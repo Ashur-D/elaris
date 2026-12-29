@@ -16,7 +16,18 @@ static void inspector_error(ElarisLadybirdView* handle, StringView message) {
     inspector_event(handle, "error"sv, AK::move(event));
 }
 
+static void schedule_tree_refresh(Inspector& inspector) {
+    if (inspector.tree_dirty && !inspector.tree_pending) {
+        auto delay = std::clamp<size_t>(inspector.tree_size / 4, 400, 2000);
+        inspector.refresh->start(AK::Duration::from_milliseconds(delay));
+    }
+}
+
 static void inspector_tree(ElarisLadybirdView* handle, JsonObject const& tree) {
+    auto& inspector = *handle->inspector;
+    inspector.tree_pending = false;
+    if (!inspector.elements_visible)
+        return;
     struct Entry {
         JsonObject const* node;
         i64 parent;
@@ -43,9 +54,11 @@ static void inspector_tree(ElarisLadybirdView* handle, JsonObject const& tree) {
             }
         }
     }
+    inspector.tree_size = nodes.size();
     JsonObject event;
     event.set("nodes"sv, AK::move(nodes));
     inspector_event(handle, "tree"sv, AK::move(event));
+    schedule_tree_refresh(inspector);
 }
 
 static void inspector_log(ElarisLadybirdView* handle, WebView::ConsoleOutput const& output) {
@@ -107,8 +120,26 @@ static bool inspector_ready(ElarisLadybirdView* handle) {
 }
 
 static void refresh_inspector(ElarisLadybirdView* handle) {
-    if (handle->inspector && inspector_ready(handle))
-        handle->view->inspect_dom_tree();
+    if (!handle->inspector || !handle->inspector->elements_visible || !inspector_ready(handle))
+        return;
+    auto& inspector = *handle->inspector;
+    inspector.refresh->stop();
+    inspector.tree_dirty = false;
+    inspector.tree_pending = true;
+    handle->view->page().async_watch_next_dom_change();
+    inspect_dom_tree(*handle);
+}
+
+static void show_elements(ElarisLadybirdView* handle, bool visible) {
+    auto& inspector = *handle->inspector;
+    if (inspector.elements_visible == visible)
+        return;
+    inspector.elements_visible = visible;
+    if (visible)
+        return refresh_inspector(handle);
+    inspector.refresh->stop();
+    if (inspector_ready(handle))
+        handle->view->set_listen_for_dom_mutations(false);
 }
 
 static void inspect_document(ElarisLadybirdView* handle) {
@@ -117,13 +148,13 @@ static void inspect_document(ElarisLadybirdView* handle) {
     inspector.document = ++next_document;
     inspector.overlay_node = 0;
     inspector.properties.clear();
+    inspector.tree_size = 0;
     inspector.refresh->stop();
     inspector_event(handle, "reset"sv);
     if (!inspector_ready(handle))
         return;
     auto& view = *handle->view;
     view.stop_node_picker();
-    view.set_listen_for_dom_mutations(true);
     refresh_inspector(handle);
 }
 
@@ -133,7 +164,7 @@ static void detach_inspector(ElarisLadybirdView* handle) {
     handle->inspector->refresh->stop();
     handle->inspector.reset();
     auto& view = *handle->view;
-    view.on_received_dom_tree = nullptr;
+    supersede_dom_trees(*handle);
     view.on_received_dom_node_properties = nullptr;
     view.on_dom_mutation_received = nullptr;
     view.on_finished_editing_dom_node = nullptr;
@@ -165,16 +196,18 @@ static void attach_inspector(ElarisLadybirdView* handle) {
         return;
     }
     cancel_element_pick(handle);
+    finish_reader(handle);
     end_element_preview(handle);
     handle->inspector = std::make_unique<Inspector>();
     handle->inspector->refresh =
         Core::Timer::create_single_shot(AK::Duration::from_milliseconds(400), [handle] { refresh_inspector(handle); });
     view.on_dom_mutation_received = [handle](WebView::Mutation) {
-        auto& timer = *handle->inspector->refresh;
-        if (!timer.is_active())
-            timer.start();
+        auto& inspector = *handle->inspector;
+        if (!inspector.elements_visible || inspector.tree_dirty)
+            return;
+        inspector.tree_dirty = true;
+        schedule_tree_refresh(inspector);
     };
-    view.on_received_dom_tree = [handle](JsonObject tree) { inspector_tree(handle, tree); };
     view.on_received_dom_node_properties = [handle](WebView::DOMNodeProperties result) {
         if (result.type == InspectorProperty::Layout && result.properties.is_object()) {
             auto const& layout = result.properties.as_object();
@@ -271,9 +304,7 @@ static void inspector_overlay(ElarisLadybirdView* handle, Web::UniqueNodeID id) 
     auto& view = *handle->view;
     handle->inspector->overlay_node = id.value();
     view.clear_highlighted_dom_node();
-    JsonObject options;
-    options.set("elarisOverlay"sv, true);
-    view.inspect_dom_node(id, InspectorProperty::Layout, {}, AK::move(options));
+    request_element_overlay(view, id);
 }
 
 static void inspector_pick(ElarisLadybirdView* handle, bool pick, Web::DevicePixelPoint point) {
@@ -313,6 +344,8 @@ extern "C" int32_t elaris_ladybird_devtools(ElarisLadybirdView* handle, uint64_t
     auto& view = *handle->view;
     if (kind == "open"sv) {
         attach_inspector(handle);
+        if (handle->inspector)
+            show_elements(handle, true);
         if (handle->inspector && args.get_bool("context"sv).value_or(false))
             view.inspect_context_menu_element();
         return succeed();
@@ -324,6 +357,11 @@ extern "C" int32_t elaris_ladybird_devtools(ElarisLadybirdView* handle, uint64_t
     if (kind == "record"sv) {
         if (handle->inspector)
             handle->inspector->recording = args.get_bool("enabled"sv).value_or(true);
+        return succeed();
+    }
+    if (kind == "elements"sv) {
+        if (handle->inspector)
+            show_elements(handle, args.get_bool("visible"sv).value_or(false));
         return succeed();
     }
     if (!handle->inspector || document != handle->inspector->document || !inspector_ready(handle))

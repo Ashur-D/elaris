@@ -521,7 +521,8 @@ impl Browser {
     fn accepts_pointer(&self, id: TabId) -> bool {
         self.peek.as_ref().map_or_else(
             || {
-                self.visible_tabs().contains(&Some(id))
+                (self.visible_tabs().contains(&Some(id))
+                    && !self.tab(id).is_some_and(|tab| tab.reading()))
                     || self.shown_sidebar().is_some_and(|p| p.page.id() == id)
             },
             |peek| peek.page.id() == id,
@@ -538,7 +539,6 @@ impl Browser {
     }
 
     // Wayland can take keyboard focus between a fullscreen shortcut and its release.
-    #[cfg(target_os = "linux")]
     pub(super) fn release_window_keys(&mut self) {
         while let Some((id, _, key)) = self.input.keys.pop() {
             self.send(
@@ -551,6 +551,17 @@ impl Browser {
                 }),
             );
         }
+    }
+
+    pub(crate) fn begin_element_pick(&mut self, id: TabId) -> [f32; 2] {
+        let point = self.input.pointer_point;
+        self.release_pointer_lock();
+        self.release_window_keys();
+        if let Some((owner, _)) = self.input.drag {
+            self.cancel_pointer(owner);
+        }
+        self.hover_page(id, MouseKind::Leave, point, Mods::default());
+        point
     }
 
     pub(super) fn reset_input(&mut self) {

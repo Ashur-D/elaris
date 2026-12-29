@@ -381,18 +381,14 @@ fn removal_dialog(cx: &mut PageContext, item: &InstalledExtension) {
         .gap(space::S3)
         .child(row().w_full().child(identity(cx, &item.id, &item.name, &item.id)))
         .child(note("This will delete the extension and its saved data from this browser. This can’t be undone.", cx.theme));
-    let actions = row()
-        .w_full()
-        .justify_end()
-        .gap(space::S2)
-        .child(
+    let actions = widgets::dialog_actions(
+        &kit,
+        [
             Button::new("Cancel")
                 .on_press(cancel)
                 .build(&kit)
                 .key("extensions-cancel-removal")
                 .autofocus(),
-        )
-        .child(
             Button::new("Remove")
                 .variant(ButtonVariant::Danger)
                 .on_press(move |state: &mut AppState| {
@@ -407,7 +403,8 @@ fn removal_dialog(cx: &mut PageContext, item: &InstalledExtension) {
                 })
                 .build(&kit)
                 .key("extensions-confirm-removal"),
-        );
+        ],
+    );
     Dialog::new("extensions-remove", "Remove extension?")
         .open(true)
         .fit()
@@ -419,11 +416,9 @@ fn removal_dialog(cx: &mut PageContext, item: &InstalledExtension) {
                 .w_full()
                 .shrink()
                 .min_h(0.0)
-                .gap(space::S3)
                 .px(theme::DIALOG_INSET)
-                .pb(theme::DIALOG_INSET)
-                .child(message)
-                .child(actions),
+                .child(message),
         )
+        .child(actions)
         .build(&kit, cx.overlays);
 }

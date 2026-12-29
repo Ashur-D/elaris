@@ -90,6 +90,68 @@ fn bundled_privacy_filters_target_third_party_requests() {
 }
 
 #[test]
+fn standard_keeps_card_verification_requests_out_of_tracker_blocks() {
+    let trackers = "||m.stripe.com^$third-party,domain=~stripe.network\n\
+                    ||r.stripe.com^$ping,script,xmlhttprequest\n\
+                    ||c.paypal.com^$image,script\n\
+                    ||c6.paypal.com^$image\n\
+                    ||paypal.com/v1/r/d/b/$image\n";
+    let standard = Engine::new_with_list_text(format!("{PRIVACY_RULES}{trackers}"));
+    let aggressive = Engine::new_with_list_text(format!("{AGGRESSIVE_PRIVACY_RULES}{trackers}"));
+    let device = "https://m.stripe.com/6";
+    let batch = "https://r.stripe.com/b";
+    let fraudnet = "https://c.paypal.com/v1/r/d/b/w?f=session&s=shop";
+    let fraudnet_v6 = "https://c6.paypal.com/v1/r/d/b/p3?f=session&s=shop";
+    let shop = "https://shop.example/";
+    let elements = "https://js.stripe.com/";
+    for (url, source, kind, method) in [
+        (device, shop, "xmlhttprequest", "POST"),
+        (batch, elements, "xmlhttprequest", "POST"),
+        (batch, "https://checkout.stripe.com/", "ping", "POST"),
+        (fraudnet, shop, "image", "GET"),
+        (fraudnet_v6, shop, "image", "GET"),
+    ] {
+        let request = Request::new(url, source, kind, method).unwrap();
+        assert!(
+            aggressive.check_network_request(&request).should_block(),
+            "{url}"
+        );
+        assert!(
+            !standard.check_network_request(&request).should_block(),
+            "{url}"
+        );
+    }
+    for (url, source, kind, method) in [
+        (device, shop, "xhr", "GET"),
+        ("http://m.stripe.com/6", shop, "xhr", "POST"),
+        ("https://m.stripe.com/60", shop, "xhr", "POST"),
+        (batch, shop, "xhr", "POST"),
+        (batch, "https://js.stripe.com.example/", "ping", "POST"),
+        ("https://r.stripe.com/0", elements, "xhr", "POST"),
+        (fraudnet, shop, "script", "GET"),
+        (
+            "https://c6.paypal.com/v1/r/d/b/p3?f=session",
+            shop,
+            "image",
+            "GET",
+        ),
+        (
+            "https://www.google-analytics.com/g/collect",
+            elements,
+            "ping",
+            "POST",
+        ),
+        ("https://api.fpjs.io/identify", elements, "xhr", "POST"),
+    ] {
+        let request = Request::new(url, source, kind, method).unwrap();
+        assert!(
+            standard.check_network_request(&request).should_block(),
+            "{url} from {source}"
+        );
+    }
+}
+
+#[test]
 fn fingerprint_rules_respect_first_party_requests_and_site_scoped_exceptions() {
     let api = "api.thumbmarkjs.com/thumbmark";
     let rules = format!("{PRIVACY_RULES}@@||{api}^$xhr,domain=shop.example");

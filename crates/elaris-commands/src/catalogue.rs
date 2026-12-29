@@ -60,6 +60,7 @@ pub enum Shortcut {
     ReloadBypassingCache,
     /// Open the active page's source in a new tab.
     ViewSource,
+    ZapElement,
     ZoomIn,
     ZoomOut,
     ResetZoom,
@@ -182,6 +183,7 @@ pub(super) const DEFAULTS: &[Binding] = &[
     bind(Reload, Chord::new('r', false, false)),
     bind(ReloadBypassingCache, Chord::new('r', true, false)),
     bind(ViewSource, Chord::new('u', false, true)),
+    bind(ZapElement, Chord::new('x', true, false)),
     bind(Back, Chord::new('[', false, false)),
     bind(Forward, Chord::new(']', false, false)),
     bind(ZoomIn, Chord::new('=', false, false)),
@@ -425,6 +427,7 @@ const GROUPS: &[(&str, &[Action])] = &[
             (ZoomOut, "zoom_out", "Zoom out"),
             (ResetZoom, "reset_zoom", "Reset zoom"),
             (ViewSource, "view_source", "View page source"),
+            (ZapElement, "zap_element", "Hide an element"),
         ],
     ),
     (

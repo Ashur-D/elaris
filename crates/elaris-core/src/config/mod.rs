@@ -9,7 +9,10 @@ mod write;
 mod tests;
 
 pub use load::{ConfigLoad, load_or_create, load_shared, load_with, parse};
-pub use write::{ConfigChange, ResetScope, WriteError, reset_settings, save_shared, write_changes};
+pub use write::{
+    ConfigChange, ResetScope, WriteError, replace_custom_filters, reset_settings, save_shared,
+    write_changes,
+};
 
 macro_rules! default_config {
     ($desktop_default:literal, $glass:literal) => {
