@@ -422,3 +422,34 @@ fn by_default_segments_stay_equal_and_a_long_label_is_cut() {
     let widths: Vec<f32> = (0..3).map(|i| rect(&rt, &format!("segment{i}"))[2]).collect();
     assert!(widths.iter().all(|w| (w - widths[0]).abs() < 0.01), "equal segments: {widths:?}");
 }
+
+#[test]
+fn a_minimum_width_grows_with_the_labels_and_keeps_them_whole_when_tight() {
+    const MIN: f32 = 210.0;
+    type Case = ([&'static str; 2], f32);
+    fn view((labels, room): &Case, _: &mut Cx<Case>) -> El {
+        let k = Kit::neutral(true);
+        let switch = SegmentedControl::new(labels, Some(1)).min_width(MIN).build(&k).shrink().key("switch");
+        // The outermost element always fills the window.
+        elaris_ui::row().child(elaris_ui::row().w(*room).child(switch))
+    }
+    let measure = |labels: [&'static str; 2], room: f32| {
+        let mut rt = Runtime::new((labels, room), view, (800.0, 100.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let cut = rt.elements().iter().any(|e| e.text_cut);
+        let width = |key: &str| rt.presented(key).unwrap().0[2];
+        (width("switch"), width("switch/segment0"), width("switch/segment1"), cut)
+    };
+
+    let (whole, first, second, cut) = measure(["Visits", "Archive"], 600.0);
+    assert_eq!((whole, cut), (MIN, false), "labels that fit leave the control at its minimum");
+    assert!((first - second).abs() < 0.01);
+
+    let long = ["Visits", "An archive of every closed tab"];
+    let (whole, first, second, cut) = measure(long, 600.0);
+    assert!(whole > MIN && !cut, "{whole}");
+    assert!((first - second).abs() < 0.01, "equal while there is room");
+
+    let (_, first, second, cut) = measure(long, 260.0);
+    assert!(!cut && second > first, "the short label's cell gives way: {first} {second}");
+}
