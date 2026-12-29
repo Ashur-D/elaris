@@ -56,9 +56,8 @@ struct View {
     /// the row or header was while it showed whole.
     covering: Option<FolderId>,
     row: Option<f32>,
-    /// The tabs that were active before this one, with the offset and `row` the list had for each,
-    /// the latest last. Going back to one goes back there, unless the list was scrolled by hand
-    /// since.
+    /// The last place saved for each previously active tab, newest last. Going back to one
+    /// restores its offset and row unless the list was scrolled by hand since.
     back: Vec<(Place, f32, Option<f32>)>,
 }
 
@@ -295,7 +294,7 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
     } else if let Some(from) = from {
         let view = &mut state.sidebar.reveal.view;
         view.back
-            .retain(|(place, ..)| state.browser.tab(place.tab).is_some());
+            .retain(|(place, ..)| place.tab != from.tab && state.browser.tab(place.tab).is_some());
         if laid_out {
             view.offset = offset;
         }
@@ -335,4 +334,29 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
         view.offset = offset;
     }
     asks || position.back.is_some()
+}
+
+#[test]
+fn moving_tabs_between_activations_keeps_only_their_latest_positions() {
+    let mut state = AppState::new(Some("one.example"));
+    let a = state.browser.active_tab().unwrap().id();
+    let b = state.browser.open_tab("two.example").unwrap();
+    let folder = state
+        .browser
+        .create_empty_folder(TabSection::Regular, None, "Work")
+        .unwrap();
+    state.sidebar.reveal.listed = Some(state.browser.active_space());
+    reveal_active(&mut state, &mut Tx::default());
+    for (next, offset) in [(b, 10.0), (a, 20.0), (b, 30.0), (a, 40.0)] {
+        state.tab_drag.scroll_live().set([offset, 100.0]);
+        state.move_tab_into_folder(next, folder);
+        state.activate(next);
+        reveal_active(&mut state, &mut Tx::default());
+        state.move_tab_out_of_folder(next);
+        reveal_active(&mut state, &mut Tx::default());
+    }
+    let back = &state.sidebar.reveal.view.back;
+    assert_eq!(back.len(), 2);
+    assert_eq!((back[0].0.tab, back[0].1), (a, 30.0));
+    assert_eq!((back[1].0.tab, back[1].1), (b, 40.0));
 }
