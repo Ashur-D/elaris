@@ -17,7 +17,7 @@ const sorry = "I can’t answer right now.";
 const topics = new RegExp(`elaris|ladybird|brows|\\btabs?\\b|\\bspaces?\\b|split|peek|bookmark|favou?rite|import|extension|shield|block|setting|` +
   `shortcut|sidebar|theme|dark mode|private|profile|histor|download|instal|updat|version|releas|crash|freez|slow|\\bbugs?\\b|issue|` +
   `error|broke|\\bhelp\\b|problem|stuck|\\bfix|\\bviews?\\b|password|passkey|login|sync|search|address bar|engine|zoom|scroll|button|menu|\\bicons?\\b|toolbar|window|keyboard|\\burls?\\b|` +
-  `\\bvote\\b|arena|daily|\\brules?\\b|\\blimit|strict|\\busage\\b|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
+  `\\bvote\\b|arena|daily|\\brules?\\b|\\blimit|strict|\\bvoices\\b|\\busage\\b|(?:does|is|do)n['’]?t work|not working|linux|mac(?:os)?\\b|windows|\\barc\\b|chrome|firefox|website|\\bpages?\\b|video|#\\d+`, "i");
 // Pictures have their own cap, so asking for one works even when small talk has run out.
 const picture = /\b(?:draw|sketch|paint|illustrat\w*|generat\w*|pictures?|images?|photos?|drawings?|art|logos?|stickers?|wallpapers?)\b/i;
 
@@ -53,6 +53,7 @@ export function chat(scope, ask, offer, now = Date.now, {
   const slowed = new Map();
   const excused = new Map();
   const hushed = new Map();
+  const spoke = new Map();
   let pausedUntil = 0;
 
   // Unpinged messages only make sense next to what others just said.
@@ -293,6 +294,7 @@ export function chat(scope, ask, offer, now = Date.now, {
         answer = await ask({
           // What they told Aris before makes a message to someone else look like it carries on from that.
           direct, named: called, name, recent, history: others ? [] : history, question, images, remembered: notes?.recall(user), voiceMode, post, answering, open, others, engaged, past,
+          speaks: !!voice, lastVoice: spoke.get(message.channelId),
           account: open || (user === message.guild?.ownerId) ? account() : "",
           // Pictures use the account several times faster than words, so they stop first.
           draws: !inForum && !!draw && usage() < 80,
@@ -312,7 +314,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       }
       health.answered();
       if (!answer || turn.replaced || hush() || (!turn.direct && !post && pending.get(user) !== turn)) return;
-      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat)));
+      const speak = voiceMode && (answer.voice || (voiceMode === "requested" && (typeof answer === "string" || answer.unsure || answer.bad || answer.chat || answer.speaker)));
+      const { speaker, language } = answer;
       if (answer.block) {
         limit.block(user);
         return refuse(message, direct || called);
@@ -344,7 +347,7 @@ export function chat(scope, ask, offer, now = Date.now, {
       const chatting = !open && (answer.chat || !onTopic);
       if (chatting && limit.chattedOut(user)) return refuse(message, direct || called);
       if (chatting) limit.chatted(user);
-      if (answer.voice || answer.chat) answer = answer.text;
+      if (answer.voice || answer.chat || answer.speaker && !answer.bad && !answer.unsure) answer = answer.text;
       if (answer.react && answer.to && turn.direct) {
         const who = answer.to.toLowerCase();
         const target = lines.findLast(line => line.id && line.author.toLowerCase().startsWith(who)) ??
@@ -379,7 +382,8 @@ export function chat(scope, ask, offer, now = Date.now, {
       let sent;
       if (answer.report) sent = await offer(message, answer.report);
       else {
-        if (speak) sent = await voice.reply(message, content, voiceMode === "requested");
+        if (speak) sent = await voice.reply(message, content, voiceMode === "requested", speaker ?? spoke.get(message.channelId), language);
+        if (sent) spoke.set(message.channelId, speaker ?? spoke.get(message.channelId) ?? "Amelia");
         sent ??= await message.reply({ content: link(content), flags: MessageFlags.SuppressEmbeds });
       }
       remember(message.channelId, { time: now(), user: id, author: "Aris", to: name, toId: user, text: content, files: kept, shownAt, id: sent.id,

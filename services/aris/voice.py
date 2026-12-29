@@ -24,8 +24,8 @@ lines = {
 }
 
 
-def encode(voice, text, limit=12):
-    samples = voice.infer(text, speaker="amelia")
+def encode(voice, text, limit=12, speaker="amelia", language="en"):
+    samples = voice.infer(text, speaker=speaker, language=language)
     rate = voice.sample_rate
     duration = len(samples) / rate
     if not 0 < duration <= limit:
@@ -34,6 +34,8 @@ def encode(voice, text, limit=12):
     rms = np.array([np.sqrt(np.mean(window**2)) for window in windows])
     if not np.isfinite(rms).all() or not rms.max():
         raise ValueError("Silent announcement")
+    # The voices were recorded at different volumes, so bring each clip to the same one without clipping.
+    samples = samples * min(0.12 / np.sqrt(np.mean(samples**2)), 0.97 / np.abs(samples).max())
     waveform = (255 * rms / rms.max()).astype(np.uint8)
     audio = subprocess.run(
         [
@@ -52,7 +54,7 @@ def encode(voice, text, limit=12):
 def main():
     folder = Path.home() / ".local/share/aris"
     model = folder / "neutts-mini-1"
-    reply = sys.argv[1:] == ["--reply"]
+    reply = sys.argv[1:2] == ["--reply"]
     if reply:
         text = sys.stdin.read(351).strip()
         if not text or len(text) > 350:
@@ -62,12 +64,12 @@ def main():
 
         snapshot_download(
             "neuphonic/neutts-mini-1", local_dir=model,
-            allow_patterns=[NeuTTSMini.BACKBONE_FILE, NeuTTSMini.DECODER_FILE, "LICENSE"],
+            allow_patterns=[NeuTTSMini.BACKBONE_FILE, NeuTTSMini.DECODER_FILE, "LICENSE", "japanese/*"],
         )
     with redirect_stdout(sys.stderr):
         voice = NeuTTSMini(backbone_repo=str(model), neural_engine="off", telemetry=False, seed=0)
     if reply:
-        print(json.dumps(encode(voice, text, limit=30)))
+        print(json.dumps(encode(voice, text, 30, *sys.argv[2:4])))
         return
     clips = {name: encode(voice, text) for name, text in lines.items()}
     output = model / "arena-voice.json"
