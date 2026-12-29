@@ -477,6 +477,32 @@ fn going_back_from_a_page_in_a_shorter_list_goes_back_to_where_it_was() {
     assert!((back - row).abs() < 1.0, "{back} vs {row}");
 }
 
+#[test]
+fn returning_to_a_tab_remembers_the_row_being_left_too() {
+    let (mut window, [(_, tabs), _]) = two_spaces();
+    let (a, b) = (tabs[20], tabs[60]);
+    window.update(|state, _| state.activate(a));
+    run(&mut window);
+    window.update(|state, _| state.activate(b));
+    run(&mut window);
+    let before = row_top(&window, b).unwrap();
+    window.update(|state, _| {
+        for tab in &tabs[50..53] {
+            state.browser.close_tab(*tab);
+        }
+    });
+    run(&mut window);
+    let moved = row_top(&window, b).unwrap();
+    assert!(in_view(&window, b) && moved < before - 1.0);
+    window.update(|state, _| state.activate(a));
+    run(&mut window);
+    assert!(!in_view(&window, b));
+    window.update(|state, _| state.activate(b));
+    run(&mut window);
+    let back = row_top(&window, b).unwrap();
+    assert!((back - moved).abs() < 1.0, "{back} vs {moved}");
+}
+
 /// Its row comes back to the same place although the list above it changed.
 #[test]
 fn going_back_to_a_tab_from_another_space_goes_back_to_where_its_row_was() {

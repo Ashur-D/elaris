@@ -304,20 +304,22 @@ pub(crate) fn reveal_active(state: &mut AppState, tx: &mut Tx) -> bool {
             last.shown
         };
     if let Some(index) = position.back {
-        let view = &mut state.sidebar.reveal.view;
-        offset = position.offset;
-        view.offset = offset;
-        view.back.truncate(index);
-        // Before the row below is asked for, so the list moves on only if that row needs it.
-        tx.scroll_from("tabs-scroll", offset);
-    } else if let Some(from) = from {
+        state.sidebar.reveal.view.back.truncate(index);
+    }
+    if let Some(from) = from {
         let view = &mut state.sidebar.reveal.view;
         view.back
             .retain(|(place, ..)| place.tab != from.tab && state.browser.tab(place.tab).is_some());
-        if laid_out {
-            view.offset = offset;
+        if state.browser.tab(from.tab).is_some() {
+            let departing = if laid_out { offset } else { view.offset };
+            view.back.push((from, departing, view.row));
         }
-        view.back.push((from, view.offset, view.row));
+    }
+    if position.back.is_some() {
+        offset = position.offset;
+        state.sidebar.reveal.view.offset = offset;
+        // Before the row below is asked for, so the list moves on only if that row needs it.
+        tx.scroll_from("tabs-scroll", offset);
     }
     if let Some(top) = position.top.filter(|top| asks && fits(*top, height)) {
         // Tabs opened or closed above it since don't move it.
