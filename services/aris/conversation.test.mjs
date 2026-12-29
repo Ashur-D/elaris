@@ -173,3 +173,12 @@ test("a usage report is immediate for contributors and the owner without exposin
   assert.match(sent[2], /only Theo and contributors/i);
   assert.ok(!sent[2].includes(usage));
 });
+
+test("release questions use the versioned guide and docs, not the development README", async () => {
+  let notes;
+  const pages = { version: () => "4.2.1", search: () => "Tagged documentation" };
+  const ask = luna(async request => { notes = request.notes; return "ok"; }, undefined, { pages });
+  await ask({ question: "Aris is Reader View in the release?", history: [], member: true, named: true });
+  assert.match(notes, /# Using Elaris[^]*# Release documentation for 4\.2\.1[^]*Tagged documentation/);
+  assert.doesNotMatch(notes, /## What Elaris does|## Quick start from source/);
+});
