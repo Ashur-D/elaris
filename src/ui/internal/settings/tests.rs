@@ -1407,13 +1407,32 @@ fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
     }
 
     let state = AppState::default();
-    let targets = |query: &str| -> Vec<String> {
-        search(query, &state, CATEGORIES)
-            .into_iter()
-            .map(|hit| hit.target)
-            .collect()
+    let assert_target = |query: &str, target: &str| {
+        assert!(
+            search(query, &state, CATEGORIES)
+                .iter()
+                .any(|hit| hit.target == target),
+            "{query:?} should find {target}"
+        );
     };
-    assert!(targets("write your own rules").contains(&"setting-custom-filter-rules".to_owned()));
-    assert!(targets("open pinned pages").contains(&"setting-pinned-restore-home".to_owned()));
-    assert!(targets("archive tabs you haven't used").contains(&"setting-auto-archive".to_owned()));
+    assert_target("Write your own rules", "setting-custom-filter-rules");
+    assert_target("Open pinned pages on launch", "setting-pinned-restore-home");
+    assert_target("Archive tabs you haven't used", "setting-auto-archive");
+    assert_target("Archive tabs you haven’t used", "setting-auto-archive");
+    assert_target(
+        "Ask which profile to use for each new tab",
+        "setting-ask-new-tab-profile",
+    );
+    assert_target(
+        "Open tabs of another profile in that profile's space",
+        "setting-profile-tabs-in-own-space",
+    );
+    assert_target(
+        "Open tabs of another profile in that profile’s space",
+        "setting-profile-tabs-in-own-space",
+    );
+    assert_target(
+        "Ask websites not to sell or share my personal information",
+        "setting-global-privacy-control",
+    );
 }

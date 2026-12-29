@@ -22,7 +22,7 @@ const GPC: Entry = Entry::new(
     "Ask websites not to sell or share your personal information",
     "Send the Global Privacy Control signal in all profiles and private windows. Restart Elaris to apply.",
 )
-.keywords(&["gpc", "sec-gpc", "do not sell", "website privacy"]);
+.keywords(&["gpc", "sec-gpc", "do not sell", "website privacy", "my personal information"]);
 const NOTICE: Entry = Entry::new(
     "privacy-notice",
     "How Elaris handles your data",
