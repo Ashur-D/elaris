@@ -74,6 +74,39 @@ fn sidebar_keeps_its_view_when_resized_and_across_tabs() {
 }
 
 #[test]
+fn focused_sidebar_opens_the_first_tab_with_only_the_prepared_navigation() {
+    let (mut browser, fake) = ready();
+    let source = browser.open_tab("example.com").unwrap();
+    browser.open_extension_sidebar(source, 1, "Fixture".into());
+    let sidebar = browser.shown_sidebar().unwrap().page.id();
+    let space = browser
+        .create_space("Work", None, None, browser.active_profile())
+        .unwrap();
+    browser.focus_space(space);
+    browser.focus_extension_sidebar(true);
+    assert!(browser.active_tab().is_none());
+    assert_eq!(browser.input_page(), Some(sidebar));
+    sent(&fake);
+
+    let url = "https://target.example/";
+    fake.updates
+        .send(Update::NewTab(sidebar, url.into(), 2, false))
+        .unwrap();
+    browser.poll();
+    let target = browser.active_tab().unwrap().id();
+    browser.poll();
+    let loads: Vec<_> = sent(&fake)
+        .into_iter()
+        .filter(|cmd| matches!(cmd, Command::View(id, ViewCommand::Load(_) | ViewCommand::LoadPrepared { .. }) if *id == target))
+        .collect();
+    let prepared = ViewCommand::LoadPrepared {
+        source: sidebar,
+        request: 2,
+    };
+    assert_eq!(loads, [view(target, prepared)]);
+}
+
+#[test]
 fn sidebar_links_follow_the_active_space_and_tab_preference() {
     let (mut browser, fake) = ready();
     let source = browser.open_tab("example.com").unwrap();
