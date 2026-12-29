@@ -238,6 +238,7 @@ class RetentionTests(unittest.TestCase):
         for message in (
             "the page process of tab TabId(1) crashed",
             "the page process of tab TabId(2) was ended for using too much memory",
+            "GPU page presentation stopped: private",
             "the web engine stopped (1 in a row, 3 restarts allowed): private",
             "restarting the web engine in 1s",
             "web engine ready in 12ms after a restart",
