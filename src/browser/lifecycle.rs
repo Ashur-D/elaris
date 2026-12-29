@@ -759,13 +759,9 @@ impl Browser {
         let tab = self.take_from_order(index);
         self.sync_tab_membership();
         self.mark_session_changed();
-        self.remove_from_split(id);
-        if self.selection.remove(id) {
-            if let Some(next) = next.or_else(|| self.neighbour_in_space(index)) {
-                self.activate_tab(next);
-            }
-        } else if let Some(next) = next
-            && self.split.is_some_and(|split| split.contains(next))
+        self.remove_from_split_showing(id, next);
+        if self.selection.remove(id)
+            && let Some(next) = next.or_else(|| self.neighbour_in_space(index))
         {
             self.activate_tab(next);
         }

@@ -223,6 +223,33 @@ fn closing_a_link_pane_focuses_its_source_in_the_same_split() {
 }
 
 #[test]
+fn a_source_focused_in_its_split_still_returns_to_the_tab_that_opened_it() {
+    let (mut browser, fake, first, other) = source_and_other();
+    browser.set_split_view_limit(3);
+    let source = open_link(&mut browser, &fake, first, true);
+    browser.split = crate::browser::split::Split::of(&[source, other], 0.5);
+    let link = browser
+        .split_context_link(source, "https://link.example/".into(), 2)
+        .unwrap();
+    browser.close_tab(link);
+    assert_eq!(active(&browser), Some(source));
+    browser.exit_split(Some(source));
+    browser.close_tab(source);
+    assert_eq!(active(&browser), Some(first));
+}
+
+#[test]
+fn a_link_tab_that_moved_on_to_an_internal_page_still_returns() {
+    let (mut browser, fake, source, _) = source_and_other();
+    let link = open_link(&mut browser, &fake, source, true);
+    let history = InternalRoute::parse("elaris://history").unwrap();
+    browser.navigate_internal(link, history).unwrap();
+    assert!(browser.tab(link).unwrap().is_internal());
+    browser.close_tab(link);
+    assert_eq!(active(&browser), Some(source));
+}
+
+#[test]
 fn closing_a_link_opened_in_split_returns_to_its_source_once_the_split_ends() {
     let (mut browser, _fake, source, _) = source_and_other();
     let link = browser
