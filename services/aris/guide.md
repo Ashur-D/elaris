@@ -132,7 +132,7 @@ Open with Cmd/Ctrl+, or the gear. Use the search box at the top to find any sett
 - Import from a browser (all its profiles, kept separate), with Include open tabs and Include browsing history. Import a browser export file (HTML, Arc sidebar or Dia Markdown). Recover unpinned Arc tabs. Export bookmarks as HTML.
 
 ### Keyboard shortcuts
-- Click a shortcut and press new keys. Backspace removes it, Escape cancels. Reset All restores the defaults.
+- Click a shortcut and press new keys. Backspace removes it, Escape cancels. Reset All Shortcuts restores the defaults.
 
 ### Advanced
 - Configuration file: Open File, Reload. Configuration folder: Reveal. config.toml is in ~/Library/Application Support/Elaris on macOS and ~/.config/elaris on Linux.

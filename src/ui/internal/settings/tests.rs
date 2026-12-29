@@ -1127,7 +1127,7 @@ fn startup_explanation_follows_the_selected_mode() {
     for (mode, detail) in [
         (
             elaris_core::settings::StartupMode::BlankWindow,
-            "Pinned tabs stay available.",
+            "Only favourites and pinned tabs come back.",
         ),
         (
             elaris_core::settings::StartupMode::RestoreSession,
@@ -1135,6 +1135,29 @@ fn startup_explanation_follows_the_selected_mode() {
         ),
     ] {
         ui.update(|state, _| state.set_startup(mode));
+        ui.frame(0.016);
+        assert!(
+            ui.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_deref().is_some_and(|s| s.contains(detail)))
+        );
+    }
+}
+
+#[test]
+fn profile_switch_explanation_follows_the_selected_mode() {
+    let mut ui = runtime(settings_state("settings-general"));
+    for (mode, detail) in [
+        (
+            elaris_core::settings::ProfileSwitchMode::SameWindow,
+            "Tabs in this space reopen in the new profile, using its sign-ins.",
+        ),
+        (
+            elaris_core::settings::ProfileSwitchMode::NewWindow,
+            "Open the new profile in a separate window.",
+        ),
+    ] {
+        ui.update(|state, _| state.set_profile_switch_mode(mode));
         ui.frame(0.016);
         assert!(
             ui.elements()

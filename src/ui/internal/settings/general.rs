@@ -15,7 +15,7 @@ use crate::ui::internal::PageContext;
 use elaris_core::settings::{DownloadDirectory, ProfileSwitchMode, StartupMode};
 
 use super::entry::Entry;
-use super::row::{described, page_link, preference, setting, with_detail};
+use super::row::{described, page_link, preference, with_detail};
 use super::section;
 
 const STARTUP: Entry = Entry::new(
@@ -157,7 +157,9 @@ fn startup(cx: &mut PageContext) -> El {
     let startup = cx.state.app_setting(|settings| settings.startup);
     let description = match startup {
         StartupMode::RestoreSession => "Reopen the tabs you had open when you quit.",
-        StartupMode::BlankWindow => "Start with no page open. Pinned tabs stay available.",
+        StartupMode::BlankWindow => {
+            "Start with no page open. Only favourites and pinned tabs come back."
+        }
     };
     let select = Dropdown::setting("settings-startup", STARTUP.title)
         .width(super::shell::control_width(cx))
@@ -169,13 +171,20 @@ fn startup(cx: &mut PageContext) -> El {
 }
 
 pub(super) fn profile_switch(cx: &mut PageContext) -> Vec<El> {
+    let mode = cx.state.settings.profile_switch_mode;
+    let description = match mode {
+        ProfileSwitchMode::SameWindow => {
+            "Tabs in this space reopen in the new profile, using its sign-ins."
+        }
+        ProfileSwitchMode::NewWindow => "Open the new profile in a separate window.",
+    };
     let select = Dropdown::setting("settings-profile-switch", PROFILE_SWITCH.title)
         .width(super::shell::control_width(cx))
         .options(ProfileSwitchMode::ALL.map(|mode| (mode, mode.label())))
-        .current(cx.state.settings.profile_switch_mode)
+        .current(mode)
         .on_choose(AppState::set_profile_switch_mode)
         .build(cx.state, cx.theme, cx.overlays);
-    let mut rows = vec![setting(cx, &PROFILE_SWITCH, select)];
+    let mut rows = vec![described(cx, &PROFILE_SWITCH, description, select)];
     if (CLOSE_PREVIOUS.visible)(cx.state) {
         rows.push(preference(
             cx,
