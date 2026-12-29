@@ -17,6 +17,13 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 - Keep default `cargo run` independent of Ladybird. Integrate the pinned upstream engine from Elaris. Leave vendor sources untouched and document any necessary minimal patches.
 - Prefer the current checkout. If a worktree is necessary, reuse the main Ladybird build where possible.
 
+## Keep the code lean
+
+- Delete before you add. Remove code, options and docs that nothing uses instead of building around them.
+- When you replace an API, move its callers and delete the old path in the same change.
+- Comment only what the code can’t say: a non-obvious reason, a platform or Ladybird quirk, or a safety argument. Keep SPDX headers and `SAFETY` comments.
+- Update the existing doc instead of adding another. Don’t commit plans, progress notes or review reports.
+
 ## Commits, pushes and pull requests
 
 - At the end of every task, commit the verified changes in logical groups before reporting completion. Make one Conventional Commit per focused change, including its tests. Leave unrelated work untouched, even if it is already staged.
