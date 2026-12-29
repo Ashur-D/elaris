@@ -1,6 +1,5 @@
-**Quick reminder about Aris** ☁️
-- I'm here for Elaris: questions, bugs, feature ideas and the games (`/daily`, `/arena`, `/vote`).
-- A little small talk is fine, but everyone only gets a few off-topic replies an hour.
-- I can make pictures too: just ask. Everyone gets 2 an hour.
-- Please don't push me for jokes, screaming, roleplay or anything sexual or romantic. I'll stop answering, and you might get a 🚫.
-- Need help with Elaris? Just ask, even if you've had a 🚫.
+**Quick reminder about Aris**
+- Say my name or reply to me for help, chat, web research or a look at public Elaris code.
+- Ask me to draft an issue or use `/issue` for a private preview. Only you can confirm it.
+- Keep private details out of chat and public reports.
+- Say “Aris shush” for 30 minutes of quiet in this channel.
