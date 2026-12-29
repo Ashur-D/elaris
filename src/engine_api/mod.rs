@@ -40,6 +40,8 @@ pub struct PageMenu {
     pub can_inspect_element: bool,
     pub editable: bool,
     pub selection: String,
+    /// Generated from the document range, even on links where `selection` is empty.
+    pub highlight_url: Option<String>,
     /// Set when the menu was opened on a video or audio element.
     pub media: Option<MediaMenu>,
     /// What extensions add to the menu, such as a password manager's fill entries.

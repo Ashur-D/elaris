@@ -23,16 +23,11 @@ use crate::{
 /// The menu's key, which the native page menu shares for the same highlight and dismissal.
 pub(crate) const KEY: &str = "page-context-menu";
 
-/// Marks a selection request as a page menu's, apart from the ones Find counts up from zero.
-const LINES: u64 = 1 << 63;
-
 #[derive(Default)]
 pub(crate) struct PageMenuState {
     /// The press the engine has yet to answer, and the `MouseEvent::press` naming it.
     pub(super) anchor: Option<(TabId, PointerPress, u64)>,
     current: Option<(TabId, PointerPress, PageMenu)>,
-    /// The open menu's selection with its line breaks, which `PageMenu::selection` lacks.
-    selected_lines: Option<String>,
     /// A system popup snapshots its rows once. Give Reader a short head start.
     pub(crate) reader_deadline: Option<f64>,
     /// A menu on a native page, which Elaris builds without asking the engine.
@@ -43,35 +38,22 @@ pub(crate) struct PageMenuState {
 impl PageMenuState {
     /// Opens the menu the engine built for tab `id`, if it answers the pending press. The menu of
     /// any other press leaves the pending one waiting.
-    pub(crate) fn receive(&mut self, id: TabId, menu: PageMenu) -> bool {
+    pub(crate) fn receive(&mut self, id: TabId, mut menu: PageMenu) -> bool {
         let answered = self
             .anchor
             .take_if(|(owner, _, press)| *owner == id && *press == menu.press);
         let Some((owner, point, _)) = answered else {
             return false;
         };
+        menu.highlight_url = menu.highlight_url.filter(|url| {
+            opens_elsewhere(url)
+                && reqwest::Url::parse(url).is_ok_and(|address| {
+                    address.username().is_empty() && address.password().is_none()
+                })
+        });
         self.reader_deadline = None;
         self.current = Some((owner, point, menu));
-        self.selected_lines = None;
         true
-    }
-
-    /// The request for the open menu's selection with its line breaks, when it has page text.
-    pub(crate) fn lines_request(&self) -> Option<(TabId, u64)> {
-        let (id, _, menu) = self.current.as_ref()?;
-        (!menu.editable && !menu.selection.is_empty()).then_some((*id, menu.request | LINES))
-    }
-
-    /// Keeps the answer to `lines_request`, unless the page's selection has changed since.
-    pub(crate) fn receive_lines(&mut self, id: TabId, request: u64, text: &str) {
-        if self.lines_request() == Some((id, request))
-            && let Some((.., menu)) = &self.current
-            && text
-                .split_whitespace()
-                .eq(menu.selection.split_whitespace())
-        {
-            self.selected_lines = Some(text.to_owned());
-        }
     }
 
     pub(crate) fn open(&self) -> bool {
@@ -194,50 +176,6 @@ fn search_text(selection: &str) -> Option<(String, String)> {
         quoted.push('…');
     }
     Some((query, quoted))
-}
-
-/// The address of `page` with a text fragment that finds `selection` in it. The page's own fragment
-/// stays, and an earlier text fragment gives way.
-fn link_to_highlight(page: &str, selection: &str) -> Option<String> {
-    /// A longer selection is found by its first and last words, to keep the address short.
-    const WHOLE_CHARS: usize = 300;
-    const EDGE_WORDS: usize = 5;
-
-    let lines: Vec<Vec<&str>> = selection
-        .lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>())
-        .filter(|words| !words.is_empty())
-        .collect();
-    let (first, last) = (lines.first()?, lines.last()?);
-    let whole = first.join(" ");
-    // Text is matched within one block, so a selection over several lines is given by its ends.
-    let long = whole.chars().count() > WHOLE_CHARS && first.len() >= 2 * EDGE_WORDS;
-    let text = if lines.len() > 1 || long {
-        let start = first[..first.len().min(EDGE_WORDS)].join(" ");
-        let end = last[last.len().saturating_sub(EDGE_WORDS)..].join(" ");
-        format!("{},{}", encode_directive(&start), encode_directive(&end))
-    } else {
-        encode_directive(&whole)
-    };
-
-    let page = crate::clean_link::for_copy(page);
-    let (address, fragment) = page.split_once('#').unwrap_or((&page, ""));
-    let fragment = fragment.split(":~:").next().unwrap_or_default();
-    Some(format!("{address}#{fragment}:~:text={text}"))
-}
-
-/// Percent-encodes `text` for a text fragment, where `-`, `,` and `&` have meanings of their own.
-fn encode_directive(text: &str) -> String {
-    use std::fmt::Write as _;
-    let mut encoded = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            write!(encoded, "%{byte:02X}").expect("writing to a String cannot fail");
-        }
-    }
-    encoded
 }
 
 /// Runs `action` while tab `id` is still the active one, returns focus to the page, then closes
@@ -402,6 +340,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     let id = *id;
     let request = info.request;
     let page_actions = state.page_menu.has_page_actions();
+    let selected = !info.selection.is_empty() || info.highlight_url.is_some();
     if state.page_menu.reader_deadline.is_some() {
         return;
     }
@@ -445,7 +384,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
                 )
             }));
         }
-        if !info.url.is_empty() || !info.selection.is_empty() || info.editable {
+        if !info.url.is_empty() || selected || info.editable {
             menu = menu.separator();
         }
     }
@@ -560,7 +499,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         );
         menu = translation_items(menu, tab);
     }
-    if !info.selection.is_empty() {
+    if selected {
         if page_actions {
             menu = menu.separator();
         }
@@ -571,18 +510,14 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
             })
             .icon(&icons::COPY),
         );
-        if !info.editable
-            && opens_elsewhere(&tab.url)
-            && let Some(url) = link_to_highlight(&tab.url, &info.selection)
-        {
-            let page = tab.url.clone();
+        if let Some(url) = &info.highlight_url {
+            let url = crate::clean_link::for_copy(url);
             menu = menu.item(
                 item(id, "Copy Link to Highlight", move |s, tx| {
-                    let lines = s.page_menu.selected_lines.as_deref();
-                    let url = lines
-                        .and_then(|lines| link_to_highlight(&page, lines))
-                        .unwrap_or_else(|| url.clone());
-                    tx.copy_then(url, |s: &mut AppState, copied, tx| {
+                    if !s.page_menu.answers(id, request) {
+                        return;
+                    }
+                    tx.copy_then(url.clone(), |s: &mut AppState, copied, tx| {
                         if copied.is_err() {
                             s.toasts.show(tx, "Couldn't copy the link");
                         }
@@ -613,13 +548,13 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         }
     }
     if info.editable {
-        if !info.selection.is_empty() {
+        if selected {
             menu = menu.separator();
         }
         menu = menu.item(item(id, "Paste", move |_, tx| super::paste(id, false, tx)));
     }
     if info.url.is_empty() {
-        if info.editable || !info.selection.is_empty() {
+        if info.editable || selected {
             menu = menu.separator();
         }
         menu = menu.item(item(id, "Select All", move |s, _| {

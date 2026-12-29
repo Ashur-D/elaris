@@ -254,7 +254,7 @@ fn poll_page_controls(
     state.sync_find_tab();
     state.sync_downloads_filter();
     state.sync_omnibox_tab();
-    update_selections(state, polled);
+    update_find_selection(state, polled);
     let folders_opened = state
         .browser
         .set_open_folders_on_peek(state.horizontal_tabs());
@@ -553,9 +553,8 @@ fn close_page_menu_of_left_page(state: &mut AppState, polled: &Polled, tx: &mut 
     left
 }
 
-fn update_selections(state: &mut AppState, polled: &Polled) {
+fn update_find_selection(state: &mut AppState, polled: &Polled) {
     for (tab, request_id, text) in &polled.find_selections {
-        state.page_menu.receive_lines(*tab, *request_id, text);
         if state.find_open
             && state.find_tab == Some(*tab)
             && state.find_selection_request == *request_id
@@ -722,9 +721,6 @@ fn apply_page_updates(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     copy_ready_image(state, tx);
     for (id, menu) in std::mem::take(&mut polled.menus) {
         if !state.omnibox.open && state.page_menu.receive(id, menu) {
-            if let Some((tab, request)) = state.page_menu.lines_request() {
-                let _ = state.browser.request_selected_text(tab, request);
-            }
             if state.page_menu.has_page_actions() {
                 state.browser.check_reader(id);
                 if crate::ui::components::menu::native_menus()

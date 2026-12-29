@@ -225,7 +225,7 @@ class ElarisWebView final : public WebView::HeadlessWebView {
 
     // Called when whether the view can go back or forward changes.
     AK::Function<void()> on_navigation_state_change;
-    AK::Function<void(WebView::ContextMenuRequest)> on_menu;
+    AK::Function<void(WebView::ContextMenuRequest, Optional<URL::URL>)> on_menu;
     AK::Function<void(Web::Clipboard::SystemClipboardItem const&, bool)> on_copy;
     AK::Function<void(Web::HTML::PreparedNavigationDescriptor, Web::HTML::ActivateTab)> on_open_tab;
     // Called on the owner thread each time the view presents a frame.
@@ -289,8 +289,32 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     }
 
     void did_request_context_menu(WebView::ContextMenuRequest request) override {
+        if (m_menu_timeout)
+            m_menu_timeout->stop();
+        m_waiting_menu.reset();
+        // A native menu snapshots its rows once. Wait only if the range is still being resolved.
+        if (request.makes_link_to_highlight && m_pending_text_fragment_url_request_id.has_value()) {
+            m_waiting_menu_id = m_context_menu_request_id;
+            m_waiting_menu = std::make_unique<WebView::ContextMenuRequest>(AK::move(request));
+            if (!m_menu_timeout)
+                m_menu_timeout = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100),
+                                                                 [this] { finish_waiting_menu(); });
+            m_menu_timeout->start();
+            return;
+        }
+        if (!request.makes_link_to_highlight)
+            m_early_highlight_url.clear();
         if (on_menu)
-            on_menu(AK::move(request));
+            on_menu(AK::move(request), AK::move(m_early_highlight_url));
+    }
+
+    void did_make_link_to_highlight(Optional<URL::URL> url) override {
+        // Ladybird clears the previous link before incrementing the menu ID. An empty callback
+        // can also mean generation failed, so let the deadline resolve it under the correct ID.
+        if (!url.has_value() || m_waiting_menu_id != m_context_menu_request_id)
+            m_early_highlight_url = AK::move(url);
+        else if (m_waiting_menu)
+            finish_waiting_menu(AK::move(url));
     }
 
     WebView::ViewImplementation* create_view_for_new_tab_or_window(WebView::IsPrivate) override {
@@ -338,6 +362,18 @@ class ElarisWebView final : public WebView::HeadlessWebView {
     }
 
   private:
+    std::unique_ptr<WebView::ContextMenuRequest> m_waiting_menu;
+    u64 m_waiting_menu_id{};
+    Optional<URL::URL> m_early_highlight_url;
+    RefPtr<Core::Timer> m_menu_timeout;
+
+    void finish_waiting_menu(Optional<URL::URL> highlight = {}) {
+        m_menu_timeout->stop();
+        auto menu = AK::move(m_waiting_menu);
+        if (menu && m_waiting_menu_id == m_context_menu_request_id && on_menu)
+            on_menu(AK::move(*menu), AK::move(highlight));
+    }
+
     struct MenuInput {
         u64 press;
         u64 event_id;

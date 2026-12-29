@@ -20,6 +20,8 @@ typedef enum {
     ELARIS_LADYBIRD_HISTORY = 5, /* Whether the view can go back or forward changed. */
     ELARIS_LADYBIRD_FAVICON = 6,
     ELARIS_LADYBIRD_NEW_TAB,
+    /* Target URL in text, selected text in selection. The document's generated selection URL is in
+     * destination, null when unavailable. A link menu can have this URL with an empty selection. */
     ELARIS_LADYBIRD_CONTEXT_MENU,
     ELARIS_LADYBIRD_CLIPBOARD, /* value: 1 for potentially sensitive text from an extension. */
     ELARIS_LADYBIRD_IME_CARET,
@@ -258,7 +260,7 @@ typedef struct {
     uint64_t total_bytes;
     int32_t has_total_bytes;
     ElarisLadybirdDownloadStatus download_status;
-    const char* destination; /* Borrowed UTF-8 path, valid until the callback returns. */
+    const char* destination; /* Borrowed UTF-8, valid until the callback returns. */
     const char* error;       /* Borrowed UTF-8 error, valid until the callback returns. */
     uint64_t current_match_index;
     uint64_t total_match_count;
