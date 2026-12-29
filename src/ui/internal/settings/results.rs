@@ -20,7 +20,7 @@ pub(super) fn results(cx: &PageContext, query: &str) -> El {
     let list = col()
         .key("settings-search-results")
         .w_full()
-        .gap(super::style::SECTION_GAP);
+        .gap(theme::PAGE_GROUP_GAP);
     if hits.is_empty() {
         return list.child(empty(cx));
     }
@@ -79,12 +79,8 @@ fn group(cx: &PageContext, hits: Vec<Hit>) -> El {
 }
 
 fn empty(cx: &PageContext) -> El {
-    let clear = Button::new("Clear Search")
-        .on_press_tx(|state: &mut AppState, tx| {
-            shell::clear_search(state, tx);
-            tx.focus(shell::SEARCH_FIELD, true);
-        })
-        .build(&cx.kit)
+    let clear = cx
+        .clear_search_button("Clear Search", shell::SEARCH_FIELD, shell::clear_search)
         .key("settings-empty-clear");
     widgets::list_message(
         &icons::SEARCH,

@@ -21,11 +21,9 @@ use super::layout::PageLayout;
 use super::widgets;
 use super::{PageAction, PageContext};
 
-const SEARCH_WIDTH: f32 = 520.0;
 const ROW_HEIGHT: f32 = 48.0;
 const TIME_WIDTH: f32 = 72.0;
 
-const SECTION_GAP: f32 = theme::PAGE_SECTION_GAP;
 const DIALOG_WIDTH: f32 = theme::PAGE_DIALOG_WIDTH;
 
 pub(super) const ACTIONS: &[PageAction] = &[
@@ -54,13 +52,12 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     if state.browser.private {
         return PageLayout::new(
             HISTORY_SCROLL,
-            &icons::HISTORY,
             widgets::list_message(
                 &icons::HISTORY,
                 "Private windows don’t save history",
                 state
                     .clear_data_failure()
-                    .unwrap_or("To see your saved history, open a regular window."),
+                    .unwrap_or("Open a regular window to see your saved history."),
                 cx,
             )
             .key("history-empty")
@@ -74,11 +71,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         );
     }
     if !state.history_page_belongs_to(cx.tab) {
-        return PageLayout::new(
-            HISTORY_SCROLL,
-            &icons::HISTORY,
-            widgets::loading("Loading history…", theme),
-        );
+        return PageLayout::new(HISTORY_SCROLL, widgets::loading("Loading history…", theme));
     }
     let history = &state.history_page;
     if let Some(confirm) = history.confirming {
@@ -89,15 +82,7 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         .page
         .as_ref()
         .is_some_and(|page| !page.entries.is_empty());
-    let actions = if cx.narrow() {
-        row().justify_center()
-    } else {
-        row().justify_end()
-    }
-    .flex_wrap()
-    .gap(space::S2)
-    .center_y()
-    .children(actions(state, theme, kit, has_entries));
+    let actions = actions(state, theme, kit, has_entries);
     let archive = if cx.narrow() {
         "Archive"
     } else {
@@ -113,26 +98,28 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
         })
         .build(kit)
         .key("history-archive-toggle");
-    let tools = if cx.compact {
-        col()
-            .w_full()
-            .gap(space::S2)
-            .child(search(state, theme))
-            .children((!history.archive || !history.selected.is_empty()).then(|| actions.w_full()))
-    } else {
-        row()
-            .w_full()
-            .gap(space::S2)
-            .center_y()
-            .child(search(state, theme))
-            .child(actions.grow(1.0))
-    };
+    let tools = if cx.compact { col() } else { row().center_y() }
+        .w_full()
+        .gap(space::S2)
+        .child(switch)
+        .children((!actions.is_empty()).then(|| {
+            let line = if cx.compact {
+                row().w_full()
+            } else {
+                row().grow(1.0)
+            };
+            line.justify_end()
+                .flex_wrap()
+                .gap(space::S2)
+                .center_y()
+                .children(actions)
+        }));
     let toolbar = col()
         .key("history-header")
         .w_full()
-        .gap(space::S3)
-        .child(switch)
-        .child(tools);
+        .gap(space::S2)
+        .child(tools)
+        .child(search(cx));
     let mut results = col()
         .key("history-results")
         .w_full()
@@ -196,46 +183,48 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 } else {
                     "No matching history"
                 },
-                "Try another search.",
+                if history.archive {
+                    "Try a page title, address, Space or date (YYYY-MM-DD)."
+                } else {
+                    "Try part of a page title or address."
+                },
             )
             .child(
-                Button::new("Clear Search")
-                    .variant(ButtonVariant::Neutral)
-                    .on_press_tx(AppState::clear_history_search)
-                    .build(kit),
+                cx.clear_search_button(
+                    "Clear Search",
+                    HISTORY_SEARCH,
+                    AppState::clear_history_search,
+                )
+                .key("history-empty-clear"),
             )
         } else if !history.previous.is_empty() {
             empty(
                 &icons::HISTORY,
                 "No older entries",
-                "Go back to see more recent history.",
+                "Choose Newer to see more recent entries.",
             )
         } else if history.archive {
             empty(
                 &icons::HISTORY,
                 "No archived tabs yet",
-                "Close a regular web tab to find it here. Private tabs aren’t saved.",
+                "When you close a regular web tab, you can reopen it here.",
             )
         } else {
             empty(
                 &icons::HISTORY,
                 "No browsing history yet",
-                "Pages you visit will appear here.",
+                "Pages you visit in regular windows appear here.",
             )
         });
     }
     results = results.child(entries(cx));
-    PageLayout::new(
-        HISTORY_SCROLL,
-        &icons::HISTORY,
-        results.children(pagination(state, kit)),
-    )
-    .description(if history.archive {
-        "Reopen a closed tab in its original Space. The archive keeps your last 2,000 unique links."
+    let layout =
+        PageLayout::new(HISTORY_SCROLL, results.children(pagination(state, kit))).toolbar(toolbar);
+    if history.archive {
+        layout.description("Reopen closed tabs from up to 2,000 addresses.")
     } else {
-        "Pages you have visited, newest first."
-    })
-    .toolbar(toolbar)
+        layout.description("Your latest visit to each address, newest first.")
+    }
 }
 
 /// The header's trailing controls: selection actions while any row is ticked, otherwise Clear.
@@ -252,7 +241,7 @@ fn actions(state: &AppState, theme: &Theme, kit: &Kit, has_entries: bool) -> Vec
                 .build(kit)
                 .key("history-clear-data")
         });
-        let clear = Button::new("Clear History")
+        let clear = Button::new("Clear History…")
             .variant(ButtonVariant::GhostMuted)
             .disabled(
                 history.writing
@@ -278,24 +267,29 @@ fn actions(state: &AppState, theme: &Theme, kit: &Kit, has_entries: bool) -> Vec
             .on_press(|state: &mut AppState| state.history_page.selected.clear())
             .build(kit)
             .key("history-selection-cancel"),
-        Button::new("Delete")
-            .variant(ButtonVariant::Danger)
-            .disabled(history.writing)
-            .on_press(|state: &mut AppState| {
-                state.history_page.confirming = Some(HistoryConfirm::Delete)
-            })
-            .build(kit)
-            .key("history-selection-delete"),
+        Button::new(if history.archive {
+            "Remove…"
+        } else {
+            "Delete…"
+        })
+        .variant(ButtonVariant::Danger)
+        .disabled(history.writing)
+        .on_press(|state: &mut AppState| {
+            state.history_page.confirming = Some(HistoryConfirm::Delete)
+        })
+        .build(kit)
+        .key("history-selection-delete"),
     ]
 }
 
-fn search(state: &AppState, theme: &Theme) -> El {
+fn search(cx: &PageContext) -> El {
+    let history = &cx.state.history_page;
     let field = widgets::search_editor(
-        theme,
-        &state.history_page.input,
+        cx.theme,
+        &history.input,
         HISTORY_SEARCH,
-        if state.history_page.archive {
-            "Search tabs, websites, Spaces or dates"
+        if history.archive {
+            "Search archived tabs"
         } else {
             "Search history"
         },
@@ -319,16 +313,13 @@ fn search(state: &AppState, theme: &Theme) -> El {
             false
         }
     });
-    widgets::search_field(
-        theme,
+    cx.search_field(
         field,
         HISTORY_SEARCH,
         "history-search-clear",
-        !state.history_page.input.text.is_empty(),
+        !history.input.text.is_empty(),
         AppState::clear_history_search,
     )
-    .max_w(SEARCH_WIDTH)
-    .shrink()
 }
 
 fn entries(cx: &PageContext) -> El {
@@ -341,7 +332,12 @@ fn entries(cx: &PageContext) -> El {
             list.growth(GrowthSpec::default())
         }
     };
-    let mut list = motion(col().key("history-entries").w_full().gap(SECTION_GAP));
+    let mut list = motion(
+        col()
+            .key("history-entries")
+            .w_full()
+            .gap(theme::PAGE_GROUP_GAP),
+    );
     let Some(page) = &state.history_page.page else {
         return list;
     };
@@ -354,6 +350,7 @@ fn entries(cx: &PageContext) -> El {
         list = list.child({
             let section = widgets::section(
                 format!("history-date-{date}"),
+                &icons::HISTORY,
                 &date_label(date, page),
                 theme,
                 rows,
@@ -567,12 +564,12 @@ fn entry_row(cx: &PageContext, row_entry: &PageEntry, first: bool, quiet: bool) 
     let help = if state.history_page.archive {
         "Remove from tab archive"
     } else {
-        "Remove all visits to this address"
+        "Remove all visits to this address and its archived tab"
     };
     let label = if state.history_page.archive {
         format!("Remove {} from tab archive", entry.url)
     } else {
-        format!("Remove all visits to {}", entry.url)
+        format!("Remove all visits to {} and its archived tab", entry.url)
     };
     let remove = controls::icon_button(
         &format!("history-remove:{}", entry.url),
@@ -662,19 +659,19 @@ fn confirmation(confirm: HistoryConfirm, archive: bool, theme: &Theme, overlays:
     let (title, detail, label, key) = match confirm {
         HistoryConfirm::Clear => (
             "Clear browsing history?",
-            "This will remove your browsing history and tab archive from this device.",
+            "This removes all visits and archived tabs for this profile. Regular tabs stay open but won’t reopen on restart unless you visit another page in them.",
             "Clear History",
             "history-confirm-clear",
         ),
         HistoryConfirm::Delete if archive => (
             "Remove selected archived tabs?",
-            "Your browsing history will not change.",
+            "This removes the tabs from the archive. Your browsing history won’t change.",
             "Remove",
             "history-confirm-delete",
         ),
         HistoryConfirm::Delete => (
-            "Delete selected history?",
-            "All visits to the selected addresses will be removed from this device.",
+            "Delete all visits to these addresses?",
+            "This also removes the selected addresses from the tab archive. Open tabs and bookmarks stay in place.",
             "Delete",
             "history-confirm-delete",
         ),

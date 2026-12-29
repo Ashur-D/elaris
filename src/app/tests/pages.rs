@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod controls;
+
 fn address(state: &AppState) -> String {
     state.browser.active_tab().unwrap().url.clone()
 }

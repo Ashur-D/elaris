@@ -5,7 +5,7 @@
 
 use elaris_ui::col;
 
-use crate::ui::{icons, theme};
+use crate::ui::theme;
 
 use super::PageContext;
 use super::layout::PageLayout;
@@ -13,11 +13,9 @@ use super::layout::PageLayout;
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
     PageLayout::new(
         "about-scroll",
-        &icons::INFO,
         col()
             .w_full()
-            .gap(theme::PAGE_SECTION_GAP)
+            .gap(theme::PAGE_GROUP_GAP)
             .children(super::settings::about_sections(cx)),
     )
-    .description("Version, updates and acknowledgements.")
 }

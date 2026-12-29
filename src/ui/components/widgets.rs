@@ -7,8 +7,8 @@
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
-    Align, El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text,
-    text_input,
+    Align, El, GrowthSpec, Icon, Key, ScrollSpec, Span, TextEdit, Tx, col, el, icon, rich, row,
+    text, text_input,
 };
 use elaris_ui_kit::{Kit, ScrollBar};
 
@@ -93,19 +93,68 @@ pub(crate) fn block_pointer(panel: El) -> El {
 }
 
 /// A titled block of a native page: a heading above its grouped content.
-pub(crate) fn section(key: impl Into<String>, title: &str, theme: &Theme, content: El) -> El {
-    col()
+pub(crate) fn section(
+    key: impl Into<String>,
+    glyph: &'static Icon,
+    title: &str,
+    theme: &Theme,
+    content: El,
+) -> El {
+    section_frame(theme)
         .key(key)
-        .w_full()
-        .gap(theme::PAGE_SECTION_TITLE_GAP)
-        .child(
-            text(title)
-                .font(theme::PAGE_SECTION_TITLE)
-                .color(theme.text)
-                .role("heading")
-                .px(theme::PAGE_GROUP_PADDING),
-        )
+        .child(section_heading(glyph, title, "", theme))
         .child(content)
+}
+
+pub(crate) fn section_tint(theme: &Theme) -> elaris_ui::Color {
+    theme.text.alpha(if theme.dark { 0.07 } else { 0.055 })
+}
+
+pub(crate) fn section_frame(theme: &Theme) -> El {
+    col()
+        .w_full()
+        .radius(theme::PAGE_SECTION_RADIUS)
+        .continuous_corners()
+        .fill(section_tint(theme))
+        .px(space::S1)
+        .pb(space::S1)
+}
+
+pub(crate) fn section_heading(glyph: &'static Icon, title: &str, hint: &str, theme: &Theme) -> El {
+    let heading = if hint.is_empty() {
+        text(title)
+            .font(theme::PAGE_SECTION_TITLE)
+            .color(theme.text)
+    } else {
+        rich(
+            format!("{title}   →   {hint}"),
+            vec![
+                Span::new(0, title.len())
+                    .bold()
+                    .size(theme::PAGE_SECTION_TITLE.size)
+                    .color(theme.text),
+                Span::new(title.len(), title.len() + "   →   ".len()).color(theme.icon.alpha(0.55)),
+            ],
+        )
+        .font(type_::BODY)
+        .color(theme.text_muted)
+        .label(title)
+        .description(hint)
+    };
+    row()
+        .key("section-heading")
+        .w_full()
+        .min_h(theme::FIELD_HEIGHT + space::S1 / 2.0)
+        .px(theme::PAGE_GROUP_PADDING)
+        .py(space::S1)
+        .gap(space::S2)
+        .center_y()
+        .child(
+            icon(glyph, theme::ICON + space::S1 / 2.0)
+                .color(theme.icon)
+                .a11y_hidden(),
+        )
+        .child(heading.wrap_anywhere().role("heading").w(0.0).grow(1.0))
 }
 
 /// The rounded surface that groups a native page's rows.
@@ -118,9 +167,11 @@ pub(crate) fn group(theme: &Theme) -> El {
 pub(crate) fn surface(theme: &Theme) -> El {
     col()
         .w_full()
-        .fill(theme.settings_surface)
+        .fill(theme.settings_panel.alpha(1.0))
         .radius(theme::PAGE_GROUP_RADIUS)
         .continuous_corners()
+        .border(1.0, theme.separator.alpha(0.07))
+        .shadow(1.0, space::S1, theme.tab_active_shadow)
 }
 
 /// A [`group`] of padded rows divided by inset hairlines. The group's height eases as rows come
@@ -288,7 +339,7 @@ pub(crate) fn search_field(
     key: impl AsRef<str> + 'static,
     clear_key: &str,
     populated: bool,
-    clear: fn(&mut AppState, &mut Tx),
+    clear: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     row()
         .w_full()
@@ -299,7 +350,8 @@ pub(crate) fn search_field(
         .px(theme::FIELD_PADDING)
         .radius(theme::FIELD_RADIUS)
         .continuous_corners()
-        .fill(theme.overlay_control)
+        .fill(theme.text.alpha(if theme.dark { 0.08 } else { 0.055 }))
+        .border(1.0, theme.separator)
         .focus_within_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .child(
             icon(&crate::ui::icons::SEARCH, theme::ICON)
@@ -417,14 +469,13 @@ pub(crate) fn dialog_actions(kit: &Kit, buttons: impl IntoIterator<Item = El>) -
         .children(buttons.into_iter().map(|button| button.w(0.0).grow(1.0)))
 }
 
-/// A centred inline state inside a page's content column: empty, unavailable or unknown.
-/// Append a button with `.child(..)` to offer a way forward.
 /// A page's loading state: one quiet line that screen readers announce.
 pub(crate) fn loading(text_: &str, theme: &Theme) -> El {
     text(text_.to_owned())
         .font(type_::BODY)
         .color(theme.text_muted)
         .role("status")
+        .wrap()
         .px(theme::PAGE_GROUP_PADDING)
         .py(theme::PAGE_SECTION_GAP)
 }
@@ -433,6 +484,8 @@ pub(crate) fn message(glyph: &'static Icon, title: &str, detail: &str, theme: &T
     message_layout(glyph, title, detail, theme, false)
 }
 
+/// A centred inline state inside a page's content column: empty, unavailable or unknown.
+/// Append a button with `.child(..)` to offer a way forward.
 pub(crate) fn list_message(
     glyph: &'static Icon,
     title: &str,
@@ -490,7 +543,7 @@ fn message_layout(
                 .color(theme.text_muted)
                 .align(Align::Center)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         )
 }
 

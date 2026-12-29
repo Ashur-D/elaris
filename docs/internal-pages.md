@@ -74,16 +74,22 @@ A complete small example is `src/ui/internal/about.rs`:
 
 ```rust
 pub(super) fn view(cx: &mut PageContext) -> PageLayout {
-    PageLayout::new("about-scroll", &icons::INFO, col().w_full().gap(theme::PAGE_SECTION_GAP)
-        .children(super::settings::about_sections(cx)))
-        .description("Version, updates and acknowledgements.")
+    PageLayout::new(
+        "about-scroll",
+        col()
+            .w_full()
+            .gap(theme::PAGE_GROUP_GAP)
+            .children(super::settings::about_sections(cx)),
+    )
 }
 ```
 
 `PageLayout` gives the title row, optional description, a pinned toolbar (search/actions), optional
-section navigation and a keyed scroll region. Use `widgets::section`, `widgets::group`,
-`widgets::message` (empty/error states) and `widgets::search_field` for content; colours and sizes
-come from `ui::theme` tokens, never literals.
+section navigation and a keyed scroll region. Put related rows inside `widgets::group` or
+`widgets::rows`, then give the group an icon and title with `widgets::section`. For sticky or
+multi-column headings, compose `widgets::section_frame` and `widgets::section_heading` instead.
+Use `widgets::list_message` for empty or unavailable lists and `widgets::loading` while waiting.
+The [native page guidelines](ui-design.md#internal-pages) cover wording and spacing.
 
 ## Choosing a frame
 
@@ -91,7 +97,7 @@ come from `ui::theme` tokens, never literals.
 
 - `Frame::Standard(render)` returns a `PageLayout`; the framework adds the title row, description,
   toolbar, section navigation and scroll region. Use it for lists and documents (History,
-  Bookmarks, Downloads, Task Manager, About, Privacy).
+  Bookmarks, Downloads, Task Manager, Extensions, Component Gallery, About and Privacy Notice).
 - `Frame::Custom(render, region)` returns an `El` and owns its whole layout; `region` is the key of
   its scroll region, if it has one. Use it when the page is not a title-plus-content page: New Tab
   (a launch surface) and Settings (its own master-detail shell).

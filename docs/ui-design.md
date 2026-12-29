@@ -26,8 +26,8 @@ source-over on stable backgrounds and include the surfaces Elaris UI Kit derives
 - Use `controls::result_row` for a keyboard-selectable result and `theme::row_type` for its
   title. Command categories appear on the highlighted row and stay in every accessible name.
   The omnibox reveals the panel as one unit; filtering should not stagger the hit targets.
-- Use `internal::layout::header` for a native page or a Settings category. The title and
-  optional description wrap beside one accent tile.
+- `internal::layout::header` uses the same heading as Settings. Keep the page icon in the
+  tab strip and use small, muted icons to identify sections.
 
 ## Tab layout
 
@@ -232,7 +232,7 @@ native windows remain unverified.
 
 Each page has one route and one renderer:
 
-1. Add the slug and tab title to `internal_pages!` in `crates/elaris-core/src/internal.rs`.
+1. Add the slug and tab title to `internal_pages!` in `crates/elaris-session/src/internal.rs`.
 2. Add a module under `src/ui/internal/` with `fn view(cx: &mut PageContext) -> PageLayout`.
 3. Register it in `page` in `src/ui/internal/mod.rs`. The match is exhaustive, so a route
    without a renderer does not compile. List any `PageAction`s the page offers there too.
@@ -243,23 +243,34 @@ pages. It shares the web page menu's key, hover highlight and dismissal.
 
 `PageContext` carries the app state, theme, an Elaris UI Kit palette for the grouped surface, the
 overlay list for dialogs and pickers, reduced motion and the compact flag. `PageLayout::new`
-takes a stable scroll key, an icon and the content. `.toolbar(..)` pins controls under the title
-and `.nav(..)` adds category navigation. Navigation sits in a sticky column beside the content
-when the pane is at least `PAGE_NAV_BREAKPOINT` wide and folds into a scrolling row under the
-title otherwise. Settings uses `PageLayout::bare` and provides its own search field and navigation.
-Its compact layout uses an equal-width icon strip above the content.
+takes a stable scroll key and the content. `.toolbar(..)` pins controls under the title
+and `.nav(..)` adds navigation. At `PAGE_NAV_BREAKPOINT`, Bookmarks and Settings use
+`layout::with_sidebar` to put navigation beside the content. Below that width, Bookmarks
+shows a scrollable folder tree above the list. Settings uses a custom frame with search
+and category navigation above the page.
+
+Use `PAGE_GROUP_GAP` between sections. Keep the page description for useful context, such
+as a result count, the scope of a list or where a search goes. Name the field **Search**
+plus what it searches. Reserve **Clear Filters** for resetting more than the search term.
+Use `cx.search_field` and `cx.clear_search_button` so clearing a search restores keyboard
+focus to the field in that pane.
+Give empty lists a short explanation or a next step, not a second copy of the description.
+Use sentence case for headings and preferences, and short verb-led actions like **Try Again**.
+For a destructive action, explain what is removed and what is kept before the user confirms.
 
 Native pages share the components in `src/ui/components/widgets.rs`.
 
 | Widget | Use |
 |---|---|
-| `section` | A muted heading above one grouped surface |
+| `section` | A tinted frame with an icon, a heading and an inset group |
+| `section_frame`, `section_heading` | The same treatment for a custom heading with a hint, action or column labels |
 | `rows` | A grouped surface of padded rows divided by inset hairlines; its height eases as rows are added or removed |
 | `setting`, `setting_with` | A title, description and trailing control; the control drops under the copy in compact panes |
 | `actions` | Several buttons as one control |
-| `message` | Centred empty, unavailable and unknown states; append a button to offer a way forward |
+| `search_editor`, `search_field` | A labelled editor, focus ring and clear action; the page owns the search logic |
+| `list_message`, `loading` | An empty or unavailable state with an optional action, or a single loading status |
 | `group`, `separator` | Custom rows, such as History entries |
-| `switch_kit` | Accent-coloured switches |
+| `switch_setting` | A switch beside its label and optional explanation, even in compact panes |
 
 ### Settings
 

@@ -93,7 +93,7 @@ pub(super) fn actions(
                 .key("bookmarks-move-selected"),
         )
         .child(
-            Button::new("Delete")
+            Button::new(if selected > 1 { "Delete…" } else { "Delete" })
                 .variant(ButtonVariant::Ghost)
                 .disabled(selected == 0)
                 .on_press_tx(AppState::delete_selected_bookmarks)

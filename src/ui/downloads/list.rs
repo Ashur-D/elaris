@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::app::AppState;
 use crate::app::downloads_page::{Row, Rows};
 use crate::ui::components::{controls, widgets};
+use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 use elaris_core::downloads::{Download, DownloadId};
 use elaris_ui::tok::{space, type_};
@@ -103,14 +104,14 @@ fn build(
     surface: Surface,
 ) -> El {
     let row = match *item {
-        Row::Active => heading("In progress", theme, surface),
+        Row::Active => heading("In progress", &icons::DOWNLOAD, theme, surface),
         Row::Finished => {
             let title = match (state.browser.private, surface) {
                 (true, _) => "This session",
                 (_, Surface::Page { .. }) => "Earlier",
                 (_, Surface::Panel) => "History",
             };
-            heading(title, theme, surface)
+            heading(title, &icons::HISTORY, theme, surface)
         }
         Row::Transfer(position, entry) => {
             let selected = surface == Surface::Panel
@@ -153,22 +154,29 @@ fn build(
     }
 }
 
-fn heading(title: &'static str, theme: &Theme, surface: Surface) -> El {
-    let heading = row().w_full().center_y().child(
-        text(title)
-            .font(type_::LABEL)
-            .color(theme.text_muted)
-            .role("heading"),
-    );
-    match surface {
-        Surface::Page { .. } => heading
-            .h(theme::PAGE_NAV_ROW_HEIGHT + space::S2)
-            .px(theme::PAGE_GROUP_PADDING)
-            .fill(theme.settings_surface),
-        Surface::Panel => heading
-            .h(theme::OMNIBOX_LABEL_HEIGHT)
-            .pl(theme::ROW_PADDING),
+fn heading(
+    title: &'static str,
+    glyph: &'static elaris_ui::Icon,
+    theme: &Theme,
+    surface: Surface,
+) -> El {
+    if let Surface::Page { .. } = surface {
+        return widgets::section_heading(glyph, title, "", theme).fill(elaris_ui_kit::over(
+            widgets::section_tint(theme),
+            theme.internal_page.alpha(1.0),
+        ));
     }
+    row()
+        .w_full()
+        .h(theme::OMNIBOX_LABEL_HEIGHT)
+        .pl(theme::ROW_PADDING)
+        .center_y()
+        .child(
+            text(title)
+                .font(type_::LABEL)
+                .color(theme.text_muted)
+                .role("heading"),
+        )
 }
 
 fn download_row(

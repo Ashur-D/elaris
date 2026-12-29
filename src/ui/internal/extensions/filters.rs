@@ -78,9 +78,6 @@ pub(super) fn visible<'a>(
 
 pub(super) fn summary(cx: &PageContext, list: &[InstalledExtension], shown: usize) -> String {
     let total = list.len();
-    if total == 0 {
-        return "Manage your extensions or find new ones.".into();
-    }
     let page = &cx.state.extensions_page;
     if page.filter != ExtensionFilter::All || !page.search.text.trim().is_empty() {
         return format!("Showing {shown} of {total}");
@@ -127,8 +124,7 @@ pub(super) fn search(cx: &mut PageContext) -> El {
         }
         true
     });
-    let field = widgets::search_field(
-        cx.theme,
+    let field = cx.search_field(
         editor,
         EXTENSIONS_SEARCH,
         "extensions-installed-clear",

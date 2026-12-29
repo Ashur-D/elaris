@@ -203,15 +203,13 @@ fn clear_on_quit(cx: &mut PageContext) -> [El; 4] {
             move |s| s.settings.clear_on_quit.contains(&kind),
             move |state, _, _| state.toggle_clear_on_quit(kind),
         );
-        let description = match kind {
-            BrowsingDataKind::History => "Remove visited pages but keep bookmarks and open tabs.",
-            BrowsingDataKind::SiteData => "Sign out of websites and remove their saved data.",
-            BrowsingDataKind::Cache => "Delete local copies of images and other page files.",
-            BrowsingDataKind::DownloadHistory => {
-                "Remove completed downloads from the list but keep the files."
-            }
-        };
-        widgets::switch_setting(cx, kind.label(), description, control).key(kind.key())
+        widgets::switch_setting(
+            cx,
+            kind.label(),
+            clear_data::description(kind, app::ClearRange::AllTime),
+            control,
+        )
+        .key(kind.key())
     })
 }
 

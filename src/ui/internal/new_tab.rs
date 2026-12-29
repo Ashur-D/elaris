@@ -9,7 +9,7 @@ use crate::ui::{
     theme::{self, Theme},
     window,
 };
-use elaris_ui::tok::space;
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{Color, El, Pixels, Transition, col, el, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, IconButton, IconButtonVariant};
 
@@ -69,47 +69,46 @@ fn default_browser(
 ) -> El {
     let (message, secondary, primary) = match banner {
         DefaultBrowserBanner::Offer => (
-            "Elaris works best as your default browser",
-            Button::new("Try it for a week")
-                .help("Make Elaris your default. After seven days, choose whether to keep it or switch back.")
+            "Make Elaris your default browser?",
+            Button::new("Try for 7 Days")
+                .help("Set Elaris as your default now. In 7 days, choose whether to keep it or switch back.")
                 .on_press(AppState::try_default_browser),
-            Button::new("Set Elaris as default").on_press(AppState::make_default_browser),
+            Button::new("Set as Default").on_press(AppState::make_default_browser),
         ),
         DefaultBrowserBanner::Review => (
-            "Your week with Elaris is up",
-            Button::new("Switch back")
+            "Keep Elaris as your default browser?",
+            Button::new("Switch Back")
                 .help("Restore your previous default browser")
                 .on_press(AppState::restore_default_browser),
             Button::new("Keep Elaris").on_press(AppState::keep_default_browser),
         ),
     };
-    let mut kit = theme.kit(theme.internal_page);
+    let mut kit = theme.kit(theme.settings_panel);
     kit.c.border_muted = theme.separator;
     kit.c.bg_button_neutral = theme.overlay_control;
     let primary = primary.build(&kit).key("default-browser-primary");
-    let muted = if theme.text_muted == theme.text {
-        theme.text
-    } else {
-        theme.text_muted.alpha(0.8)
-    };
-    kit.c.text_base = muted;
-    kit.c.icon_muted = muted;
     let message = state.default_browser_error.as_deref().unwrap_or(message);
+    let trial = banner == DefaultBrowserBanner::Offer && state.default_browser_error.is_none();
     let copy = row()
         .center_y()
         .gap(space::S2)
         .child(banner_planet())
         .child(
-            text(message)
-                .font(kit.ty.ui_medium)
-                .color(muted)
+            col()
+                .grow(1.0)
                 .min_w(0.0)
-                .truncate()
-                .help(message),
+                .gap(theme::PAGE_ROW_COPY_GAP)
+                .child(widgets::row_title(message, theme).wrap_anywhere())
+                .children(trial.then(|| {
+                    text("After the trial, choose whether to keep Elaris or switch back.")
+                        .font(type_::BODY)
+                        .color(theme.text_muted)
+                        .wrap()
+                })),
         );
     let actions = row()
         .center_y()
-        .gap(space::S3)
+        .gap(space::S2)
         .child(
             secondary
                 .variant(ButtonVariant::Outline)
@@ -124,18 +123,22 @@ fn default_browser(
         .build(&kit)
         .key("default-browser-dismiss");
     let compact = width < theme::PAGE_READING_WIDTH;
-    let inset = if compact { space::S3 } else { space::S6 };
+    let inset = if compact {
+        space::S2
+    } else {
+        theme::PAGE_SECTION_GAP
+    };
     let content = if compact {
         col()
             .gap(space::S2)
             .child(
                 row()
+                    .w_full()
                     .center_y()
-                    .justify_between()
-                    .child(copy.min_w(0.0))
+                    .child(copy.grow(1.0).min_w(0.0))
                     .child(close),
             )
-            .child(actions.justify_end())
+            .child(actions.w_full().flex_wrap().justify_end())
     } else {
         row()
             .center_y()
@@ -144,9 +147,16 @@ fn default_browser(
             .child(actions)
             .child(close)
     };
-    content
+    row()
         .key("default-browser-banner")
         .pin(Some(inset), None, Some(inset), Some(space::S3))
+        .justify_center()
+        .child(
+            widgets::group(theme)
+                .max_w(theme::PAGE_CONTENT_WIDTH)
+                .padding(space::S2)
+                .child(content.w_full()),
+        )
 }
 
 pub(super) fn view(cx: &mut super::PageContext) -> El {
@@ -154,7 +164,7 @@ pub(super) fn view(cx: &mut super::PageContext) -> El {
     if !cx.state.browser.private {
         return page;
     }
-    let detail = "Pages you visit here won’t appear in History. Bookmarks and downloaded files stay on this device.";
+    let detail = "Elaris won’t save your history or restore these tabs. Bookmarks and downloaded files stay on this device.";
     page.center().child(widgets::message(
         &icons::LOCK,
         "Private browsing",

@@ -8,19 +8,14 @@ use elaris_ui_kit::{Button, ButtonVariant, Progress};
 use elaris_updater::{Failure, State};
 
 use crate::ui::components::widgets;
+use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
 pub(crate) fn section(cx: &mut PageContext) -> El {
     let state = state();
     let title = status(&state);
-    let mut rows = vec![
-        text(format!("{} · {}", env!("ELARIS_BUILD_VERSION"), channel()))
-            .font(type_::LABEL)
-            .color(cx.theme.text_muted)
-            .wrap(),
-        text(title).font(type_::BODY).color(cx.theme.text).wrap(),
-    ];
+    let mut rows = vec![text(title).font(type_::BODY).color(cx.theme.text).wrap()];
     #[cfg(all(
         target_os = "macos",
         feature = "sparkle",
@@ -95,7 +90,7 @@ pub(crate) fn section(cx: &mut PageContext) -> El {
     {
         let (label, url) = if release.is_some() {
             (
-                "Release notes",
+                "Release Notes",
                 "https://github.com/obliqueco/elaris/releases",
             )
         } else {
@@ -111,10 +106,10 @@ pub(crate) fn section(cx: &mut PageContext) -> El {
     }
     if actionable(&state) {
         let action = match state {
-            State::Available(_) => "Download and restart",
-            State::Ready(_) => "Restart to update",
-            State::Failed(_) => "Retry update",
-            _ => "Check for updates",
+            State::Available(_) => "Download and Restart",
+            State::Ready(_) => "Restart to Update",
+            State::Failed(_) => "Retry Update",
+            _ => "Check for Updates",
         };
         rows.push(action_button(action, ButtonVariant::Neutral, true).build(&cx.kit));
     }
@@ -126,14 +121,15 @@ pub(crate) fn section(cx: &mut PageContext) -> El {
     if state != State::Unsupported {
         rows.extend(preferences(cx));
     }
-    widgets::section(
-        "about-updates",
-        "Software updates",
-        cx.theme,
-        widgets::rows(cx.theme, rows)
-            .fill(cx.theme.settings_panel)
-            .border(1.0, cx.theme.separator),
-    )
+    widgets::section_frame(cx.theme)
+        .key("about-updates")
+        .child(widgets::section_heading(
+            &icons::RELOAD,
+            "Software updates",
+            &format!("Channel: {}", channel()),
+            cx.theme,
+        ))
+        .child(widgets::rows(cx.theme, rows))
 }
 
 pub(crate) fn indicator(theme: &Theme, reduced: bool, trim: &Live<[f32; 2]>) -> Option<El> {

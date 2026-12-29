@@ -8,6 +8,7 @@ use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Image, ImageCache, Link, LinkPaint, Span, col, el, rich, row, text};
 
 use crate::app::AppState;
+use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
@@ -35,7 +36,7 @@ const UPDATES: Entry = Entry::new(
 const FEEDBACK: Entry = Entry::new(
     "send-feedback",
     "Feedback",
-    "Send a bug report or suggest an improvement to Elaris.",
+    "Report a problem or suggest an improvement in a public GitHub issue.",
 )
 .keywords(&["send feedback", "suggestion", "report a problem"])
 .when(crate::app::feedback::available);
@@ -53,11 +54,15 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
         marked(cx, UPDATES.key(), updates),
     ];
     if (FEEDBACK.visible)(cx.state) {
-        let button = elaris_ui_kit::Button::new("Send Feedback")
+        let button = elaris_ui_kit::Button::new("Send Feedback…")
             .on_press(crate::app::feedback::open)
             .build(&cx.kit)
             .key("about-feedback");
-        sections.push(marked(cx, FEEDBACK.key(), button));
+        let feedback = widgets::setting(cx, FEEDBACK.title, FEEDBACK.description, button);
+        sections.push(super::settings_rows(
+            cx.theme,
+            [marked(cx, FEEDBACK.key(), feedback)],
+        ));
     }
     let passport = crate::ui::passport::section(cx);
     sections.push(marked(cx, PASSPORT.key(), passport));
@@ -67,6 +72,12 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
 
 fn identity(theme: &Theme) -> El {
     let channel = BuildChannel::current();
+    let version = text(versions::summary())
+        .key("about-version")
+        .font(type_::BODY)
+        .color(theme.text_muted)
+        .wrap()
+        .selectable(true);
     let brand = row()
         .key("about-brand")
         .w_full()
@@ -74,21 +85,21 @@ fn identity(theme: &Theme) -> El {
         .center_y()
         .child(brand_mark(channel, theme))
         .child(
-            col().grow(1.0).min_w(0.0).child(
-                text("Elaris")
-                    .font(theme::PAGE_TITLE)
-                    .color(theme.text)
-                    .wrap()
-                    .role("heading"),
-            ),
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(theme::PAGE_ROW_COPY_GAP)
+                .child(
+                    text("Elaris")
+                        .font(theme::PAGE_CATEGORY_TITLE)
+                        .color(theme.text)
+                        .wrap()
+                        .role("heading"),
+                )
+                .child(version),
         );
-    let version = text(versions::summary())
-        .key("about-version")
-        .font(type_::BODY)
-        .color(theme.text_muted)
-        .wrap();
 
-    super::settings_rows(theme, [brand, version])
+    super::settings_rows(theme, [brand])
 }
 
 fn brand_mark(channel: BuildChannel, theme: &Theme) -> El {

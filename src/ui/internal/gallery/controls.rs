@@ -77,7 +77,7 @@ impl Sample {
             Self::Stars => SwiftView::toggle("", g.stars).accessibility_label("Show stars"),
             Self::Count => SwiftView::stepper(g.star_count(), g.count as f64, 1.0..=24.0, 1.0),
             Self::Title => SwiftView::text_field("Scene name", &g.title.text),
-            Self::Next => SwiftView::button("Next scene")
+            Self::Next => SwiftView::button("Next Scene")
                 .with_symbol("arrow.right")
                 .style(elaris_ui::NativeStyle::Standard),
             Self::Level => SwiftView::progress("Light", level),
@@ -89,7 +89,7 @@ impl Sample {
 }
 
 pub(super) fn next(cx: &mut PageContext) -> El {
-    let button = Button::new("Next scene").build(&cx.kit);
+    let button = Button::new("Next Scene").build(&cx.kit);
     Sample::Next
         .mount(cx, "next", button)
         .size(122.0, 32.0)
@@ -137,7 +137,7 @@ pub(super) fn appearance(cx: &mut PageContext) -> El {
         cx.theme,
         [
             widgets::setting(cx, "Palette", &palette_detail, palette),
-            widgets::setting(cx, "Time of day", "Segmented picker", sky),
+            widgets::setting(cx, "Time of day", "Segmented control", sky),
             widgets::setting(cx, "Light", &value, slider),
         ],
     )

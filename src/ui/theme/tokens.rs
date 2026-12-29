@@ -355,8 +355,6 @@ pub(crate) const PAGE_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(26
 /// Headings above each grouped surface on a native page.
 pub(crate) const PAGE_SECTION_TITLE: elaris_ui::TextStyle =
     elaris_ui::TextStyle::new(14.0, 600.0).lh(19.0);
-/// How far a native page's content sits from the top, and the gap under each section heading.
-pub(crate) const PAGE_TOP_PADDING: f32 = space::S6;
 pub(crate) const PAGE_SECTION_TITLE_GAP: f32 = space::S2;
 /// Headings that open a category of sections, such as a group of Settings.
 pub(crate) const PAGE_CATEGORY_TITLE: elaris_ui::TextStyle =
@@ -367,6 +365,8 @@ pub(crate) const PAGE_ROW_TITLE: elaris_ui::TextStyle =
 /// The rounded surface that groups a native page's rows.
 pub(crate) const PAGE_GROUP_RADIUS: f32 = radius::LG;
 pub(crate) const PAGE_GROUP_PADDING: f32 = space::S3 + space::S1 / 2.0;
+pub(crate) const PAGE_SECTION_RADIUS: f32 = PAGE_GROUP_RADIUS + space::S1;
+pub(crate) const PAGE_GROUP_GAP: f32 = space::S3 + space::S2;
 /// Native page column width, and the pane width below which rows stack.
 pub(crate) const PAGE_CONTENT_WIDTH: f32 = 760.0;
 /// The measure of prose pages, narrower than lists so lines stay comfortable to read.
@@ -404,9 +404,7 @@ pub(crate) const PAGE_ROW_GAP: f32 = space::S3 + space::S1;
 pub(crate) const PAGE_ROW_COPY_GAP: f32 = space::S1;
 /// Side navigation on pages with categories: its width, row height and inner padding, and the
 /// pane width below which it folds into a horizontal row under the title.
-pub(crate) const PAGE_NAV_WIDTH: f32 = 196.0;
-/// Settings' sidebar, which carries the search field as well as the categories.
-pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 224.0;
+pub(crate) const PAGE_NAV_WIDTH: f32 = 224.0;
 pub(crate) const PAGE_NAV_ROW_HEIGHT: f32 = 32.0;
 pub(crate) const PAGE_NAV_ROW_PADDING: f32 = space::S2;
 pub(crate) const PAGE_NAV_BREAKPOINT: f32 = 760.0;

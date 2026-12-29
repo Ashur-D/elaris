@@ -5,36 +5,24 @@ use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Key, Tx, col, el, icon, row, text};
 use elaris_ui_kit::{Button, ButtonVariant};
 
-use super::{DISCOVER_SCROLL, PageContext, hint, identity, note, panel};
+use super::{DISCOVER_SCROLL, PageContext, hint, identity, note};
 use crate::app::{AppState, CatalogAddon};
 use crate::ui::{DISCOVER_SEARCH, components::widgets, icons, theme};
 
 pub(super) fn view(cx: &PageContext, installed: &[InstalledExtension]) -> El {
     let catalog = &cx.state.extensions_page.catalog;
-    let mut content = col().w_full().gap(theme::PAGE_ROW_GAP).child(hint(
-        cx.theme,
-        "Firefox extensions aren’t tested on Elaris. Review permissions before installing.",
-    ));
+    let mut content = col().w_full().gap(theme::PAGE_GROUP_GAP);
     if let Some(error) = catalog.error
         && catalog.results.is_empty()
     {
         content = content.child(
-            panel(cx.theme)
-                .center()
-                .child(widgets::message(
-                    &icons::INFO,
-                    "Firefox Add-ons",
-                    error,
-                    cx.theme,
-                ))
-                .child(
-                    Button::new("Try again")
-                        .icon(&icons::RELOAD)
-                        .on_press_tx(submit)
-                        .build(&cx.kit)
-                        .key("discover-retry")
-                        .mb(theme::PAGE_ROW_GAP),
-                ),
+            widgets::list_message(&icons::INFO, "Firefox Add-ons unavailable", error, cx).child(
+                Button::new("Try Again")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press_tx(submit)
+                    .build(&cx.kit)
+                    .key("discover-retry"),
+            ),
         );
     }
     if !catalog.results.is_empty() {
@@ -43,16 +31,10 @@ pub(super) fn view(cx: &PageContext, installed: &[InstalledExtension]) -> El {
         } else {
             format!("Results for “{}”", catalog.query)
         };
-        let mut grid = col().w_full().gap(space::S3).child(
-            text(heading)
-                .font(theme::PAGE_SECTION_TITLE)
-                .color(cx.theme.text)
-                .wrap()
-                .role("heading"),
-        );
+        let mut grid = col().w_full().gap(space::S2);
         let columns = if cx.width < 640.0 { 1 } else { 2 };
         for items in catalog.results.chunks(columns) {
-            let mut line = row().w_full().items_stretch().gap(space::S3);
+            let mut line = row().w_full().items_stretch().gap(space::S2);
             for item in items {
                 let present = installed.iter().any(|extension| extension.id == item.guid);
                 line = line.child(card(cx, item, present));
@@ -62,24 +44,21 @@ pub(super) fn view(cx: &PageContext, installed: &[InstalledExtension]) -> El {
             }
             grid = grid.child(line);
         }
-        content = content.child(grid);
+        content = content.child(hint(
+            cx.theme,
+            "Firefox extensions aren’t tested on Elaris. Review their permissions before installing.",
+        ))
+        .child(widgets::section("discover-results", &icons::EXTENSION, &heading, cx.theme, grid));
     } else if !catalog.busy() && catalog.error.is_none() {
         content = content.child(
-            widgets::message(
+            widgets::list_message(
                 &icons::SEARCH,
-                "No extensions found",
+                "No matching extensions",
                 "Try a different name or keyword.",
-                cx.theme,
+                cx,
             )
             .children((!catalog.query.is_empty()).then(|| {
-                let target = cx.search_target(DISCOVER_SEARCH);
-                Button::new("Clear Search")
-                    .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |state: &mut AppState, tx| {
-                        clear_search(state, tx);
-                        tx.focus(&target, true);
-                    })
-                    .build(&cx.kit)
+                cx.clear_search_button("Clear Search", DISCOVER_SEARCH, clear_search)
                     .key("discover-empty-clear")
             })),
         );
@@ -89,7 +68,7 @@ pub(super) fn view(cx: &PageContext, installed: &[InstalledExtension]) -> El {
     } else if catalog.more {
         content = content.child(
             row().w_full().center().child(
-                Button::new("Show more")
+                Button::new("Show More")
                     .disabled(catalog.busy())
                     .on_press(|state: &mut AppState| state.search_extensions(true))
                     .build(&cx.kit)
@@ -111,7 +90,7 @@ fn card(cx: &PageContext, item: &CatalogAddon, installed: bool) -> El {
         .gap(space::S2)
         .child(metadata(cx, item, installed))
         .child(action(cx, item, installed));
-    panel(cx.theme)
+    widgets::group(cx.theme)
         .w(0.0)
         .grow(1.0)
         .min_w(0.0)
@@ -236,7 +215,7 @@ pub(super) fn search(cx: &PageContext) -> El {
         DISCOVER_SEARCH,
         "Search Firefox Add-ons",
         if cx.width < 416.0 {
-            "Find add-ons"
+            "Search add-ons"
         } else {
             "Search Firefox Add-ons"
         },
@@ -250,16 +229,13 @@ pub(super) fn search(cx: &PageContext) -> El {
         }
         true
     });
-    let target = cx.search_target(DISCOVER_SEARCH);
-    let field = widgets::search_field(
-        cx.theme,
+    let field = cx.search_field(
         editor,
-        target.clone(),
+        DISCOVER_SEARCH,
         "extensions-clear",
         !catalog.input.text.is_empty(),
         clear_search,
-    )
-    .key(target);
+    );
     let controls = row()
         .w_full()
         .center_y()

@@ -100,7 +100,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
 
 /// A page section holding labelled rows, so every state of one control sits together.
 fn section(key: &str, title: &str, t: &theme::Theme, rows: impl IntoIterator<Item = El>) -> El {
-    widgets::section(key, title, t, widgets::rows(t, rows))
+    widgets::section(key, &icons::SLIDERS, title, t, widgets::rows(t, rows))
 }
 
 /// A row with a caption on the left and the control in a given state on the right, stacked when `compact`.
@@ -193,6 +193,7 @@ fn internal_pages(t: &theme::Theme) -> El {
     };
     let list = widgets::section(
         "gallery-page-list",
+        &icons::HISTORY,
         "Today",
         t,
         widgets::group(t).role("list").label("Today").children([
@@ -250,14 +251,14 @@ fn internal_pages(t: &theme::Theme) -> El {
             .child(sample)
     };
     let header = crate::ui::internal::layout::header(
-        &icons::HISTORY,
         "History",
-        Some("Pages you have visited, newest first."),
+        Some("Your latest visit to each address, newest first."),
         t,
         false,
     );
     widgets::section(
         "gallery-internal-pages",
+        &icons::PAGE,
         "Internal pages",
         t,
         col()
@@ -372,9 +373,10 @@ fn selection(t: &theme::Theme) -> El {
         });
     widgets::section(
         "gallery-results",
+        &icons::CHECK,
         "Selection",
         t,
-        col().w_full().children(rows),
+        widgets::group(t).children(rows),
     )
 }
 
@@ -394,9 +396,10 @@ fn long_content(t: &theme::Theme) -> El {
     });
     widgets::section(
         "gallery-long",
+        &icons::LINK,
         "Long content",
         t,
-        col().w_full().children(rows),
+        widgets::group(t).children(rows),
     )
 }
 

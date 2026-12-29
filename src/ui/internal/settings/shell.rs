@@ -7,18 +7,19 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use elaris_ui::tok::space;
-use elaris_ui::{El, Key, ScrollPos, ScrollSource, ScrollSpec, Tx, col, row, text};
+use elaris_ui::{El, Key, ScrollPos, ScrollSource, ScrollSpec, Tx, col, row};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
+use crate::ui::internal::layout::{self, inset};
 use crate::ui::theme;
 
 use super::entry::Category;
 use super::nav::{nav, section_index};
 use super::results::results;
 use super::search;
-use super::{CATEGORIES, SCROLL, style};
+use super::{CATEGORIES, SCROLL};
 
 pub(super) const SEARCH_FIELD: &str = "settings-search-field";
 
@@ -45,7 +46,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
-            .w(theme::SETTINGS_SIDEBAR_WIDTH)
+            .w(theme::PAGE_NAV_WIDTH)
             .h_full()
             .min_h(0.0)
             .px(space::S2)
@@ -53,31 +54,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
             .gap(space::S3)
             .child(search_field(cx))
             .child(nav);
-        row()
-            .key("settings")
-            .w_full()
-            .h_full()
-            .min_h(0.0)
-            .fill(cx.theme.overlay_well)
-            .py(space::S2)
-            .pr(space::S2)
-            .child(sidebar)
-            .child(
-                content
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .h_full()
-                    .fill(
-                        cx.theme
-                            .internal_page
-                            .mix(cx.theme.settings_panel, 0.4)
-                            .alpha(1.0),
-                    )
-                    .border(1.0, cx.theme.separator)
-                    .radius(style::SECTION_RADIUS)
-                    .continuous_corners()
-                    .clip_rounded(style::SECTION_RADIUS),
-            )
+        layout::with_sidebar(cx.theme, sidebar, content).key("settings")
     } else {
         if cx.narrow() && query.is_empty() && current.nav.key != "settings-general" {
             content = super::super::overflow(content.h_full(), theme::PAGE_MIN_WIDTH)
@@ -143,16 +120,6 @@ fn content(
     scroll.child(row().w_full().justify_center().child(column))
 }
 
-fn inset(cx: &PageContext) -> f32 {
-    if cx.narrow() {
-        space::S2
-    } else if cx.compact {
-        space::S3
-    } else {
-        theme::PAGE_SECTION_GAP
-    }
-}
-
 pub(super) fn control_width(cx: &PageContext) -> f32 {
     theme::PAGE_CONTROL_WIDTH
         .min(cx.width - 2.0 * (inset(cx) + theme::PAGE_GROUP_PADDING + space::S1))
@@ -163,7 +130,7 @@ fn page(cx: &PageContext, current: &Category, sections: Vec<El>) -> El {
     col()
         .key(current.nav.key)
         .w_full()
-        .gap(style::SECTION_GAP)
+        .gap(theme::PAGE_GROUP_GAP)
         .child(
             heading(cx, current.nav.title)
                 .description(current.summary)
@@ -173,16 +140,7 @@ fn page(cx: &PageContext, current: &Category, sections: Vec<El>) -> El {
 }
 
 pub(super) fn heading(cx: &PageContext, title: &str) -> El {
-    text(title)
-        .font(if cx.compact {
-            theme::PAGE_CATEGORY_TITLE
-        } else {
-            theme::PAGE_TITLE
-        })
-        .color(cx.theme.text)
-        .role("heading")
-        .px(space::S1)
-        .wrap()
+    layout::heading(title, cx.theme, cx.compact)
 }
 
 /// Results and pages share one scrolling column, so whichever replaces the other starts at its
@@ -229,14 +187,11 @@ fn search_field(cx: &PageContext) -> El {
         }
         _ => false,
     });
-    widgets::search_field(
-        theme,
+    cx.search_field(
         input,
         SEARCH_FIELD,
         "settings-clear-search",
         !cx.state.settings_search.text.is_empty(),
         clear_search,
     )
-    .fill(theme.text.alpha(if theme.dark { 0.08 } else { 0.055 }))
-    .border(1.0, theme.separator)
 }

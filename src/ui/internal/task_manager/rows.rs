@@ -10,6 +10,7 @@ use elaris_ui::{El, GrowthSpec, KeyEvent, Transition, Tx};
 use super::item::RowView;
 use super::{Columns, PageContext, TASK_MANAGER_SCROLL, controls, section, theme, widgets};
 use crate::app::AppState;
+use crate::ui::icons;
 
 const WINDOWED_ROWS: usize = 64;
 const TAB: &str = "task-manager-tab:";
@@ -144,27 +145,35 @@ impl Rows {
 
     pub(super) fn append(self, mut content: El, cx: &PageContext, columns: Columns) -> El {
         let rows = Rc::new(self);
-        for (key, title, range) in [
-            ("task-manager-tabs", "Tabs", 0..rows.tabs_end),
+        for (key, glyph, title, range) in [
+            (
+                "task-manager-tabs",
+                &icons::OPEN_TAB,
+                "Tabs",
+                0..rows.tabs_end,
+            ),
             (
                 "task-manager-browser",
+                &icons::SYSTEM,
                 "Browser",
                 rows.tabs_end..rows.browser_end,
             ),
             (
                 "task-manager-sites",
+                &icons::GLOBE,
                 "Sites",
                 rows.browser_end..rows.sites_end,
             ),
             (
                 "task-manager-spare",
-                "Spare",
+                &icons::LAYERS,
+                "On standby",
                 rows.sites_end..rows.entries.len(),
             ),
         ] {
             if !range.is_empty() {
                 let group = rows.group(cx, columns, range);
-                content = content.child(section(key, title, columns, cx.theme, group));
+                content = content.child(section(key, glyph, title, columns, cx.theme, group));
             }
         }
         content.on_key_any(move |event, tx| rows.navigate(event, tx))

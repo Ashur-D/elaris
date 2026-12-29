@@ -26,7 +26,7 @@ mod task_manager;
 use crate::ui::components::widgets;
 
 use elaris_ui::{Cx, El, Tx};
-use elaris_ui_kit::Kit;
+use elaris_ui_kit::{Button, Kit};
 
 use crate::app::AppState;
 use crate::ui::{
@@ -60,9 +60,67 @@ pub(crate) struct PageContext<'a> {
 }
 
 impl PageContext<'_> {
+    fn in_tab(
+        &self,
+        action: fn(&mut AppState, &mut Tx),
+    ) -> impl Fn(&mut AppState, &mut Tx) + use<> {
+        let tab = self.tab;
+        move |state, tx| {
+            if state
+                .browser
+                .active_tab()
+                .is_none_or(|active| active.id() != tab)
+            {
+                state.activate(tab);
+            }
+            action(state, tx);
+        }
+    }
+
     /// Focus the field's first focusable child in this pane, keeping the editor key for Find.
     fn search_target(&self, field: &str) -> String {
         format!("{field}-pane-{}", self.side)
+    }
+
+    fn search_field(
+        &self,
+        editor: El,
+        field: &str,
+        clear_key: &str,
+        populated: bool,
+        clear: fn(&mut AppState, &mut Tx),
+    ) -> El {
+        let target = self.search_target(field);
+        let editor = if self.narrow() {
+            editor.placeholder("Search", self.theme.text_muted)
+        } else {
+            editor
+        };
+        widgets::search_field(
+            self.theme,
+            editor,
+            target.clone(),
+            clear_key,
+            populated,
+            self.in_tab(clear),
+        )
+        .key(target)
+    }
+
+    fn clear_search_button(
+        &self,
+        label: &str,
+        field: &str,
+        clear: fn(&mut AppState, &mut Tx),
+    ) -> El {
+        let target = self.search_target(field);
+        let clear = self.in_tab(clear);
+        Button::new(label)
+            .on_press_tx(move |state: &mut AppState, tx| {
+                clear(state, tx);
+                tx.focus(&target, true);
+            })
+            .build(&self.kit)
     }
 
     pub(crate) fn narrow(&self) -> bool {
@@ -203,6 +261,11 @@ pub(crate) fn view(
     } else {
         theme::PAGE_CONTENT_WIDTH
     };
+    let mut kit = theme.kit(theme.settings_surface);
+    kit.c.border_base = theme.separator;
+    if !reduced_motion {
+        kit.motion.hover = Some((theme::HOVER_ENTER, theme::HOVER_EXIT));
+    }
     let mut cx = PageContext {
         tab,
         rune,
@@ -210,7 +273,7 @@ pub(crate) fn view(
         state,
         route,
         theme,
-        kit: theme.kit(theme.settings_surface),
+        kit,
         overlays,
         reduced_motion,
         compact: width < theme::PAGE_COMPACT_BREAKPOINT,
@@ -224,7 +287,7 @@ pub(crate) fn view(
     let (content, region) = match route.page().map(|id| page(id).view) {
         Some(Frame::Custom(render, region)) => (render(&mut cx), region),
         Some(Frame::Standard(render)) => framed(render(&mut cx), &cx),
-        None => framed(not_found(&route.address(), theme), &cx),
+        None => framed(not_found(&cx), &cx),
     };
     // In very narrow split panes, keep controls reachable without collapsing
     // their labels or allowing adjacent targets to overlap.
@@ -243,15 +306,18 @@ fn overflow(content: El, minimum: f32) -> El {
         .child(content.w(minimum).min_w(minimum))
 }
 
-fn not_found(address: &str, theme: &Theme) -> PageLayout {
-    PageLayout::new(
-        "internal-not-found-scroll",
-        &icons::INFO,
-        widgets::message(
-            &icons::INFO,
-            "Unknown address",
-            &format!("Elaris does not have an internal page at {address}."),
-            theme,
-        ),
+fn not_found(cx: &PageContext) -> PageLayout {
+    let message = widgets::list_message(
+        &icons::LINK,
+        "Check the address",
+        &format!("There’s no built-in page at {}.", cx.route.address()),
+        cx,
     )
+    .children((!cx.state.is_mini()).then(|| {
+        Button::new("Edit Address")
+            .on_press_tx(cx.in_tab(crate::app::open_from_launcher))
+            .build(&cx.kit)
+            .key("internal-edit-address")
+    }));
+    PageLayout::new("internal-not-found-scroll", message)
 }
