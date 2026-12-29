@@ -720,6 +720,54 @@ fn three_independent_closes_keep_their_order_across_pending_siblings() {
 }
 
 #[test]
+fn undo_respects_a_pin_moved_between_closes() {
+    for mirrored in [false, true] {
+        let (mut state, [a, b, c]) = window();
+        let moved = state.browser.open_tab("moved.test").unwrap();
+        let regular = state.browser.open_tab("regular.test").unwrap();
+        state.activate(regular);
+        let mut pins = [a, b, c, moved];
+        if mirrored {
+            pins.reverse();
+        }
+        for (slot, pin) in pins.into_iter().enumerate() {
+            state
+                .browser
+                .move_tab_to(pin, TabSection::Pinned, slot)
+                .unwrap();
+        }
+        state.close_now(a);
+        let first = close_toast(&mut state).unwrap().0;
+        state.close_now(b);
+        state
+            .browser
+            .move_tab_to(moved, TabSection::Pinned, usize::from(mirrored))
+            .unwrap();
+        state.close_now(c);
+        let last = close_toast(&mut state).unwrap().0;
+
+        for action in [first, last] {
+            crate::toast::Toasts::run_action(&mut state, action, &mut Tx::default());
+        }
+        let mut expected = [
+            "https://first.test",
+            "https://moved.test",
+            "https://last.test",
+        ];
+        if mirrored {
+            expected.reverse();
+        }
+        let pins: Vec<_> = state
+            .browser
+            .section_tabs(TabSection::Pinned)
+            .map(|tab| tab.url.as_str())
+            .collect();
+        assert_eq!(pins, expected);
+        assert_eq!(closed_urls(&state), ["https://middle.test"]);
+    }
+}
+
+#[test]
 fn only_closes_that_lose_more_than_one_ordinary_tab_offer_undo() {
     let (mut state, [a, b, _]) = window();
     state.close(a);

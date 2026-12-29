@@ -188,6 +188,25 @@ impl AppState {
                 || self.reopen_space(from) == self.reopen_space(to))
     }
 
+    fn sibling_precedes(&self, closed: &RecentlyClosedTab, left: Node, right: Node) -> bool {
+        // Many tabs in one group can share a neighbour. The flat tab index
+        // follows tree order, but empty folders only appear in the tree.
+        if let (Node::Tab(a), Node::Tab(b)) = (left, right) {
+            let slot = |id| {
+                let index = self.browser.tab_slot(id)?;
+                let tab = &self.browser.tabs()[index];
+                (tab.section() == closed.section
+                    && tab.folder() == closed.folder
+                    && self.browser.shows(tab))
+                .then_some(index)
+            };
+            return slot(a).zip(slot(b)).is_some_and(|(a, b)| a < b);
+        }
+        let mut siblings =
+            RecentlyClosedTab::siblings(&self.browser, closed.section, closed.folder, closed.space);
+        siblings.any(|node| node == left) && siblings.any(|node| node == right)
+    }
+
     /// Recreated tabs can also be neighbours and split partners of pending closes.
     pub(super) fn rebind_closed_tabs(
         &mut self,
@@ -208,8 +227,7 @@ impl AppState {
                 .neighbours
                 .set(entry.neighbours.get().map(|node| rebind_node(node, copies)));
         }
-        // Every still-closed sibling up to the next live one needs this
-        // reverse link, since any of their toasts can be used next.
+        // Propagate the reverse link only as far as the closest live sibling.
         for entry in restored {
             let Some(&copy) = copies.get(&entry.id) else {
                 continue;
@@ -221,7 +239,18 @@ impl AppState {
                     && self.later_sibling(from, other)
                 {
                     let mut neighbours = other.neighbours.get();
-                    neighbours[1 - side] = Some(Node::Tab(copy));
+                    // A tab or folder may have moved into the gap between closes.
+                    // Keep the rightmost predecessor and the leftmost successor.
+                    let candidate = Node::Tab(copy);
+                    if let Some(saved) = neighbours[1 - side]
+                        && match side {
+                            0 => self.sibling_precedes(other, saved, candidate),
+                            _ => self.sibling_precedes(other, candidate, saved),
+                        }
+                    {
+                        break;
+                    }
+                    neighbours[1 - side] = Some(candidate);
                     other.neighbours.set(neighbours);
                     from = other;
                 }
