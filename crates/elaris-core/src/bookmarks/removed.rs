@@ -18,6 +18,8 @@ struct Place {
     /// The folders that held it, from the root down.
     folders: Vec<BookmarkId>,
     index: usize,
+    /// First slot of this consecutive selection, even if Undo skips its first links.
+    run_start: usize,
     /// Everything the last folder held then, in order.
     siblings: Arc<[BookmarkId]>,
 }
@@ -38,16 +40,19 @@ fn find_places(
     path.push(folder.id);
     let children = folder.children();
     let mut siblings = None;
+    let mut run_start = 0;
     for (index, child) in children.iter().enumerate() {
         if ids.contains(&child.id) {
             out.push(Place {
                 folders: path.clone(),
                 index,
+                run_start,
                 siblings: Arc::clone(
                     siblings.get_or_insert_with(|| children.iter().map(|child| child.id).collect()),
                 ),
             });
         } else {
+            run_start = index + 1;
             find_places(child, ids, path, out);
         }
     }
@@ -110,7 +115,7 @@ fn restore_into(folder: &mut Bookmark, batches: &mut HashMap<BookmarkId, Batch<'
                 at = place.siblings[cursor..]
                     .iter()
                     .find_map(|id| positions.get(id).copied())
-                    .unwrap_or_else(|| place.index.min(children.len()));
+                    .unwrap_or_else(|| place.run_start.min(children.len()));
             }
             leading.push(item);
         }
@@ -320,6 +325,21 @@ mod tests {
             .unwrap();
         assert_eq!(list.restore(&removed, false), 0);
         assert_eq!(list.find_url("https://b.example/").unwrap().id, again);
+    }
+
+    #[test]
+    fn skipped_first_links_do_not_push_the_rest_past_a_new_bookmark() {
+        for (skipped, expected) in [(1, vec!["b", "c", "new"]), (2, vec!["c", "new"])] {
+            let mut list = Bookmarks::default();
+            let names = ["a", "b", "c"];
+            let bar = BookmarkId::BAR;
+            let ids = links(&mut list, bar, &names);
+            let removed = list.remove_many(&ids.into_iter().collect()).unwrap();
+            links(&mut list, bar, &["new"]);
+            links(&mut list, BookmarkId::OTHER, &names[..skipped]);
+            assert_eq!(list.restore(&removed, false), names.len() - skipped);
+            assert_eq!(titles(&list, bar), expected);
+        }
     }
 
     #[test]
