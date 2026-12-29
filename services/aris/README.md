@@ -7,6 +7,13 @@ or “Aris, file a bug”. A bare `Aris` or ping picks up the
 member's preceding question. Direct answers can use 1,900 characters.
 Unprompted help stays short (350 characters) and out of other people's conversations.
 
+**Aris, what can you do?** describes the current member's tools and permissions.
+**Aris, what did you check?** reports sources consulted for the last answer
+to that member, including whether a verified live web search ran and the
+domains it cited. These questions don't launch another search. Most chat uses
+low reasoning effort; history, images and code use medium, and large reviews,
+conflicting evidence and explicit double-checks get high effort.
+
 ## Connect Discord and Luna
 
 1. Create **Aris** in the [Discord Developer Portal](https://discord.com/developers/applications).
@@ -50,10 +57,17 @@ checks for changes every five minutes, and again right before answering a questi
 
 Only listed channels in that server are eligible. DMs, bots, webhooks and
 non-image files aren't requests. Up to three PNG, JPEG, WebP or GIF images go to OpenAI with a message Aris
-considers answering, or from the message a member pings Aris about. A picture posted on its own isn't sent.
+considers answering, or from the message a member pings Aris about. A picture
+posted on its own doesn't trigger an answer. An owner-requested public feedback
+review can inspect screenshots, including image-only posts (see below).
 Aris keeps six exchanges per member **per channel** for an hour after the last answer,
-plus the last 60 messages in each text channel for an hour. GPT-6 Luna sees the recent
-conversation (up to 16,000 characters), display names and reply targets. Aris doesn't log message bodies and uses ephemeral Codex threads.
+plus the last 60 messages in each text channel for an hour. Direct questions use
+the member's own conversation or the answer they replied to. Requests about the room
+and unprompted help can use the wider chat (up to 16,000 characters). An image
+can follow a reply or a clear reference to it for three minutes, not a different
+member's unrelated question. Aris distinguishes earlier images from current
+attachments and drops old context on a change of subject or a disputed screenshot.
+Aris doesn't log message bodies and uses ephemeral Codex threads.
 The provider's own retention policy still applies. Answers come from `guide.md` and the docs of the release
 named at the top of it. When a newer stable release comes out, Aris switches to that release's docs and notes by itself, and tells the
 review channel that `guide.md` needs updating.
@@ -84,7 +98,8 @@ time, and sends the last 20 to OpenAI. It leaves posts from before it was set up
 
 ## Review answers
 
-Set `DISCORD_LOG_CHANNEL_ID` to a private channel where Aris can **View Channel** and **Send Messages**.
+Set `DISCORD_LOG_CHANNEL_ID` to a separate private channel outside the help and
+forum lists where Aris can **View Channel** and **Send Messages**.
 Aris posts the question and its answer there when someone reacts 👎 to a reply or tells it an answer
 was wrong, and when it can't answer an Elaris question. Everyone in that channel can read quotes from every channel Aris uses.
 
@@ -103,13 +118,20 @@ only pauses unsolicited replies until the next direct request or 30 minutes.
 
 During the break Aris refreshes GitHub and the stable release's official docs
 (`.release-docs.json`), even if the release hasn't changed. It reviews up to 100
-preceding messages (18,000 characters) from the same channel. Luna picks up to
-four relevant corrections from `quiet.mjs`, such as reusing supplied OS and build
-details or separating merged changes from released ones. Aris keeps up to six
-per channel and uses them on later turns. `.quiet.json` contains only channel IDs,
-deadlines and lesson keys. It doesn't save the transcript, rewrite code or turn a
-member's arbitrary text into permanent instructions. Keep these ignored files
-writable; a failed review never cancels quiet time.
+messages (18,000 characters) since the last quiet period here. It picks up to
+four relevant reminders from `quiet.mjs` and keeps the latest six per channel.
+If a member supplied a concrete correction, Aris checks the cited question,
+bot answer and later evidence against the exchange. It sends a proposed answer
+to the private review log. Staff can verify it and reply **approve** to that
+message, provide their own replacement or ignore it. Only a staff-approved
+answer goes into `answers.md` for future questions across the server.
+
+**Aris, what did you learn?** shows the reminders and how often each came up.
+**Aris, how many times have you been shushed today?** counts recorded quiet
+periods in this channel (UTC), not guesses from recent messages. The ignored
+`.quiet.json` stores deadlines, totals, up to two days of start times and
+lesson counts by channel, not the transcript or proposed rules. Counts begin
+when recording starts. A failed review never cancels quiet time.
 
 ## Welcomes and releases
 
@@ -191,11 +213,19 @@ Ask in a listed channel or reply to Aris:
 - **Aris, collect feedback from #bug-reports.** This includes active and archived public forum posts.
 - **Aris, send a message to #general: The new build is ready.** Aris delivers the text after the colon without notifying mentions.
 - **Aris, ping me in #contributors.** Aris mentions the server owner there and replies here with a link. The owner can also say **Aris, ping me here** or add a note after a colon. Only the owner can request a ping, and only their account can be notified.
+- **Could you notify me in #contributors, Aris?** Direct requests also understand
+  polite phrasing and conversational prefixes like “yes it does @Aris, ping me in #contributors”.
+  Quoted instructions and ordinary discussion of Aris aren't commands.
+
+Ask **why?** after a refusal or **did it send?** after a delivery. Aris uses the
+result for that member in that channel, including the actual quiet deadline,
+without sending again. Issue previews remember confirmation, cancellation,
+expiry and the returned GitHub link for follow-ups. These receipts are in memory.
 
 Only the server owner can send anything to another channel. Name one listed
 text channel or select it with Discord's `#` picker. Only a new, direct command
-can send a message. History, model output and commands missed during downtime
-can't trigger a delivery. Quiet time in either channel stops it.
+can send a message. History, model output, catch-up and requests arriving more
+than two minutes late can't trigger a delivery. Quiet time in either channel stops it.
 
 Server-wide reports use the public channels and forums in `DISCORD_CHANNEL_IDS`
 and `DISCORD_FORUM_IDS`, not private rooms, contributor chat or staff logs. Channels with role or member
@@ -213,6 +243,33 @@ saving transcripts. Reports link back to the supporting messages. If the
 results won't fit in one Discord message, Aris attaches `feedback.md` with
 the full list. One report runs at a time.
 
+### Review new issues
+
+The server owner can ask:
+
+- **Aris, check all feedback since yesterday, skip anything already filed or fixed, and show me the new issue drafts.**
+- **Aris, triage feedback from #general since last time and send it to #contributors.**
+- **Aris, preview draft 1** in the report's destination. Supply missing fields
+  like **Aris, preview draft 1 on Linux 0.4.0**. Check the exact public text and
+  click **Post publicly** on that draft. No bulk or automatic publishing.
+
+Triage defaults to the enabled public channels and forums. Private history
+can't be used, even in place. It compares grouped reports to matching issues,
+open and merged PRs, and changes on `main`. These are suggested matches, not
+a guarantee against duplicates. It reads up to 12 relevant public images per
+scan, at most three per batch, using Discord's image proxy. The report shows
+how many were read. The review links to the source messages, but those links,
+names and images aren't fields in the GitHub submission. Each preview uses
+one report's OS and build, not a mix of different people's setups.
+
+Both summaries and triage accept **since today**, **since yesterday**,
+**since YYYY-MM-DD** (midnight UTC) and, for the owner, **since last time**.
+The last option starts at the previous successful delivery for the same type
+of scan and source channels. `.feedback.json` stores only scan times keyed by
+type and channel IDs. Drafts are kept in memory in the destination for 30
+minutes or until the next review there. Permissions are checked again before
+publishing. If the GitHub comparison fails, the scan doesn't advance.
+
 ## Pictures
 
 In any listed channel, but not in forum posts, people can ask Aris to make a picture, or to change one that's attached or replied to. Each takes about
@@ -225,9 +282,15 @@ folder that's deleted afterwards. This needs macOS; on Linux, Aris says it can't
 
 ## When Codex stops working
 
-If Aris loses its ChatGPT sign-in, uses up its Codex limit or fails three times in a row, it mentions the server owner in the review
-channel and says how to fix it, at most once an hour. In each channel, one member an hour hears that it can't answer. Aris checks every
-two minutes without using the limit, picks up a new sign-in by itself, and then answers what it missed in the last hour.
+If Aris loses its ChatGPT sign-in, uses up its Codex limit or fails three chat
+turns in a row, it mentions the server owner in the review channel, at most
+once an hour. In each channel, one member an hour hears that chat is down.
+Quiet time, owner pings and literal posts, receipts, `/issue` and complete
+multiline report previews still work. Feedback analysis needs the model.
+Aris checks every two minutes without using the limit, picks up a new sign-in
+by itself, and then answers what it missed in the last hour. Usage probes
+time out after 12 seconds. Failed probes clear stale usage and pause drawing,
+not working chat. Three misses rotate the connection without cutting off active replies.
 
 ## Limits
 
@@ -350,9 +413,17 @@ within two minutes sends only those fields and consent to the
 Names, attachments and other chat are not added. Luna cannot publish anything itself.
 Report [security problems privately](https://github.com/obliqueco/elaris/security/advisories/new).
 
-Aris saves the issue number and the member's Discord ID in `.reports.json`. When the issue closes, and again when a
-release built after that comes out, it pings them in the channel, or in a DM if they used `/issue`. It then
-forgets them. It checks every five minutes.
+Aris saves the issue number and the member's Discord ID in `.reports.json`. Ask
+**Aris, what happened to my issue?** in the same channel for the last report
+still being tracked, or **Aris, has #123 shipped?** for a public status check.
+Private `/issue` watches are never looked up by member in chat.
+
+Aris checks every five minutes. It reports closure separately from release.
+It looks for a closing commit on `main` or a linked merged PR and checks which
+published stable tags contain the change. A later date alone isn't proof. If
+it can't establish the link, it doesn't announce a release. Notifications go
+to the original channel or a DM for `/issue`. After a verified release or a
+closure as duplicate or not planned, Aris drops the watch.
 
 Aris blocks repeat submissions of the same report by the same member for ten minutes.
 Different reports, including another OS, can go through immediately. The Worker also

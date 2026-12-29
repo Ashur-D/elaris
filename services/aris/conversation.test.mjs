@@ -86,6 +86,55 @@ test("a typed bare Aris picks up the unanswered question, without cancelling a d
   assert.deepEqual(sent, ["can i run linux workflows too?", "Elsewhere"]);
 });
 
+test("an overlapping chat, a denial and a change of subject don't inherit a screenshot", async () => {
+  const calls = [];
+  const { say } = room(luna(async request => { calls.push(request); return "Reply"; }), {
+    request: async () => new Response("pixels", { headers: { "content-type": "image/webp" } }),
+  });
+  const attachments = new Map([["a", { proxyURL: "https://media.discordapp.net/picture", contentType: "image/png", width: 4, height: 4 }]]);
+  const other = { author: { id: "pat", displayName: "Pat" } };
+  await say("Aris, what does this disk usage mean?", { attachments });
+  await say("Aris, how do I open a new tab?", other);
+  await say("what screenshot?", other);
+  await say("there’s no image", other);
+  await say("Aris, explain the button on the left");
+  await say("Aris, unrelated question, how do I file a bug?");
+  await say("Aris, what is this?");
+  assert.deepEqual(calls.map(c => c.images.length), [1, 0, 0, 0, 1, 0, 0]);
+  for (const i of [1, 2, 3, 5, 6]) {
+    assert.doesNotMatch(calls[i].notes, /disk usage mean|\[picture\]/);
+    assert.doesNotMatch(JSON.stringify(calls[i].history), /disk usage mean/);
+    assert.match(calls[i].rules, /no image attached to the current message/);
+  }
+  assert.match(calls[4].rules, /this member's earlier conversation/);
+});
+
+test("replying to an older answer selects its original photo, not a more recent one", async () => {
+  const calls = [];
+  const { say } = room(async request => { calls.push(request); return `Answer ${calls.length}`; }, {
+    request: async url => new Response(url.pathname, { headers: { "content-type": "image/webp" } }),
+  });
+  const picture = name => ({ attachments: new Map([["a", {
+    proxyURL: `https://media.discordapp.net/${name}`, contentType: "image/png", width: 1, height: 1,
+  }]]) });
+  await say("Aris, what's this error?", picture("first"));
+  await say("Aris, what about the toolbar?", picture("second"));
+  await say("Explain that", { type: MessageType.Reply, reference: { messageId: "r-1" }, mentions: { repliedUser: bot, users: new Map() },
+    fetchReference: async () => ({ author: bot, content: "Answer 1" }) });
+  assert.notDeepEqual(calls[0].images, calls[1].images);
+  assert.deepEqual(calls[2].images, calls[0].images);
+  assert.deepEqual(calls[2].history, [{ role: "assistant", content: "Answer 1" }]);
+  assert.doesNotMatch(calls[2].recent, /toolbar|Answer 2/);
+  assert.deepEqual(calls[2].own, ["Aris, what's this error?"]);
+  await say("Aris can you explain the button on the left?");
+  assert.deepEqual(calls[3].images, calls[0].images);
+  assert.doesNotMatch(calls[3].recent, /toolbar|Answer 2/);
+  await say("Aris, how do I import bookmarks?");
+  assert.deepEqual(calls[4].images, []);
+  assert.deepEqual(calls[4].history, []);
+  assert.doesNotMatch(calls[4].recent, /error|toolbar|button/);
+});
+
 test("a multi-message report supersedes incomplete replies instead of dropping the OS and build", async () => {
   const pending = Promise.withResolvers();
   const { say, sent, drafts } = room(luna(() => pending.promise));
@@ -227,4 +276,92 @@ test("history permissions are rechecked before a model answer is sent", async ()
   done.resolve("Feedback");
   await pending;
   assert.deepEqual(sent, []);
+});
+
+test("capability questions use actual tools, authority and availability, not the model", async () => {
+  let down = false;
+  const { say, sent } = room(luna(() => assert.fail("local question"), undefined, { web: async () => {} }), {
+    route() {}, voice: null, health: { down: () => down },
+  });
+  await say("Aris can you actually file GitHub issues?");
+  assert.match(sent.at(-1), /public GitHub issue.*confirming the preview/);
+  await say("Aris what can you do?");
+  assert.match(sent.at(-1), /live web.*Only the server owner/);
+  assert.doesNotMatch(sent.at(-1), /voice notes|make pictures/);
+  await say("Aris what tools do you have?", { author: { id: "theo" } });
+  assert.match(sent.at(-1), /ping you.*triage public feedback/);
+  down = true;
+  await say("Aris what can you do?", { author: { id: "theo" } });
+  assert.match(sent.at(-1), /offline.*isn’t available.*ping you/);
+  assert.doesNotMatch(sent.at(-1), /triage public feedback/);
+});
+
+test("source receipts are per member, include successful lookups only and don't cause new searches", async () => {
+  const calls = [];
+  const ask = luna(async request => { calls.push(request); return "I reviewed the diff."; }, () => "#22 PR, open: Tabs", {
+    diffs: async () => "## Pull request #22\nchanges", code: async () => { throw new Error("offline"); },
+  });
+  const { say, sent } = room(ask);
+  await say("Aris, double-check the code for conflicting changes in PR #22");
+  assert.equal(calls[0].effort, "high");
+  await say("Aris what did you actually check?");
+  assert.match(sent.at(-1), /GitHub issue and PR index.*public PR diffs.*No verified live web search/);
+  assert.doesNotMatch(sent.at(-1), /public source on main/);
+  await say("Aris what did you check?", { author: { id: "other" } });
+  assert.match(sent.at(-1), /don’t have a record/);
+  assert.equal(calls.length, 1);
+});
+
+test("a false action claim is replaced with what is known and disputed photos get a factual answer", async () => {
+  const guesses = ["I’ve already filed your issue.", "I pinged you in contributors.", "I checked the web.", "The screenshot shows a disk."];
+  const { say, sent } = room(luna(async () => guesses.shift()));
+  await say("Aris, what about the thing we discussed?");
+  assert.match(sent.at(-1), /don’t have a confirmed GitHub submission/);
+  await say("Aris, how did that go?");
+  assert.match(sent.at(-1), /don’t have a delivery confirmation/);
+  await say("Aris, how did you find it?");
+  assert.match(sent.at(-1), /haven’t verified/);
+  await say("Aris, what about my computer?");
+  await say("what screenshot?");
+  assert.match(sent.at(-1), /no image attached to this message/);
+});
+
+test("current issue status supersedes an old submission receipt, but filing questions keep the receipt", async () => {
+  let statusCalls = 0;
+  const { say, sent } = room(async () => assert.fail("no model"), {
+    route: message => /file a bug/.test(message.content) ? Promise.resolve({ id: "issue", kind: "issue", detail: "Filed: #22" }) : undefined,
+    issueStatus: (_, text) => { statusCalls++; return /what happened/.test(text) ? Promise.resolve("#22 is closed.") : undefined; },
+  });
+  await say("Aris file a bug");
+  await say("Aris did you file the issue?");
+  assert.match(sent.at(-1), /Filed:/);
+  assert.equal(statusCalls, 0);
+  await say("Aris what happened to my issue?");
+  assert.match(sent.at(-1), /is closed/);
+  assert.equal(statusCalls, 1);
+});
+
+test("a code example is not mistaken for a claim that Aris took an action", async () => {
+  const { say, sent } = room(luna(async () => 'Here is the example:\n```json\n{"message":"I checked the web."}\n```'));
+  await say("Aris give me a JSON example");
+  assert.match(sent.at(-1), /"message":"I checked the web."/);
+});
+
+test("the local draft supersedes an unfinished turn while the member adds the complete report", async () => {
+  const pending = Promise.withResolvers();
+  const { say, sent, drafts } = room(luna(() => pending.promise));
+  const first = say("Aris, file a bug");
+  await new Promise(setImmediate);
+  await say("File a bug\nTabs freeze when closing a split\nmacOS\n0.5.0");
+  assert.equal(drafts.length, 1);
+  pending.resolve("Which OS?");
+  await first;
+  assert.deepEqual(sent, []);
+});
+
+test("an unconfirmed submission warning is not replaced with generic capability guidance", async () => {
+  const ask = luna(async () => "I cannot file an issue.");
+  const receipt = "I couldn’t confirm submission. Check GitHub before retrying.";
+  const result = await ask({ history: [], question: "What happened?", action: { kind: "issue", detail: receipt }, tools: { issue: "I can draft an issue." } });
+  assert.equal(result, receipt);
 });

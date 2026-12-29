@@ -207,7 +207,7 @@ test("members hear when their issue closes and when a release includes it, even 
   const start = () => reports(github, async ({ user, channel }, text) => {
     if (failure) throw failure;
     told.push(`${user} ${channel} ${text}`);
-  }, file);
+  }, file, async number => number === 5 ? { tags: ["0.4.0", "0.5.0"] } : undefined);
   try {
     let filed = start();
     filed.add({ number: 5, user: "a", channel: "support" });
@@ -225,6 +225,9 @@ test("members hear when their issue closes and when a release includes it, even 
     assert.equal(told.length, 2);
     assert.match(told[0], /^a support .*#5.* is done/);
     assert.match(told[1], /^b undefined #6.*not planned/);
+    builds.unshift({ name: "0.3.1", built: "2026-12-29T00:00:00Z" });
+    await filed.check();
+    assert.equal(told.length, 2);
     builds = [{ name: "0.5.0", built: "2027-02-01T00:00:00Z" }, { name: "0.4.0", built: "2027-01-01T00:00:00Z" }, ...builds];
     filed = start();
     await filed.check();
@@ -338,13 +341,19 @@ test("Aris knows who said what to whom, and one member's picture stays out of ot
   await say("Theo", "aris tell me a joke");
   await say("Doug", "aris what about the left side");
   await say("Theo", "that was funny", replyTo("r3"));
-  assert.deepEqual(asked.map(({ images }) => images.length), [1, 1, 0, 1, 0]);
-  assert.match(asked[1].rules, /attached picture is from earlier/);
+  assert.deepEqual(asked.map(({ images }) => images.length), [1, 0, 0, 1, 0]);
+  assert.doesNotMatch(asked[1].notes, /Doug:|\[picture\]/);
+  assert.doesNotMatch(asked[1].rules, /attached picture is from earlier/);
+  assert.match(asked[3].rules, /attached picture is from earlier/);
   assert.doesNotMatch(asked[0].rules, /attached picture is from earlier/);
-  assert.match(asked[4].notes, /Yakk: aris do you like fakemink\nAris → Yakk: Answer 2\nTheo: aris tell me a joke\nAris → Theo: Answer 3/);
+  assert.match(asked[4].notes, /Theo: aris tell me a joke\nAris → Theo: Answer 3/);
+  assert.doesNotMatch(asked[4].notes, /Yakk:|Doug:/);
   assert.match(asked[4].notes, /# Who you're answering\nThe newest message is from Theo\.$/);
   await say("Yakk", "aris you there?");
-  assert.match(asked[5].notes, /Theo \(latest\) → Aris: that was funny/);
+  assert.doesNotMatch(asked[5].notes, /that was funny/);
+  await say("Theo", "aris recap the chat");
+  assert.match(asked[6].notes, /Yakk: aris do you like fakemink\nAris → Yakk: Answer 2\nTheo: aris tell me a joke\nAris → Theo: Answer 3/);
+  assert.match(asked[6].notes, /Theo \(latest\) → Aris: that was funny/);
 });
 
 test("Aris remembers what members ask, privately to them, and only staff can save for everyone", async () => {
@@ -694,6 +703,22 @@ test("a lost sign-in alerts staff once, tells members once, and missed questions
   assert.equal(status.down(), true);
   assert.ok(status.checked(3));
   assert.equal(alerts.length, 2);
+});
+
+test("failed usage checks don't disable working chat or hide real turn failures", () => {
+  const alerts = [];
+  const status = health(text => alerts.push(text));
+  for (let i = 0; i < 6; i++) {
+    status.answered();
+    assert.equal(status.unchecked(), i % 3 === 2);
+  }
+  assert.equal(status.down(), false);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /still works/);
+  for (let i = 0; i < 3; i++) status.failed(new Error("offline"));
+  assert.equal(status.down(), true);
+  assert.equal(alerts.length, 2);
+  assert.ok(status.checked(5));
 });
 
 test("a new release switches Aris to its docs and tells staff the guide is behind", async t => {
@@ -1433,6 +1458,20 @@ test("Codex is refused without isolation, and recovers after failures, crashes a
   }
 });
 
+test("a stuck usage check is bounded and rotating Codex lets an in-flight answer finish", async () => {
+  const script = appServer.replace("if (!method) return;", 'if (!method || method === "account/rateLimits/read") return;');
+  const run = codex({ command: process.execPath, args: ["-e", script, "isolated"], timeout: 1000 });
+  try {
+    await assert.rejects(run.usage(), /timed out/);
+    const active = run(prompt("slow"));
+    run.restart();
+    assert.ok(await run(prompt("Hello")));
+    assert.ok(await active);
+  } finally {
+    run.stop();
+  }
+});
+
 test("pictures come from a sandboxed Codex that gets the sign-in but nothing else, two at a time", async () => {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "aris-test-")));
   const before = { home: process.env.ARIS_CODEX_HOME, path: process.env.PATH };
@@ -1596,4 +1635,40 @@ test("does not repeat ambiguous submissions or relay arbitrary links", async () 
     assert.equal(attempts, 1);
     assert.match(run.replies.at(-1).content, status === 429 ? /limit/ : /before retrying/);
   }
+});
+
+test("stopping Codex stops every retired server and prevents new calls or timeout retries", async () => {
+  const run = fakeCodex("isolated", 1000);
+  try {
+    await run(prompt("Hello"));
+    const retired = assert.rejects(run(prompt("hang")), /stopped/);
+    run.restart();
+    const active = assert.rejects(run(prompt("hang")), /stopped/);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    run.stop();
+    await Promise.all([retired, active]);
+    run.restart();
+    await assert.rejects(run(prompt("Hello")), /stopped/);
+    await assert.rejects(run.usage(), /stopped/);
+  } finally {
+    run.stop();
+  }
+});
+
+test("unknown usage allows ordinary chat but does not enable drawing", async () => {
+  const asked = [], replies = [];
+  const send = chat(scope, async input => { asked.push(input); return "Sure."; }, undefined, () => 0, {
+    usage: () => undefined, draw: () => assert.fail("unknown usage must not enable drawing"),
+  });
+  await send(message({ content: "Aris tell me a joke", reply: async data => { replies.push(data.content ?? data); return { id: "r" }; } }));
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].draws, false);
+  assert.deepEqual(replies, ["Sure."]);
+});
+
+test("a confirmed issue stays confirmed even if tracking cannot be persisted", async () => {
+  const run = interaction("publish");
+  const url = "https://github.com/obliqueco/elaris/issues/123";
+  await issues(scope, async () => Response.json({ url }, { status: 201 }), () => { throw new Error("disk full"); })(run);
+  assert.equal(run.replies.at(-1).content, `Filed: <${url}>`);
 });

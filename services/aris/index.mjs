@@ -16,7 +16,7 @@ import { memory } from "./memory.mjs";
 import { pulls } from "./pulls.mjs";
 import { quietMode } from "./quiet.mjs";
 import { releases } from "./releases.mjs";
-import { reports } from "./reports.mjs";
+import { issueEvidence, reports } from "./reports.mjs";
 import { review } from "./review.mjs";
 import { source } from "./source.mjs";
 import { tracker } from "./tracker.mjs";
@@ -50,6 +50,7 @@ if (![guildId, ...channels, ...forums, ...[logChannel, releaseChannel].filter(Bo
 }
 const token = required("DISCORD_TOKEN");
 const run = codex();
+if (logChannel && (channels.has(logChannel) || forums.has(logChannel))) throw new Error("Keep the private review log outside the help channels.");
 const scope = { guildId, channels, forums, open, community: channels.difference(open) };
 const tellStaff = async (content, ping) => {
   if (!logChannel) return;
@@ -60,7 +61,7 @@ const tellStaff = async (content, ping) => {
 const status = health((content, ping) => {
   tellStaff(content, ping).catch(error => console.warn(`Couldn't tell staff about Codex. ${error.message}`));
 });
-let used = 0;
+let used;
 let windows = [];
 async function checkUsage() {
   if (status.down()) run.restart();
@@ -69,7 +70,9 @@ async function checkUsage() {
     used = Math.max(0, ...windows.map(({ usedPercent }) => usedPercent));
   } catch (error) {
     console.warn(`Couldn't check the Codex limit. ${error.message}`);
-    status.unchecked();
+    windows = [];
+    used = undefined;
+    if (status.unchecked()) run.restart();
     return;
   }
   const since = status.checked(used);
@@ -79,8 +82,10 @@ const game = daily(scope, `${import.meta.dirname}/.daily.json`);
 const github = tracker(fetch, new URL(".github-cache.json", import.meta.url));
 const pages = docs(fetch, `${import.meta.dirname}/.release-docs.json`);
 const code = source();
+const evidence = issueEvidence(github, code);
 const silence = quietMode({
   file: `${import.meta.dirname}/.quiet.json`, run,
+  propose: logChannel ? (...args) => answers.correction(...args) : undefined,
   refresh: async () => {
     await Promise.allSettled([github.refresh(), code.refresh(), github.releases()]);
     await pages.update(github.latest()?.name ?? pages.version(), { force: true });
@@ -102,7 +107,7 @@ const filed = reports(github, async ({ user, channel }, text) => {
     content: channel ? `<@${user}> ${link(text)}` : link(text),
     allowedMentions: { users: [user] }, flags: MessageFlags.SuppressEmbeds,
   });
-}, new URL(".reports.json", import.meta.url));
+}, new URL(".reports.json", import.meta.url), evidence.proof);
 const news = releases(github, run, async data => {
   const channel = await client.channels.fetch(releaseChannel);
   if (silence.active(releaseChannel)) return false;
@@ -132,9 +137,11 @@ const answers = review(scope, async data => {
 });
 const onCommand = issues(scope, fetch, filed.add);
 const onMessage = chat(scope, luna(run, github.search, { web: webSearch(), taught: taught.search, latest: github.latest, pages, code: code.search, project: code.project, diffs: pulls(github),
-  refresh: () => Promise.all([github.refresh(), code.refresh()]), commits: code.commits }), onCommand.offer, Date.now, {
+  refresh: () => Promise.all([github.refresh(), code.refresh()]), commits: code.commits, evidence: evidence.forQuery }), onCommand.offer, Date.now, {
   ...answers, usage: () => used, account: () => usageText(windows), draw: drawing(), health: status, greet: welcome(`${import.meta.dirname}/.welcomed.json`),
-  notes: memory(new URL("memory.md", import.meta.url)), silence, route: channelRequests(scope, run, silence),
+  issueStatus: (message, text) => evidence.lookup(message, text, filed.latest),
+  notes: memory(new URL("memory.md", import.meta.url)), silence,
+  route: channelRequests(scope, run, silence, { github, code, offer: onCommand.offer, file: `${import.meta.dirname}/.feedback.json` }),
 });
 
 client.on(Events.Error, () => console.error("Discord connection error."));

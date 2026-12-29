@@ -31,15 +31,15 @@ async function publish(report, request) {
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({ ...report, public: true }),
     });
-    if (response.status === 429) return "The feedback limit was reached. Try again later.";
+    if (response.status === 429) return { content: "The feedback limit was reached. Try again later.", rejected: true };
     if (response.status === 201) {
       const { url } = await response.json();
-      if (/^https:\/\/github\.com\/obliqueco\/elaris\/issues\/[1-9]\d*$/.test(url)) return `Filed: <${url}>`;
+      if (/^https:\/\/github\.com\/obliqueco\/elaris\/issues\/[1-9]\d*$/.test(url)) return { content: `Filed: <${url}>`, number: Number(url.split("/").at(-1)) };
     }
   } catch {
     console.warn("Feedback request failed.");
   }
-  return "I couldn’t confirm submission. Check <https://github.com/obliqueco/elaris/issues> before retrying.";
+  return { content: "I couldn’t confirm submission. Check <https://github.com/obliqueco/elaris/issues> before retrying." };
 }
 
 export function issues(scope, request = fetch, onFiled = () => {}) {
@@ -62,22 +62,48 @@ export function issues(scope, request = fetch, onFiled = () => {}) {
     };
   }
 
-  async function confirm(prompt, user, report, edit, channel, minutes = 2) {
+  async function confirm(prompt, user, report, edit, channel, minutes = 2, { action, allowed = () => true, onSubmit, onOutcome } = {}) {
+    const finish = (content, update = edit) => {
+      if (action) action.detail = content;
+      return update({ content, components: [] });
+    };
     const click = await prompt.awaitMessageComponent({
       filter: button => button.user.id === user,
       time: minutes * 60000,
     }).catch(() => null);
-    if (!click) return edit({ content: "Preview expired. Nothing posted.", components: [] });
-    if (click.customId !== "publish") return click.update({ content: "Cancelled. Nothing posted.", components: [] });
+    if (!click) return finish("Preview expired. Nothing posted.");
+    const update = data => click.update(data);
+    if (click.customId !== "publish") return finish("Cancelled. Nothing posted.", update);
+    if (!allowed()) return finish("This preview is no longer available. Nothing posted.", update);
     const id = key(user, report);
-    if (submitted.has(id)) return click.update({ content: limited, components: [] });
+    if (submitted.has(id)) return finish(limited, update);
     submitted.add(id);
-    setTimeout(() => submitted.delete(id), 600000).unref();
-    await click.update({ content: "Posting to GitHub…", components: [] });
+    try {
+      await click.update({ content: "Posting to GitHub…", components: [] });
+      if (!allowed()) {
+        submitted.delete(id);
+        return finish("This preview is no longer available. Nothing posted.");
+      }
+      onSubmit?.();
+    } catch (error) {
+      submitted.delete(id);
+      throw error;
+    }
+    if (action) action.detail = "I’m waiting for GitHub to confirm the submission.";
     const result = await publish(report, request);
-    const number = Number(result.match(/^Filed: .*\/(\d+)>$/)?.[1]);
-    if (number) onFiled({ number, user, channel });
-    await edit({ content: result });
+    if (result.rejected) submitted.delete(id);
+    else setTimeout(() => submitted.delete(id), 600000).unref();
+    // The receipt is authoritative even if the local tracking file cannot be saved.
+    if (action) action.detail = result.content;
+    onOutcome?.(result);
+    if (result.number) {
+      try {
+        onFiled({ number: result.number, user, channel });
+      } catch {
+        console.warn("Could not save issue tracking.");
+      }
+    }
+    await finish(result.content);
   }
 
   const onCommand = async interaction => {
@@ -100,15 +126,19 @@ export function issues(scope, request = fetch, onFiled = () => {}) {
     await confirm(shown.resource.message, user, report, data => interaction.editReply(data));
   };
 
-  onCommand.offer = async (message, report) => {
+  onCommand.offer = async (message, report, options = {}) => {
     const user = message.author.id;
-    if (submitted.has(key(user, report))) return message.reply(limited);
+    const unavailable = text => {
+      if (options.action) options.action.detail = text;
+      return message.reply(text);
+    };
+    if (submitted.has(key(user, report))) return unavailable(limited);
     const draft = preview(report, "here");
-    if (!draft) return message.reply("That’s too long to preview. Please give me a shorter description.");
+    if (!draft) return unavailable("That’s too long to preview. Please give me a shorter description.");
     const sent = await message.reply({ ...draft, flags: MessageFlags.SuppressEmbeds });
     // People come back to forum posts hours later, so those drafts stay open for a day.
     const minutes = place(scope, message) === "forum" ? 24 * 60 : 2;
-    confirm(sent, user, report, data => sent.edit(data), message.channelId, minutes).catch(() => console.warn("Issue confirmation failed."));
+    confirm(sent, user, report, data => sent.edit(data), message.channelId, minutes, options).catch(() => console.warn("Issue confirmation failed."));
     return sent;
   };
   return onCommand;
