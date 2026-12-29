@@ -481,6 +481,22 @@ impl Storage {
         Ok(())
     }
 
+    pub(crate) fn replace_filters(
+        &self,
+        expected: String,
+        filters: String,
+    ) -> Result<Receiver<Result<(), String>>, String> {
+        let (finished, pending) = mpsc::channel();
+        self.metrics
+            .enqueue(
+                &self.commands,
+                Command::ReplaceFilters(expected, filters, finished),
+            )
+            .map_err(|_| "Configuration storage worker has stopped".to_owned())?;
+        self.config_writes.fetch_add(1, Ordering::Release);
+        Ok(pending)
+    }
+
     pub(crate) fn pending_gpc(&self) -> Option<bool> {
         let config = self.config.lock().expect("configuration lock poisoned");
         (config.pending_gpc_writes > 0).then_some(config.requested_gpc)
@@ -762,6 +778,20 @@ impl Storage {
             .position(|worker| Arc::ptr_eq(&worker.metrics, &self.metrics))
             .expect("storage worker is registered");
         workers.swap_remove(index).thread
+    }
+
+    /// Stalls the worker, like a slow disk, until the returned sender is used or dropped.
+    pub(crate) fn stall(&self) -> mpsc::Sender<()> {
+        struct Stall(Receiver<()>);
+        impl Drop for Stall {
+            fn drop(&mut self) {
+                let _ = self.0.recv();
+            }
+        }
+        let (resume, stalled) = mpsc::channel();
+        let command = Command::Release(Box::new(Stall(stalled)));
+        assert!(self.metrics.enqueue(&self.commands, command).is_ok());
+        resume
     }
 
     pub(crate) fn startup_data_ready(&self) -> bool {

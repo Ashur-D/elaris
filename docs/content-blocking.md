@@ -44,10 +44,18 @@ profile, so picking needs one in the window.
   resource type and host, never path, query or page URL. It holds up to 32
   entries and shows the latest four. Turning it off or navigating clears it.
   It is off by default and unavailable in private windows.
-- **Block an element…** lets you click an element on a normal web page. Review
-  the host-scoped CSS rule in the editor before saving. Escape cancels selection.
-  The picker uses the inspector's node information, not page JavaScript.
-  Dynamic layouts may invalidate a selector. Delete its line to undo the rule.
+- **Hide an element…** or **Ctrl+Shift+X** (**Command+Shift+X** on macOS)
+  starts the picker with Shields on and Developer Tools closed. Click a
+  highlighted item, adjust the selection with **Larger** or **Smaller**, then
+  choose **Hide**. The picker stays on for the next element until Escape.
+  Rules made in a private window last until your private windows close.
+  Reassign `zap_element` in Keyboard Shortcuts.
+- **Undo** reverses the saved change. While the notice is in front and the
+  page has focus, Ctrl+Z or Command+Z also works until you edit the page,
+  including while the picker waits for the next element.
+  Later, choose **Restore hidden elements…** or remove the rule in Advanced
+  rules. If filters changed in another window or on disk, Elaris refuses
+  the stale edit. Reload the configuration before trying again.
 
 ## Lists and rules
 

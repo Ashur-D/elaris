@@ -183,6 +183,7 @@ pub(super) fn action_from_id(id: isize) -> Option<Action> {
         126 => Action::Shortcut(Shortcut::OpenDownloads),
         127 => Action::Shortcut(Shortcut::OpenPerformanceInspector),
         128 => Action::Shortcut(Shortcut::ToggleDevTools),
+        129 => Action::Shortcut(Shortcut::ZapElement),
         _ => return None,
     })
 }
@@ -218,6 +219,7 @@ fn shortcut_id(shortcut: Shortcut) -> isize {
         Shortcut::OpenDownloads => 26,
         Shortcut::OpenPerformanceInspector => 27,
         Shortcut::ToggleDevTools => 28,
+        Shortcut::ZapElement => 29,
         _ => -1,
     }
 }

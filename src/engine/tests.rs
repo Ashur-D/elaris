@@ -329,9 +329,23 @@ fn a_graphics_failure_replaces_the_page_and_recovers_without_mounting_pixels() {
     surface.fake_frame();
     window.frame(1.0);
     assert_eq!(window.surfaces.len(), 1);
+    let tab = window.state.browser.tab_mut(id).unwrap();
+    tab.update(TabUpdate::NavigationCommitted(tab.url.clone()));
+    tab.update(TabUpdate::Loading(false));
+    window.update(crate::app::AppState::start_shields_picker);
+    window.frame(0.016);
+    assert!(window.state.picking_element(id));
     gpu.fail_presentation(1);
     window.frame(0.016);
     assert_eq!(window.presented(&error_key).unwrap().1, 1.0);
+    window.update(|state, tx| {
+        let survived = state.dismiss_element_picker(tx);
+        let available = state.can_start_shields_picker();
+        assert!(
+            !survived && !available,
+            "picker survived={survived}, available={available}"
+        );
+    });
     assert!(window.surfaces.is_empty());
     assert!(window.presented("page-pixels-surface").is_none());
     assert!(
@@ -359,8 +373,12 @@ fn a_graphics_failure_replaces_the_page_and_recovers_without_mounting_pixels() {
             .any(|sent| sent == Command::View(id, ViewCommand::Reload))
     );
     gpu.retry_presentation(false);
+    fake.updates
+        .send(Update::Tab(id, TabUpdate::Loading(false)))
+        .unwrap();
     surface.fake_frame();
     window.frame(0.016);
+    assert!(window.state.can_start_shields_picker());
     assert!(window.presented(&error_key).is_none());
     assert_eq!(window.surfaces.len(), 1);
     assert!(window.presented("page-pixels-surface").is_none());

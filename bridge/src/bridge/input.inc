@@ -110,6 +110,8 @@ extern "C" int32_t elaris_ladybird_mouse_event(ElarisLadybirdView* handle, Elari
                          (event->modifiers & ELARIS_LADYBIRD_MOD_CTRL);
     if (type == Web::MouseEvent::Type::MouseDown && can_open_menu)
         handle->view->enqueue_menu_input(AK::move(mouse), event->press);
+    else if (type == Web::MouseEvent::Type::MouseWheel)
+        wheel_sent(*handle, handle->view->enqueue_wheel(AK::move(mouse)));
     else
         handle->view->enqueue_input_event(AK::move(mouse));
     return succeed();

@@ -393,9 +393,16 @@ pub(crate) enum ViewCommand {
         request_id: u64,
     },
     DevTools(u64, elaris::engine_api::devtools::Command),
+    RecheckElement {
+        request_id: u64,
+        depth: u8,
+    },
     PreviewElement {
+        request_id: u64,
         point: Option<[i32; 2]>,
         depth: Option<u8>,
+        /// Classes of the element at `depth`, as a bit mask, whose other elements to outline too.
+        classes: u32,
     },
     PickElement {
         request_id: u64,

@@ -91,6 +91,14 @@ struct Published {
     lists: Vec<CustomContentBlockerList>,
     status: String,
     pauses: [BTreeSet<String>; 2],
+    private: PrivateFilters,
+}
+
+/// Filters added in private windows. They live only in memory, until the last one closes.
+#[derive(Default)]
+struct PrivateFilters {
+    text: String,
+    rules: String,
 }
 
 #[derive(Default)]
@@ -166,12 +174,45 @@ impl Service {
         crate::engine::wake_all_windows();
     }
 
+    pub fn private_filters(&self) -> String {
+        self.state.lock().unwrap().private.text.clone()
+    }
+
+    pub fn private_filters_are(&self, text: &str) -> bool {
+        self.state.lock().unwrap().private.text == text
+    }
+
+    /// Replaces the filters of private windows if they are still `original`.
+    pub fn replace_private_filters(&self, original: &str, filters: &str) -> Result<(), String> {
+        let rules = elaris_core::shields::prepare_rules(filters)?.rules;
+        let mut state = self.state.lock().unwrap();
+        if state.private.text != original {
+            return Err("Filters changed. Review the current rules before trying again.".into());
+        }
+        state.private = PrivateFilters {
+            text: filters.to_owned(),
+            rules,
+        };
+        state.revision += 1;
+        drop(state);
+        crate::engine::wake_all_windows();
+        Ok(())
+    }
+
     pub fn clear_private(&self) {
-        self.state.lock().unwrap().pauses[1].clear();
+        let mut state = self.state.lock().unwrap();
+        state.pauses[1].clear();
+        state.private = PrivateFilters::default();
     }
 
     pub fn policy(&self, config: &ContentBlocking, private: bool) -> Policy {
         let state = self.state.lock().unwrap();
+        let rules = if private && !state.private.rules.is_empty() {
+            let rules = [state.rules.as_bytes(), state.private.rules.as_bytes()].join(&b'\n');
+            CString::new(rules).map_or_else(|_| state.rules.clone(), Arc::new)
+        } else {
+            state.rules.clone()
+        };
         Policy {
             enabled: config.enabled,
             exceptions: config
@@ -179,7 +220,7 @@ impl Service {
                 .union(&state.pauses[usize::from(private)])
                 .cloned()
                 .collect(),
-            rules: state.rules.clone(),
+            rules,
         }
     }
 
