@@ -129,11 +129,8 @@ pub(super) fn view(
     let mut strip = titlebar_row("horizontal-tab-strip", inset, theme).on_layout_tx(
         |state: &mut AppState, rect, tx| {
             state.tab_drag.set_strip_rect(rect);
-            if state.sidebar.horizontal_strip_width == Some(rect[2]) {
-                tx.live_only();
-            } else {
-                state.sidebar.horizontal_strip_width = Some(rect[2]);
-            }
+            state.sidebar.horizontal_strip_width = Some(rect[2]);
+            tx.live_only();
         },
     );
 
@@ -269,10 +266,7 @@ pub(super) fn view(
             overlays,
         ));
     }
-    let strip_width = state
-        .sidebar
-        .horizontal_strip_width
-        .unwrap_or_else(|| cx.window_size().0);
+    let strip_width = cx.window_size().0;
     #[cfg(not(elaris_ui = "linux"))]
     let leading = if inset > 0.0 {
         inset + theme::NAV_GAP

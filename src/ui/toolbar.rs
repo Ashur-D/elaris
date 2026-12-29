@@ -896,10 +896,10 @@ fn button(
 }
 
 fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
-    let width = state
-        .sidebar
-        .horizontal_strip_width
-        .unwrap_or(theme::WINDOW_MIN_SIZE.0);
+    if pins == 0 {
+        return 0.0;
+    }
+    let width = super::window::size(state)[0];
     let limit = (width / (theme::ICON_BUTTON * 8.0)).floor() as usize;
     let limit = if state.compact_tabs() {
         let step = theme::ICON_BUTTON + theme::NAV_GAP;
@@ -943,7 +943,7 @@ fn horizontal_pin_width(state: &AppState, pins: usize) -> f32 {
             + theme::ROW_PADDING
             + tab;
         let available = (width - fixed - reserve).max(0.0);
-        if pins > 0 && available < theme::ICON_BUTTON {
+        if available < theme::ICON_BUTTON {
             return available;
         }
         limit.min((available / theme::ICON_BUTTON).floor() as usize)
