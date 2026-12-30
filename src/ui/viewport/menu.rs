@@ -112,8 +112,9 @@ impl AppState {
         let Some(pixels) = menu.key_point else {
             return self.page_menu.receive(id, menu);
         };
-        // No press waits for this menu, so what shows it is still wanted is the page's focus.
-        if self.browser.input_page() != Some(id)
+        // Rune retains the focused element when the window loses focus.
+        if !self.browser.page_focused()
+            || self.browser.input_page() != Some(id)
             || tx.focused() != Some(super::page_focus_key(&self.browser))
         {
             return false;

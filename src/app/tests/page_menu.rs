@@ -732,23 +732,43 @@ fn a_key_opens_the_menu_where_the_engine_placed_it() {
     }
 }
 
-#[test]
-fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
-    let (mut runtime, fake, tab) = window(false);
+fn key_menu(tab: TabId) -> Update {
     let menu = PageMenu {
         key_point: Some([60, 90]),
         ..link("https://target.example/a")
     };
+    Update::ContextMenu(tab, menu)
+}
+
+#[test]
+fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
+    let (mut runtime, fake, tab) = window(false);
     focus_page(&mut runtime);
+    press_key(&mut runtime, Key::ContextMenu);
     runtime.update(|_, tx| tx.blur());
     runtime.frame(0.3);
-    let late = Update::ContextMenu(tab, menu.clone());
-    poll(&mut runtime, &fake, vec![late]);
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
     assert!(!runtime.state.page_menu.open());
 
     focus_page(&mut runtime);
-    poll(&mut runtime, &fake, vec![Update::ContextMenu(tab, menu)]);
+    press_key(&mut runtime, Key::ContextMenu);
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
     assert!(runtime.state.page_menu.open());
+}
+
+#[test]
+fn a_late_key_menu_stays_closed_in_an_inactive_window() {
+    let (mut runtime, fake, tab) = window(false);
+    focus_page(&mut runtime);
+    press_key(&mut runtime, Key::ContextMenu);
+    runtime.window_focus(false);
+    runtime.update(|state, tx| crate::app::on_window_focus(state, false, tx));
+    runtime.frame(0.3);
+    assert_eq!(focused_label(&runtime), "Web page");
+
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
+    assert!(!runtime.state.browser.page_focused());
+    assert!(!runtime.state.page_menu.open());
 }
 
 /// The menu takes the keyboard, so the page can miss the release of the F10 that opened it.
