@@ -960,6 +960,43 @@ fn the_next_close_button_lands_under_the_pointer_until_it_leaves_the_strip() {
 }
 
 #[test]
+fn closing_a_split_anchor_targets_the_tab_that_moves_into_its_place() {
+    for chip in [false, true] {
+        let titles = [LONG_TITLE, "Me", "Garden bench projects", "Go"];
+        let (mut window, ids) = titled_window(&titles, 1600.0);
+        window.update(|state, _| {
+            state.set_split_all_titles(true);
+            if chip {
+                state.browser.create_folder(&ids[1..2], "Home").unwrap();
+            }
+            state.place_split_tab(ids[3], 1);
+        });
+        settle(&mut window);
+        assert_eq!(tab_widths(&window), [320.0, 96.0, 222.0, 96.0]);
+        let close = |id: TabId| format!("close-{}", id.raw());
+        let [x, y] = center(rect(&window, &close(ids[0])));
+        assert!(rect(&window, &close(ids[3]))[0] < rect(&window, &close(ids[1]))[0]);
+        click(&mut window, &close(ids[0]));
+        assert!(window.state.browser.tab(ids[0]).is_none());
+        assert!(window.state.browser.splits().next().is_none());
+        if chip {
+            assert_eq!(tab_widths(&window), [96.0, 222.0, 96.0]);
+            continue;
+        }
+        assert_eq!(tab_widths(&window), [320.0, 222.0, 96.0]);
+        let [next_x, next_y] = center(rect(&window, &close(ids[1])));
+        assert!((next_x - x).abs() <= theme::SPLIT_INSET + 0.5);
+        assert_eq!(next_y, y);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        settle(&mut window);
+        assert!(window.state.browser.tab(ids[1]).is_none());
+        assert!(window.state.browser.tab(ids[2]).is_some());
+        assert!(window.state.browser.tab(ids[3]).is_some());
+    }
+}
+
+#[test]
 fn closing_out_of_a_folder_targets_the_next_tab_unless_a_chip_intervenes() {
     for chip in [false, true] {
         let titles = ["News", LONG_TITLE, "Me", "Garden bench projects"];

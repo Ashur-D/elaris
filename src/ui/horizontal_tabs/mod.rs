@@ -438,7 +438,7 @@ pub(super) fn view(
         0.0
     };
     let spare = viewport_width - reserve - minimum;
-    widths.fit(state, &hidden, spare);
+    widths.fit(state, &hidden, spare, strip_for);
     let content_width = if spare > 0.0 {
         measure(&widths.tabs)
     } else {

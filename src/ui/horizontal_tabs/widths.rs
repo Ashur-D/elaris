@@ -95,7 +95,13 @@ impl Widths {
 
     /// Tabs `hidden` in closed folders take no share of the `spare` room, and a dragged
     /// selection takes its share where it lands.
-    pub(super) fn fit(&mut self, state: &AppState, hidden: &HashMap<TabId, FolderId>, spare: f32) {
+    pub(super) fn fit<'a>(
+        &mut self,
+        state: &AppState,
+        hidden: &HashMap<TabId, FolderId>,
+        spare: f32,
+        strip_for: impl FnOnce(TabSection) -> &'a folders::Strip,
+    ) {
         let tabs = state.browser.shown_tabs();
         let mut strip = state.sidebar.strip_widths.borrow_mut();
         let StripWidths {
@@ -146,7 +152,7 @@ impl Widths {
         if let Some(widths) = held
             .as_mut()
             .filter(|_| !dragging)
-            .and_then(|held| held.widths(&flexible, room, |id| preferred.contains_key(&id)))
+            .and_then(|held| held.widths(state, &flexible, room, strip_for))
         {
             self.tabs.extend(widths);
         } else {
@@ -195,25 +201,30 @@ pub(in crate::ui) struct StripWidths {
 /// The widths tabs keep after one closes under the pointer, until the pointer leaves the strip.
 struct Held {
     widths: HashMap<TabId, f32>,
-    /// The closing tab and the one that takes its place and width, which puts that one's close
-    /// button under the pointer. Without one, the widths let go once the tab has closed.
-    closing: Option<(TabId, Option<TabId>)>,
+    /// The closing tab's position in its section. Removing a split's first tab can move the
+    /// other panes, so only the next layout knows which tab takes its place.
+    closing: Option<(TabId, TabSection, usize)>,
 }
 
 impl Held {
     /// The held widths of the `flexible` tabs, unless one is new or they no longer fit `room`.
-    fn widths(
+    fn widths<'a>(
         &mut self,
+        state: &AppState,
         flexible: &[TabId],
         room: f32,
-        open: impl Fn(TabId) -> bool,
+        strip_for: impl FnOnce(TabSection) -> &'a folders::Strip,
     ) -> Option<Vec<(TabId, f32)>> {
-        if let Some((closed, next)) = self.closing
-            && !open(closed)
+        if let Some((closed, section, position)) = self.closing
+            && state.browser.tab(closed).is_none()
         {
-            let next = next?;
             self.closing = None;
-            if let Some(width) = self.widths.remove(&closed) {
+            if section == TabSection::Favourite {
+                state.browser.section_tabs(section).nth(position)?;
+            } else if let RowKind::Item(PreviewItem::Tab(next)) =
+                entries(strip_for(section)).nth(position)?
+                && let Some(width) = self.widths.remove(&closed)
+            {
                 self.widths.insert(next, width);
             }
         }
@@ -245,25 +256,23 @@ impl StripWidths {
     }
 }
 
-/// The next visible tab takes the closing tab's width. A chip blocks the transfer even when
-/// the tabs on either side belong to the same folder.
-fn close_target(state: &AppState, id: TabId) -> Option<(TabId, Option<TabId>)> {
+fn close_position(state: &AppState, id: TabId) -> Option<(TabId, TabSection, usize)> {
     let section = state.browser.tab(id)?.section();
-    if section == TabSection::Favourite
+    let position = if section == TabSection::Favourite
         || state.browser.folders().is_empty() && state.browser.splits().next().is_none()
     {
-        let next = state
-            .browser
-            .section_tabs(section)
-            .skip_while(|other| other.id() != id)
-            .nth(1)
-            .map(|next| next.id());
-        return Some((id, next));
-    }
+        state.browser.index_in_section(id)?
+    } else {
+        let strip = folders::strip(state, section, &state.folder_outline(section));
+        entries(&strip).position(|entry| entry == RowKind::Item(PreviewItem::Tab(id)))?
+    };
+    Some((id, section, position))
+}
 
-    let strip = folders::strip(state, section, &state.folder_outline(section));
+/// Count each pane and each chip in display order. A chip blocks the width transfer.
+fn entries(strip: &folders::Strip) -> impl Iterator<Item = RowKind> {
     let tab = |id| RowKind::Item(PreviewItem::Tab(id));
-    let mut entries = strip.lines.iter().flat_map(|line| {
+    strip.lines.iter().flat_map(move |line| {
         // A split's line already names its first pane.
         let rest = if let Entry::Unit(at) = line.entry
             && let Unit::Split(split) = &strip.units[at]
@@ -273,13 +282,7 @@ fn close_target(state: &AppState, id: TabId) -> Option<(TabId, Option<TabId>)> {
             &[]
         };
         std::iter::once(line.kind).chain(rest.iter().copied().map(tab))
-    });
-    entries.find(|&entry| entry == tab(id))?;
-    match entries.next() {
-        Some(RowKind::Item(PreviewItem::Tab(next))) => Some((id, Some(next))),
-        Some(_) => None,
-        None => Some((id, None)),
-    }
+    })
 }
 
 /// Keeps the strip's widths while the pointer closes `id`, which its page may still refuse.
@@ -288,9 +291,13 @@ pub(in crate::ui) fn hold_for_close(state: &mut AppState, id: TabId) {
     if !state.sidebar.strip_widths.get_mut().pointer_inside {
         return;
     }
-    let closing = close_target(state, id);
+    let closing = close_position(state, id);
     let strip = state.sidebar.strip_widths.get_mut();
-    strip.held = strip.shown.as_ref().map(|shown| Held {
+    let Some((shown, closing)) = strip.shown.as_ref().zip(closing) else {
+        strip.held = None;
+        return;
+    };
+    strip.held = Some(Held {
         widths: state
             .browser
             .shown_tabs()
@@ -302,7 +309,7 @@ pub(in crate::ui) fn hold_for_close(state: &mut AppState, id: TabId) {
                 (id, width.unwrap_or(theme::HORIZONTAL_COMPACT_TAB))
             })
             .collect(),
-        closing,
+        closing: Some(closing),
     });
 }
 
