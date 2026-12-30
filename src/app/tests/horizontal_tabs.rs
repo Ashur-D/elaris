@@ -960,6 +960,36 @@ fn the_next_close_button_lands_under_the_pointer_until_it_leaves_the_strip() {
 }
 
 #[test]
+fn closing_out_of_a_folder_targets_the_next_tab_unless_a_chip_intervenes() {
+    for chip in [false, true] {
+        let titles = ["News", LONG_TITLE, "Me", "Garden bench projects"];
+        let (mut window, ids) = titled_window(&titles, 1600.0);
+        window.update(|state, _| {
+            state.browser.create_folder(&ids[..2], "Work").unwrap();
+            if chip {
+                state.browser.create_folder(&ids[2..3], "Home").unwrap();
+            }
+        });
+        settle(&mut window);
+        assert_eq!(tab_widths(&window)[1..], [320.0, 96.0, 222.0]);
+        let close = |id: TabId| format!("close-{}", id.raw());
+        let [x, y] = center(rect(&window, &close(ids[1])));
+        click(&mut window, &close(ids[1]));
+        assert!(window.state.browser.tab(ids[1]).is_none());
+        if chip {
+            assert_eq!(tab_widths(&window)[1], theme::HORIZONTAL_TAB_MIN);
+            continue;
+        }
+        assert_eq!(center(rect(&window, &close(ids[2]))), [x, y]);
+        window.pointer_down(x, y);
+        window.pointer_up(x, y);
+        settle(&mut window);
+        assert!(window.state.browser.tab(ids[2]).is_none());
+        assert!(window.state.browser.tab(ids[3]).is_some());
+    }
+}
+
+#[test]
 fn held_widths_regrow_smoothly_or_at_once_under_reduced_motion() {
     for reduced in [false, true] {
         let (mut window, ids) = titled_window(&[LONG_TITLE; 8], 1300.0);
@@ -1018,6 +1048,36 @@ fn a_last_tab_that_stays_open_when_closed_keeps_the_held_widths() {
     window.pointer_move(x, 400.0);
     settle(&mut window);
     assert!(width(&window) > held);
+}
+
+#[test]
+fn held_wide_tabs_leave_room_to_drag_after_a_resize() {
+    let (mut window, ids) = titled_window(&[LONG_TITLE; 3], 1600.0);
+    click(&mut window, &format!("close-{}", ids[0].raw()));
+    assert_eq!(tab_widths(&window), [320.0; 2]);
+
+    // Leave 660px for the two tabs, accounting for platform window controls.
+    let drag = rect(&window, "horizontal-window-drag")[2];
+    let width = 1600.0 - drag + theme::ROW_PADDING + 20.0;
+    window.set_viewport((width, 640.0), 1.0);
+    settle(&mut window);
+    assert!(rect(&window, "horizontal-window-drag")[2] >= theme::HORIZONTAL_DRAG_ROOM - 0.5);
+    let (fresh, _) = titled_window(&[LONG_TITLE; 2], width);
+    assert_eq!(tab_widths(&window), tab_widths(&fresh));
+}
+
+#[test]
+fn resizing_through_overflow_releases_held_widths() {
+    let (mut window, ids) = titled_window(&[LONG_TITLE; 16], 1800.0);
+    let held = tab_widths(&window)[0];
+    click(&mut window, &format!("close-{}", ids[0].raw()));
+    assert_eq!(tab_widths(&window), [held; 15]);
+    window.set_viewport((480.0, 640.0), 1.0);
+    settle(&mut window);
+    assert!(window.presented("tab-overflow").is_some());
+    window.set_viewport((1800.0, 640.0), 1.0);
+    settle(&mut window);
+    assert!(tab_widths(&window)[0] > held);
 }
 
 #[test]

@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::folders::{self, Entry};
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
-use crate::ui::sidebar::drag::PreviewItem;
+use crate::ui::sidebar::drag::{PreviewItem, RowKind};
 use crate::ui::split_tabs::{self, SplitItem, Unit};
 use crate::ui::theme;
 
@@ -119,6 +120,7 @@ impl Widths {
             });
         }
         if spare <= 0.0 {
+            *held = None;
             return;
         }
         let (landing, moving) = match state.tab_drag.landing_rows() {
@@ -215,12 +217,18 @@ impl Held {
                 self.widths.insert(next, width);
             }
         }
-        let widths = flexible
-            .iter()
-            .map(|id| Some((*id, *self.widths.get(id)?)))
-            .collect::<Option<Vec<_>>>()?;
-        let total: f32 = widths.iter().map(|(_, width)| width).sum();
-        (total <= room + 0.5).then_some(widths)
+        let mut widths = Vec::with_capacity(flexible.len());
+        let mut total = 0.0;
+        let mut reserve = 0.0;
+        for &id in flexible {
+            let width = *self.widths.get(&id)?;
+            if width > theme::HORIZONTAL_TAB_MAX {
+                reserve = theme::HORIZONTAL_DRAG_ROOM;
+            }
+            total += width;
+            widths.push((id, width));
+        }
+        (total + reserve <= room + 0.5).then_some(widths)
     }
 }
 
@@ -237,20 +245,52 @@ impl StripWidths {
     }
 }
 
+/// The next visible tab takes the closing tab's width. A chip blocks the transfer even when
+/// the tabs on either side belong to the same folder.
+fn close_target(state: &AppState, id: TabId) -> Option<(TabId, Option<TabId>)> {
+    let section = state.browser.tab(id)?.section();
+    if section == TabSection::Favourite
+        || state.browser.folders().is_empty() && state.browser.splits().next().is_none()
+    {
+        let next = state
+            .browser
+            .section_tabs(section)
+            .skip_while(|other| other.id() != id)
+            .nth(1)
+            .map(|next| next.id());
+        return Some((id, next));
+    }
+
+    let strip = folders::strip(state, section, &state.folder_outline(section));
+    let tab = |id| RowKind::Item(PreviewItem::Tab(id));
+    let mut entries = strip.lines.iter().flat_map(|line| {
+        // A split's line already names its first pane.
+        let rest = if let Entry::Unit(at) = line.entry
+            && let Unit::Split(split) = &strip.units[at]
+        {
+            &split.panes[1..]
+        } else {
+            &[]
+        };
+        std::iter::once(line.kind).chain(rest.iter().copied().map(tab))
+    });
+    entries.find(|&entry| entry == tab(id))?;
+    match entries.next() {
+        Some(RowKind::Item(PreviewItem::Tab(next))) => Some((id, Some(next))),
+        Some(_) => None,
+        None => Some((id, None)),
+    }
+}
+
 /// Keeps the strip's widths while the pointer closes `id`, which its page may still refuse.
 /// Once the last tab has closed the others take its room, as nothing follows it to the pointer.
 pub(in crate::ui) fn hold_for_close(state: &mut AppState, id: TabId) {
-    let next = state.browser.tab(id).and_then(|tab| {
-        state
-            .browser
-            .section_tabs(tab.section())
-            .skip_while(|other| other.id() != id)
-            .nth(1)
-            .map(|next| (next.id(), next.folder() == tab.folder()))
-    });
+    if !state.sidebar.strip_widths.get_mut().pointer_inside {
+        return;
+    }
+    let closing = close_target(state, id);
     let strip = state.sidebar.strip_widths.get_mut();
-    let shown = strip.shown.as_ref().filter(|_| strip.pointer_inside);
-    strip.held = shown.map(|shown| Held {
+    strip.held = strip.shown.as_ref().map(|shown| Held {
         widths: state
             .browser
             .shown_tabs()
@@ -262,11 +302,7 @@ pub(in crate::ui) fn hold_for_close(state: &mut AppState, id: TabId) {
                 (id, width.unwrap_or(theme::HORIZONTAL_COMPACT_TAB))
             })
             .collect(),
-        closing: match next {
-            Some((next, true)) => Some((id, Some(next))),
-            Some((_, false)) => None,
-            None => Some((id, None)),
-        },
+        closing,
     });
 }
 
