@@ -199,7 +199,7 @@ pub(crate) struct Browser {
     pub(super) fetches: Vec<super::fetch::Fetch>,
 }
 
-/// Tabs held at their larger size on each axis while the sidebar slides.
+/// Tabs that keep their applied viewport while the sidebar docks.
 pub(super) struct SidebarResizeHold {
     pub(super) tabs: Vec<TabId>,
     pub(super) deadline: f64,
@@ -217,13 +217,12 @@ pub(super) struct Window {
     /// The page selection colours of the window's accent, light then dark, as the view last drew
     /// it. Each tab keeps what its own view was told.
     pub(super) selection_colors: Cell<Option<[u32; 2]>>,
-    /// The window's size in points (Linux).
+    /// The window's size in points.
     pub(super) size: [f32; 2],
     /// The viewport's size in points, from layout.
     pub(super) viewport: [f32; 2],
     /// Wait for the window bounds to change before resizing an already loaded page.
     pub(super) fullscreen_resize_deadline: Option<f64>,
-    /// Keep shrinking tabs at their larger size while the sidebar slides, then resize once.
     pub(super) sidebar_resize_hold: Option<SidebarResizeHold>,
     /// Whether the window, and the viewport within it, have focus.
     pub(super) focused: bool,

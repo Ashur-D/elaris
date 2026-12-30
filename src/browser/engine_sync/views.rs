@@ -225,17 +225,19 @@ impl Browser {
                 };
                 let [mut width, mut height] = size.map(|points| input::device(points, scale));
                 let scale = f64::from(scale);
+                // Docking can also remove the toolbar. Keep the entire applied viewport
+                // until the slide finishes, even for a pane already at its minimum width.
                 if let Some(hold) = window.sidebar_resize_hold.as_ref()
                     && !is_peek
                     && panel_size.is_none()
-                    && !entering
-                    && leaving.is_none()
+                    && !tab.web_fullscreen
+                    && tab.fullscreen_change.is_none()
                     && hold.tabs.contains(&id)
                     && let Some((applied_w, applied_h, applied_scale)) = applied.viewport
                     && applied_scale == scale
+                    && width <= applied_w
                 {
-                    width = width.max(applied_w);
-                    height = height.max(applied_h);
+                    [width, height] = [applied_w, applied_h];
                 }
                 let wanted = (width, height, scale);
                 if width > 0

@@ -102,12 +102,16 @@ impl Browser {
         self.window.size
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn window_resized(&mut self, size: [f32; 2]) {
-        self.window.size = size;
-        self.window.fullscreen_resize_deadline = None;
-        self.window.sidebar_resize_hold = None;
-        self.answer_fullscreen_resize();
+        if self.window.size != size {
+            self.window.size = size;
+            self.window.sidebar_resize_hold = None;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.window.fullscreen_resize_deadline = None;
+            self.answer_fullscreen_resize();
+        }
     }
 
     pub(crate) fn expire_fullscreen_resize(&mut self, clock: f64) {
@@ -152,6 +156,11 @@ impl Browser {
 
     fn update_viewport(&mut self, size: [f32; 2], wait_for_frame: bool) {
         let previous = std::mem::replace(&mut self.window.viewport, size);
+        // Wait for the wider layout on close. A poll before it can still see the
+        // narrower target of an opening that the user just reversed.
+        if size[0] > previous[0] {
+            self.window.sidebar_resize_hold = None;
+        }
         // Leave first loads to the normal poll. During a resize, let Ladybird
         // start layout before the host presents the new bounds.
         if previous != size && previous.into_iter().all(|extent| extent > 0.0) {
