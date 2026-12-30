@@ -1039,18 +1039,28 @@ impl super::AppState {
         if matches!(
             change,
             Change::Cancel | Change::Noise(_) | Change::FinishNoise
-        ) {
+        ) || self
+            .customize
+            .is_some_and(|open| open.mixer.grain_preview.is_some())
+        {
             self.sync_shared_settings();
         }
         let Some(open) = &mut self.customize else {
             return;
         };
-        if open.space != self.browser.active_space() {
-            self.close_customize();
-            return;
-        }
+        let change = if open.space == self.browser.active_space() {
+            change
+        } else {
+            Change::Close
+        };
         match change {
-            Change::Close => self.close_customize(),
+            Change::Close => {
+                let preview = open.mixer.grain_preview;
+                self.customize = None;
+                if let Some((enabled, grain)) = preview {
+                    self.set_grain_from_dial(enabled, grain);
+                }
+            }
             Change::Cancel => {
                 let previous = open.previous;
                 let previous_grain = open.previous_grain;
@@ -1073,14 +1083,7 @@ impl super::AppState {
     }
 
     pub(crate) fn close_customize(&mut self) {
-        if let Some((enabled, grain)) = self
-            .customize
-            .take()
-            .and_then(|open| open.mixer.grain_preview)
-        {
-            self.sync_shared_settings();
-            self.set_grain_from_dial(enabled, grain);
-        }
+        self.apply_customize(crate::ui::customize::Change::Close);
     }
 
     pub(crate) fn set_grain_from_dial(&mut self, enabled: bool, grain: u8) {

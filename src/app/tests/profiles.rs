@@ -4044,20 +4044,22 @@ fn another_windows_glass_change_survives_cancel_in_customize() {
 fn a_new_space_theme_discards_another_windows_pending_grain_preview() {
     use crate::ui::customize::Change;
 
-    let profile = ProfileShared::detached();
-    let mut one = AppState::new_in(&profile, None);
-    let mut two = AppState::new_in(&profile, None);
-    one.open_customize();
-    one.apply_customize(Change::PreviewNoise(72));
-    two.set_grain(35);
-    two.set_space_theme(Some(Default::default()));
-    two.persist_session_if_changed();
+    for change in [Change::FinishNoise, Change::Close, Change::Preset(1)] {
+        let profile = ProfileShared::detached();
+        let mut one = AppState::new_in(&profile, None);
+        let mut two = AppState::new_in(&profile, None);
+        one.open_customize();
+        one.apply_customize(Change::PreviewNoise(72));
+        two.set_grain(35);
+        two.set_space_theme(Some(Default::default()));
+        two.persist_session_if_changed();
 
-    one.apply_customize(Change::FinishNoise);
-    assert!(one.customize.is_none());
-    assert_eq!(one.space_theme(), two.space_theme());
-    two.sync_shared_settings();
-    assert_eq!(two.settings.grain, 35);
+        one.apply_customize(change);
+        assert!(one.customize.is_none());
+        assert_eq!(one.space_theme(), two.space_theme());
+        two.sync_shared_settings();
+        assert_eq!(two.settings.grain, 35, "{change:?}");
+    }
 }
 
 #[test]
