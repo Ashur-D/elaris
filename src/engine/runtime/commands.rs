@@ -219,7 +219,10 @@ impl Runtime {
                     let tabs = self
                         .views
                         .iter()
-                        .filter(|(_, view)| view.view.context().key() == ContextKey::DEFAULT)
+                        .filter(|(_, view)| {
+                            view.preview_committed
+                                && view.view.context().key() == ContextKey::DEFAULT
+                        })
                         .map(|(&tab, _)| tab)
                         .collect();
                     self.extension_installs

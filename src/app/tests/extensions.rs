@@ -818,6 +818,39 @@ fn installing_says_nothing_when_no_open_page_needs_a_reload() {
 }
 
 #[test]
+fn an_open_view_without_a_committed_website_needs_no_reload() {
+    let mut page = pending_install();
+    let tab = open_background_page(&mut page, "https://example.com/");
+    assert!(page.runtime.state.browser.tab(tab).unwrap().engine.opened);
+    install(&mut page, "Websites");
+    assert!(toasts(&page).is_empty());
+}
+
+#[test]
+fn failed_or_crashed_websites_need_no_reload() {
+    use crate::engine::TabUpdate;
+    for failure in [
+        TabUpdate::LoadError("Offline".into()),
+        TabUpdate::Error("View failed".into()),
+        TabUpdate::Crashed(Some(elaris::engine_api::Crash {
+            url: "https://example.com/".into(),
+            out_of_memory: false,
+        })),
+    ] {
+        let mut page = pending_install();
+        let tab = open_website(&mut page);
+        page.runtime
+            .state
+            .browser
+            .tab_mut(tab)
+            .unwrap()
+            .update(failure);
+        install(&mut page, "Websites");
+        assert!(toasts(&page).is_empty());
+    }
+}
+
+#[test]
 fn declining_or_failing_an_install_suggests_no_reload() {
     for accepted in [false, true] {
         let mut page = pending_install();

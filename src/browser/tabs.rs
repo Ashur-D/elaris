@@ -40,7 +40,12 @@ impl Browser {
             && tabs.iter().filter_map(|&id| self.tab(id)).any(|tab| {
                 tab.engine.opened
                     && tab.default_context()
-                    && (tab.url.starts_with("https://") || tab.url.starts_with("http://"))
+                    && tab.pending_view_reset.is_none()
+                    && !tab.load_failed
+                    && tab.error.is_none()
+                    && tab.crash.is_none()
+                    && (tab.committed_url.starts_with("https://")
+                        || tab.committed_url.starts_with("http://"))
             })
     }
 

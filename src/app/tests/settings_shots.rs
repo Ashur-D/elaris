@@ -1286,7 +1286,11 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             seed_extensions(&mut state, "page-extensions-list");
             let page = state.browser.active_tab().unwrap().id();
             let website = state.browser.open_tab("https://example.com/").unwrap();
-            state.browser.tab_mut(website).unwrap().engine.opened = true;
+            let tab = state.browser.tab_mut(website).unwrap();
+            tab.engine.opened = true;
+            tab.update(crate::engine::TabUpdate::NavigationCommitted(
+                "https://example.com/".into(),
+            ));
             state.browser.activate_tab(page);
             state.suggest_reloading_tabs("Reader View", &[website], &mut elaris_ui::Tx::default());
         }
