@@ -3969,6 +3969,64 @@ fn windows_share_space_edits_but_keep_their_own_tabs() {
 }
 
 #[test]
+fn another_windows_glass_change_survives_cancel_in_customize() {
+    use crate::ui::customize::Change;
+    use elaris_session::spaces::SpaceTheme;
+
+    let profile = ProfileShared::detached();
+    let mut one = AppState::new_in(&profile, None);
+    one.set_space_theme(Some(SpaceTheme::default()));
+    one.persist_session_if_changed();
+    let mut two = AppState::new_in(&profile, None);
+    one.open_customize();
+    one.apply_customize(Change::Intensity(42));
+
+    // Other catalog changes merge with the local edit without ending Customize.
+    let other = two
+        .browser
+        .create_space("Reading", None, None, ProfileId::DEFAULT)
+        .unwrap();
+    two.browser
+        .set_space_theme(other, Some(SpaceTheme::default()));
+    two.browser.rename_space(two.browser.active_space(), "Home");
+    two.persist_session_if_changed();
+    assert!(one.sync_space_catalog());
+    assert!(one.customize.is_some());
+    assert!(two.sync_space_catalog());
+    assert_eq!(two.space_theme().unwrap().intensity, 42);
+
+    two.glass_owner().set_glass(&mut two, false);
+    two.persist_session_if_changed();
+    assert!(one.sync_space_catalog());
+    assert!(one.customize.is_none());
+    one.apply_customize(Change::Cancel);
+    one.persist_session_if_changed();
+    two.sync_space_catalog();
+    assert!(!two.space_theme().unwrap().glass);
+    assert_eq!(one.space_theme(), two.space_theme());
+}
+
+#[test]
+fn a_new_space_theme_discards_another_windows_pending_grain_preview() {
+    use crate::ui::customize::Change;
+
+    let profile = ProfileShared::detached();
+    let mut one = AppState::new_in(&profile, None);
+    let mut two = AppState::new_in(&profile, None);
+    one.open_customize();
+    one.apply_customize(Change::PreviewNoise(72));
+    two.set_grain(35);
+    two.set_space_theme(Some(Default::default()));
+    two.persist_session_if_changed();
+
+    one.apply_customize(Change::FinishNoise);
+    assert!(one.customize.is_none());
+    assert_eq!(one.space_theme(), two.space_theme());
+    two.sync_shared_settings();
+    assert_eq!(two.settings.grain, 35);
+}
+
+#[test]
 fn changing_a_shared_spaces_profile_reaches_other_windows_without_reloading_tabs() {
     let root = tempfile::tempdir().unwrap();
     let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();

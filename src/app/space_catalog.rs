@@ -55,7 +55,16 @@ impl AppState {
         let changed = catalog.entries() != self.browser.catalog.entries();
         self.browser.catalog = catalog;
         if changed {
+            let customized_theme = |state: &Self| {
+                let id = state.customize.as_ref()?.space;
+                state.browser.spaces().get(id).map(|space| space.theme)
+            };
+            let before = customized_theme(self);
             self.load_catalog_spaces(self.browser.active_profile(), false);
+            if customized_theme(self) != before {
+                // Normal dismissal would save a stale grain preview and re-enter sync.
+                self.customize = None;
+            }
         }
         true
     }
