@@ -111,14 +111,14 @@ impl SegmentedControl {
         self
     }
     /// Equal segments, each as wide as the widest segment needs (any language, any font). In a
-    /// parent too narrow for that, each keeps at least its own label's width.
+    /// tight parent, shorter segments give way, then padding shrinks before labels truncate.
     pub fn fit(mut self) -> Self {
         self.width = Width::Fit;
         self
     }
     /// [`Self::fit`], but never narrower than `w` points: equal segments that share `w` while
     /// their labels fit it, and widen with the labels in a wider font. A parent with less room
-    /// narrows the segments as far as their labels.
+    /// narrows the segments as in [`Self::fit`].
     ///
     /// ```
     /// # use elaris_ui_kit::{Kit, SegmentedControl};
@@ -423,8 +423,8 @@ impl SegmentedControl {
         root = match self.width {
             Width::Points(w) => root.w(w),
             Width::Fill => root.w_full(),
-            Width::Fit => root.equal_columns(n),
-            Width::AtLeast(w) => root.equal_columns(n).min_w(w),
+            Width::Fit => root.fitted_columns(n).shrink(),
+            Width::AtLeast(w) => root.fitted_columns(n).min_w(w).shrink(),
         };
         let indicator =
             || selection(el().key("indicator").h(inner_h).radius(inner_r)).token_motion(k.motion.control).a11y_hidden();
@@ -514,10 +514,7 @@ impl SegmentedControl {
                 seg = seg.child(glyph);
             }
             if !l.is_empty() {
-                let mut label = text(l).key("label").font(font).color(ink).a11y_hidden();
-                if !self.width.fits() {
-                    label = label.truncate();
-                }
+                let mut label = text(l).key("label").font(font).color(ink).truncate().a11y_hidden();
                 if hovers {
                     label = label.group_color(c.text_base);
                 }
