@@ -477,10 +477,40 @@ fn a_minimum_width_grows_with_the_labels_and_keeps_them_whole_when_tight() {
     assert!(!cut && second > first, "the short label's cell gives way: {first} {second}");
 }
 
+const PLEX: &[u8] = include_bytes!("../../../elaris-ui/assets/IBMPlexMono-Regular.ttf");
+const FAMILY: &str = "IBM Plex Mono";
+
+#[test]
+fn fitted_segments_keep_their_intrinsic_widths_when_only_the_labels_fit() {
+    fn view(minimum: &bool, _: &mut Cx<bool>) -> El {
+        let control = SegmentedControl::new(&["Allow", "Block all audio"], Some(1));
+        let control = if *minimum { control.min_width(120.0) } else { control.fit() };
+        elaris_ui::row().child(control.build(&Kit::neutral(true)).key("switch"))
+    }
+
+    let _scope = elaris_ui::text::with_fonts(&[PLEX], (FAMILY, FAMILY));
+    for minimum in [false, true] {
+        let fonts = elaris_ui::text::TextSystem::new(&[PLEX], (FAMILY, FAMILY));
+        let mut rt = Runtime::with_text(minimum, view, (500.0, 100.0), Env::new(true, 1.0), fonts);
+        rt.frame(0.0);
+        let widths = [0, 1].map(|i| rt.presented(&format!("switch/segment{i}/label")).unwrap().0[2]);
+        assert!(widths[1] > widths[0]);
+        rt.set_viewport((widths[0] + widths[1], 100.0), 1.0);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(0.0);
+        let elements = rt.elements();
+        assert_fitted_bounds(&elements, 2);
+        assert!(!elements.iter().any(|e| e.text_cut));
+        for (i, width) in widths.into_iter().enumerate() {
+            let segment = rt.presented(&format!("switch/segment{i}")).unwrap().0;
+            assert!((segment[2] - width).abs() < 0.01, "{segment:?} vs {width}, minimum={minimum}");
+        }
+    }
+}
+
 #[test]
 fn autoplay_gives_up_padding_before_cutting_labels_in_a_narrow_pane() {
-    const PLEX: &[u8] = include_bytes!("../../../elaris-ui/assets/IBMPlexMono-Regular.ttf");
-    const FAMILY: &str = "IBM Plex Mono";
     fn view(minimum: &bool, _: &mut Cx<bool>) -> El {
         let mut k = Kit::neutral(true);
         k.metrics.segmented = Some(elaris_ui_kit::SegmentedMetrics {

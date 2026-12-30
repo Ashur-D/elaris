@@ -248,6 +248,8 @@ where
     fn fitted_grid(&mut self, id: NodeId, inputs: LayoutInput) -> LayoutOutput {
         use taffy::util::ResolveOrZero;
 
+        const TOLERANCE: f32 = 0.01;
+
         let output = compute_grid_layout(self, id, inputs);
         let grid = &self.slot(id).style;
         let inset = grid.padding().resolve_or_zero(inputs.parent_size.width, |_, _| 0.0)
@@ -266,24 +268,25 @@ where
             padding += left + right;
         }
         let excess = end + inset.right - output.size.width;
-        if excess <= 0.01 {
+        if excess <= TOLERANCE {
             return output;
         }
 
         let keep = if padding > excess { 1.0 - excess / padding } else { 0.0 };
+        let shrink_cells = excess > padding + TOLERANCE;
         let mut saved = Vec::with_capacity(self.child_count(id));
         for i in 0..self.child_count(id) {
             let child = self.get_child_id(id, i);
             let slot = self.slot_mut(child);
             let (left, right) = horizontal_padding(slot);
-            if left + right == 0.0 && keep > 0.0 {
+            if left + right == 0.0 && !shrink_cells {
                 continue;
             }
             saved.push((child, slot.style.clone()));
             slot.style.modify_cold(|style| {
                 style.padding.left = LengthPercentage::length(left * keep);
                 style.padding.right = LengthPercentage::length(right * keep);
-                if keep == 0.0 {
+                if shrink_cells {
                     style.min_size.width = LengthPercentageAuto::length(0.0);
                 }
             });
