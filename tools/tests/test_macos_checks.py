@@ -29,6 +29,19 @@ class MacCheckTests(unittest.TestCase):
                     self.assertEqual((path.name, call), ("ci.yml", "macos-check"))
         self.assertIn("if: github.event_name != 'pull_request' &&", job("ci", "check-macos"))
 
+    def test_ui_uploads_only_for_linux_prs_and_direct_mac_dispatches(self):
+        callers = [path.name for path in WORKFLOWS.glob("*.yml")
+                   if checks.parse_workflow(path.read_text()).name.casefold() == "macos check"]
+        self.assertEqual(callers, ["macos-check.yml"])
+        for workflow, name in (("ci", "browser-tests"), ("macos-check", "check")):
+            self.assertIn("uses: ./.github/actions/ui-package", job(workflow, name))
+        action = (WORKFLOWS.parent / "actions/ui-package/action.yml").read_text()
+        guard = action.split("uses: actions/upload-artifact@", 1)[0].rsplit("if: >-", 1)[-1]
+        self.assertEqual(" ".join(guard.split()), (
+            "(runner.os == 'Linux' && github.event_name == 'pull_request') || "
+            "(github.workflow == 'macOS check' && github.event_name == 'workflow_dispatch')"
+        ))
+
     def test_signing_needs_every_mac_check(self):
         needs = re.search(r"needs: \[(.*)\]", job("release", "macos-sign"))[1].split(", ")
         called = {re.search(r"workflows/(\S+)\.yml", job("release", name))[1]
