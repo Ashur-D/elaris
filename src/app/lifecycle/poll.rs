@@ -52,6 +52,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let tab_count = state.browser.tabs().len();
     let previous_fullscreen = state.browser.fullscreen_tab().is_some();
     state.browser.expire_fullscreen_resize(clock);
+    state.browser.expire_sidebar_resize(clock);
     let mut polled = poll_browser(state, tx);
     if !state.reduced_motion() {
         state

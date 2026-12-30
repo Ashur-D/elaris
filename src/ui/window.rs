@@ -335,15 +335,15 @@ fn hosted_panel(
 
 /// The window's background, glass included.
 pub(super) fn surface(state: &AppState, theme: &theme::Theme, scale: f32) -> El {
-    let mut window = row().key("window").w_full().h_full();
-    #[cfg(target_os = "linux")]
-    {
+    let mut window = row()
+        .key("window")
+        .w_full()
+        .h_full()
         // Window bounds change before the child page reports its final layout.
-        window = window.on_layout_tx(|state: &mut AppState, rect, tx| {
+        .on_layout_tx(|state: &mut AppState, rect, tx| {
             state.browser.window_resized([rect[2], rect[3]]);
             tx.live_only();
         });
-    }
     let look = &state.settings;
     let mix = state.color_mix();
     let glass_enabled = theme::window_glass(state);
