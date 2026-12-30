@@ -889,19 +889,7 @@ fn the_address_bar_follows_the_windows_corner_only_when_it_sits_in_it() {
     type Setup<'a> = &'a dyn Fn(&mut Runtime<AppState>);
 
     // How much of each corner is cut away: top left, top right, bottom right, bottom left.
-    let cuts = |radius: Option<f32>, setup: Setup| {
-        let mut state = AppState::new(Some("one.example"));
-        state.settings.address_bar = AddressBarPosition::Sidebar;
-        state.settings.toolbar.start.clear();
-        let look = WindowLook {
-            backdrop: Backdrop::Unasked,
-            corner_radius: radius,
-        };
-        state.compositor = Compositor::subscribe(tokio::sync::watch::channel(look).1);
-        let mut window = runtime(state);
-        setup(&mut window);
-        window.frame(2.0);
-        window.frame(3.0);
+    let measure = |window: &mut Runtime<AppState>| {
         let bar = window.capture_subtree_pixels("omnibox-launcher").unwrap();
         let (width, height) = bar.size();
         let alpha = |x: u32, y: u32| f32::from(bar.rgba()[((y * width + x) * 4 + 3) as usize]);
@@ -923,6 +911,21 @@ fn the_address_bar_follows_the_windows_corner_only_when_it_sits_in_it() {
             cut(false, true),
         ]
     };
+    let look = |corner_radius| WindowLook {
+        backdrop: Backdrop::Unasked,
+        corner_radius,
+    };
+    let cuts = |radius: Option<f32>, setup: Setup| {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.address_bar = AddressBarPosition::Sidebar;
+        state.settings.toolbar.start.clear();
+        state.compositor = Compositor::subscribe(tokio::sync::watch::channel(look(radius)).1);
+        let mut window = runtime(state);
+        setup(&mut window);
+        window.frame(2.0);
+        window.frame(3.0);
+        measure(&mut window)
+    };
     let near = |a: f32, b: f32| (a - b).abs() < 1.0;
     let docked = |_: &mut Runtime<AppState>| {};
     let on_right = |window: &mut Runtime<AppState>| {
@@ -943,6 +946,23 @@ fn the_address_bar_follows_the_windows_corner_only_when_it_sits_in_it() {
     assert!(cuts(Some(17.0), &docked)[0] < left[0] - 5.0);
     for square in [0.0, 10.0] {
         assert!(near(cuts(Some(square), &docked)[0], plain[0]), "{square}");
+    }
+
+    // An open window follows the setting as it changes, with the backdrop left as it was.
+    let mut state = AppState::new(Some("one.example"));
+    state.settings.address_bar = AddressBarPosition::Sidebar;
+    state.settings.toolbar.start.clear();
+    let (desktop, changes) = tokio::sync::watch::channel(look(Some(20.0)));
+    state.compositor = Compositor::subscribe(changes);
+    let mut window = runtime(state);
+    window.poll = Some(crate::app::poll);
+    for (at, radius) in [17.0, 20.0, 0.0].into_iter().enumerate() {
+        desktop.send(look(Some(radius))).unwrap();
+        window.frame(2.0 + 2.0 * at as f64);
+        window.frame(3.0 + 2.0 * at as f64);
+        let expected = cuts(Some(radius), &docked)[0];
+        let cut = measure(&mut window)[0];
+        assert!(near(cut, expected), "live {radius}: {cut} for {expected}");
     }
 
     let loading = cuts(Some(20.0), &|window| {
