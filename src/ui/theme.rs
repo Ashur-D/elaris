@@ -36,12 +36,10 @@ const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 /// The most opaque the selected tab and the address field get over glass, at full blur.
 const GLASS_MAX_CHROME_ALPHA: f32 = 0.7;
 const GLASS_MAX_FIELD_ALPHA: f32 = 0.55;
-/// White highlights for the field, multi-selection and current tab over dark glass.
-const GLASS_LIFTS: [f32; 3] = if cfg!(elaris_ui = "linux") {
-    [0.055, 0.075, 0.094]
-} else {
-    [0.05, 0.09, 0.12]
-};
+/// White highlights for the field, multi-selection and current tab over dark glass. They only
+/// lighten, so each control stays a lighter shade of the wallpaper. A darker backing would read
+/// better over a nearly white wallpaper but turns the controls grey over every other one.
+const GLASS_LIFTS: [f32; 3] = [0.05, 0.09, 0.12];
 const DARK_BELOW_LIGHTNESS: f32 = 0.62;
 /// With the system's Increase Contrast on, borders and hairlines are drawn in the text colour at
 /// these strengths, enough to meet 4.5:1 and 3:1 against every surface.
@@ -190,14 +188,15 @@ impl Theme {
 
     fn lifts_glass(&self) -> bool {
         let [field, ..] = GLASS_LIFTS;
-        self.dark && self.address_field == glass_fill(field, self.address_field.a)
+        self.dark && self.address_field == Color::WHITE.alpha(field)
     }
 
-    /// Strengthen secondary labels on tinted controls without changing unfilled rows or panels.
+    /// Strengthen secondary labels on tinted controls, most over clear glass, without changing
+    /// unfilled rows or panels.
     pub(super) fn control_muted(&self) -> Color {
         if cfg!(elaris_ui = "linux") && self.lifts_glass() {
             self.text_muted
-                .mix(self.text, (3.0 * self.address_field.a).min(0.95))
+                .mix(self.text, (1.8 * (1.0 - self.window.a)).clamp(0.28, 0.95))
         } else {
             self.text_muted
         }
@@ -477,28 +476,14 @@ pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
     over_wallpaper(settings, settings.accent(), system_dark)
 }
 
-/// macOS supplies its own dark material. On Linux, keep the same fraction of wallpaper in
-/// each control so a brighter highlight can't obscure more of a bright desktop. The renderer
-/// premultiplies in sRGB, so divide the white highlight by the shared alpha.
-fn glass_fill(lift: f32, alpha: f32) -> Color {
-    if cfg!(elaris_ui = "linux") {
-        Color::WHITE.brightness(lift / alpha).alpha(alpha)
-    } else {
-        Color::WHITE.alpha(lift)
-    }
-}
-
 /// [`with_accent`] for surfaces with the wallpaper behind them.
 fn over_wallpaper(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
     let mut theme = with_accent(settings, accent, system_dark);
     if theme.dark && glass(settings) && !INCREASED_CONTRAST.get() {
         let [field, selected, tab] = GLASS_LIFTS;
-        // Linear desktops let more light through. Ease off the backing as the window darkens.
-        let backing = if SRGB_DESKTOP.get() { 0.46 } else { 0.60 };
-        let alpha = (backing * (1.0 - theme.window.a)).clamp(tab, 0.45);
-        theme.address_field = glass_fill(field, alpha);
-        theme.tab_drag = glass_fill(selected, alpha);
-        theme.tab_active = glass_fill(tab, alpha);
+        theme.address_field = Color::WHITE.alpha(field);
+        theme.tab_drag = Color::WHITE.alpha(selected);
+        theme.tab_active = Color::WHITE.alpha(tab);
     }
     theme
 }
