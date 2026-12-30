@@ -20,7 +20,10 @@ use elaris_ui_kit::{Button, ButtonVariant, Switch};
 pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) -> El {
     use elaris_ui::tok::{radius, space, type_};
 
-    let page = page.cursor(tab.page_cursor).help(tab.tooltip.as_str());
+    let page = page
+        .cursor(tab.page_cursor)
+        .help(tab.tooltip.as_str())
+        .help_at_pointer();
     if tab.hovered_link.is_empty() {
         return page;
     }

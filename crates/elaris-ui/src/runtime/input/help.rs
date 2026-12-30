@@ -55,7 +55,14 @@ pub(in crate::runtime) struct HelpState {
     /// The host shows system tooltips from `help_regions`.
     native: bool,
     regions: Vec<([f32; 4], String)>,
+    /// The text of the `El::help_at_pointer` element under the pointer.
+    pointer_text: Option<String>,
+    /// When (`Tip::Open`'s `since`) and where its tooltip opened.
+    pointer_at: Option<(f64, (f32, f32))>,
 }
+
+/// How far below its hot spot a pointer reaches, which a tooltip under it clears.
+const POINTER_HEIGHT: f32 = 16.0;
 
 /// A help hit's or target's `link` from here on names an inline icon of the text, by its
 /// pill's index, not one of its links.
@@ -397,6 +404,19 @@ impl RuntimeCore {
         };
         let delays = self.help_delays(under, over_link, &look);
         let fade_out = look.fade[1] > 0.0 && !self.reduced_motion;
+        let pointer = match over {
+            Over::Help(_, at) if over_link.is_none() && under.is_some_and(|i| self.tree.nodes[i].cold.get().is_some_and(|c| c.help_at_pointer)) => Some(at),
+            _ => None,
+        };
+        // A drag starts no tooltip, so text it crosses counts only once it ends.
+        if !self.pointer.captured() {
+            let pointer_text = pointer.and(under).and_then(|i| self.help_text(i, None)).cloned();
+            if pointer_text.is_some() && self.pointer.help.pointer_text.as_ref().is_some_and(|last| Some(last) != pointer_text.as_ref()) {
+                // New text is another thing under the pointer, so the last one's tooltip closes.
+                self.pointer.step_help(Event::Frame { over: Over::Nothing, now: self.clock }, delays, self.clock, fade_out);
+            }
+            self.pointer.help.pointer_text = pointer_text;
+        }
         self.pointer.step_help(Event::Frame { over, now: self.clock }, delays, self.clock, fade_out);
         self.pointer.help.tip = None;
         let motion = !self.reduced_motion;
@@ -413,6 +433,9 @@ impl RuntimeCore {
         self.pointer.help.drawn = None;
         if let Tip::Open { target, since } = &self.pointer.help.state {
             let (link, since) = (target.link, *since);
+            if self.pointer.help.pointer_at.is_none_or(|(opened, _)| opened != since) {
+                self.pointer.help.pointer_at = pointer.map(|at| (since, at));
+            }
             let node = under.or_else(|| self.hover_live(&target.path));
             if let Some(i) = node && let Some(text) = self.help_text(i, link).cloned() {
                 let e = self.drawn_box(i);
@@ -425,7 +448,10 @@ impl RuntimeCore {
                         };
                         boxes.into_iter().map(|(_, r)| r).reduce(|u, r| [u[0].min(r[0]), u[1].min(r[1]), u[2].max(r[2]), u[3].max(r[3])])
                     }
-                    None => self.help_anchor_box(i),
+                    None => match self.pointer.help.pointer_at {
+                        Some((_, (x, y))) => Some([x, y, x, y + POINTER_HEIGHT]),
+                        None => self.help_anchor_box(i),
+                    },
                 };
                 let box_rect = anchor.unwrap_or(e);
                 if box_rect[2] <= box_rect[0] && box_rect[3] <= box_rect[1] {
