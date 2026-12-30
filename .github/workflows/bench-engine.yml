@@ -178,7 +178,8 @@ jobs:
           SCCACHE_CACHE_SIZE: 1G
           SCCACHE_IDLE_TIMEOUT: "0"
         run: |
-          ccache --zero-stats
+          # As root this creates the cache's folders in an empty cache, and the build user then cannot save into them.
+          runuser -u elaris-builder -- ccache --zero-stats
           # Start the server outside the build, or it inherits and holds Ninja's jobserver.
           runuser -u elaris-builder -- sccache --start-server
           trap 'ccache --show-stats || true; runuser -u elaris-builder -- sccache --stop-server || true' EXIT
@@ -786,7 +787,8 @@ jobs:
           SCCACHE_CACHE_SIZE: 1G
           SCCACHE_IDLE_TIMEOUT: "0"
         run: |
-          ccache --zero-stats
+          # As root this creates the cache's folders in an empty cache, and the build user then cannot save into them.
+          runuser -u elaris-builder -- ccache --zero-stats
           # Start the server outside the build, or it inherits and holds Ninja's jobserver.
           runuser -u elaris-builder -- sccache --start-server
           trap 'ccache --show-stats || true; runuser -u elaris-builder -- sccache --stop-server || true' EXIT
