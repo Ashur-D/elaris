@@ -646,6 +646,8 @@ pub(crate) const TOAST_PRESENCE: SpringPair =
 /// The spring that moves the stack: its spread when hovered and each toast's depth. Critically
 /// damped so cards settle without crossing each other.
 pub(crate) const TOAST_STACK: Spring = Spring::new(0.3, 0.0);
+/// How strongly an icon's round badge is tinted with the icon's own colour.
+pub(crate) const BADGE_TINT: f32 = 0.14;
 
 /// Menus, context menus and popovers: a rounded panel whose rows sit in an inset container, as the
 /// Settings category list does. Each highlight is concentric with the panel's corners.
@@ -704,9 +706,6 @@ pub(crate) const TAB_GAP: f32 = space::S1;
 pub(crate) const FOLDER_INDENT: f32 = 24.0;
 /// The most of a list's width that folder indents take together.
 pub(crate) const FOLDER_INDENT_SHARE: f32 = 0.3;
-/// The raised look of the active tab.
-pub(crate) const ACTIVE_SHADOW_Y: f32 = 1.0;
-pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
 /// How the compact toolbar crossfades to the colour of the page beneath it.
 pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
 pub(crate) const WEBPAGE_COLOR_MOTION: Spring = motion::SETTLE;

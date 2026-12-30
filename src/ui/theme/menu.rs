@@ -87,6 +87,27 @@ impl Theme {
         )
     }
 
+    /// This theme for a floating panel's content, whose rows and buttons highlight as a menu's do.
+    pub(crate) fn for_panel(&self) -> Theme {
+        let (hover, press) = self.menu_highlights(self.overlay_panel);
+        let card = paint(self.overlay_control, self.overlay_panel);
+        let row = paint(hover, self.overlay_panel);
+        // Shifting the ink shifts the badge tinted with it, so this repeats until it settles.
+        let badge_ink = |ink: Color| {
+            (0..8).fold(ink, |ink, _| {
+                let badge = paint(ink.alpha(theme::BADGE_TINT), row);
+                ink_on(ink, &[card, badge], 3.0)
+            })
+        };
+        Theme {
+            hover,
+            press,
+            accent: badge_ink(self.accent),
+            danger: badge_ink(self.danger),
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn menu_style(&self, context: bool) -> MenuStyle<'_> {
         let context = context && !cfg!(elaris_ui = "macos");
         if !context {
@@ -112,11 +133,7 @@ impl Theme {
 
     pub(crate) fn context_menu_style(&self) -> MenuStyle<'_> {
         let inset = 6.0;
-        let panel = if self.dark {
-            self.overlay_panel.mix(Color::WHITE, 0.032)
-        } else {
-            self.overlay_panel
-        };
+        let panel = self.overlay_panel;
         let (hover, press) = self.menu_highlights(panel);
         let mut style = MenuStyle {
             theme: self,
