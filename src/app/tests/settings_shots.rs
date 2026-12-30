@@ -15,7 +15,7 @@ use elaris_ui::render::{Gpu, Offscreen, Renderer, write_png};
 
 /// Device scale of the captures when `ELARIS_SETTINGS_SCALE` is unset.
 const DEFAULT_SCALE: f32 = 2.0;
-pub(super) const SIZES: [(&str, (f32, f32)); 3] = [
+const SIZES: [(&str, (f32, f32)); 3] = [
     ("wide", (1280.0, 860.0)),
     ("narrow", (640.0, 860.0)),
     (
@@ -108,171 +108,246 @@ fn modal_actions_follow_the_panel_corners_and_stay_clear_of_content() {
     }
 }
 
-/// Every surface [`stage`] can show.
-pub(super) fn surfaces() -> impl Iterator<Item = &'static str> {
-    crate::ui::internal::settings_categories().chain([
-        "search-results",
-        "empty-results",
-        "sites-unmatched",
-        "keyboard-unmatched",
-        "gallery",
-        "gallery-hover",
-        "gallery-focus",
-        "onboarding-import",
-        "onboarding-import-selected",
-        "onboarding-result",
-        "onboarding-result-repeat",
-        "onboarding-result-partial",
-        "onboarding-result-denied",
-        "onboarding-result-ardia",
-        "import-result",
-        "import-result-partial",
-        "onboarding-look",
-        "onboarding-look-horizontal",
-        "onboarding-preferences",
-        "onboarding-default",
-        "onboarding-swipe-left",
-        "onboarding-swipe-right",
-        "gallery-pages",
-        "cheatsheet",
-        "tabs",
-        "tab-switcher",
-        "horizontal-tabs",
-        "horizontal-spaces",
-        "horizontal-browser-menu",
-        "sidebar-browser-menu",
-        "horizontal-bookmarks",
-        "horizontal-bookmarks-menu",
-        "horizontal-site-hover",
-        "site-shields-summary",
-        "site-shields",
-        "site-shields-off",
-        "horizontal-start",
-        "horizontal-empty",
-        "horizontal-squeezed",
-        "horizontal-compact",
-        "horizontal-search",
-        "horizontal-focused",
-        "horizontal-connected",
-        "settings-tab-style",
-        "settings-preview-pinned",
-        "settings-preview-sidebar",
-        "settings-preview-split",
-        "settings-preview-page",
-        "settings-preview-layout",
-        "horizontal-extensions",
-        "horizontal-extensions-hover",
-        "horizontal-overflow",
-        "address-idle",
-        "sidebar-address-idle",
-        "sidebar-collapsed",
-        "address-loading",
-        "sidebar-player",
-        "sidebar-player-live",
-        "sidebar-player-stack",
-        "sidebar-player-stack-hover",
-        "tab-awake-audio",
-        "tab-awake-edits",
-        "tab-awake-prompt",
-        "tab-awake-title",
-        "tab-awake-camera",
-        "tab-awake-many",
-        "confirm",
-        "reset-settings",
-        "clear-data",
-        "quit",
-        "peek",
-        "extension-popup",
-        "extension-opening",
-        "extension-install",
-        "http-authentication",
-        "form-suggestions",
-        "extension-sidebar",
-        "library",
-        "library-edit",
-        "library-selection",
-        "visits",
-        "tab-archive",
-        "tab-routing",
-        "tab-routing-editor",
-        "transfers",
-        "private",
-        "new-tab-default",
-        "new-tab-review",
-        "mini-private",
-        "commands",
-        "omnibox-links",
-        "commands-inline",
-        "split",
-        "folders",
-        "folders-nested",
-        "folders-unloaded",
-        "sleeping-tabs",
-        "sleeping-tabs-hover",
-        "sleeping-favourite-hover",
-        "horizontal-sleeping-hover",
-        "folders-panel",
-        "folders-search",
-        "split-menu",
-        "context-menu-tab",
-        "context-menu-other-tab",
-        "context-menu-split",
-        "context-menu-folder",
-        "context-menu-sidebar",
-        "split-drag",
-        "split-picker",
-        "split-undo",
-        "folders-split",
-        "tab-name-card",
-        "folders-style",
-        "page-downloads-empty",
-        "page-downloads",
-        "library-empty",
-        "library-empty-private",
-        "library-empty-folder",
-        "library-loading",
-        "library-unmatched",
-        "visits-empty",
-        "visits-private",
-        "page-downloads-filtered",
-        "page-about",
-        "page-gallery",
-        "page-processes",
-        "page-extensions",
-        "page-extensions-list",
-        "page-extensions-filter",
-        "page-extensions-removal",
-        "page-extensions-empty",
-        "page-extensions-discover",
-        "page-extensions-unmatched",
-        "page-extensions-install",
-        "page-privacy",
-        "page-unknown",
-        "profiles",
-        "profiles-switch",
-        "profiles-actions",
-        "profiles-error",
-        "profiles-edit",
-        "profiles-new",
-        "profiles-menu",
-        "profiles-delete",
-        "containers-tabs",
-        "containers-horizontal",
-        "containers-editor",
-        "containers-space",
-        "containers-new-space",
-        "containers-default-profile",
-        "containers-settings",
-        "spaces",
-        "spaces-new",
-        "spaces-new-shared",
-        "spaces-new-icons",
-        "spaces-edit",
-        "spaces-delete",
-        "spaces-swipe",
-        "spaces-pull",
-        "spaces-pull-part",
-    ])
+#[test]
+#[ignore = "writes screenshots to $ELARIS_SETTINGS_SHOTS"]
+fn settings_screenshots() {
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("ELARIS_SETTINGS_SHOTS").expect("set ELARIS_SETTINGS_SHOTS to a folder"),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    let baseline = std::env::var_os("ELARIS_SHOTS_BASELINE").map(std::path::PathBuf::from);
+    if let Some(path) = &baseline {
+        assert_ne!(
+            path.canonicalize().unwrap(),
+            dir.canonicalize().unwrap(),
+            "write captures outside the reference directory"
+        );
+    }
+    let mut changes = Vec::new();
+    let mut captured = 0;
+    let scale = capture_scale();
+    let font = std::env::var("ELARIS_SETTINGS_FONT").ok();
+    let gpu = Gpu::headless();
+    for dark in [false, true] {
+        for (key, size_name, size) in cases(0, 1) {
+            let Some((mut runtime, size)) =
+                stage(key, size_name, size, dark, scale, font.as_deref())
+            else {
+                continue;
+            };
+            let (width, height) = (
+                (size.0 * scale).ceil() as u32,
+                (size.1 * scale).ceil() as u32,
+            );
+            let mut renderer = Renderer::new(&gpu.device, elaris_ui::render::OFFSCREEN_FORMAT);
+            let target = Offscreen::new(&gpu.device, width, height);
+            renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut runtime);
+            let theme = if dark { "dark" } else { "light" };
+            let name = format!(
+                "{}-{size_name}-{theme}.png",
+                key.trim_start_matches("settings-")
+            );
+            let output = dir.join(&name);
+            write_png(&output, width, height, &target.read(&gpu.device)).unwrap();
+            if runtime.state.is_mini() {
+                crate::app::unregister_window(runtime.state.window_id);
+            }
+            captured += 1;
+            if let Some(path) = &baseline {
+                match shot_diff::compare(&path.join(&name), &output, shot_diff::tolerance()) {
+                    Ok(None) => {}
+                    Ok(Some(difference)) => changes.push(format!(
+                        "{name} ({} of {} pixels, up to {} levels; see {})",
+                        difference.changed,
+                        difference.total,
+                        difference.largest,
+                        output.with_extension("diff.png").display()
+                    )),
+                    Err(error) => panic!("cannot compare {name}: {error}"),
+                }
+            }
+        }
+    }
+    assert!(captured > 0, "no matching surfaces");
+    assert!(changes.is_empty(), "changed screenshots: {changes:?}");
+}
+
+/// Each shard covers the same surfaces at every size.
+pub(super) fn cases(
+    shard: usize,
+    shards: usize,
+) -> impl Iterator<Item = (&'static str, &'static str, (f32, f32))> {
+    let only = std::env::var("ELARIS_SETTINGS_ONLY").ok();
+    let cases = SIZES.into_iter().flat_map(move |(size_name, size)| {
+        crate::ui::internal::settings_categories()
+            .chain([
+                "search-results",
+                "empty-results",
+                "sites-unmatched",
+                "keyboard-unmatched",
+                "gallery",
+                "gallery-hover",
+                "gallery-focus",
+                "onboarding-import",
+                "onboarding-import-selected",
+                "onboarding-result",
+                "onboarding-result-repeat",
+                "onboarding-result-partial",
+                "onboarding-result-denied",
+                "onboarding-result-ardia",
+                "import-result",
+                "import-result-partial",
+                "onboarding-look",
+                "onboarding-look-horizontal",
+                "onboarding-preferences",
+                "onboarding-default",
+                "onboarding-swipe-left",
+                "onboarding-swipe-right",
+                "gallery-pages",
+                "cheatsheet",
+                "tabs",
+                "tab-switcher",
+                "horizontal-tabs",
+                "horizontal-spaces",
+                "horizontal-browser-menu",
+                "sidebar-browser-menu",
+                "horizontal-bookmarks",
+                "horizontal-bookmarks-menu",
+                "horizontal-site-hover",
+                "site-shields-summary",
+                "site-shields",
+                "site-shields-off",
+                "horizontal-start",
+                "horizontal-empty",
+                "horizontal-squeezed",
+                "horizontal-compact",
+                "horizontal-search",
+                "horizontal-focused",
+                "horizontal-connected",
+                "settings-tab-style",
+                "settings-preview-pinned",
+                "settings-preview-sidebar",
+                "settings-preview-split",
+                "settings-preview-page",
+                "settings-preview-layout",
+                "horizontal-extensions",
+                "horizontal-extensions-hover",
+                "horizontal-overflow",
+                "address-idle",
+                "sidebar-address-idle",
+                "sidebar-collapsed",
+                "address-loading",
+                "sidebar-player",
+                "sidebar-player-live",
+                "sidebar-player-stack",
+                "sidebar-player-stack-hover",
+                "tab-awake-audio",
+                "tab-awake-edits",
+                "tab-awake-prompt",
+                "tab-awake-title",
+                "tab-awake-camera",
+                "tab-awake-many",
+                "confirm",
+                "reset-settings",
+                "clear-data",
+                "quit",
+                "peek",
+                "extension-popup",
+                "extension-opening",
+                "extension-install",
+                "http-authentication",
+                "form-suggestions",
+                "extension-sidebar",
+                "library",
+                "library-edit",
+                "library-selection",
+                "visits",
+                "tab-archive",
+                "tab-routing",
+                "tab-routing-editor",
+                "transfers",
+                "private",
+                "new-tab-default",
+                "new-tab-review",
+                "mini-private",
+                "commands",
+                "omnibox-links",
+                "commands-inline",
+                "split",
+                "folders",
+                "folders-nested",
+                "folders-unloaded",
+                "sleeping-tabs",
+                "sleeping-tabs-hover",
+                "sleeping-favourite-hover",
+                "horizontal-sleeping-hover",
+                "folders-panel",
+                "folders-search",
+                "split-menu",
+                "context-menu-tab",
+                "context-menu-other-tab",
+                "context-menu-split",
+                "context-menu-folder",
+                "context-menu-sidebar",
+                "split-drag",
+                "split-picker",
+                "split-undo",
+                "folders-split",
+                "tab-name-card",
+                "folders-style",
+                "page-downloads-empty",
+                "page-downloads",
+                "library-empty",
+                "library-empty-private",
+                "library-empty-folder",
+                "library-loading",
+                "library-unmatched",
+                "visits-empty",
+                "visits-private",
+                "page-downloads-filtered",
+                "page-about",
+                "page-gallery",
+                "page-processes",
+                "page-extensions",
+                "page-extensions-list",
+                "page-extensions-filter",
+                "page-extensions-removal",
+                "page-extensions-empty",
+                "page-extensions-discover",
+                "page-extensions-unmatched",
+                "page-extensions-install",
+                "page-privacy",
+                "page-unknown",
+                "profiles",
+                "profiles-switch",
+                "profiles-actions",
+                "profiles-error",
+                "profiles-edit",
+                "profiles-new",
+                "profiles-menu",
+                "profiles-delete",
+                "containers-tabs",
+                "containers-horizontal",
+                "containers-editor",
+                "containers-space",
+                "containers-new-space",
+                "containers-default-profile",
+                "containers-settings",
+                "spaces",
+                "spaces-new",
+                "spaces-new-shared",
+                "spaces-new-icons",
+                "spaces-edit",
+                "spaces-delete",
+                "spaces-swipe",
+                "spaces-pull",
+                "spaces-pull-part",
+            ])
+            .skip(shard)
+            .step_by(shards)
+            .map(move |key| (key, size_name, size))
+    });
+    cases.filter(move |(key, ..)| only.as_deref().is_none_or(|only| key.contains(only)))
 }
 
 /// Shows `key` at `size`, settled and in the state its name describes, in the interface font
@@ -480,81 +555,6 @@ pub(super) fn stage(
         }
     }
     Some((runtime, size))
-}
-
-#[test]
-#[ignore = "writes screenshots to $ELARIS_SETTINGS_SHOTS"]
-fn settings_screenshots() {
-    let dir = std::path::PathBuf::from(
-        std::env::var_os("ELARIS_SETTINGS_SHOTS").expect("set ELARIS_SETTINGS_SHOTS to a folder"),
-    );
-    std::fs::create_dir_all(&dir).unwrap();
-    let only = std::env::var("ELARIS_SETTINGS_ONLY").ok();
-    let baseline = std::env::var_os("ELARIS_SHOTS_BASELINE").map(std::path::PathBuf::from);
-    if let Some(path) = &baseline {
-        assert_ne!(
-            path.canonicalize().unwrap(),
-            dir.canonicalize().unwrap(),
-            "write captures outside the reference directory"
-        );
-    }
-    let mut changes = Vec::new();
-    let mut captured = 0;
-    let scale = capture_scale();
-    let font = std::env::var("ELARIS_SETTINGS_FONT").ok();
-    let gpu = Gpu::headless();
-    for dark in [false, true] {
-        for (size_name, size) in SIZES {
-            for key in surfaces() {
-                if only.as_deref().is_some_and(|only| !key.contains(only)) {
-                    continue;
-                }
-                let Some((mut runtime, size)) =
-                    stage(key, size_name, size, dark, scale, font.as_deref())
-                else {
-                    continue;
-                };
-                let (width, height) = (
-                    (size.0 * scale).ceil() as u32,
-                    (size.1 * scale).ceil() as u32,
-                );
-                let mut renderer = Renderer::new(&gpu.device, elaris_ui::render::OFFSCREEN_FORMAT);
-                let target = Offscreen::new(&gpu.device, width, height);
-                renderer.render_runtime_to_offscreen(
-                    &gpu.device,
-                    &gpu.queue,
-                    &target,
-                    &mut runtime,
-                );
-                let theme = if dark { "dark" } else { "light" };
-                let name = format!(
-                    "{}-{size_name}-{theme}.png",
-                    key.trim_start_matches("settings-")
-                );
-                let output = dir.join(&name);
-                write_png(&output, width, height, &target.read(&gpu.device)).unwrap();
-                if runtime.state.is_mini() {
-                    crate::app::unregister_window(runtime.state.window_id);
-                }
-                captured += 1;
-                if let Some(path) = &baseline {
-                    match shot_diff::compare(&path.join(&name), &output, shot_diff::tolerance()) {
-                        Ok(None) => {}
-                        Ok(Some(difference)) => changes.push(format!(
-                            "{name} ({} of {} pixels, up to {} levels; see {})",
-                            difference.changed,
-                            difference.total,
-                            difference.largest,
-                            output.with_extension("diff.png").display()
-                        )),
-                        Err(error) => panic!("cannot compare {name}: {error}"),
-                    }
-                }
-            }
-        }
-    }
-    assert!(captured > 0, "no matching surfaces");
-    assert!(changes.is_empty(), "changed screenshots: {changes:?}");
 }
 
 /// Awake and sleeping tabs side by side in every section, with a split of one of each.

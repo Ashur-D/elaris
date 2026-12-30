@@ -6,7 +6,7 @@
 //! Inter must not be cut short, clipped or pushed out of its control in the wide one, unless it is
 //! something a person or a website named: those shorten in any font.
 
-use super::settings_shots::{SIZES, stage, surfaces};
+use super::settings_shots::{cases, stage};
 use super::*;
 use std::collections::BTreeMap;
 
@@ -66,7 +66,6 @@ fn faults(runtime: &elaris_ui::Runtime<AppState>) -> BTreeMap<(String, String), 
 
 /// Checks one of [`SHARDS`] even shares of the surfaces, so the test runner spreads them.
 fn check(shard: usize) {
-    let only = std::env::var("ELARIS_SETTINGS_ONLY").ok();
     let mut problems = Vec::new();
     // Settings says what sleeping tabs freed once any has, counted for the whole process. Count one
     // here, so what is checked doesn't depend on which tests ran before.
@@ -74,35 +73,30 @@ fn check(shard: usize) {
         slept: vec![300],
         ..Default::default()
     });
-    for key in surfaces().skip(shard).step_by(SHARDS) {
-        if only.as_deref().is_some_and(|only| !key.contains(only)) {
+    for (key, size_name, size) in cases(shard, SHARDS) {
+        let look = |font| {
+            let (runtime, _) = stage(key, size_name, size, true, 1.0, font)?;
+            let found = faults(&runtime);
+            if runtime.state.is_mini() {
+                crate::app::unregister_window(runtime.state.window_id);
+            }
+            Some(found)
+        };
+        let Some(wide) = look(Some(FAMILY)) else {
+            continue;
+        };
+        if wide.is_empty() {
             continue;
         }
-        for (size_name, size) in SIZES {
-            let look = |font| {
-                let (runtime, _) = stage(key, size_name, size, true, 1.0, font)?;
-                let found = faults(&runtime);
-                if runtime.state.is_mini() {
-                    crate::app::unregister_window(runtime.state.window_id);
-                }
-                Some(found)
-            };
-            let Some(wide) = look(Some(FAMILY)) else {
-                continue;
-            };
-            if wide.is_empty() {
-                continue;
-            }
-            let normal = look(None).unwrap_or_default();
-            for ((path, text), fault) in wide {
-                if !normal.contains_key(&(path.clone(), text.clone()))
-                    && !named_elsewhere(&path, &text)
-                    && !out_of_room(key, size_name, &path)
-                {
-                    problems.push(format!(
-                        "{key} ({size_name}): {text:?} is {fault}, at {path}"
-                    ));
-                }
+        let normal = look(None).unwrap_or_default();
+        for ((path, text), fault) in wide {
+            if !normal.contains_key(&(path.clone(), text.clone()))
+                && !named_elsewhere(&path, &text)
+                && !out_of_room(key, size_name, &path)
+            {
+                problems.push(format!(
+                    "{key} ({size_name}): {text:?} is {fault}, at {path}"
+                ));
             }
         }
     }
