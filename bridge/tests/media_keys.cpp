@@ -200,6 +200,21 @@ int main() {
     clip.position.clear();
     VERIFY(!stopped.continues(resumed, *snapshot, clip, until, now));
 
+    // A live stream has no position, and resumes the same way.
+    clip.playback_state = Playback::Paused;
+    sessions.update(a, clip, {});
+    stopped = playback_source();
+    snapshot = sessions.state_for_view(a.view_id);
+    until = stopped.resume_deadline(sessions, a.view_id, Action::Play, snapshot);
+    VERIFY(until.has_value());
+    ++clip.activation_counter;
+    clip.playback_state = Playback::Playing;
+    sessions.update(a, clip, {});
+    resumed = playback_source();
+    now = *until - AK::Duration::from_seconds(1);
+    VERIFY(stopped.continues(resumed, *snapshot, clip, until, now));
+    VERIFY(!stopped.continues(resumed, *snapshot, clip, {}, now));
+
     std::puts("Media keys: kept the pause across same-document history and cleared it on replacement");
     std::puts("Media keys: rejected a different page with the same view and activation counter");
     std::puts("Media keys: paused and resumed A, ignored manual pauses and replacement sessions");

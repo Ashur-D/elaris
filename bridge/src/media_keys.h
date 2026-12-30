@@ -27,8 +27,11 @@ class MediaKeys {
                                                 Optional<WebView::NowPlayingState> const& paused) const {
             if (command != Action::Play || !document.has_value() || !page.has_value() || !paused.has_value() ||
                 paused->playback_state != Web::Bindings::MediaSessionPlaybackState::Paused ||
-                !paused->position.has_value() || paused->position->position <= 0 ||
-                paused->position->position >= paused->position->duration || sessions.state_for_view(view_id) != paused)
+                sessions.state_for_view(view_id) != paused)
+                return {};
+            // A live stream has no position.
+            if (paused->position.has_value() &&
+                (paused->position->position <= 0 || paused->position->position >= paused->position->duration))
                 return {};
             auto target = source_for_action(sessions, view_id, command);
             if (!target.has_value() || target->page_id != *page)
@@ -46,9 +49,9 @@ class MediaKeys {
             return resume_until.has_value() && now <= *resume_until && document == next.document && page == next.page &&
                    next.activation_counter == activation_counter + 1 &&
                    state.playback_state == Web::Bindings::MediaSessionPlaybackState::Playing &&
-                   previous.position.has_value() && state.position.has_value() &&
-                   state.position->duration == previous.position->duration &&
-                   state.position->position >= previous.position->position;
+                   previous.position.has_value() == state.position.has_value() &&
+                   (!state.position.has_value() || (state.position->duration == previous.position->duration &&
+                                                    state.position->position >= previous.position->position));
         }
     };
 
