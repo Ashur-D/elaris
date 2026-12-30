@@ -223,8 +223,20 @@ impl Browser {
                         [width, height]
                     })
                 };
-                let [width, height] = size.map(|points| input::device(points, scale));
+                let [mut width, mut height] = size.map(|points| input::device(points, scale));
                 let scale = f64::from(scale);
+                if let Some(hold) = window.sidebar_resize_hold.as_ref()
+                    && !is_peek
+                    && panel_size.is_none()
+                    && !entering
+                    && leaving.is_none()
+                    && hold.tabs.contains(&id)
+                    && let Some((applied_w, applied_h, applied_scale)) = applied.viewport
+                    && applied_scale == scale
+                {
+                    width = width.max(applied_w);
+                    height = height.max(applied_h);
+                }
                 let wanted = (width, height, scale);
                 if width > 0
                     && height > 0

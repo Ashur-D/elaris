@@ -987,3 +987,127 @@ fn a_floating_sidebar_takes_no_split_drop() {
         "the same point takes the drop once the sidebar leaves"
     );
 }
+
+#[test]
+fn opening_sidebar_holds_page_resize_until_settled() {
+    use crate::engine::{Command, Engine, ViewCommand};
+
+    let mut state = collapsed(SidebarSide::Left, false);
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let mut runtime = peeking_runtime(state);
+    runtime.poll = Some(crate::app::poll);
+    runtime.frame(0.0);
+    let drain_resizes = || -> Vec<(i32, i32)> {
+        fake.commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                Command::View(_, ViewCommand::Resize { width, height, .. }) => {
+                    Some((width, height))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let _ = drain_resizes();
+
+    // Docking the floating sidebar holds the narrower resize until the slide settles.
+    runtime.update(crate::ui::toggle_sidebar);
+    runtime.frame(1.0 / 60.0);
+    runtime.frame(0.1);
+    assert!(
+        drain_resizes().is_empty(),
+        "opening should not shrink the page mid-slide"
+    );
+    settle(&mut runtime);
+    let after_open = drain_resizes();
+    assert_eq!(
+        after_open.len(),
+        1,
+        "opening should send one resize once settled"
+    );
+
+    // Collapsing widens the page immediately, with no second resize on settle.
+    runtime.update(crate::ui::toggle_sidebar);
+    runtime.frame(1.0 / 60.0);
+    runtime.frame(0.0);
+    let on_close = drain_resizes();
+    assert_eq!(
+        on_close.len(),
+        1,
+        "closing should widen the page immediately"
+    );
+    assert!(on_close[0].0 > after_open[0].0);
+    settle(&mut runtime);
+    assert!(
+        drain_resizes().is_empty(),
+        "closing should not send a second resize when settled"
+    );
+}
+
+#[test]
+fn reversing_sidebar_open_mid_slide_sends_no_page_resize() {
+    use crate::engine::{Command, Engine, ViewCommand};
+
+    let mut state = collapsed(SidebarSide::Left, false);
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let mut runtime = peeking_runtime(state);
+    runtime.poll = Some(crate::app::poll);
+    runtime.frame(0.0);
+    let drain_resizes = || -> Vec<(i32, i32)> {
+        fake.commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                Command::View(_, ViewCommand::Resize { width, height, .. }) => {
+                    Some((width, height))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let _ = drain_resizes();
+
+    runtime.update(crate::ui::toggle_sidebar);
+    runtime.frame(1.0 / 60.0);
+    runtime.update(crate::ui::toggle_sidebar);
+    settle(&mut runtime);
+    assert!(
+        drain_resizes().is_empty(),
+        "reversing mid-open should need no page reflow"
+    );
+}
+
+#[test]
+fn reduced_motion_sidebar_toggle_resizes_page_immediately() {
+    use crate::engine::{Command, Engine, ViewCommand};
+
+    let mut state = collapsed(SidebarSide::Left, false);
+    state.settings.reduce_motion = true;
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let mut runtime = peeking_runtime(state);
+    runtime.poll = Some(crate::app::poll);
+    runtime.frame(0.0);
+    let drain_resizes = || -> Vec<(i32, i32)> {
+        fake.commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                Command::View(_, ViewCommand::Resize { width, height, .. }) => {
+                    Some((width, height))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let _ = drain_resizes();
+
+    runtime.update(crate::ui::toggle_sidebar);
+    runtime.frame(1.0 / 60.0);
+    runtime.frame(0.0);
+    assert_eq!(
+        drain_resizes().len(),
+        1,
+        "reduced motion should resize immediately without holding"
+    );
+}

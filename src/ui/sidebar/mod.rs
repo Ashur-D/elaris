@@ -41,6 +41,7 @@ pub(crate) struct SidebarState {
     /// Hidden, leaving the page the window's width.
     pub(crate) collapsed: bool,
     collapsing: bool,
+    toggling: bool,
     tab_navigation: elaris_ui_kit::RovingFocus,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
     scrub: Option<(crate::tab::TabId, f64)>,
@@ -103,6 +104,7 @@ impl Default for SidebarState {
             resize_motion: resize::ResizeMotion::default(),
             collapsed: false,
             collapsing: false,
+            toggling: false,
             tab_navigation: elaris_ui_kit::RovingFocus::both(),
             pending_background_rows: Vec::new(),
             scrub: None,
@@ -184,6 +186,13 @@ pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
+/// Release the resize hold as the 250 ms sidebar spring nears rest, avoiding a late tail snap.
+const SIDEBAR_RESIZE_HOLD_TIMEOUT: f64 = 0.23;
+
+pub(crate) fn toggling(state: &AppState) -> bool {
+    state.sidebar.toggling
+}
+
 /// Shows or hides the sidebar for now, springing the page to its new width.
 pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     state.site_permissions_open = false;
@@ -195,14 +204,23 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     let inline = state.inline_omnibox();
     let was_collapsed = state.sidebar.collapsed;
     let promoting_peek = was_collapsed && state.sidebar.peeking;
+    let reduced = state.reduced_motion();
     state.sidebar.promoting_peek = promoting_peek;
     state.sidebar.collapsed = !was_collapsed;
     state.sidebar.collapsing = !was_collapsed;
+    state.sidebar.toggling = !reduced;
     state.sidebar.close_revision = state.sidebar.close_revision.wrapping_add(1);
     state.sidebar.peeking = false;
     state.sidebar.peek_closing = false;
     state.sidebar.forget_exit();
     state.sidebar.peek_hide_at = None;
+    if reduced {
+        state.browser.release_sidebar_resize();
+    } else {
+        state
+            .browser
+            .hold_sidebar_resize(tx.clock() + SIDEBAR_RESIZE_HOLD_TIMEOUT);
+    }
     // The address bar moves between the toolbar and the sidebar's overlay, so close it mid-edit.
     if state.inline_omnibox() != inline && state.omnibox.open {
         state.omnibox.close();
@@ -278,18 +296,21 @@ pub(crate) fn view(
         })
         // While it peeks, the floating panel holds the body.
         .children(surface);
-    let sidebar = if state.sidebar.collapsing || state.sidebar.promoting_peek {
-        let revision = state.sidebar.close_revision;
-        sidebar.on_motion_settled_tx(revision, move |state: &mut AppState, _, tx| {
-            if state.sidebar.close_revision == revision {
-                state.sidebar.collapsing = false;
-                state.sidebar.promoting_peek = false;
-                tx.instant();
-            }
-        })
-    } else {
-        sidebar
-    };
+    let sidebar =
+        if state.sidebar.collapsing || state.sidebar.promoting_peek || state.sidebar.toggling {
+            let revision = state.sidebar.close_revision;
+            sidebar.on_motion_settled_tx(revision, move |state: &mut AppState, _, tx| {
+                if state.sidebar.close_revision == revision {
+                    state.sidebar.collapsing = false;
+                    state.sidebar.promoting_peek = false;
+                    state.sidebar.toggling = false;
+                    state.browser.release_sidebar_resize();
+                    tx.instant();
+                }
+            })
+        } else {
+            sidebar
+        };
     let sidebar = if collapsed {
         sidebar.a11y_hidden()
     } else {
