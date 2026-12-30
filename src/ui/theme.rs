@@ -485,6 +485,21 @@ pub(crate) fn panel_glass(look: &Settings) -> bool {
 }
 
 impl Theme {
+    /// The dim behind the omnibox, in the theme's own scrim colour.
+    pub(super) fn omnibox_scrim(&self) -> Color {
+        self.overlay_scrim.alpha(if self.dark {
+            OMNIBOX_SCRIM_DARK
+        } else {
+            OMNIBOX_SCRIM_LIGHT
+        })
+    }
+
+    /// Whether raised panels take a lit top edge. Light panels are brighter than any rim, and
+    /// Increase Contrast needs its full border.
+    pub(super) fn top_lit(&self) -> bool {
+        self.dark && !INCREASED_CONTRAST.get()
+    }
+
     #[cfg(target_os = "macos")]
     pub(super) fn glass_scheme(&self) -> elaris_ui::ColorScheme {
         if self.dark {
