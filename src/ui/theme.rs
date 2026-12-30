@@ -36,6 +36,12 @@ const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 /// The most opaque the selected tab and the address field get over glass, at full blur.
 const GLASS_MAX_CHROME_ALPHA: f32 = 0.7;
 const GLASS_MAX_FIELD_ALPHA: f32 = 0.55;
+/// How much white lifts the address field and tiles, a multi-selected tab, and the current tab
+/// over dark glass. White lightens the backdrop and keeps its hue, where a grey covers it.
+/// At the highest opacity these come out close to the solid look's greys.
+const GLASS_FIELD_LIFT: f32 = 0.05;
+const GLASS_SELECTED_LIFT: f32 = 0.09;
+const GLASS_TAB_LIFT: f32 = 0.12;
 const DARK_BELOW_LIGHTNESS: f32 = 0.62;
 /// With the system's Increase Contrast on, borders and hairlines are drawn in the text colour at
 /// these strengths, enough to meet 4.5:1 and 3:1 against every surface.
@@ -152,6 +158,39 @@ pub(crate) struct Theme {
 impl Theme {
     pub(crate) fn web_page(&self) -> Color {
         self.wash.map_or(self.page, |wash| wash.web_page)
+    }
+
+    /// The address field's colour where the backdrop must not show. Over dark glass the token is
+    /// a faint white, which made opaque would be plain white.
+    pub(crate) fn opaque_field(&self) -> Color {
+        if self.lifts_glass() {
+            dark_field()
+        } else {
+            self.address_field.alpha(1.0)
+        }
+    }
+
+    /// The current tab's colour where the backdrop must not show, as [`Self::opaque_field`].
+    pub(crate) fn opaque_tab(&self) -> Color {
+        if self.lifts_glass() {
+            dark_tab()
+        } else {
+            self.tab_active.alpha(1.0)
+        }
+    }
+
+    /// `resting` for a card carried over other tabs. Over dark glass a faint white would let their
+    /// titles run into the card's, so it takes a denser grey.
+    pub(crate) fn carried(&self, resting: Color) -> Color {
+        if self.lifts_glass() {
+            dark_tab().alpha(GLASS_MAX_CHROME_ALPHA)
+        } else {
+            resting
+        }
+    }
+
+    fn lifts_glass(&self) -> bool {
+        self.dark && self.address_field == Color::WHITE.alpha(GLASS_FIELD_LIFT)
     }
 
     pub(crate) fn syntax(&self) -> [Color; 3] {
@@ -410,12 +449,23 @@ pub(crate) fn palette(dark: bool, glass_enabled: bool, tint_opacity: u8) -> Them
 pub(crate) fn for_window(state: &crate::app::AppState, system_dark: bool) -> Theme {
     match state.color_mix() {
         Some(mix) => for_mix(&state.settings, mix, system_dark),
-        None => with_accent(&state.settings, state.accent(), system_dark),
+        None => over_wallpaper(&state.settings, state.accent(), system_dark),
     }
 }
 
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
-    with_accent(settings, settings.accent(), system_dark)
+    over_wallpaper(settings, settings.accent(), system_dark)
+}
+
+/// [`with_accent`] for surfaces with the wallpaper behind them, which dark glass lightens.
+fn over_wallpaper(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
+    let mut theme = with_accent(settings, accent, system_dark);
+    if theme.dark && glass(settings) && !INCREASED_CONTRAST.get() {
+        theme.address_field = Color::WHITE.alpha(GLASS_FIELD_LIFT);
+        theme.tab_active = Color::WHITE.alpha(GLASS_TAB_LIFT);
+        theme.tab_drag = Color::WHITE.alpha(GLASS_SELECTED_LIFT);
+    }
+    theme
 }
 
 fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
@@ -588,6 +638,14 @@ fn page_color(dark: bool) -> Color {
     }
 }
 
+fn dark_field() -> Color {
+    oklch(0.262, 0.006, HUE)
+}
+
+fn dark_tab() -> Color {
+    oklch(0.36, 0.009, HUE)
+}
+
 fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
     let neutral = |lightness, chroma| oklch(lightness, chroma, HUE);
     let ink = neutral;
@@ -633,14 +691,14 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
             build_badge_alpha_text: oklch(0.22, 0.06, 255.0),
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
             window_control: oklcha(1.0, 0.0, 0.0, 0.16),
-            address_field: neutral(0.262, 0.006).alpha(field_alpha),
+            address_field: dark_field().alpha(field_alpha),
             control_border: neutral(0.56, 0.015),
             focus: accent,
             danger: oklch(0.72, 0.16, 25.0),
             selection,
             hover: neutral(0.66, 0.008).alpha(0.08),
             press: neutral(0.66, 0.008).alpha(0.13),
-            tab_active: neutral(0.36, 0.009).alpha(chrome_alpha),
+            tab_active: dark_tab().alpha(chrome_alpha),
             tab_active_shadow: oklcha(0.0, 0.0, 0.0, 0.3),
             tab_drag: neutral(0.32, 0.009).alpha(chrome_alpha),
             tab_drop_indicator: accent,

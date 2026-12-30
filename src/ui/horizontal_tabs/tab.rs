@@ -447,7 +447,7 @@ pub(in crate::ui) fn active_tab(connected: bool, tile: El, theme: &Theme) -> El 
     }
     let radius = theme::ICON_BUTTON_RADIUS;
     let base = (theme::HORIZONTAL_STRIP_HEIGHT - theme::HORIZONTAL_TAB_HEIGHT) / 2.0;
-    let fill = theme.tab_active.alpha(1.0);
+    let fill = theme.opaque_tab();
     let corner = |glyph, left, right| {
         elaris_ui::icon(glyph, 2.0 * radius)
             .color(fill)

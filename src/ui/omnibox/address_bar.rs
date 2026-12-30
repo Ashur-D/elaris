@@ -85,15 +85,12 @@ pub(in crate::ui) fn address_bar(
     let horizontal = state.horizontal_bar();
     let increased_contrast = cx.system_increased_contrast();
     let connected = state.connected_tabs();
-    let field = if horizontal && !connected {
-        theme.tab_active
-    } else {
-        theme.address_field
-    };
-    let field = if connected || increased_contrast {
-        field.alpha(1.0)
-    } else {
-        field
+    let opaque = connected || increased_contrast;
+    let field = match (horizontal && !connected, opaque) {
+        (true, false) => theme.tab_active,
+        (true, true) => theme.opaque_tab(),
+        (false, false) => theme.address_field,
+        (false, true) => theme.opaque_field(),
     };
     let blurred = !horizontal
         && cfg!(target_os = "macos")
@@ -164,7 +161,7 @@ pub(in crate::ui) fn address_bar(
         let theme = page_theme.as_ref().unwrap_or(theme);
         // Over the page, a field that does not blur it is opaque, so the page cannot show through.
         let field = match page_background {
-            _ if increased_contrast => theme.address_field.alpha(1.0),
+            _ if increased_contrast => theme.opaque_field(),
             Some(background) if floating && !blurred => {
                 viewport::opaque_over(theme.address_field, background)
             }

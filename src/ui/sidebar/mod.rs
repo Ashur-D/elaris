@@ -847,7 +847,7 @@ fn body(
         )
         .corners(address_corners(state, cx));
         body = body.child(if increased_contrast {
-            launcher.fill(theme.address_field.alpha(1.0))
+            launcher.fill(theme.opaque_field())
         } else {
             launcher
         });

@@ -668,15 +668,15 @@ fn wayland_starts_solid_and_restores_frosted_when_blur_returns() {
 
 #[cfg(elaris_ui = "macos")]
 #[test]
-fn window_glass_does_not_change_control_tints() {
+fn window_glass_does_not_change_light_control_tints() {
     let mut settings = Settings {
         glass_enabled: true,
         tint_opacity: 20,
         ..Settings::default()
     };
-    let on = for_settings(&settings, true);
+    let on = for_settings(&settings, false);
     settings.glass_enabled = false;
-    let off = for_settings(&settings, true);
+    let off = for_settings(&settings, false);
     assert!(on.window.a < off.window.a);
     assert_eq!(off.window.a, 1.0);
     assert_eq!(on.address_field, off.address_field);
@@ -964,4 +964,107 @@ fn increased_contrast_keeps_menus_and_panels_solid() {
             assert_eq!(window_panel_glass(&state), !increased);
         }
     }
+}
+
+fn frosted(tint_opacity: u8, dark: bool) -> Theme {
+    for_settings(
+        &Settings {
+            glass_enabled: true,
+            tint_opacity,
+            ..Settings::default()
+        },
+        dark,
+    )
+}
+
+#[test]
+fn dark_glass_fills_lighten_the_backdrop_without_greying_it() {
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    let encoded = |color: Color| [color.r, color.g, color.b].map(elaris_ui::color::srgb_encode);
+    for tint in [0, 15, 37, 60, 100] {
+        let t = frosted(tint, true);
+        for wallpaper in ["#226b9c", "#e15f3c", "#1ea896", "#783cbe", "#0a0c16"] {
+            let window = srgb_over(t.window, elaris_ui::color::hex(wallpaper).unwrap());
+            let mut last = window;
+            // Each step is lighter than the one before, in every channel.
+            for fill in [t.address_field, t.tab_drag, t.tab_active] {
+                let shown = srgb_over(fill, window);
+                for (lit, below) in encoded(shown).into_iter().zip(encoded(last)) {
+                    assert!(lit > below, "{wallpaper} at {tint}: {shown:?} on {last:?}");
+                }
+                last = shown;
+            }
+            // The current tab's title is at least as clear as those of the tabs beside it.
+            assert!(contrast(t.text, last) >= contrast(t.text_muted, window));
+        }
+    }
+}
+
+// macOS also draws its own glass material behind the tint, which these colours can't model.
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn dark_glass_fills_keep_text_readable_over_a_dark_or_mid_wallpaper() {
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    for (tint, wallpaper) in [(15, "#0a0c16"), (15, "#226b9c"), (37, "#1ea896")] {
+        let t = frosted(tint, true);
+        let window = srgb_over(t.window, elaris_ui::color::hex(wallpaper).unwrap());
+        for fill in [t.address_field, t.tab_drag, t.tab_active] {
+            let shown = srgb_over(fill, window);
+            assert!(contrast(t.text, shown) >= 4.5, "{wallpaper} at {tint}");
+            assert!(contrast(t.icon, shown) >= 3.0, "{wallpaper} at {tint}");
+        }
+    }
+}
+
+#[test]
+fn a_toolbar_over_a_page_keeps_its_grey_under_glass() {
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    let mut state = crate::app::AppState::new(Some("https://example.com/"));
+    state.settings.glass_enabled = true;
+    state.settings.tint_opacity = 20;
+    let page = elaris_ui::color::hex("#2563eb").unwrap();
+    let toolbar = toolbar_theme(&state, page);
+    assert!(toolbar.dark);
+    assert_eq!(toolbar.address_field.alpha(1.0), dark_field());
+    assert_ne!(
+        toolbar.address_field,
+        for_window(&state, true).address_field
+    );
+}
+
+#[test]
+fn only_dark_glass_trades_its_greys_for_white() {
+    let _guard = SystemPrefsGuard;
+    let is_white = |t: &Theme| t.address_field.alpha(1.0) == Color::WHITE;
+    follow_compositor_blur(true);
+    let glass = frosted(20, true);
+    assert!(is_white(&glass));
+    let greys = solid(true);
+    // Opaque and carried surfaces keep a grey, never the white itself.
+    assert_eq!(glass.opaque_field(), greys.address_field.alpha(1.0));
+    assert_eq!(glass.opaque_tab(), greys.tab_active.alpha(1.0));
+    assert!(glass.carried(glass.tab_drag).a > 0.5);
+    assert!(contrast(glass.text, glass.carried(glass.tab_drag).alpha(1.0)) >= 4.5);
+
+    assert!(!is_white(&greys));
+    assert_eq!(greys.carried(greys.tab_drag), greys.tab_drag);
+    REDUCED_TRANSPARENCY.set(true);
+    let reduced = frosted(20, true);
+    REDUCED_TRANSPARENCY.set(false);
+    assert_eq!(reduced.address_field, dark_field());
+    assert_eq!(reduced.tab_active, dark_tab());
+    follow_system_contrast(true);
+    let increased = frosted(20, true);
+    let expected = tinted(
+        true,
+        increased.window.a,
+        true,
+        Accent::Named(AccentColor::Blue),
+    );
+    assert_eq!(increased.address_field, expected.address_field);
+    assert_eq!(increased.tab_active, expected.tab_active);
+    assert_eq!(increased.tab_drag, expected.tab_drag);
 }
