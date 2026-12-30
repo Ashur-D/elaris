@@ -25,8 +25,10 @@ const MEMORY_SAVER: Entry = Entry::new(
 )
 .keywords(&[
     "hibernate",
-    "sleep",
+    "sleeping",
+    "wake",
     "unload",
+    "inactive",
     "ram",
     "memory",
     "tabs",
