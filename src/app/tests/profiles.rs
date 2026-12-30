@@ -3969,6 +3969,40 @@ fn windows_share_space_edits_but_keep_their_own_tabs() {
 }
 
 #[test]
+fn an_unpublished_customization_cannot_overwrite_another_windows_glass_change() {
+    use crate::ui::customize::Change;
+
+    for save_first in [false, true] {
+        let profile = ProfileShared::detached();
+        let mut one = AppState::new_in(&profile, None);
+        one.set_space_theme(Some(Default::default()));
+        one.persist_session_if_changed();
+        let mut two = AppState::new_in(&profile, None);
+
+        one.open_customize();
+        one.apply_customize(Change::Intensity(42));
+        one.browser.rename_space(one.browser.active_space(), "Home");
+        two.glass_owner().set_glass(&mut two, false);
+        two.persist_session_if_changed();
+        let incoming = two.space_theme();
+        assert!(!incoming.unwrap().glass);
+
+        if save_first {
+            one.persist_session_if_changed();
+        } else {
+            assert!(one.sync_space_catalog());
+        }
+        assert!(one.customize.is_none());
+        assert_eq!(one.space_theme(), incoming);
+        one.apply_customize(Change::Cancel);
+        one.persist_session_if_changed();
+        two.sync_space_catalog();
+        assert_eq!(two.space_theme(), incoming);
+        assert_eq!(two.browser.spaces().all()[0].name, "Home");
+    }
+}
+
+#[test]
 fn another_windows_glass_change_survives_cancel_in_customize() {
     use crate::ui::customize::Change;
     use elaris_session::spaces::SpaceTheme;

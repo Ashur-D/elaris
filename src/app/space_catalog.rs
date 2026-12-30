@@ -94,10 +94,23 @@ impl AppState {
         let shared = self.session_shared();
         let mut windows = shared.sessions();
         let current = Arc::ptr_eq(&windows.catalog, &self.browser.catalog);
-        self.browser.publish_spaces(
-            Arc::make_mut(&mut windows.catalog),
-            self.spaces_ui.published.as_ref().map(|(spaces, _)| spaces),
-        );
+        let previous = self.spaces_ui.published.as_ref().map(|(spaces, _)| spaces);
+        // Customize publishes a whole theme. Resolve a concurrent edit before it can be overwritten.
+        if !current
+            && let Some(open) = self.customize
+            && let Some(old) = previous.and_then(|spaces| spaces.get(open.space))
+            && let Some(incoming) = windows
+                .catalog
+                .entries()
+                .iter()
+                .find(|entry| entry.catalog_id == old.catalog_id)
+            && incoming.theme != old.theme
+        {
+            self.customize = None;
+            self.browser.set_space_theme(open.space, incoming.theme);
+        }
+        self.browser
+            .publish_spaces(Arc::make_mut(&mut windows.catalog), previous);
         // A save can precede the next poll. Leave unseen changes pending for sync.
         if current {
             self.browser.catalog = Arc::clone(&windows.catalog);
