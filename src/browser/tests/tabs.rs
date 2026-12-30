@@ -127,6 +127,109 @@ fn a_live_stream_gets_a_player_once_it_plays_on() {
     assert!(browser.background_player().is_none());
 }
 
+/// Reports `on_screen` from a tab in view, leaves it, then reports `after`. Says whether the tab
+/// has a player on leaving and after each later report.
+fn players_after_leaving(
+    on_screen: &[elaris::engine_api::Playback],
+    after: &[elaris::engine_api::Playback],
+) -> Vec<bool> {
+    let (mut browser, _fake) = ready();
+    let notes = browser.open_tab("notes.test").unwrap();
+    let tab = browser.open_tab("sound.test").unwrap();
+    browser.activate_tab(tab);
+    let report = |browser: &mut Browser, playback: &elaris::engine_api::Playback| {
+        let update = TabUpdate::Playback(Some(playback.clone()));
+        browser.tab_mut(tab).unwrap().update(update);
+        browser.settle_players(Instant::now());
+    };
+    for playback in on_screen {
+        report(&mut browser, playback);
+        assert!(browser.background_player().is_none());
+    }
+    browser.activate_tab(notes);
+    browser.settle_players(Instant::now());
+    let mut listed = vec![browser.background_player().is_some()];
+    for playback in after {
+        report(&mut browser, playback);
+        listed.push(browser.background_player().is_some());
+    }
+    listed
+}
+
+/// A sound without labels, `elapsed` seconds into its 5.4.
+fn clip(playing: bool, elapsed: f64) -> elaris::engine_api::Playback {
+    elaris::engine_api::Playback {
+        elapsed: Some(elapsed),
+        ..sound(playing, Some(5.4))
+    }
+}
+
+#[test]
+fn a_clip_left_on_screen_keeps_its_player_until_it_ends() {
+    let steps = [clip(true, 3.0), clip(false, 3.0), clip(true, 3.0)];
+    let listed = players_after_leaving(&[clip(true, 1.0)], &steps);
+    assert_eq!(listed, [true; 4], "playing, paused partway and playing on");
+    for end in [clip(false, 5.4), sound(false, None)] {
+        let listed = players_after_leaving(&[clip(true, 1.0)], &[end, clip(true, 0.0)]);
+        assert_eq!(
+            listed,
+            [true, false, false],
+            "gone, and not back for the next"
+        );
+    }
+    let listed = players_after_leaving(&[clip(true, 1.0), clip(false, 5.4)], &[]);
+    assert_eq!(listed, [false], "ended before the tab was left");
+    // Its length arrives once it has downloaded.
+    let listed = players_after_leaving(&[sound(true, None)], &[clip(true, 1.0), clip(false, 5.4)]);
+    assert_eq!(listed, [true, true, false]);
+    let listed = players_after_leaving(
+        &[sound(true, None)],
+        &[sound(false, None), clip(false, 1.0)],
+    );
+    assert_eq!(listed, [true; 3], "its length arrives while paused");
+}
+
+#[test]
+fn a_second_sound_does_not_take_over_the_first_ones_player() {
+    // Paused partway, with another sound starting beside it.
+    let listed = players_after_leaving(&[clip(true, 1.0)], &[clip(false, 2.0), sound(true, None)]);
+    assert_eq!(listed, [true, true, false]);
+    // One that started on screen before Ladybird let go of the last goes when it stops.
+    let second = [clip(true, 0.0), sound(false, None), sound(true, None)];
+    let listed = players_after_leaving(&second, &[sound(true, None), sound(false, None)]);
+    assert_eq!(listed, [true, true, false]);
+}
+
+#[test]
+fn a_live_stream_left_on_screen_has_a_player_at_once() {
+    let steps = [sound(false, None), sound(true, None)];
+    assert_eq!(
+        players_after_leaving(&[sound(true, None)], &steps),
+        [true; 3]
+    );
+    // A ring after the page dropped the stream is something else.
+    let listed =
+        players_after_leaving(&[sound(true, None)], &[sound(false, None), clip(true, 0.0)]);
+    assert_eq!(listed, [true, true, false]);
+}
+
+#[test]
+fn media_in_a_split_pane_counts_as_on_screen() {
+    let (mut browser, _fake) = ready();
+    let [notes, clip_tab, other] =
+        ["notes.test", "clip.test", "other.test"].map(|url| browser.open_tab(url).unwrap());
+    browser.activate_tab(notes);
+    browser.begin_split(notes, 0);
+    browser.place_split(clip_tab, 1);
+    browser.activate_tab(notes);
+    let update = TabUpdate::Playback(Some(clip(true, 1.0)));
+    browser.tab_mut(clip_tab).unwrap().update(update);
+    browser.settle_players(Instant::now());
+    assert!(browser.background_player().is_none());
+    browser.activate_tab(other);
+    assert!(browser.background_player().is_some());
+}
+
 #[test]
 fn closing_the_active_tab_activates_its_neighbour() {
     let (mut browser, _fake) = ready();

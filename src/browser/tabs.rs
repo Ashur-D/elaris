@@ -41,27 +41,33 @@ impl Browser {
     }
 
     pub(crate) fn background_players(&self) -> Vec<(&Tab, &elaris::engine_api::Playback)> {
-        let split = self.displayed_split();
         let mut players: Vec<_> = self
             .tabs()
             .iter()
             .filter_map(|tab| tab.player().map(|session| (tab, session)))
-            .filter(|(tab, _)| {
-                let id = Some(tab.id());
-                id != self.selection.active() && !split.is_some_and(|s| s.panes().contains(&id))
-            })
+            .filter(|(tab, _)| !self.on_screen(tab.id()))
             .collect();
         players.sort_by_key(|(tab, playback)| (playback.playing, tab.last_seen));
         players.reverse();
         players
     }
 
-    /// Lists the players whose media has now played long enough. Says whether any did, and how long
-    /// until the next one may.
+    fn on_screen(&self, id: TabId) -> bool {
+        self.selection.active() == Some(id)
+            || (self.displayed_split()).is_some_and(|split| split.panes().contains(&Some(id)))
+    }
+
+    /// Notes what plays on screen, and lists the players whose media has now played long enough. Says
+    /// whether any did, and how long until the next one may.
     pub(crate) fn settle_players(&mut self, now: std::time::Instant) -> (bool, Option<Duration>) {
         let mut changed = false;
         let mut next: Option<Duration> = None;
-        for tab in &mut self.tabs {
+        for index in 0..self.tabs.len() {
+            let on_screen = self.on_screen(self.tabs[index].id());
+            let tab = &mut self.tabs[index];
+            if on_screen {
+                tab.see_player();
+            }
             match tab.settle_player(now) {
                 Some(Duration::ZERO) => changed = true,
                 Some(left) => next = Some(next.map_or(left, |next| next.min(left))),
