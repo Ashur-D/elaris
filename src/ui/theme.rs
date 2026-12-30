@@ -61,9 +61,9 @@ pub(super) fn follow_system(
     follow_system_contrast(cx.system_increased_contrast());
     let blur = cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur);
     #[cfg(target_os = "linux")]
-    let blur = blur && !_state.blur.disabled();
+    let blur = blur && !_state.compositor.blur_disabled();
     #[cfg(target_os = "linux")]
-    SRGB_DESKTOP.set(_state.blur.srgb());
+    SRGB_DESKTOP.set(_state.compositor.srgb());
     follow_compositor_blur(blur);
     REDUCED_TRANSPARENCY.set(cx.system_reduced_transparency());
 }

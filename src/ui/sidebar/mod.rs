@@ -844,7 +844,8 @@ fn body(
             reduced_motion,
             (native_controls_glass && !increased_contrast).then_some(&mut *cx),
             overlays,
-        );
+        )
+        .corners(address_corners(state, cx));
         body = body.child(if increased_contrast {
             launcher.fill(theme.address_field.alpha(1.0))
         } else {
@@ -892,6 +893,26 @@ fn body(
                     .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
                 ),
         )
+}
+
+/// The address bar's corners. In the window's own corner, atop the docked sidebar, that one follows
+/// the curve the desktop cuts there. Where the desktop doesn't tell its radius, all four stay alike.
+fn address_corners(state: &AppState, cx: &Cx<AppState>) -> [f32; 4] {
+    #[cfg(target_os = "linux")]
+    let window = state.compositor.corner_radius();
+    #[cfg(not(target_os = "linux"))]
+    let window = None::<f32>;
+    let mut corners = [theme::FIELD_RADIUS; 4];
+    if let Some(window) = window
+        && !state.sidebar.collapsed
+        && header::yields_to_sidebar(state)
+        && !cx.is_maximized()
+        && !cx.is_full_screen()
+    {
+        corners[usize::from(state.sidebar_on_right())] = (window - theme::SIDEBAR_PAGE_PADDING)
+            .clamp(theme::FIELD_RADIUS, theme::FIELD_HEIGHT / 2.0);
+    }
+    corners
 }
 
 fn search_launcher(
