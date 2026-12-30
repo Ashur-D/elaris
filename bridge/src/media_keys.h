@@ -60,8 +60,10 @@ class MediaKeys {
                                           Optional<Web::HTML::CrossProcessId> document) {
         PlaybackSource result{state.activation_counter, document, {}};
         if (!state.supported_actions.is_empty())
-            result.page = source_for_action(sessions, view_id, state.supported_actions.first())
-                              .map([](auto const& source) { return source.page_id; });
+            result.page =
+                source_for_action(sessions, view_id, state.supported_actions.first()).map([](auto const& source) {
+                    return source.page_id;
+                });
         return result;
     }
 
