@@ -301,6 +301,8 @@ pub(super) fn cases(
                 "sidebar-player-live",
                 "sidebar-player-stack",
                 "sidebar-player-stack-hover",
+                "sidebar-player-title-hover",
+                "settings-space-theme",
                 "tab-awake-audio",
                 "tab-awake-edits",
                 "tab-awake-prompt",
@@ -514,6 +516,7 @@ pub(super) fn stage(
         "settings-preview-sidebar" => Some("setting-hidden-sidebar"),
         "settings-preview-split" => Some("setting-split-all-titles"),
         "settings-preview-page" => Some("setting-page-style"),
+        "settings-space-theme" => Some("setting-grain"),
         "settings-preview-layout" => Some("setting-new-tab-button"),
         _ => None,
     };
@@ -592,6 +595,13 @@ pub(super) fn stage(
         let ([x, y, w, h], _) = runtime.presented(target).unwrap();
         runtime.pointer_move(x + w / 2.0, y + h / 2.0);
         for _ in 0..30 {
+            runtime.frame(0.016);
+        }
+    }
+    if key == "sidebar-player-title-hover" {
+        let ([x, y, w, h], _) = runtime.presented("player-source").unwrap();
+        runtime.pointer_move(x + w / 2.0, y + h * 0.3);
+        for _ in 0..60 {
             runtime.frame(0.016);
         }
     }
@@ -1016,7 +1026,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "sidebar-player"
         | "sidebar-player-live"
         | "sidebar-player-stack"
-        | "sidebar-player-stack-hover" => {
+        | "sidebar-player-stack-hover"
+        | "sidebar-player-title-hover" => {
             let active = state.browser.active_tab().unwrap().id();
             let live = key.ends_with("live");
             if key.starts_with("sidebar-player-stack") {
@@ -1042,6 +1053,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             tab.playback = Some(elaris::engine_api::Playback {
                 title: if live {
                     "Live from the Barbican".into()
+                } else if key.ends_with("title-hover") {
+                    String::new()
                 } else {
                     "Sunset Lover".into()
                 },
@@ -1372,6 +1385,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
         }
         "settings-preview-page" => state.show_settings_category("settings-appearance"),
+        "settings-space-theme" => {
+            state.show_settings_category("settings-appearance");
+            state.set_space_theme(Some(elaris_session::spaces::SpaceTheme::default()));
+        }
         "settings-preview-layout" | "settings-preview-sidebar" | "settings-preview-split" => {
             state.show_settings_category("settings-layout");
         }
