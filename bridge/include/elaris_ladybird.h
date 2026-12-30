@@ -257,7 +257,9 @@ typedef struct {
     int32_t favicon_stride;
     uint64_t request_id;
     const char* selection;
-    int32_t caret[4]; /* Device pixels, relative to the viewport. */
+    /* Device pixels, relative to the viewport. CONTEXT_MENU: the first two are where the menu opens, which is beside
+     * the focused element when a key opened it (value bit 1024). */
+    int32_t caret[4];
     uint64_t download_id;
     uint64_t bytes_downloaded;
     uint64_t total_bytes;

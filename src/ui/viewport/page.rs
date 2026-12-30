@@ -528,7 +528,7 @@ pub(super) fn page(
                 return;
             }
             let press = state.browser.press_page_menu(id, [p.x, p.y], tx.mods());
-            state.page_menu.anchor = Some((id, p.window(), press));
+            state.page_menu.pending = Some((id, super::menu::Opener::Pointer(p.window(), press)));
             state.page_menu.point_in_page = [p.x, p.y];
         })
         .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
@@ -599,6 +599,7 @@ pub(super) fn page(
                 );
             }
         })
+        .on_focus_lost(AppState::cancel_pending_key_menu)
         .on_key(move |state: &mut AppState, key, tx| {
             if state.browser.focused_side() == side {
                 page_key(state, key, tx)

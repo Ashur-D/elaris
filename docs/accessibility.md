@@ -133,9 +133,16 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
 4. **The engine's accessibility tree quality** (missing names, unexposed ARIA, no Windows support
    upstream) is Ladybird's. Compare against `vendor/ladybird/ACCESSIBILITY.md`, remembering its
    Qt-specific parts do not apply. *Upstream.*
-5. **Caret browsing is not implemented by the engine** (upstream's own list says so). Whether the
-   Menu key or Shift+F10 opens a page context menu in Elaris has not been checked. *Upstream, and
-   unchecked.*
+5. **Caret browsing is not implemented by the engine** (upstream's own list says so). The Menu key,
+   or Shift+F10 on Linux, opens the page menu at the focused element. Pages see Shift+F10 as the
+   Menu key. Without a visible focused element, Ladybird places the menu at the top-left corner
+   of the focused document's viewport. Elaris moves it beside the selection when Ladybird reports
+   a visible text baseline. In an iframe, including a nested one, Elaris first checks that the
+   menu is at the frame origin and the baseline falls inside the visible part of the frame.
+   CSS transforms on the frame or an ancestor can make that visibility check inaccurate.
+   Ladybird exposes the frame origin but no inverse transform, so scaling can make a visible
+   selection appear out of bounds. If either check fails, Elaris keeps Ladybird's position,
+   which may be the frame's top-left corner. *Upstream.*
 
 **Chrome**
 
