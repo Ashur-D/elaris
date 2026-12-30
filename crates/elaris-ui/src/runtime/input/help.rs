@@ -75,6 +75,7 @@ struct Drawn {
     text: String,
     icons: Vec<(u32, crate::el::HelpKeyIcon)>,
     anchor: [f32; 4],
+    plain_pointer: bool,
     side: crate::Side,
     alpha: f32,
     scale: f32,
@@ -426,7 +427,7 @@ impl RuntimeCore {
             if t < 1.0 {
                 let e = elaris_ui_motion::Easing::EASE_IN.eval(t);
                 let scale = d.scale + (look.fade_scale - d.scale) * e;
-                self.draw_tooltip(&Drawn { alpha: d.alpha * (1.0 - e), scale, ..d.clone() });
+                let _ = self.draw_tooltip(&Drawn { alpha: d.alpha * (1.0 - e), scale, ..d.clone() });
                 self.pointer.help.leaving = Some((d, at));
             }
         }
@@ -471,10 +472,12 @@ impl RuntimeCore {
                     } else {
                         Vec::new()
                     };
-                    let d = Drawn { text, icons, anchor: box_rect, side, alpha: e_in, scale: look.fade_scale + (1.0 - look.fade_scale) * e_in };
-                    let [x, y, w, h] = self.draw_tooltip(&d);
-                    self.pointer.help.tip = Some((crate::el::help_words(&d.text).into_owned(), [x, y, w, h]));
-                    self.pointer.help.drawn = Some(d);
+                    let plain_pointer = pointer.is_some() && !text.contains([crate::el::HELP_KEY, crate::el::HELP_ROW]);
+                    let d = Drawn { text, icons, anchor: box_rect, plain_pointer, side, alpha: e_in, scale: look.fade_scale + (1.0 - look.fade_scale) * e_in };
+                    if let Some(rect) = self.draw_tooltip(&d) {
+                        self.pointer.help.tip = Some((crate::el::help_words(&d.text).into_owned(), rect));
+                        self.pointer.help.drawn = Some(d);
+                    }
                 }
             }
         }
@@ -485,8 +488,8 @@ impl RuntimeCore {
     /// (above it when there's no room below), or on the side it asks for (the opposite one when
     /// there's no room there), kept inside the window. Returns the tooltip's box at full size
     /// (window points, x y w h); it draws at `d.alpha`, scaled by `d.scale` about the middle
-    /// of the edge that faces its box.
-    fn draw_tooltip(&mut self, d: &Drawn) -> [f32; 4] {
+    /// of the edge that faces its box. A pointer title needs room for at least one line.
+    fn draw_tooltip(&mut self, d: &Drawn) -> Option<[f32; 4]> {
         let e = d.anchor;
         debug_assert!(e[2] > e[0] || e[3] > e[1], "draw_tooltip called with empty anchor rect {e:?}");
         let s = self.env.scale;
@@ -495,7 +498,15 @@ impl RuntimeCore {
         let [pad_x, pad_y] = look.padding;
         let (vw, vh) = self.viewport;
         let margin = look.margin;
-        let wrap = look.max_w.unwrap_or(vw - 2.0 * margin - 2.0 * pad_x).max(1.0);
+        let room_w = vw - 2.0 * margin - 2.0 * pad_x;
+        let mut wrap = look.max_w.unwrap_or(room_w).max(1.0);
+        let mut options = crate::text::RichLayoutOptions::new();
+        let mut band_end = f32::INFINITY;
+        if d.plain_pointer {
+            if room_w < 1.0 { return None; }
+            wrap = wrap.min(room_w);
+            options = options.wrap_anywhere();
+        }
         // Each row (`El::help_row`) is its words, then its keycaps.
         let mut rows = Vec::new();
         let mut key_idx: u32 = 0;
@@ -520,8 +531,18 @@ impl RuntimeCore {
             let keys_w = if caps.is_empty() { 0.0 } else {
                 caps.iter().map(TipCap::width).sum::<f32>() + key.gap * (caps.len() - 1) as f32 + if words.is_empty() { 0.0 } else { key.lead }
             };
-            let layout = self.text.layout_rich(words, &[], look.font, s, Some((wrap - keys_w).max(1.0) * s));
-            let (tw, th) = if words.is_empty() { (0.0, 0.0) } else { ((layout.full_width() / s).ceil(), (layout.height() / s).ceil()) };
+            let layout = self.text.layout_rich_with(words, &[], look.font, s, Some((wrap - keys_w).max(1.0) * s), options);
+            let (mut tw, mut th) = if words.is_empty() { (0.0, 0.0) } else { ((layout.full_width() / s).ceil(), (layout.height() / s).ceil()) };
+            if d.plain_pointer {
+                tw = tw.min(wrap);
+                let room_h = vh - 2.0 * margin - 2.0 * pad_y;
+                if th > room_h {
+                    let last = layout.lines().take_while(|l| l.metrics().block_max_coord <= room_h * s).last()?;
+                    th = last.metrics().block_max_coord / s;
+                    // glyphs_in_band includes a line whose top equals the end of the band.
+                    band_end = last.metrics().block_min_coord;
+                }
+            }
             let ch = if caps.is_empty() { th } else { th.max(key.height) };
             rows.push(TipRow { words: !words.is_empty(), layout, tw, th, ch, caps, keys_w });
         }
@@ -661,7 +682,8 @@ impl RuntimeCore {
             if row.words {
                 // Right-to-left words align to the right of the width they broke at: back into the box.
                 let shift = if row.layout.is_rtl() { (wrap - row.keys_w).max(1.0) * s - row.layout.full_width() } else { 0.0 };
-                self.draw_tip_text(&row.layout, at_k([words_at - shift, top + ((row.ch - row.th) * 0.5 * s).round()]), k, look.ink, alpha);
+                let clip = if d.plain_pointer { [r[0], r[1], r[0] + r[2], r[1] + r[3]] } else { NO_CLIP };
+                self.draw_tip_text(&row.layout, at_k([words_at - shift, top + ((row.ch - row.th) * 0.5 * s).round()]), d, look.ink, clip, band_end);
                 if !rtl { at += (row.tw + key.lead) * s; }
             }
             // Right to left, the keycaps end the lead short of the words (`keys_w` holds it).
@@ -683,7 +705,7 @@ impl RuntimeCore {
                     TipCap::Text(l, _) => {
                         let lw = l.full_width();
                         let origin = [cap[0] + ((cap[2] - lw) * 0.5).round(), cap[1] + ((cap[3] - l.height()) * 0.5).round()];
-                        self.draw_tip_text(l, at_k(origin), k, key.ink, alpha);
+                        self.draw_tip_text(l, at_k(origin), d, key.ink, NO_CLIP, f32::INFINITY);
                     }
                     TipCap::Icon { icon, size, .. } => {
                         let exact = *size * s;
@@ -697,18 +719,17 @@ impl RuntimeCore {
             }
             top += (row.ch + look.row_gap) * s;
         }
-        [x, y, w, h]
+        Some([x, y, w, h])
     }
 
-    /// Draws a tooltip's shaped text with its top left at `origin` (device pixels), scaled by
-    /// `k` and at `alpha`.
-    fn draw_tip_text(&mut self, layout: &parley::Layout<crate::text::Ink>, origin: [f32; 2], k: f32, ink: Color, alpha: f32) {
+    /// Draws a tooltip's shaped text with its top left at `origin` (device pixels).
+    fn draw_tip_text(&mut self, layout: &parley::Layout<crate::text::Ink>, origin: [f32; 2], d: &Drawn, ink: Color, clip: [f32; 4], band_end: f32) {
         let srgb = self.paint.srgb_blend;
         self.paint.glyph_scratch.clear();
         self.text.set_glyph_inks(ink, &[]);
-        self.text.glyphs_for_layout_scaled(layout, origin, k, false, &mut self.paint.glyph_scratch);
+        self.text.glyphs_in_band(layout, origin, d.scale, false, f32::NEG_INFINITY..band_end, &mut self.paint.glyph_scratch);
         for q in &self.paint.glyph_scratch {
-            self.instances.extend(glyph_or_image(q, &self.text, &mut self.images, premul(ink, alpha, srgb), NO_CLIP, [0.0; 4]));
+            self.instances.extend(glyph_or_image(q, &self.text, &mut self.images, premul(ink, d.alpha, srgb), clip, [0.0; 4]));
         }
     }
 

@@ -367,6 +367,29 @@ fn el_help_at_pointer_places_the_tooltip_where_the_pointer_rests() {
 }
 
 #[test]
+fn pointer_titles_wrap_and_draw_only_the_lines_that_fit_the_window() {
+    for title in ["W".repeat(256), "word ".repeat(128)] {
+        let mut rt = Runtime::new(
+            title,
+            |text, _| el().w_full().h_full().help(text.as_str()).help_at_pointer(),
+            (140.0, 85.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        rt.pointer_move(139.0, 84.0);
+        rt.frame(0.01);
+        rt.frame(rt.help_delay + 0.1);
+        let (_, [x, y, w, h]) = rt.help_tooltip().expect("the pointer title opens");
+        assert!(x >= 4.0 && x + w <= 136.0 && y >= 4.0 && y + h <= 81.0);
+        let mut glyphs = rt.instances.iter().filter(|i| i.params[1] == crate::render::KIND_GLYPH);
+        let first = glyphs.next().expect("visible title text");
+        let last = glyphs.next_back().expect("the rest of the visible title");
+        assert!(last.rect[1] > first.rect[1] + 16.0, "the title wraps");
+        assert!(last.rect[1] < (y + h) * 2.0, "hidden lines emit no glyphs");
+    }
+}
+
+#[test]
 fn a_drag_onto_other_help_at_pointer_text_opens_its_tooltip_only_once_it_ends() {
     fn view(text: &&'static str, _: &mut Cx<&'static str>) -> El {
         el().w_full().h_full().help(*text).help_at_pointer().on_drag(|_: &mut &'static str, _, _| {})
