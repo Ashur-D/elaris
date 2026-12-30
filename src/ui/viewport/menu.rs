@@ -107,6 +107,12 @@ impl PageMenuState {
 }
 
 impl AppState {
+    pub(crate) fn cancel_pending_key_menu(&mut self, _: &mut Tx) {
+        if matches!(self.page_menu.pending, Some((_, Opener::Key))) {
+            self.page_menu.pending = None;
+        }
+    }
+
     pub(crate) fn dismiss_page_menu(&mut self) {
         self.page_menu = Default::default();
         self.open_menu_submenu = None;

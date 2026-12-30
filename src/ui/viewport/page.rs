@@ -596,6 +596,7 @@ pub(super) fn page(
                 );
             }
         })
+        .on_focus_lost(AppState::cancel_pending_key_menu)
         .on_key(move |state: &mut AppState, key, tx| {
             if state.browser.focused_side() == side {
                 page_key(state, key, tx)

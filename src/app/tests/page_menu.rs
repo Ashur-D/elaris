@@ -745,6 +745,16 @@ fn a_right_click_supersedes_a_key_even_if_the_page_cancels_the_click() {
     focus_page(&mut runtime);
     press_key(&mut runtime, Key::ContextMenu);
     let press = right_click(&mut runtime, &fake);
+    runtime.repeat_key(KeyEvent {
+        key: Key::ContextMenu,
+        mods: Mods::default(),
+    });
+    runtime.frame(0.3);
+    assert!(fake.commands.try_iter().any(|command| matches!(
+        command,
+        Command::View(id, ViewCommand::Key(key))
+            if id == tab && key.repeat && key.key == elaris::engine_api::Key::ContextMenu
+    )));
     poll(&mut runtime, &fake, vec![key_menu(tab)]);
     assert!(!runtime.state.page_menu.open());
 
@@ -804,8 +814,7 @@ fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
     press_key(&mut runtime, Key::ContextMenu);
     runtime.update(|_, tx| tx.blur());
     runtime.frame(0.3);
-    poll(&mut runtime, &fake, vec![key_menu(tab)]);
-    assert!(!runtime.state.page_menu.open());
+    assert!(!runtime.state.page_menu.belongs_to(tab));
 
     focus_page(&mut runtime);
     poll(&mut runtime, &fake, vec![key_menu(tab)]);
@@ -813,6 +822,36 @@ fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
     press_key(&mut runtime, Key::ContextMenu);
     poll(&mut runtime, &fake, vec![key_menu(tab)]);
     assert!(runtime.state.page_menu.open());
+}
+
+#[test]
+fn reactivating_the_window_before_the_first_reply_discards_the_key_menu() {
+    let (mut runtime, fake, tab) = window(false);
+    focus_page(&mut runtime);
+    press_key(&mut runtime, Key::ContextMenu);
+    assert!(runtime.state.page_menu.belongs_to(tab));
+    for focused in [false, true] {
+        runtime.window_focus(focused);
+        runtime.update(|state, tx| crate::app::on_window_focus(state, focused, tx));
+    }
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
+    assert!(runtime.state.browser.page_focused());
+    assert!(!runtime.state.page_menu.open());
+}
+
+#[test]
+fn losing_page_focus_preserves_a_pending_right_click() {
+    let (mut runtime, fake, tab) = window(false);
+    focus_page(&mut runtime);
+    let press = right_click(&mut runtime, &fake);
+    runtime.update(|_, tx| tx.blur());
+    runtime.frame(0.3);
+    let pointer = PageMenu {
+        press,
+        ..link("https://target.example/b")
+    };
+    poll(&mut runtime, &fake, vec![Update::ContextMenu(tab, pointer)]);
+    assert!(runtime.state.page_menu_answers(tab, 7));
 }
 
 #[test]

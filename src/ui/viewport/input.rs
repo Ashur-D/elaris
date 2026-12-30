@@ -208,7 +208,7 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     let sent = state
         .browser
         .key(key, true, tx.key_repeat(), tx.physical_key());
-    if sent && crate::runtime::input::opens_page_menu(key) {
+    if sent && !tx.key_repeat() && crate::runtime::input::opens_page_menu(key) {
         state.page_menu.pending = Some((id, super::menu::Opener::Key));
     }
     sent
