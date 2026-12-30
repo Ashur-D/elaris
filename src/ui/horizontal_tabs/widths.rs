@@ -201,9 +201,13 @@ pub(in crate::ui) struct StripWidths {
 /// The widths tabs keep after one closes under the pointer, until the pointer leaves the strip.
 struct Held {
     widths: HashMap<TabId, f32>,
-    /// The closing tab's position in its section. Removing a split's first tab can move the
-    /// other panes, so only the next layout knows which tab takes its place.
-    closing: Option<(TabId, TabSection, usize)>,
+    closing: Option<(TabId, TabSection, ClosePosition)>,
+}
+
+enum ClosePosition {
+    Index(usize),
+    /// Removing a split's anchor can move panes that were drawn before it.
+    After(Vec<RowKind>),
 }
 
 impl Held {
@@ -215,14 +219,25 @@ impl Held {
         room: f32,
         strip_for: impl FnOnce(TabSection) -> &'a folders::Strip,
     ) -> Option<Vec<(TabId, f32)>> {
-        if let Some((closed, section, position)) = self.closing
-            && state.browser.tab(closed).is_none()
+        if let Some((closed, section, position)) = self
+            .closing
+            .take_if(|(id, ..)| state.browser.tab(*id).is_none())
         {
-            self.closing = None;
-            if section == TabSection::Favourite {
-                state.browser.section_tabs(section).nth(position)?;
-            } else if let RowKind::Item(PreviewItem::Tab(next)) =
-                entries(strip_for(section)).nth(position)?
+            let next = match position {
+                ClosePosition::Index(index) if section == TabSection::Favourite => {
+                    state.browser.section_tabs(section).nth(index)?;
+                    None
+                }
+                ClosePosition::Index(index) => Some(entries(strip_for(section)).nth(index)?),
+                ClosePosition::After(prefix) => {
+                    let mut items = entries(strip_for(section));
+                    if !items.by_ref().take(prefix.len()).eq(prefix) {
+                        return None;
+                    }
+                    Some(items.next()?)
+                }
+            };
+            if let Some(RowKind::Item(PreviewItem::Tab(next))) = next
                 && let Some(width) = self.widths.remove(&closed)
             {
                 self.widths.insert(next, width);
@@ -256,15 +271,21 @@ impl StripWidths {
     }
 }
 
-fn close_position(state: &AppState, id: TabId) -> Option<(TabId, TabSection, usize)> {
+fn close_position(state: &AppState, id: TabId) -> Option<(TabId, TabSection, ClosePosition)> {
     let section = state.browser.tab(id)?.section();
     let position = if section == TabSection::Favourite
         || state.browser.folders().is_empty() && state.browser.splits().next().is_none()
     {
-        state.browser.index_in_section(id)?
+        ClosePosition::Index(state.browser.index_in_section(id)?)
     } else {
         let strip = folders::strip(state, section, &state.folder_outline(section));
-        entries(&strip).position(|entry| entry == RowKind::Item(PreviewItem::Tab(id)))?
+        let tab = RowKind::Item(PreviewItem::Tab(id));
+        let index = entries(&strip).position(|entry| entry == tab)?;
+        if state.browser.splits().any(|split| split.contains(id)) {
+            ClosePosition::After(entries(&strip).take(index).collect())
+        } else {
+            ClosePosition::Index(index)
+        }
     };
     Some((id, section, position))
 }

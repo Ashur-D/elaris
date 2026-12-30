@@ -997,6 +997,29 @@ fn closing_a_split_anchor_targets_the_tab_that_moves_into_its_place() {
 }
 
 #[test]
+fn closing_a_reversed_split_anchor_does_not_transfer_width_past_a_chip() {
+    let titles = [LONG_TITLE, "Me", "Go", "Garden benches - Example Search!"];
+    let (mut window, ids) = titled_window(&titles, 1600.0);
+    window.update(|state, _| {
+        state.set_split_all_titles(true);
+        state.browser.create_folder(&ids[1..2], LONG_TITLE).unwrap();
+        state.place_split_tab(ids[3], 0);
+    });
+    settle(&mut window);
+    assert_eq!(tab_widths(&window), [320.0, 96.0, 96.0, 298.0]);
+    let close = |id: TabId| format!("close-{}", id.raw());
+    let [x, y] = center(rect(&window, &close(ids[0])));
+    assert!(rect(&window, &close(ids[3]))[0] < x);
+    click(&mut window, &close(ids[0]));
+    assert!(window.state.browser.tab(ids[0]).is_none());
+    assert_eq!(tab_widths(&window), [96.0, 96.0, 298.0]);
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(&mut window);
+    assert_eq!(window.state.browser.tabs().len(), 3);
+}
+
+#[test]
 fn closing_out_of_a_folder_targets_the_next_tab_unless_a_chip_intervenes() {
     for chip in [false, true] {
         let titles = ["News", LONG_TITLE, "Me", "Garden bench projects"];
