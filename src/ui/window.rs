@@ -304,8 +304,11 @@ fn collect_overlays(
     page_dialog::view(state, theme, overlays);
     folder_style::view(state, cx, theme, overlays);
     folder_close::view(state, theme, overlays);
-    profiles::editor(state, theme, overlays);
-    overlays.extend(spaces::editor(state, theme));
+    if state.container_editor.is_some() {
+        profiles::editor(state, theme, overlays);
+    } else {
+        overlays.extend(spaces::editor(state, theme));
+    }
     feedback::view(state, theme, overlays);
     quit_dialog::view(state, theme, overlays);
 }

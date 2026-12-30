@@ -139,7 +139,10 @@ pub(super) fn view(
                                         col()
                                             .min_w(0.0)
                                             .grow(1.0)
-                                            .child(label(tab.label(), false))
+                                            .child(label(
+                                                &crate::ui::sidebar::tabs::spoken_label(state, tab),
+                                                false,
+                                            ))
                                             .child(label(address(tab), true)),
                                     ),
                             )

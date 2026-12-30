@@ -196,6 +196,10 @@ impl Runtime {
                 self.ladybird.window_request_done(id, result);
                 None
             }
+            Command::SetExtensionAccess(access) => {
+                self.set_extension_access(access);
+                None
+            }
             Command::MeasureMemory(memory) => {
                 if let Ok(processes) = self.ladybird.processes() {
                     memory.record(elaris_core::processes::tab_memory(&processes));
@@ -492,6 +496,7 @@ impl Runtime {
             | Command::MeasureMemory(_)
             | Command::ReportWindow(_)
             | Command::WindowRequestDone(..)
+            | Command::SetExtensionAccess(_)
             | Command::Extensions(..)
             | Command::EndProcess(..) => {
                 return None;

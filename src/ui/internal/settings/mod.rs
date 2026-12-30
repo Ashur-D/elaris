@@ -76,7 +76,7 @@ static CATEGORIES: &[Category] = &[
             short: "General",
             icon: &icons::SETTINGS,
         },
-        summary: "Set the default browser, startup options, downloads and profiles.",
+        summary: "Set the default browser, startup options, downloads and Spaces.",
         entries: general::ENTRIES,
         sections: general::sections,
     },

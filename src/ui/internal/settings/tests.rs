@@ -8,7 +8,6 @@ use elaris_ui::{Env, Runtime};
 use super::search::search;
 use super::{CATEGORIES, KEYBOARD_CATEGORY, SCROLL};
 use crate::app::AppState;
-use crate::ui::components::menu::open_submenu;
 
 fn runtime(state: AppState) -> Runtime<AppState> {
     runtime_sized(state, (1280.0, 860.0))
@@ -88,7 +87,10 @@ fn settings_switch_fallback_tracks_live_state_and_keeps_the_native_frame() {
 
 #[test]
 fn spacing_aligns_switches_and_dialog_actions() {
-    use crate::ui::theme::ACTION_HEIGHT;
+    let dir = tempfile::tempdir().unwrap();
+    let _host =
+        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(dir.path())).unwrap();
+    use crate::ui::theme;
     use elaris_ui::tok::space;
 
     for width in [640.0, 1280.0] {
@@ -115,15 +117,15 @@ fn spacing_aligns_switches_and_dialog_actions() {
             assert!((sy + sh / 2.0 - y - h / 2.0).abs() <= 1.0, "{key}");
             assert!((sx - *trailing.get_or_insert(sx)).abs() <= 1.0, "{key}");
         }
-        ui.update(|state, _| state.edit_profile(None));
+        ui.update(|state, _| state.edit_container(state.window_profile(), None));
         for _ in 0..30 {
             ui.frame(0.016);
         }
-        let [x, y, w, h] = rect(&ui, "profile-cancel").unwrap();
-        let [sx, sy, sw, sh] = rect(&ui, "profile-save").unwrap();
-        let [left, _, width, _] = rect(&ui, "profile-editor").unwrap();
+        let [x, y, w, h] = rect(&ui, "container-cancel").unwrap();
+        let [sx, sy, sw, sh] = rect(&ui, "container-save").unwrap();
+        let [left, _, width, _] = rect(&ui, "container-editor").unwrap();
         assert!(x >= left && sx + sw <= left + width + 1.0);
-        assert_eq!((y, h, sh), (sy, ACTION_HEIGHT, ACTION_HEIGHT));
+        assert_eq!((y, h, sh), (sy, theme::FIELD_HEIGHT, theme::FIELD_HEIGHT));
         assert!((sx - x - w - space::S2).abs() <= 1.0);
     }
 }
@@ -229,7 +231,6 @@ fn every_visible_entry_has_its_row_and_every_row_its_entry() {
 #[test]
 fn settings_search_entries_follow_reading_order() {
     let mut state = settings_state("settings-general");
-    state.settings.profile_switch_mode = elaris_core::settings::ProfileSwitchMode::NewWindow;
     state.settings.grain_enabled = true;
     state
         .settings
@@ -439,6 +440,7 @@ fn settings_search_distinguishes_actions_from_related_preferences() {
         ("filter updates", "filter-updates"),
         ("default web browser", "default-browser"),
         ("startup", "startup"),
+        ("start in", "start-in"),
         ("restore session", "startup"),
         ("restore tabs", "startup"),
         ("downloads", "download-location"),
@@ -447,10 +449,6 @@ fn settings_search_distinguishes_actions_from_related_preferences() {
         ("tab", "browser-layout"),
         ("tabs", "browser-layout"),
         ("new tab button", "new-tab-button"),
-        (
-            "ask which profile to use for each new tab",
-            "ask-new-tab-profile",
-        ),
         ("address bar", "address-bar"),
         ("write your own rules", "custom-filter-rules"),
         ("privacy notice", "privacy-notice"),
@@ -460,10 +458,6 @@ fn settings_search_distinguishes_actions_from_related_preferences() {
         ("clear on quit", "clear-on-quit"),
         ("reset all settings", "reset-settings"),
         ("reset settings", "reset-settings"),
-        (
-            "open tabs of another profile in that profile's space",
-            "profile-tabs-in-own-space",
-        ),
     ] {
         let hit = search(query, &state, CATEGORIES)
             .into_iter()
@@ -1063,8 +1057,8 @@ fn current_sidebar_section_follows_clicks_and_scrolling() {
         }
         assert_eq!(selected(&ui), [title]);
     }
-    click(&mut ui, "jump-settings-section-Profiles");
-    assert_eq!(selected(&ui), ["Profiles"]);
+    click(&mut ui, "jump-settings-section-Spaces");
+    assert_eq!(selected(&ui), ["Spaces"]);
     click(&mut ui, "settings-bookmarks-nav");
     assert_eq!(selected(&ui), ["Import options"]);
 }
@@ -1082,18 +1076,22 @@ fn jumping_to_a_section_taller_than_the_pane_reveals_its_heading() {
 }
 
 #[test]
-fn jumping_to_tall_profiles_reveals_the_new_profile_button() {
-    let (_dir, listed) = two_profiles();
+fn jumping_to_tall_spaces_reveals_the_new_space_button() {
     let mut state = settings_state("settings-general");
-    state.profile_directory = listed;
-    state.settings.profile_switch_mode = elaris_core::settings::ProfileSwitchMode::NewWindow;
+    let profile = state.browser.active_profile();
+    for name in ["Work", "Reading", "Travel", "Study", "Projects", "News"] {
+        state
+            .browser
+            .create_space(name, None, None, profile)
+            .unwrap();
+    }
     let mut ui = runtime_sized(state, (1280.0, 480.0));
     let [_, top, _, height] = rect(&ui, SCROLL).unwrap();
-    let [_, start, _, h] = rect(&ui, "settings-section-Profiles").unwrap();
+    let [_, start, _, h] = rect(&ui, "settings-section-Spaces").unwrap();
     assert!(h > height && start > top + height);
 
-    click(&mut ui, "jump-settings-section-Profiles");
-    let [_, y, _, button_height] = rect(&ui, "profile-create").unwrap();
+    click(&mut ui, "jump-settings-section-Spaces");
+    let [_, y, _, button_height] = rect(&ui, "space-create").unwrap();
     assert!(y >= top && y + button_height <= top + height);
 }
 
@@ -1151,29 +1149,6 @@ fn startup_explanation_follows_the_selected_mode() {
         ),
     ] {
         ui.update(|state, _| state.set_startup(mode));
-        ui.frame(0.016);
-        assert!(
-            ui.elements()
-                .iter()
-                .any(|e| !e.exiting && e.text.as_deref().is_some_and(|s| s.contains(detail)))
-        );
-    }
-}
-
-#[test]
-fn profile_switch_explanation_follows_the_selected_mode() {
-    let mut ui = runtime(settings_state("settings-general"));
-    for (mode, detail) in [
-        (
-            elaris_core::settings::ProfileSwitchMode::SameWindow,
-            "Tabs in this space reopen in the new profile, using its sign-ins.",
-        ),
-        (
-            elaris_core::settings::ProfileSwitchMode::NewWindow,
-            "Open the new profile in a separate window.",
-        ),
-    ] {
-        ui.update(|state, _| state.set_profile_switch_mode(mode));
         ui.frame(0.016);
         assert!(
             ui.elements()
@@ -1293,27 +1268,20 @@ fn every_category_has_a_route_section_and_back() {
 }
 
 #[test]
-fn close_previous_window_is_only_offered_for_new_windows() {
-    use elaris_core::settings::ProfileSwitchMode;
-    let mut ui = runtime(settings_state("settings-general"));
-    let key = "setting-close-previous-window".to_owned();
-    assert!(!keys(&ui).contains(&key));
-    ui.update(|state, _| state.set_profile_switch_mode(ProfileSwitchMode::NewWindow));
-    ui.frame(0.1);
-    assert!(keys(&ui).contains(&key));
-    assert!(!ui.state.settings.close_previous_window);
-}
-
-#[test]
-fn profile_controls_and_their_search_hit_are_always_present() {
-    let runtime = runtime(settings_state("settings-general"));
-    assert!(keys(&runtime).contains(&"setting-profiles".to_owned()));
+fn spaces_are_found_by_the_previous_terms() {
     let state = settings_state("settings-general");
-    assert!(
-        search("profiles", &state, CATEGORIES)
-            .iter()
-            .any(|hit| hit.title == "Profiles")
-    );
+    for query in ["profile", "container"] {
+        assert!(
+            search(query, &state, CATEGORIES)
+                .iter()
+                .any(|hit| hit.title == "Spaces"),
+            "{query}"
+        );
+    }
+    let visible = keys(&runtime(state));
+    for key in ["setting-spaces", "setting-start-in", "space-create"] {
+        assert!(visible.iter().any(|entry| entry == key), "{key}");
+    }
 }
 
 /// The profiles a registry holds, as a window reads them: the default and one more.
@@ -1329,244 +1297,90 @@ fn two_profiles() -> (tempfile::TempDir, Vec<elaris_core::profiles::ProfileInfo>
 }
 
 #[test]
-fn opening_the_editor_reveals_only_the_selected_profiles_choices() {
+fn other_containers_offer_a_space_and_require_confirmation_to_erase() {
     let (_dir, listed) = two_profiles();
     let other = listed[1].id.raw();
     let mut state = settings_state("settings-general");
     state.profile_directory = listed;
-    state.edit_profile(Some(state.profile_directory[1].clone()));
-    let open = keys(&runtime(state));
-    assert!(open.contains(&format!("profile-{other}")));
-    assert!(!open.contains(&format!("profile-{other}-colour-green")));
-    assert!(open.contains(&format!("profile-{other}-icon-star")));
-    assert!(!open.contains(&"profile-1-icon-star".to_owned()));
-    assert!(
-        !open.contains(&"profile-delete-confirm".to_owned()),
-        "nothing is asked until Delete is pressed"
-    );
-}
-
-#[test]
-fn profile_switching_is_in_the_sidebar_context_menu() {
-    use elaris_core::settings::ProfileSwitchMode::{NewWindow, SameWindow};
-    let (_dir, listed) = two_profiles();
-    for (mode, label) in [(SameWindow, "Set Profile"), (NewWindow, "Switch Profile")] {
-        let mut state = settings_state("settings-general");
-        state.profile_directory.clone_from(&listed);
-        state.settings.profile_switch_mode = mode;
-        state.open_context_menu(None, elaris_ui::PointerPress { x: 32.0, y: 120.0 });
-        let mut ui = runtime(state);
-        assert!(!keys(&ui).contains(&"profile-switcher".to_owned()));
-        let rows = open_submenu(&mut ui, "sidebar-context-menu", label);
+    let mut ui = runtime(state);
+    let row = format!("container-{other}-1");
+    let open = keys(&ui);
+    assert!(open.contains(&format!("{row}-make-space")));
+    assert!(!open.contains(&"container-delete-confirm".to_owned()));
+    assert!(!open.contains(&"setting-share-settings".to_owned()));
+    let delete = format!("{row}-delete");
+    ui.update(|_, tx| tx.scroll_into_view(delete.clone()));
+    for _ in 0..30 {
         ui.frame(0.016);
-        for title in ["Default", "Work", "New Profile…"] {
-            menu_row(&ui, &rows, title);
-        }
     }
+    click(&mut ui, &delete);
+    assert!(rect(&ui, "container-delete-confirm").is_some());
+    assert_eq!(ui.state.container_delete.unwrap().0.raw(), other);
 }
 
 #[test]
 #[ignore = "binds the process-wide profile host, run alone"]
-fn profile_editor_round_trip() {
-    let dir = tempfile::tempdir().unwrap();
-    let host =
-        crate::profiles::host(elaris_core::paths::Paths::for_profile_root(dir.path())).unwrap();
+fn space_editor_round_trip_from_settings() {
     for dark in [false, true] {
-        let mut state = settings_state("settings-general");
-        state.sync_profile_directory();
+        let dir = tempfile::tempdir().unwrap();
+        let host =
+            crate::profiles::host(elaris_core::paths::Paths::for_profile_root(dir.path())).unwrap();
+        let state = settings_state("settings-general");
         let mut ui = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::new(dark, 1.0));
+        ui.frame(0.016);
+        ui.update(|_, tx| tx.scroll_into_view("space-create"));
         for _ in 0..30 {
             ui.frame(0.016);
         }
-        if dark {
-            ui.update(|state, _| {
-                state.open_context_menu(None, elaris_ui::PointerPress { x: 32.0, y: 120.0 });
-            });
-            ui.frame(0.016);
-            let rows = open_submenu(&mut ui, "sidebar-context-menu", "Set Profile");
-            for _ in 0..30 {
-                ui.frame(0.016);
-            }
-            let new_profile = menu_row(&ui, &rows, "New Profile…");
-            click(&mut ui, &new_profile);
-        } else {
-            click(&mut ui, "profile-create");
-        }
-        assert!(
-            ui.elements()
-                .iter()
-                .any(|e| !e.exiting && e.label.as_deref() == Some("Create a new profile")),
-            "dark={dark}"
-        );
-        assert!(ui.state.container_editor.is_none(), "dark={dark}");
-        click(&mut ui, "profile-save");
-        assert!(
-            ui.state.profile_error.is_some(),
-            "dark={dark}, anchor={:?}",
-            ui.state.profile_editor
-        );
-        click(&mut ui, "profile-name");
+        click(&mut ui, "space-create");
+        click(&mut ui, "space-name");
         ui.paste("Work");
-        click(&mut ui, "profile-badge-picker");
-        click(&mut ui, "profile-1-icon-star");
-        click(&mut ui, "profile-save");
+        click(&mut ui, "space-profile-field");
+        click(&mut ui, "space-profile-item2");
+        assert_eq!(host.list().unwrap().len(), 1);
+        click(&mut ui, "space-save");
         let work = host.list().unwrap().pop().unwrap();
         assert_eq!(work.name, "Work");
-        assert_eq!(work.icon.as_deref(), Some("star"));
-        assert!(work.color.is_none());
-        let id = work.id.raw();
-        let actions = format!("profile-actions-{id}");
-        click(&mut ui, &actions);
-        click(&mut ui, &format!("{actions}-menu-item0"));
-        assert_eq!(ui.state.profile_name.text, "Work");
-        ui.key(elaris_ui::KeyEvent {
-            key: elaris_ui::Key::Command('a'),
-            mods: elaris_ui::Mods {
-                cmd: true,
-                ctrl: !cfg!(target_os = "macos"),
-                ..Default::default()
-            },
-        });
-        ui.frame(0.016);
-        ui.paste("Studio");
-        ui.frame(0.016);
-        assert_eq!(ui.state.profile_name.text, "Studio");
-        click(&mut ui, &format!("profile-{id}-icon-camera"));
-        click(&mut ui, "profile-save");
-        let edited = host.list().unwrap().pop().unwrap();
-        assert_eq!(edited.name, "Studio");
-        assert_eq!(edited.icon.as_deref(), Some("camera"));
-        click(&mut ui, &actions);
-        click(&mut ui, &format!("{actions}-menu-item3"));
-        assert_eq!(host.list().unwrap().len(), 2);
-        click(&mut ui, "profile-delete");
-        assert_eq!(host.list().unwrap().len(), 1);
+        assert_eq!(ui.state.browser.active_profile(), work.id);
+        assert!(ui.state.spaces_ui.editor.is_none());
+        crate::app::unregister_window(ui.state.window_id);
     }
 }
 
-/// Set Profile in the sidebar's own menu, for a profile made in Settings after the space was.
 #[test]
-fn a_profile_made_in_settings_is_set_on_the_space_on_screen() {
-    use elaris_core::context::ProfileId;
-    use elaris_session::internal::InternalPage;
-
-    fn settle(ui: &mut Runtime<AppState>) {
-        for _ in 0..60 {
-            ui.frame(0.016);
-        }
-    }
-
-    for settings_only in [true, false] {
-        let case = format!("settings_only={settings_only}");
-        let dir = tempfile::tempdir().unwrap();
-        let paths = elaris_core::paths::Paths::for_profile_root(dir.path());
-        let host = crate::profiles::host(paths.clone()).unwrap();
-        let mut ui = Runtime::new(
-            AppState::new(None),
-            crate::ui::view,
-            (1280.0, 860.0),
-            Env::new(false, 1.0),
-        );
-        ui.poll = Some(crate::app::poll);
-        settle(&mut ui);
-        let home = ui.state.browser.active_space();
-
-        ui.update(|state, tx| state.open_space_editor(None, tx));
-        settle(&mut ui);
-        click(&mut ui, "space-separate-profile");
-        click(&mut ui, "space-name");
-        ui.paste("Reading");
+fn start_in_can_pin_the_untouched_first_space_without_showing_sharing() {
+    let mut state = settings_state("settings-general");
+    state.profile_directory = two_profiles().1;
+    state.profile_directory.truncate(1);
+    let first = state.browser.active_space();
+    let mut ui = runtime(state);
+    assert!(rect(&ui, "setting-share-settings").is_none());
+    assert_eq!(ui.state.start_space(), None);
+    ui.update(|_, tx| tx.scroll_into_view("setting-start-in"));
+    for _ in 0..30 {
         ui.frame(0.016);
-        click(&mut ui, "space-save");
-        settle(&mut ui);
-        let made = ui.state.browser.active_space();
-        assert_ne!(made, home, "{case}");
-        assert_eq!(ui.state.browser.space_profile(made), ProfileId::DEFAULT);
-
-        // The other space holds Settings when this one is to stay empty.
-        if !settings_only {
-            ui.update(|state, tx| state.switch_space(home, tx));
-            settle(&mut ui);
-        }
-        ui.update(|state, tx| {
-            crate::app::open_settings(state, tx);
-            state.show_settings_category("settings-general");
-        });
-        settle(&mut ui);
-        click(&mut ui, "profile-create");
-        click(&mut ui, "profile-name");
-        ui.paste("Work");
-        ui.frame(0.016);
-        click(&mut ui, "profile-save");
-        assert_eq!(ui.state.profile_error, None, "{case}");
-        let work = host.list().unwrap().pop().unwrap();
-        assert_eq!(work.name, "Work", "{case}");
-        let work = work.id;
-
-        for space in [home, made] {
-            ui.update(|state, tx| state.switch_space(space, tx));
-            settle(&mut ui);
-        }
-        let tabs = usize::from(settings_only);
-        assert_eq!(ui.state.browser.space_tab_count(made), tabs, "{case}");
-
-        let [x, y, width, height] = rect(&ui, "tabs-scroll").unwrap();
-        let (x, y) = (x + width / 2.0, y + height - 12.0);
-        ui.pointer_move(x, y);
-        ui.secondary_down(x, y);
-        ui.secondary_up(x, y);
-        settle(&mut ui);
-        let rows = open_submenu(&mut ui, "sidebar-context-menu", "Set Profile");
-        settle(&mut ui);
-        let row = menu_row(&ui, &rows, "Work");
-        click(&mut ui, &row);
-        settle(&mut ui);
-
-        assert!(ui.state.spaces_ui.editor.is_none(), "{case}");
-        assert!(rect(&ui, "space-creator").is_none(), "{case}");
-        assert_eq!(ui.state.profile_error, None, "{case}");
-
-        let check = |state: &AppState, when: &str| {
-            let browser = &state.browser;
-            assert_eq!(browser.spaces().len(), 2, "{case}, {when}");
-            assert_eq!(browser.active_space(), made, "{case}, {when}");
-            assert_eq!(browser.space_profile(made), work, "{case}, {when}");
-            assert_eq!(
-                browser.space_profile(home),
-                ProfileId::DEFAULT,
-                "{case}, {when}"
-            );
-            assert_eq!(browser.space_tab_count(made), tabs, "{case}, {when}");
-            assert_eq!(
-                browser
-                    .internal_tab_of(InternalPage::Settings, work)
-                    .is_some(),
-                settings_only,
-                "{case}, {when}"
-            );
-        };
-        check(&ui.state, "after Set Profile");
-
-        ui.state.persist_session_if_changed();
-        host.services(ProfileId::DEFAULT)
-            .unwrap()
-            .storage()
-            .flush_on_close()
-            .unwrap();
-        let window = ui.state.window_id;
-        drop((ui, host));
-        crate::app::unregister_window(window);
-
-        let _host = crate::profiles::host(paths).unwrap();
-        let restored = AppState::new(None);
-        check(&restored, "after a relaunch");
-        crate::app::unregister_window(restored.window_id);
     }
+    click(&mut ui, "settings-start-in-field");
+    let choice = menu_row(&ui, "settings-start-in", "Space 1");
+    click(&mut ui, &choice);
+    assert_eq!(ui.state.start_space(), Some(first));
+    click(&mut ui, "settings-start-in-field");
+    let choice = menu_row(&ui, "settings-start-in", "Last used");
+    click(&mut ui, &choice);
+    assert_eq!(ui.state.start_space(), None);
 }
 
 fn sharing_page(size: (f32, f32)) -> Runtime<AppState> {
     crate::profiles::ProfileShared::reset_test_windows();
-    let mut ui = runtime_sized(settings_state("settings-general"), size);
+    let mut state = settings_state("settings-general");
+    state.profile_directory = two_profiles().1;
+    let other = state.profile_directory[1].id;
+    state.browser.add_profile(other, None);
+    state
+        .browser
+        .create_space("Office", None, None, other)
+        .unwrap();
+    let mut ui = runtime_sized(state, size);
     ui.update(|_, tx| tx.scroll_into_view("setting-share-settings"));
     for _ in 0..30 {
         ui.frame(0.016);
@@ -1600,7 +1414,7 @@ fn the_shared_settings_dialog_changes_nothing_until_it_is_saved() {
         let switch = ui
             .elements()
             .into_iter()
-            .find(|element| element.label.as_deref() == Some("Share settings across profiles"))
+            .find(|element| element.label.as_deref() == Some("Share settings"))
             .expect("the switch");
         let [x, y, width, height] = switch.rect;
         let turn_on = |ui: &mut Runtime<AppState>| {
@@ -1698,18 +1512,6 @@ fn settings_entries_use_curly_apostrophes_and_keep_search_aliases() {
     assert_target("Open pinned pages on launch", "setting-pinned-restore-home");
     assert_target("Archive tabs you haven't used", "setting-auto-archive");
     assert_target("Archive tabs you haven’t used", "setting-auto-archive");
-    assert_target(
-        "Ask which profile to use for each new tab",
-        "setting-ask-new-tab-profile",
-    );
-    assert_target(
-        "Open tabs of another profile in that profile's space",
-        "setting-profile-tabs-in-own-space",
-    );
-    assert_target(
-        "Open tabs of another profile in that profile’s space",
-        "setting-profile-tabs-in-own-space",
-    );
     assert_target(
         "Hide the Downloads button at startup",
         "setting-hide-idle-downloads",

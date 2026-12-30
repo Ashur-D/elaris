@@ -11,9 +11,6 @@ mod window;
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    if state.poll_profile_switch(tx) {
-        return true;
-    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if super::super::termination::take_request() {
         // A SIGTERM quits as the Quit command does, so the session is saved first.
@@ -22,7 +19,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.follow_space_profile();
     state.report_incomplete_quit_cleanup(tx);
     state.offer_session_recovery(tx);
-    let mut changed = state.poll_profile_deletion(tx);
+    let mut changed = state.poll_site_erase(tx);
     let startup_data_changed = state.poll_startup_data();
     changed |= startup_data_changed;
     changed |= state.poll_filter_file_import(tx);
@@ -93,6 +90,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let showing_privacy_settings = shows_privacy_settings(state);
     changed |= update_browsing_data_size(state, clock, tx, showing_privacy_settings);
     changed |= state.sync_shared_settings();
+    changed |= state.sync_extension_access();
     // Another window may have changed them, and a click can come before the next poll.
     apply_link_settings(state);
     changed |= state.sync_separate_favourites();

@@ -11,7 +11,6 @@ pub(super) fn section_icon(title: &str) -> &'static Icon {
         "Browser" | "Window" | "Dock" => &icons::SYSTEM,
         "Startup & quitting" => &icons::POWER,
         "Downloads" => &icons::DOWNLOAD,
-        "Profiles" => &icons::PERSON,
         "Interface" => &icons::PALETTE,
         "Window effects" | "Layout" => &icons::LAYERS,
         "Websites" | "Saved site settings" | "Regional filters" => &icons::GLOBE,

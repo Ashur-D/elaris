@@ -127,7 +127,7 @@ updater.
 
 ### Tarball
 
-1. Extract the archive into a separate application directory, outside your browser profile.
+1. Extract the archive into a separate application directory, outside your browser data folder.
 
    ```sh
    install_root="$HOME/.local/opt"
@@ -155,7 +155,7 @@ updater.
    The desktop entry runs `elaris` from your desktop session's `PATH`. Make sure that `$HOME/.local/bin` is
    on that path before launching from the application menu. If it isn't, use the direct command in step 2.
 
-The archive still uses the system's C library, C++ runtime and graphics stack. Your profile stays in
+The archive still uses the system's C library, C++ runtime and graphics stack. Your browser data stays in
 `${XDG_DATA_HOME:-$HOME/.local/share}/elaris` for new installs, separate from the install. Existing
-profiles in the uppercase `Elaris` directory stay there. Leave your profile directory in place when
+data in the uppercase `Elaris` directory stays there. Leave your data directory in place when
 upgrading or moving the browser.

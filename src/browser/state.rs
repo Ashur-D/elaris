@@ -12,6 +12,7 @@ use crate::engine::Engine;
 use crate::tab::{FolderId, Tab, TabId};
 use elaris_core::context::ProfileId;
 use elaris_core::downloads::{DownloadId, DownloadList, Notice};
+use elaris_core::extension_access::ExtensionAccess;
 use elaris_core::profiles::ProfileLease;
 use elaris_core::settings::PeekClick;
 use elaris_session::spaces::{SpaceId, Spaces};
@@ -98,6 +99,8 @@ pub(crate) struct Browser {
     pub(super) view_slots: Option<Vec<usize>>,
     /// The order or availability of the views reported to extensions may have changed.
     pub(super) extension_tabs_changed: bool,
+    /// The containers that extensions were turned on for, as this window last read them.
+    pub(crate) extension_access: ExtensionAccess,
     pub(super) resetting_loads: std::collections::HashSet<TabId>,
     /// Earliest possible player qualification and the window clock wake armed for it.
     pub(super) player_due: Option<Instant>,
@@ -136,6 +139,7 @@ pub(crate) struct Browser {
     pub(super) folder_roots: [Vec<folders::Node>; 2],
     /// The window's spaces. Private windows keep only the default one.
     pub(super) spaces: Spaces,
+    pub(crate) catalog: Arc<elaris_session::SpaceCatalog>,
     /// The space on screen. `folder_roots` and the sidebar's tabs are this space's.
     pub(super) active_space: SpaceId,
     /// The roots of every other space, which swap with `folder_roots` when one comes on screen.
@@ -244,6 +248,7 @@ impl Default for Browser {
             last_tab_slot: Cell::new(0),
             view_slots: None,
             extension_tabs_changed: false,
+            extension_access: Default::default(),
             resetting_loads: Default::default(),
             player_due: None,
             player_wake: None,
@@ -266,6 +271,7 @@ impl Default for Browser {
             folder_slots: OnceCell::new(),
             folder_roots: Default::default(),
             spaces: Spaces::default(),
+            catalog: Arc::default(),
             active_space: SpaceId::FIRST,
             parked_roots: Default::default(),
             space_memory: Default::default(),

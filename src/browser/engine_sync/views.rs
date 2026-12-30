@@ -39,6 +39,7 @@ impl Browser {
     }
 
     pub(in crate::browser) fn sync_engine_with_resize(&mut self, _wait_for_frame: bool) {
+        self.select_extension_sidebar();
         let Some(engine) = &self.engine else {
             return;
         };
