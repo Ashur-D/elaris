@@ -263,6 +263,7 @@ impl AppState {
             #[cfg(elaris_ui = "macos")]
             site_controls_anchor: None,
             customize: None,
+            space_grain: Default::default(),
             site_controls_page: crate::site_controls::SiteControlsPage::Main,
             site_action_done: None,
             permission_store,
@@ -290,6 +291,7 @@ impl AppState {
             pane_grip: None,
             pane_handle: Default::default(),
             swipe_motion: Default::default(),
+            space_swipe_motion: Default::default(),
             pane_menu: None,
             pane_drag: None,
             divider_drag_start: None,

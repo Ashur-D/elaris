@@ -235,7 +235,8 @@ fn result_row(
     if !stacked && !detail.is_empty() && (!command || selected) {
         let detail = secondary().grow(1.0).min_w(0.0);
         content = content.child(if command {
-            detail.align(elaris_ui::Align::End)
+            // The category yields its room before the command's own name is cut.
+            detail.w(0.0).align(elaris_ui::Align::End)
         } else {
             detail
         });

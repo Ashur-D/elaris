@@ -6,7 +6,8 @@ The [Release workflow](../.github/workflows/release.yml) builds macOS (Apple Sil
 | --- | --- | --- |
 | Manual `test` (default) | No credentials; verifies the signing plan | Unsigned test artifact; no release |
 | Manual `release` on `main` with `allow_public_signed_artifact` | Developer ID, notarization and stapling | Signed test artifact; no release |
-| Version tag at the tip of `release/X.Y.Z` | Developer ID, notarization and stapling | Draft release; publish after review |
+| Push `v0.5.0` from `main` | Developer ID, notarization and stapling | Create `release/0.5.0` if missing, then build a draft |
+| Other version tags at the tip of `release/X.Y.Z` | Developer ID, notarization and stapling | Draft release; publish after review |
 | Trusted canary on `main` | Developer ID, notarization and stapling | Rolling canary pre-release |
 
 Signed-in readers of this public repo can download Actions artifacts until expiration, even if
@@ -14,12 +15,18 @@ there is no published release. Use a private delivery path for invited testers o
 
 ## Cut a release
 
-Cut `release/0.5.0` from a verified green `main` commit. Protect the branch before tagging. Keep the scope
-small: fixes and release-critical work only, prioritizing `release-blocker` issues. New features stay on `main`.
-Squash-merge fixes by PR with green CI and carry them back to `main` if needed. Other authors need approval;
-Theo's own PRs don't require a second reviewer. Use the same pattern for later versions.
+For `v0.5.0`, prepare and test on `main`. Pushing the tag creates `release/0.5.0` at the tagged
+commit if it belongs to `main` and the workspace version is `0.5.0`. An existing branch must already
+point at the tag; the workflow never moves it. Other tags still require a pre-existing `release/X.Y.Z`.
 
-For a rehearsal, run **Release** in manual `test` mode on the release branch. A tag build can read `main`'s
+**Merging, tagging and publishing are separate steps.** A merge into `main` does not cut a release.
+Creating a local tag does nothing on GitHub until the release owner pushes it. The branch records
+the tagged commit, not whatever happens to be latest when Actions runs. Later merges into `main`
+do not update it. If a build fails after branch creation, keep the branch and rerun the workflow
+for the same tag once the failure is resolved. If the branch and tag disagree, stop and check both
+commits with the release owner rather than moving either ref.
+
+For a rehearsal, run **Release** in manual `test` mode on the candidate commit's branch. A tag build can read `main`'s
 [warm engine cache](../.github/workflows/warm-release-engine.yml) but cannot save one. Changed native inputs
 or a cold cache mean a fresh Ladybird build on that target.
 
@@ -27,8 +34,8 @@ or a cold cache mean a fresh Ladybird build on that target.
    `./elaris check` and commit the refreshed `Cargo.lock` with the manifest. The application,
    packaging tools, Sparkle build number and both update fixtures read this version.
    Fixtures use adjacent builds on the same channel. Review the [release notes](release-notes/)
-   and merge to the release branch under the same rules. Verify each affected OS and resolve known regressions.
-2. Once approved to release, tag the exact tested release branch tip (`v0.5.0` for workspace version `0.5.0`).
+   and merge the version change before tagging. Verify each affected OS and resolve known regressions.
+2. Once approved to release, tag the exact tested commit (`v0.5.0` for workspace version `0.5.0`).
    Push only that tag. The workflow checks the tag against the manifest and branch tip, then builds the tagged
    commit. Keep the branch for [update publication](update-publication.md), which checks tag ancestry.
 3. Wait for the `Release` workflow. `verify` runs formatting, Clippy and tests, then the platform jobs build,
