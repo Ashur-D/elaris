@@ -1219,7 +1219,11 @@ impl super::AppState {
 
     /// Turns content blocking on or off, and sends the engine its state.
     pub(crate) fn set_content_blocking(&mut self, enabled: bool) {
-        if self.browser.private || self.settings.content_blocking.enabled == enabled {
+        if self.browser.private {
+            return;
+        }
+        self.sync_shared_settings();
+        if self.settings.content_blocking.enabled == enabled {
             return;
         }
         if enabled && let Some(error) = self.shared.shields.failure() {
@@ -1239,6 +1243,7 @@ impl super::AppState {
         if self.browser.private {
             return;
         }
+        self.sync_shared_settings();
         let lists = &mut self.settings.content_blocking.lists;
         if lists.contains(&list) == enabled {
             return;
