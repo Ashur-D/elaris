@@ -182,6 +182,23 @@ fn the_new_tab_panel_does_not_cut_off_its_own_shadow() {
 }
 
 #[test]
+fn increased_contrast_gives_the_new_tab_panel_its_full_border() {
+    let mut window = window(false);
+    toggle(&mut window);
+    settle(&mut window);
+    let edge = |window: &Runtime<AppState>| {
+        let elements = window.elements();
+        let panel = elements.iter().find(|el| el.key.as_deref() == Some(PANEL));
+        panel.unwrap().border_color.unwrap().a
+    };
+    let lit = edge(&window);
+    window.set_system_increased_contrast(true);
+    settle(&mut window);
+    let full = edge(&window);
+    assert!(lit < 0.5 && full > 0.5, "{lit} to {full}");
+}
+
+#[test]
 fn the_list_grows_at_once_and_shrinks_smoothly() {
     let mut window = window(false);
     toggle(&mut window);
@@ -210,10 +227,6 @@ fn the_list_grows_at_once_and_shrinks_smoothly() {
     settle(&mut window);
     let settled = height(&window);
     assert!(settled < grown, "{grown} to {settled}");
-    if cfg!(target_os = "macos") {
-        assert_eq!(shrinking, settled, "native glass changes size once");
-        return;
-    }
     assert!(
         shrinking > settled && shrinking <= grown,
         "{grown}, {shrinking}, {settled}"
@@ -266,6 +279,16 @@ fn liquid_glass_stays_native_while_the_new_tab_panel_slides_in() {
         tops.push(y);
     }
     assert!(tops.first() < tops.last(), "{tops:?}");
+    let height = |window: &Runtime<AppState>| window.presented(PANEL).unwrap().0[3];
+    key(&mut window, Key::Text("tra".into()));
+    settle(&mut window);
+    let grown = height(&window);
+    key(&mut window, Key::Text("m".into()));
+    window.frame(FRAME);
+    let shrunk = height(&window);
+    assert!(shrunk < grown, "{grown} to {shrunk}");
+    settle(&mut window);
+    assert_eq!(height(&window), shrunk, "native glass changes size once");
     key(&mut window, Key::Escape);
     window.frame(FRAME);
     assert_eq!(opacity(&window, PANEL).unwrap_or(0.0), 0.0);

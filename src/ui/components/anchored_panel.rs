@@ -93,8 +93,9 @@ impl AnchoredPanel {
             panel
         };
         panel
+            // Every step of an eased height would resize the native glass.
             .token_motion(theme::spatial_motion(
-                self.reduced,
+                self.reduced || self.native_glass(),
                 theme::OMNIBOX_SHRINK_MOTION,
             ))
             .transition(theme::omnibox_reveal(self.reduced, self.native_glass()))
@@ -221,7 +222,6 @@ pub(in crate::ui) fn place(key: &'static str) -> El {
         .w_full()
         .h_full()
         .px(theme::FIELD_PADDING + 4.0)
-        .pt(theme::OMNIBOX_TOP_OFFSET)
         .pb(theme::FIELD_PADDING)
         .items_center()
         .justify_start()

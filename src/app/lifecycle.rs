@@ -352,9 +352,8 @@ pub(crate) fn omnibox_input_change(state: &mut AppState, tx: &mut Tx) {
     state.omnibox.selection_moved = false;
     tx.scroll_to_instant(crate::ui::OMNIBOX_RESULTS, 0.0, 0.0);
     state.omnibox_edited();
-    // A longer list needs its room at once. A shorter one can let the panel's height settle, but
-    // not on macOS, where every step would resize the native glass.
-    if !cfg!(elaris_ui = "macos") && !state.inline_omnibox() && state.suggestions().len() < shown {
+    // A longer list needs its room at once. A shorter one can let the panel's height settle.
+    if !state.inline_omnibox() && state.suggestions().len() < shown {
         tx.animated();
     }
     state.request_history_search();
