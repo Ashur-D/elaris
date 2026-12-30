@@ -394,14 +394,15 @@ impl super::AppState {
         self.omnibox.complete(completion, pending);
     }
 
-    /// A longer list needs its room at once. A shorter one can let the panel's height settle.
+    /// Measure the previous scope and rows before `suggestions` refreshes the cache.
     pub(super) fn omnibox_list_shrinks(&self) -> bool {
         let shown = self
             .suggestion_cache
             .borrow()
             .as_ref()
-            .map_or(0, |(_, shown)| shown.len());
-        self.suggestions().len() < shown
+            .map(|(key, rows)| (key.scope, rows.len()));
+        let next = self.omnibox_panel_height(self.omnibox.scope, self.suggestions().len());
+        shown.is_some_and(|(scope, count)| next < self.omnibox_panel_height(scope, count))
     }
 
     /// The suggestions for what the omnibox holds, computed once per change and reused across

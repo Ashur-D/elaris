@@ -69,11 +69,13 @@ pub(super) fn results(
     } else {
         bottom_radius(height)
     };
+    let limit = list_height(results_limit, height);
+    state.omnibox.results_limit.set(limit);
     let results = col()
         .key(crate::ui::OMNIBOX_RESULTS)
         .instant_entrances()
         .w_full()
-        .max_h(list_height(results_limit, height))
+        .max_h(limit)
         .continuous_corners()
         .clip_corners([0.0, 0.0, bottom, bottom])
         .scroll(ScrollSpec {

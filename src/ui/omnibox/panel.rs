@@ -11,6 +11,30 @@ use crate::ui::theme::{self, Theme};
 use elaris_ui::tok::type_;
 use elaris_ui::{Cx, El, col, el, icon, row, text};
 
+impl AppState {
+    fn omnibox_header(&self, scope: Scope, count: usize) -> (f32, Option<&str>) {
+        if count > 0 {
+            return (theme::OMNIBOX_INPUT_HEIGHT, None);
+        }
+        let status = match scope {
+            Scope::Bookmarks => Some("No matching bookmarks"),
+            Scope::Commands => Some("No matching commands"),
+            Scope::All | Scope::Engine => self.address_error.as_deref(),
+        };
+        (theme::OMNIBOX_COMPACT_INPUT_HEIGHT, status)
+    }
+
+    pub(crate) fn omnibox_panel_height(&self, scope: Scope, count: usize) -> f32 {
+        let (input, status) = self.omnibox_header(scope, count);
+        if count == 0 {
+            return input + status.map_or(0.0, |_| theme::OMNIBOX_ROW_HEIGHT);
+        }
+        let pitch = theme::OMNIBOX_ROW_HEIGHT + theme::OMNIBOX_ROW_GAP;
+        let rows = count as f32 * pitch - theme::OMNIBOX_ROW_GAP;
+        input + rows.min(self.omnibox.results_limit.get())
+    }
+}
+
 pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, frontmost: bool) -> El {
     let place = place("omnibox-place");
     if !state.omnibox.open {
@@ -19,14 +43,11 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, front
 
     let reduced_motion = cx.is_reduced_motion();
     let suggestions = state.suggestions();
+    let (input_height, status) = state.omnibox_header(state.omnibox.scope, suggestions.len());
     let input = row()
         .key("omnibox-input-row")
         .w_full()
-        .h(if suggestions.is_empty() {
-            theme::OMNIBOX_COMPACT_INPUT_HEIGHT
-        } else {
-            theme::OMNIBOX_INPUT_HEIGHT
-        })
+        .h(input_height)
         .px(theme::ROW_PADDING)
         .gap(theme::ROW_GAP)
         .center_y()
@@ -40,14 +61,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, front
         }))
         .child(editor(state, &suggestions, theme));
 
-    // Only something worth saying takes a line under the input; the keys speak for themselves.
-    let status = match suggestions.len() {
-        0 if state.omnibox.scope == Scope::Bookmarks => Some("No matching bookmarks"),
-        0 if state.omnibox.scope == Scope::Commands => Some("No matching commands"),
-        0 => state.address_error.as_deref(),
-        _ => None,
-    }
-    .map(|message| {
+    let status = status.map(|message| {
         row()
             .key("omnibox-status")
             .w_full()

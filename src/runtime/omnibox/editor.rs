@@ -4,6 +4,7 @@
 use elaris_core::address::SearchEngineRef;
 use elaris_core::context::ProfileId;
 use elaris_ui::TextEdit;
+use std::cell::Cell;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -57,6 +58,8 @@ pub(crate) struct State {
     pub(crate) owner: ProfileId,
     pub(crate) mode: Mode,
     pub(crate) scope: Scope,
+    /// Maximum visible height of the results in the last layout.
+    pub(crate) results_limit: Cell<f32>,
     pub(crate) input: TextEdit,
     pub(crate) selected: usize,
     pub(crate) selection_moved: bool,
@@ -83,6 +86,7 @@ impl State {
             owner,
             mode: Mode::default(),
             scope: Scope::default(),
+            results_limit: Cell::new(f32::INFINITY),
             input: TextEdit::default(),
             selected: 0,
             selection_moved: false,

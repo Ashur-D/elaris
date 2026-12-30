@@ -16,7 +16,6 @@ const HIGHLIGHT: &str = "omnibox-highlight";
 
 fn window(glass: bool) -> Runtime<AppState> {
     let mut state = AppState::new(Some("https://one.example/"));
-    state.settings.glass_enabled = glass;
     state
         .change_bookmarks(|bookmarks| {
             for (index, name) in ["Train times", "Trail maps", "Travel notes", "Tram museum"]
@@ -29,6 +28,11 @@ fn window(glass: bool) -> Runtime<AppState> {
             Ok(())
         })
         .unwrap();
+    motion_window(state, glass)
+}
+
+fn motion_window(mut state: AppState, glass: bool) -> Runtime<AppState> {
+    state.settings.glass_enabled = glass;
     let mut window = Runtime::new(state, crate::ui::view, (1000.0, 700.0), Env::new(true, 1.0));
     window.set_window_backdrop_supported(WindowBackdrop::Blur, glass);
     window.set_system_reduced_transparency(!glass);
@@ -253,7 +257,16 @@ fn the_list_grows_at_once_and_shrinks_smoothly() {
 
 #[test]
 fn switching_to_bookmarks_gives_the_list_its_full_height_at_once() {
-    let mut window = window(false);
+    check_bookmark_round_trip(window(false));
+}
+
+#[test]
+fn leaving_empty_bookmarks_eases_away_the_status_row() {
+    let state = AppState::new(Some("https://one.example/"));
+    check_bookmark_round_trip(motion_window(state, false));
+}
+
+fn check_bookmark_round_trip(mut window: Runtime<AppState>) {
     toggle(&mut window);
     settle(&mut window);
     let height = |window: &Runtime<AppState>| window.presented(PANEL).unwrap().0[3];
