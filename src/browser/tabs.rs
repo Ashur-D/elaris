@@ -33,6 +33,16 @@ impl Browser {
         &self.tabs
     }
 
+    /// Whether a website is open in a tab that extensions run in. Tabs asleep or not yet loaded
+    /// don't count.
+    pub(crate) fn has_open_extension_website(&self) -> bool {
+        self.tabs.iter().any(|tab| {
+            tab.engine.opened
+                && tab.default_context()
+                && (tab.url.starts_with("https://") || tab.url.starts_with("http://"))
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn background_player(&self) -> Option<(&Tab, &elaris::engine_api::Playback)> {
         self.background_players().into_iter().next()

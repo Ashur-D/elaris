@@ -109,6 +109,8 @@ impl Eq for TabExtensionButton {}
 pub(crate) struct ExtensionReview {
     pub(crate) visit: u64,
     pub(crate) pending: usize,
+    /// The user accepted an install, and the list that shows it has not arrived.
+    pub(crate) installing: bool,
     pub(crate) packages: std::collections::VecDeque<std::path::PathBuf>,
     pub(crate) download: Option<tempfile::TempPath>,
     pub(crate) prompts: std::collections::VecDeque<elaris::ladybird::ExtensionPrompt>,
@@ -121,6 +123,7 @@ impl Default for ExtensionReview {
         Self {
             visit: NEXT_VISIT.fetch_add(1, Ordering::Relaxed),
             pending: 0,
+            installing: false,
             packages: Default::default(),
             download: None,
             prompts: Default::default(),

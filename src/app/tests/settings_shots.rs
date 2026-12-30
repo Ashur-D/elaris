@@ -375,6 +375,7 @@ pub(super) fn cases(
                 "page-extensions-empty",
                 "page-extensions-discover",
                 "page-extensions-unmatched",
+                "page-extensions-installed",
                 "page-extensions-install",
                 "page-privacy",
                 "page-unknown",
@@ -813,6 +814,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "page-extensions-removal"
         | "page-extensions-empty"
         | "page-extensions-install"
+        | "page-extensions-installed"
         | "page-extensions-discover" => "elaris://extensions",
         "page-privacy" => "elaris://privacy",
         "page-unknown" => "elaris://nothing-here",
@@ -1280,6 +1282,14 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "page-extensions-list"
         | "page-extensions-filter"
         | "page-extensions-removal" => seed_extensions(&mut state, key),
+        "page-extensions-installed" => {
+            seed_extensions(&mut state, "page-extensions-list");
+            let page = state.browser.active_tab().unwrap().id();
+            let website = state.browser.open_tab("https://example.com/").unwrap();
+            state.browser.tab_mut(website).unwrap().engine.opened = true;
+            state.browser.activate_tab(page);
+            state.suggest_reloading_tabs("Reader View", &mut elaris_ui::Tx::default());
+        }
         "page-extensions-empty" => state.extensions_page.list = Some(Vec::new()),
         "page-extensions-unmatched" => {
             state.extensions_page.list = Some(Vec::new());

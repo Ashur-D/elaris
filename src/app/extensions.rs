@@ -23,6 +23,10 @@ use super::AppState;
 use crate::browser::Polled;
 use crate::engine::ExtensionTarget;
 use crate::tab::{ExtensionPageWait, TabId};
+use crate::toast::Toast;
+
+/// The engine's heading for the sites an extension can read and change, its content scripts' too.
+const WEBSITES_HEADING: &str = "Websites";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ExtensionFilter {
@@ -132,7 +136,7 @@ impl AppState {
     }
 
     /// Lists the extensions when the page is shown, and takes in the engine's answers.
-    pub(super) fn poll_extensions(&mut self, polled: &mut Polled) -> bool {
+    pub(super) fn poll_extensions(&mut self, polled: &mut Polled, tx: &mut Tx) -> bool {
         let icons = self.browser.extension_icons();
         let icons_changed = match (&icons, &self.extensions_page.installed_icons) {
             (Some(current), Some(old)) => !std::sync::Arc::ptr_eq(current, old),
@@ -221,6 +225,9 @@ impl AppState {
                 continue;
             };
             review.pending = review.pending.saturating_sub(1);
+            let installing = review.installing;
+            review.installing &= review.pending > 0;
+            let mut installed = None;
             match result {
                 Ok(list) => {
                     let page = &mut self.extensions_page;
@@ -233,6 +240,10 @@ impl AppState {
                             .iter()
                             .any(|e| e.id == *id && !e.removal_pending)
                     });
+                    if installing {
+                        installed = installed_for_websites(page.list.as_deref(), &list.extensions);
+                        review.installing &= installed.is_none();
+                    }
                     page.list = Some(list.extensions);
                     if let Some(prompt) = list.prompt {
                         review.prompts.push_back(prompt.into_prompt());
@@ -246,9 +257,24 @@ impl AppState {
                 }
                 Err(error) => self.extensions_page.load_error = Some(error),
             }
+            if let Some(name) = installed {
+                self.suggest_reloading_tabs(&name, tx);
+            }
             self.advance_extension_review(tab);
         }
         self.poll_catalog() || changed || icons_changed
+    }
+
+    /// Ladybird runs a new extension only in pages loaded after it, so the open ones need a reload.
+    pub(super) fn suggest_reloading_tabs(&mut self, name: &str, tx: &mut Tx) {
+        if self.browser.has_open_extension_website() {
+            self.toasts.show(
+                tx,
+                Toast::new(format!("{name} installed"))
+                    .detail("Reload open tabs to use it there")
+                    .persistent(),
+            );
+        }
     }
 
     /// Only reconcile the requested extension: another window may have pinned a new install
@@ -440,10 +466,39 @@ impl AppState {
             && self.browser.extension_engine(tab).is_some()
         {
             self.request_extensions(tab, ExtensionManagement::Answer(token, accepted));
+            if accepted
+                && let Some(review) = self
+                    .browser
+                    .tab_mut(tab)
+                    .and_then(|page| page.extension_review.as_mut())
+            {
+                review.installing = true;
+            }
         } else {
             self.advance_extension_review(tab);
         }
     }
+}
+
+/// The name of the extension in `after` that was not installed `before`, if it is running and may
+/// use websites.
+fn installed_for_websites(
+    before: Option<&[InstalledExtension]>,
+    after: &[InstalledExtension],
+) -> Option<String> {
+    let before = before?;
+    after
+        .iter()
+        .find(|new| {
+            new.loaded
+                && !before
+                    .iter()
+                    .any(|old| old.id == new.id && !old.removal_pending)
+                && new.permissions.as_ref().is_some_and(|groups| {
+                    groups.iter().any(|group| group.heading == WEBSITES_HEADING)
+                })
+        })
+        .map(|new| new.name.clone())
 }
 
 /// What a failed action tells the user, shaped as the engine's own notices are.

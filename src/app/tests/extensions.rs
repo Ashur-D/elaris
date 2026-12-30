@@ -690,6 +690,99 @@ fn an_install_is_asked_on_the_page_and_answered_through_the_engine() {
     assert!(page.sent().is_empty());
 }
 
+fn install(page: &mut Page, heading: &str) {
+    page.runtime
+        .update(|state, _| state.answer_extension_prompt(page.tab, 7, true));
+    let mut new = extension("translate@x", true);
+    new.name = "Simple Translate".into();
+    new.permissions = Some(vec![elaris::ladybird::ExtensionPermissions {
+        heading: heading.into(),
+        lines: vec!["Something it can do".into()],
+    }]);
+    page.answer(list(vec![new]));
+}
+
+fn toasts(page: &Page) -> Vec<(&str, Option<&str>)> {
+    let shown = &page.runtime.state.toasts.shown;
+    shown
+        .iter()
+        .map(|shown| (shown.toast.message.as_str(), shown.toast.detail.as_deref()))
+        .collect()
+}
+
+fn open_background_page(page: &mut Page, url: &str) -> crate::tab::TabId {
+    let tab = page.runtime.state.browser.open_tab(url).unwrap();
+    page.runtime.state.browser.activate_tab(page.tab);
+    page.frame();
+    tab
+}
+
+#[test]
+fn installing_with_a_website_open_suggests_reloading_it() {
+    let mut page = pending_install();
+    let website = open_background_page(&mut page, "https://example.com/");
+    assert!(
+        page.runtime
+            .state
+            .browser
+            .tab(website)
+            .unwrap()
+            .engine
+            .opened
+    );
+    install(&mut page, "Websites");
+    let expected = [(
+        "Simple Translate installed",
+        Some("Reload open tabs to use it there"),
+    )];
+    assert_eq!(toasts(&page), expected);
+
+    // Later lists do not repeat it.
+    page.runtime.state.retry_extensions();
+    page.answer(list(vec![extension("translate@x", true)]));
+    assert_eq!(toasts(&page), expected);
+}
+
+#[test]
+fn installing_says_nothing_when_no_open_page_needs_a_reload() {
+    let mut page = pending_install();
+    install(&mut page, "Websites");
+    assert!(toasts(&page).is_empty(), "no website is open");
+
+    let mut page = pending_install();
+    open_background_page(&mut page, "elaris://history");
+    install(&mut page, "Websites");
+    assert!(toasts(&page).is_empty(), "only Elaris pages are open");
+
+    let mut page = pending_install();
+    page.runtime
+        .state
+        .browser
+        .restore_tab("https://example.com/", "Example", true)
+        .unwrap();
+    page.runtime.state.browser.activate_tab(page.tab);
+    page.frame();
+    install(&mut page, "Websites");
+    assert!(toasts(&page).is_empty(), "the website is not loaded");
+
+    let mut page = pending_install();
+    open_background_page(&mut page, "https://example.com/");
+    install(&mut page, "Other");
+    assert!(toasts(&page).is_empty(), "it does not run on websites");
+}
+
+#[test]
+fn declining_or_failing_an_install_suggests_no_reload() {
+    for accepted in [false, true] {
+        let mut page = pending_install();
+        open_background_page(&mut page, "https://example.com/");
+        page.runtime
+            .update(|state, _| state.answer_extension_prompt(page.tab, 7, accepted));
+        page.answer(list(vec![]));
+        assert!(toasts(&page).is_empty());
+    }
+}
+
 #[test]
 fn a_notice_is_dismissed_without_asking_the_engine() {
     let mut page = Page::open();
