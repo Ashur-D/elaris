@@ -1024,13 +1024,15 @@ fn dark_glass_controls_keep_the_wallpaper_and_their_labels_distinct() {
         (false, paint),
     ] {
         SRGB_DESKTOP.set(known_srgb);
+        let dark = if known_srgb { "#1e1e1e" } else { "#171c28" };
         for tint in [0, 15, 20, 37, 60, 100] {
             let t = frosted(tint, true);
             assert_eq!(t.tab_text(false, false), t.text_muted);
             assert_eq!(t.tab_text(false, true), t.control_muted());
             assert_ne!(t.control_muted(), t.text);
             let inks = [(t.text, 4.5), (t.control_muted(), 4.5), (t.icon, 3.0)];
-            for wallpaper in ["#226b9c", "#e15f3c", "#1ea896", "#783cbe", "#0a0c16", "#fdcb47"] {
+            let wallpapers = ["#226b9c", "#e15f3c", "#1ea896", "#783cbe", "#0a0c16", "#fdcb47"];
+            for wallpaper in wallpapers.into_iter().chain((tint == 15).then_some(dark)) {
                 let desktop = elaris_ui::color::hex(wallpaper).unwrap();
                 let show = |layer| blend(layer, desktop);
                 let window = show(t.window);
@@ -1050,8 +1052,9 @@ fn dark_glass_controls_keep_the_wallpaper_and_their_labels_distinct() {
                     }
                 }
                 assert!(contrast(t.text, active) >= contrast(t.text_muted, window));
-                if wallpaper == "#0a0c16" {
+                if wallpaper == "#0a0c16" || wallpaper == dark {
                     assert!(field.luminance() > window.luminance(), "{case}");
+                    assert!(contrast(field, window) >= 1.02, "{case}");
                 }
                 if wallpaper == "#fdcb47" && tint == 20 {
                     assert!(contrast(window, active) >= 1.3, "{case}");

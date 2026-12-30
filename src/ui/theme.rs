@@ -37,10 +37,11 @@ const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 const GLASS_MAX_CHROME_ALPHA: f32 = 0.7;
 const GLASS_MAX_FIELD_ALPHA: f32 = 0.55;
 /// White highlights for the field, multi-selection and current tab over dark glass.
-const GLASS_FIELD_LIFT: f32 = 0.05;
-const GLASS_SELECTED_LIFT: f32 = 0.09;
-const GLASS_TAB_LIFT: f32 = 0.12;
-const LINUX_GLASS_LIFT: f32 = 0.75;
+const GLASS_LIFTS: [f32; 3] = if cfg!(elaris_ui = "linux") {
+    [0.055, 0.075, 0.094]
+} else {
+    [0.05, 0.09, 0.12]
+};
 const DARK_BELOW_LIGHTNESS: f32 = 0.62;
 /// With the system's Increase Contrast on, borders and hairlines are drawn in the text colour at
 /// these strengths, enough to meet 4.5:1 and 3:1 against every surface.
@@ -188,7 +189,8 @@ impl Theme {
     }
 
     fn lifts_glass(&self) -> bool {
-        self.dark && self.address_field == glass_fill(GLASS_FIELD_LIFT, self.address_field.a)
+        let [field, ..] = GLASS_LIFTS;
+        self.dark && self.address_field == glass_fill(field, self.address_field.a)
     }
 
     /// Strengthen secondary labels on tinted controls without changing unfilled rows or panels.
@@ -477,12 +479,10 @@ pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
 
 /// macOS supplies its own dark material. On Linux, keep the same fraction of wallpaper in
 /// each control so a brighter highlight can't obscure more of a bright desktop. The renderer
-/// premultiplies in sRGB, so divide the reduced white highlight by the shared alpha.
+/// premultiplies in sRGB, so divide the white highlight by the shared alpha.
 fn glass_fill(lift: f32, alpha: f32) -> Color {
     if cfg!(elaris_ui = "linux") {
-        Color::WHITE
-            .brightness(LINUX_GLASS_LIFT * lift / alpha)
-            .alpha(alpha)
+        Color::WHITE.brightness(lift / alpha).alpha(alpha)
     } else {
         Color::WHITE.alpha(lift)
     }
@@ -492,13 +492,13 @@ fn glass_fill(lift: f32, alpha: f32) -> Color {
 fn over_wallpaper(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
     let mut theme = with_accent(settings, accent, system_dark);
     if theme.dark && glass(settings) && !INCREASED_CONTRAST.get() {
+        let [field, selected, tab] = GLASS_LIFTS;
         // Linear desktops let more light through. Ease off the backing as the window darkens.
         let backing = if SRGB_DESKTOP.get() { 0.46 } else { 0.60 };
-        let alpha = (backing * (1.0 - theme.window.a))
-            .clamp(LINUX_GLASS_LIFT * GLASS_TAB_LIFT, 0.45);
-        theme.address_field = glass_fill(GLASS_FIELD_LIFT, alpha);
-        theme.tab_active = glass_fill(GLASS_TAB_LIFT, alpha);
-        theme.tab_drag = glass_fill(GLASS_SELECTED_LIFT, alpha);
+        let alpha = (backing * (1.0 - theme.window.a)).clamp(tab, 0.45);
+        theme.address_field = glass_fill(field, alpha);
+        theme.tab_drag = glass_fill(selected, alpha);
+        theme.tab_active = glass_fill(tab, alpha);
     }
     theme
 }
