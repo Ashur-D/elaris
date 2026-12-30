@@ -252,6 +252,27 @@ fn the_list_grows_at_once_and_shrinks_smoothly() {
 }
 
 #[test]
+fn switching_to_bookmarks_gives_the_list_its_full_height_at_once() {
+    let mut window = window(false);
+    toggle(&mut window);
+    settle(&mut window);
+    let height = |window: &Runtime<AppState>| window.presented(PANEL).unwrap().0[3];
+    let empty = height(&window);
+    key(&mut window, Key::Tab);
+    window.frame(FRAME);
+    let first = height(&window);
+    assert!(first > empty, "{empty} to {first}");
+    settle(&mut window);
+    assert_eq!(height(&window), first);
+
+    key(&mut window, Key::Tab);
+    window.frame(FRAME);
+    assert!(height(&window) > empty);
+    settle(&mut window);
+    assert_eq!(height(&window), empty);
+}
+
+#[test]
 fn one_highlight_moves_between_the_rows() {
     for reduced in [false, true] {
         let mut window = window(false);

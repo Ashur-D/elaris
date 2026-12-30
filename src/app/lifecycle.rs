@@ -346,14 +346,12 @@ pub(crate) fn open_privacy_notice(state: &mut AppState, tx: &mut Tx) {
 
 /// Runs after each edit to the omnibox's text.
 pub(crate) fn omnibox_input_change(state: &mut AppState, tx: &mut Tx) {
-    let shown = state.shown_suggestions();
     tx.instant();
     state.omnibox.selected = 0;
     state.omnibox.selection_moved = false;
     tx.scroll_to_instant(crate::ui::OMNIBOX_RESULTS, 0.0, 0.0);
     state.omnibox_edited();
-    // A longer list needs its room at once. A shorter one can let the panel's height settle.
-    if !state.inline_omnibox() && state.suggestions().len() < shown {
+    if !state.inline_omnibox() && state.omnibox_list_shrinks() {
         tx.animated();
     }
     state.request_history_search();
