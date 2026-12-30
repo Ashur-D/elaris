@@ -38,13 +38,18 @@ pub(crate) struct PageMenuState {
 impl PageMenuState {
     /// Opens the menu the engine built for tab `id`, if it answers the pending press. The menu of
     /// any other press leaves the pending one waiting.
-    pub(crate) fn receive(&mut self, id: TabId, mut menu: PageMenu) -> bool {
+    pub(crate) fn receive(&mut self, id: TabId, menu: PageMenu) -> bool {
         let answered = self
             .anchor
             .take_if(|(owner, _, press)| *owner == id && *press == menu.press);
         let Some((owner, point, _)) = answered else {
             return false;
         };
+        self.show(owner, point, menu);
+        true
+    }
+
+    fn show(&mut self, owner: TabId, point: PointerPress, mut menu: PageMenu) {
         menu.highlight_url = menu.highlight_url.filter(|url| {
             opens_elsewhere(url)
                 && reqwest::Url::parse(url).is_ok_and(|address| {
@@ -53,7 +58,6 @@ impl PageMenuState {
         });
         self.reader_deadline = None;
         self.current = Some((owner, point, menu));
-        true
     }
 
     pub(crate) fn open(&self) -> bool {
@@ -100,6 +104,31 @@ impl AppState {
     pub(crate) fn dismiss_page_menu(&mut self) {
         self.page_menu = Default::default();
         self.open_menu_submenu = None;
+    }
+
+    /// Opens the menu the engine built for tab `id`, at the pending press or where the engine
+    /// placed a menu a key opened. That menu takes the keyboard.
+    pub(crate) fn receive_page_menu(&mut self, id: TabId, menu: PageMenu, tx: &mut Tx) -> bool {
+        let Some(pixels) = menu.key_point else {
+            return self.page_menu.receive(id, menu);
+        };
+        // No press waits for this menu, so what shows it is still wanted is the page's focus.
+        if self.browser.input_page() != Some(id)
+            || tx.focused() != Some(super::page_focus_key(&self.browser))
+        {
+            return false;
+        }
+        let [left, top] = super::page_origin(self);
+        let [x, y] = pixels.map(|pixel| pixel as f32 / self.browser.scale());
+        let point = PointerPress {
+            x: left + x,
+            y: top + y,
+        };
+        self.dismiss_find();
+        self.page_menu.show(id, point, menu);
+        self.page_menu.point_in_page = [x, y];
+        tx.focus_when_shown(format!("{KEY}-menu"), true);
+        true
     }
 
     /// Whether the page menu the engine answered `request` with is still open on tab `id`, and
@@ -346,6 +375,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
     }
     let mut menu = context_menu(KEY, el(), Some(*point), crate::ui::window::size(state)[1])
         .native(move |s| s.page_menu.answers(id, request))
+        .focus_return(super::page_focus_key(&state.browser))
         .on_close(|s: &mut AppState| s.dismiss_page_menu());
     if let Some(media) = info.media {
         menu = menu.item(

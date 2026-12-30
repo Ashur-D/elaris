@@ -466,13 +466,16 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.kind = ELARIS_LADYBIRD_CONTEXT_MENU;
         event.view_id = handle->id;
         event.request_id = handle->menu_request = ++handle->bridge->next_request;
-        event.press = handle->view->menu_press();
+        auto opener = handle->view->menu_opener();
+        event.press = opener.press;
+        event.caret[0] = menu.widget_position.x();
+        event.caret[1] = menu.widget_position.y();
         event.text = url.c_str();
         event.selection = selection.characters();
         event.destination = highlight_url.empty() ? nullptr : highlight_url.c_str();
         event.value = (menu.kind == WebView::ContextMenuKind::Image ? 1 : 0) | (menu.is_editable ? 2 : 0) |
                       (handle->menu_image_copyable ? 128 : 0) | (menu.can_inspect_element ? 256 : 0) |
-                      (menu.makes_link_to_highlight ? 512 : 0);
+                      (menu.makes_link_to_highlight ? 512 : 0) | (opener.is_key ? 1024 : 0);
         if (menu.kind == WebView::ContextMenuKind::Media && menu.media.has_value()) {
             // Bits 4 to 64: the menu is for media, and what state that media is in.
             event.value |= 4;

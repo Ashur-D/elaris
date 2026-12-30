@@ -34,6 +34,9 @@ struct Events {
     bool foreground{};
     std::string link_menu;
     uint64_t menu_press{};
+    unsigned menus{};
+    bool key_menu{};
+    int32_t menu_point[2]{};
     std::string hovered_link;
     std::string tooltip;
     std::string cursor;
@@ -125,6 +128,10 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
     case ELARIS_LADYBIRD_CONTEXT_MENU:
         events.link_menu = event->text;
         events.menu_press = event->press;
+        ++events.menus;
+        events.key_menu = (event->value & 1024) != 0;
+        events.menu_point[0] = event->caret[0];
+        events.menu_point[1] = event->caret[1];
         break;
     case ELARIS_LADYBIRD_CLIPBOARD:
         events.clipboard = event->text;
@@ -447,10 +454,11 @@ template <typename Done> static bool pump_until(ElarisLadybird* bridge, Done don
     return true;
 }
 
+static constexpr uint64_t menu_press = 41;
+
 // Drive the fixed-position link and input in smoke.html at scale one.
 static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_t view_id, EventsByView& all_events) {
     auto& events = all_events.at(view_id);
-    static constexpr uint64_t menu_press = 41;
     auto click = [&](int button, int mods, int y, uint64_t press = menu_press,
                      ElarisLadybirdLinkClick link_click = ELARIS_LADYBIRD_LINK_DEFAULT) {
         ElarisLadybirdMouseEvent event{};
@@ -512,8 +520,12 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     constexpr int new_tab_mod = ELARIS_LADYBIRD_MOD_CTRL;
 #endif
     if (!check(elaris_ladybird_set_focus(view, 1), "focus") || !click(ELARIS_LADYBIRD_BUTTON_SECONDARY, 0, 20) ||
-        !expect([&] { return events.link_menu.ends_with("smoke.html#target") && events.menu_press == menu_press; },
-                "link menu"))
+        !expect(
+            [&] {
+                return events.link_menu.ends_with("smoke.html#target") && events.menu_press == menu_press &&
+                       !events.key_menu;
+            },
+            "link menu"))
         return false;
 
     // The bridge hears from the page only while it pumps, so both presses of a pair are in flight together. The button
@@ -602,7 +614,28 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
     };
     if (!named_key(ELARIS_LADYBIRD_KEY_F12, "F12") || !named_key(ELARIS_LADYBIRD_KEY_F13, "F13") ||
         !named_key(ELARIS_LADYBIRD_KEY_F19, "F19") || !named_key(ELARIS_LADYBIRD_KEY_CAPSLOCK, "CapsLock") ||
-        !named_key(ELARIS_LADYBIRD_KEY_NUMLOCK, "NumLock") || !named_key(ELARIS_LADYBIRD_KEY_MENU, "ContextMenu"))
+        !named_key(ELARIS_LADYBIRD_KEY_NUMLOCK, "NumLock"))
+        return false;
+
+    // The Menu key opens the menu below the focused input, and none on the button before it, which cancels its menu.
+    auto menus = events.menus;
+    if (!named_key(ELARIS_LADYBIRD_KEY_MENU, "ContextMenu") ||
+        !expect([&] { return events.menus == menus + 1 && events.key_menu && events.menu_press == 0; }, "key menu") ||
+        !expect(
+            [&] {
+                auto [x, y] = events.menu_point;
+                return x >= 8 && x <= 12 && y >= 60 && y <= 80;
+            },
+            "key menu below the input"))
+        return false;
+    ElarisLadybirdKeyEvent back{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_TAB, ELARIS_LADYBIRD_MOD_SHIFT, 0, 0};
+    if (!check(elaris_ladybird_key_event(view, &back), "focus the button") ||
+        !expect([&] { return !events.editing; }, "leave the input") ||
+        !named_key(ELARIS_LADYBIRD_KEY_MENU, "ContextMenu") || !named_key(ELARIS_LADYBIRD_KEY_F12, "F12") ||
+        !click(ELARIS_LADYBIRD_BUTTON_SECONDARY, 0, 20, link_press) ||
+        !expect([&] { return events.menus == menus + 2; }, "menu after a cancelled key") ||
+        !expect([&] { return events.menu_press == link_press && !events.key_menu; }, "press after a cancelled key") ||
+        !click(ELARIS_LADYBIRD_BUTTON_PRIMARY, 0, 52) || !expect([&] { return events.editing; }, "return to the input"))
         return false;
     ElarisLadybirdKeyEvent key{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_CHARACTER, 0, 'a', 0};
     if (!check(elaris_ladybird_key_event(view, &key), "key down"))
