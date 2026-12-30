@@ -1,0 +1,47 @@
+name: macOS check
+
+# Builds the UI-only app on macOS. CI calls this on main and release branches, and Release calls it before signing.
+# Run it by hand on a pull request's branch when the change needs a macOS build.
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      skip-framework:
+        description: Skip the UI framework lint ratchet when nothing it reads changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # The caches are keyed by this job's ID.
+  check:
+    name: macos-26
+    runs-on: macos-26
+    env:
+      # Tests inherit dev. Keep backtrace locations without generating full debug information.
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Refresh workspace lockfile version
+        run: python3 -c 'from tools.elaris_cli.version import sync_workspace_lockfile; sync_workspace_lockfile()'
+      - uses: ./.github/actions/rust-path-cache
+      - name: Build and smoke-test macOS UI package
+        timeout-minutes: 20
+        uses: ./.github/actions/ui-package
+      - name: Check the unwrap, expect and todo ratchet
+        if: ${{ !inputs.skip-framework }}
+        run: ./elaris check --only ui-lints

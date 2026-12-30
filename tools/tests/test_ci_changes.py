@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class WorkspaceLockfileTests(unittest.TestCase):
     def test_workflows_only_update_cargo_for_a_version_mismatch(self):
-        for workflow in ("ci", "ladybird-bridge-linux", "ladybird-bridge-macos", "release"):
+        for workflow in ("ci", "ladybird-bridge-linux", "ladybird-bridge-macos", "macos-check", "release"):
             source = (ROOT / f".github/workflows/{workflow}.yml").read_text()
             self.assertIn("sync_workspace_lockfile()", source)
             self.assertNotIn("update --workspace", source)

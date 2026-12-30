@@ -4,27 +4,8 @@ name: Ladybird bridge (macOS)
 # engine, because the engine build is long.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "bridge/**"
-      - "!bridge/**/*.md"
-      - ".github/actions/bridge-runtime/**"
-      - "src/ladybird/**"
-      - "src/engine/runtime/tests/two_profiles.rs"
-      - "src/engine/runtime/tests/two_profiles/**"
-      - "examples/**"
-      - "vendor/ladybird"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "tools/elaris_cli/**"
-      - "!tools/elaris_cli/adopt_rune.py"
-      - "!tools/elaris_cli/desktop.py"
-      - "!tools/elaris_cli/doctor.py"
-      - "!tools/elaris_cli/help.py"
-      - "!tools/elaris_cli/macos_sign.py"
-      - "!tools/elaris_cli/shots.py"
-      - ".github/workflows/ladybird-bridge-macos.yml"
-      - ".github/fetch-engine.sh"
+  # Release calls this before signing. Pull requests do not start Mac jobs.
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -52,10 +33,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ladybird-bridge-macos-${{ github.head_ref || github.ref }}
-  # Only a pull request's superseded run is cancelled. A build on main finishes so that it saves the compiler and
-  # vcpkg caches every pull request restores from; cancelling it for the next merge leaves them cold (a 2 hour build).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A release from main keeps its own group, so a push cannot cancel its checks.
+  group: ladybird-bridge-macos-${{ github.workflow }}-${{ github.ref }}
+  # A build on main finishes so that it saves the compiler and vcpkg caches later runs restore from; cancelling it for
+  # the next merge leaves them cold (a 2 hour build).
+  cancel-in-progress: false
 
 jobs:
   macos-bridge:

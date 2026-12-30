@@ -17,7 +17,8 @@ PATCH_CONSUMERS = (
 )
 CONFIG = (
     ".cargo", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/*/Cargo.toml", "clippy.toml", ".clippy.toml",
-    ".github/workflows/ci.yml", ".github/actions/rust-path-cache", "tools/ci_rust_cache.py", "tools/check_ui_lints.py",
+    ".github/workflows/ci.yml", ".github/workflows/macos-check.yml", ".github/actions/rust-path-cache",
+    "tools/ci_rust_cache.py", "tools/check_ui_lints.py",
 )
 ENVIRONMENT = (
     "GITHUB_JOB", "RUNNER_OS", "RUNNER_ARCH", "ImageOS", "ImageVersion", "CARGO_INCREMENTAL",

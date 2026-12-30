@@ -411,9 +411,25 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # Pull requests skip these. Signing needs all three, and nothing is published without signing.
+  macos-check:
+    name: Check macOS app
+    needs: verify
+    uses: ./.github/workflows/macos-check.yml
+
+  macos-bridge:
+    name: Test macOS bridge
+    needs: verify
+    uses: ./.github/workflows/ladybird-bridge-macos.yml
+
+  macos-swiftui:
+    name: Check SwiftUI link
+    needs: verify
+    uses: ./.github/workflows/swiftui-release-link.yml
+
   macos-sign:
     name: Sign and notarize macOS release
-    needs: [verify, macos]
+    needs: [verify, macos, macos-check, macos-bridge, macos-swiftui]
     if: contains(fromJSON('["canary", "tag", "signed-test"]'), needs.verify.outputs.release_route)
     runs-on: macos-26
     timeout-minutes: 90

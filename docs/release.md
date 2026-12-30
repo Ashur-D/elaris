@@ -39,7 +39,9 @@ or a cold cache mean a fresh Ladybird build on that target.
    Push only that tag. The workflow checks the tag against the manifest and branch tip, then builds the tagged
    commit. Keep the branch for [update publication](update-publication.md), which checks tag ancestry.
 3. Wait for the `Release` workflow. `verify` runs formatting, Clippy and tests, then the platform jobs build,
-   smoke-test and package macOS, Linux x86_64, and Linux ARM64. The macOS signing job needs the protected `apple-signing` environment
+   smoke-test and package macOS, Linux x86_64, and Linux ARM64. Pull requests skip macOS, so the macOS app build,
+   bridge tests and SwiftUI link check run here too, and signing waits for all three. If one fails, nothing is
+   published. A manual `test` run finds such failures before you tag. The macOS signing job needs the protected `apple-signing` environment
    and fails if any Apple credential is missing or invalid.
 4. Download each artifact's `.sha256` file and check it. Also validate the macOS DMG's stapled ticket, then run the
    browser from its archive on a clean machine; see [macOS code signing and notarization](macos-signing.md).
