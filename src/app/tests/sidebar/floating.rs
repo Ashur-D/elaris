@@ -1066,7 +1066,11 @@ fn reduced_motion_sidebar_toggle_resizes_page_immediately() {
             runtime.update(crate::ui::toggle_sidebar);
             runtime.frame(1.0 / 60.0);
             runtime.frame(0.0);
-            assert_eq!(page_resizes(&fake), [page_size(&runtime)], "toolbar={toolbar}");
+            assert_eq!(
+                page_resizes(&fake),
+                [page_size(&runtime)],
+                "toolbar={toolbar}"
+            );
         }
     }
 }
