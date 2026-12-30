@@ -20,8 +20,8 @@ pub(super) struct Standing {
     seen: bool,
     /// The session has had a sound too short to list.
     short: bool,
-    /// When media of unknown length started playing.
-    playing_since: Option<Instant>,
+    /// When uninterrupted playback of unknown length qualifies.
+    list_at: Option<Instant>,
 }
 
 impl Standing {
@@ -35,6 +35,9 @@ impl Standing {
                     .duration
                     .is_some_and(|seconds| seconds >= SHORTEST.as_secs_f64());
             self.short |= !self.listed;
+        } else if self.list_at.is_some_and(|due| now >= due) {
+            // A pause can reach the tab before the poll that would have listed it.
+            self.listed = true;
         }
         // Ladybird reports no length for a sound the page dropped, a paused live stream, or two
         // sounds at once. After a short sound, take it for another of those.
@@ -44,8 +47,8 @@ impl Standing {
             && !dropped;
         // A live stream never has a length. A sound lacks one while it downloads and once the page
         // drops it, when Ladybird keeps the session, so only playing on tells them apart.
-        self.playing_since =
-            (!known && !self.listed && playback.playing).then(|| self.playing_since.unwrap_or(now));
+        self.list_at = (!known && !self.listed && playback.playing)
+            .then(|| self.list_at.unwrap_or(now + SHORTEST));
     }
 }
 
@@ -65,12 +68,16 @@ fn ended(playback: &Playback) -> bool {
 
 impl Tab {
     pub(crate) fn set_playback(&mut self, playback: Option<Playback>) {
+        self.set_playback_at(playback, Instant::now());
+    }
+
+    fn set_playback_at(&mut self, playback: Option<Playback>, now: Instant) {
+        if self.playback.as_ref().map(|p| p.activation) != playback.as_ref().map(|p| p.activation) {
+            self.player = Standing::default();
+        }
         match &playback {
-            Some(next) => (self.player).note(self.playback.as_ref(), next, Instant::now()),
-            None => {
-                self.player = Standing::default();
-                self.artwork = None;
-            }
+            Some(next) => self.player.note(self.playback.as_ref(), next, now),
+            None => self.artwork = None,
         }
         self.playback = playback;
     }
@@ -85,15 +92,71 @@ impl Tab {
         self.player.seen |= self.playback.as_ref().is_some_and(|media| media.playing);
     }
 
+    pub(in crate::browser) fn player_deadline(&self) -> Option<Instant> {
+        self.player.list_at
+    }
+
     /// Lists media of unknown length once it has played long enough. Returns how long that still
     /// takes, zero when it happens now, or `None` when nothing is waiting.
     pub(crate) fn settle_player(&mut self, now: Instant) -> Option<Duration> {
-        let since = self.player.playing_since?;
-        let left = SHORTEST.saturating_sub(now.saturating_duration_since(since));
+        let left = self.player.list_at?.saturating_duration_since(now);
         if left.is_zero() {
             self.player.listed = true;
-            self.player.playing_since = None;
+            self.player.list_at = None;
         }
         Some(left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tab::TabId;
+
+    fn stream(activation: u64, playing: bool) -> Playback {
+        Playback {
+            activation,
+            playing,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_replacement_inherits_neither_a_player_nor_time_played() {
+        let mut tab = Tab::new(TabId::from_raw(1), "https://radio.test/".into());
+        let start = Instant::now();
+        let track = Playback {
+            duration: Some(120.0),
+            ..stream(1, true)
+        };
+        tab.set_playback_at(Some(track), start);
+        assert!(tab.player().is_some());
+        tab.set_playback_at(Some(stream(2, true)), start);
+        assert!(tab.player().is_none());
+        tab.see_player();
+        assert!(tab.player().is_some());
+
+        let replacement = start + Duration::from_secs(9);
+        tab.set_playback_at(Some(stream(3, true)), replacement);
+        assert_eq!(
+            tab.settle_player(start + SHORTEST),
+            Some(Duration::from_secs(9))
+        );
+        assert!(tab.player().is_none());
+        tab.set_playback_at(Some(stream(3, false)), replacement + SHORTEST);
+        assert!(tab.player().is_some());
+    }
+
+    #[test]
+    fn a_pause_before_the_next_poll_counts_only_completed_playback() {
+        let start = Instant::now();
+        for (seconds, listed) in [(9, false), (10, true), (11, true)] {
+            let mut tab = Tab::new(TabId::from_raw(1), "https://radio.test/".into());
+            tab.set_playback_at(Some(stream(1, true)), start);
+            let pause = start + Duration::from_secs(seconds);
+            tab.set_playback_at(Some(stream(1, false)), pause);
+            assert_eq!(tab.player().is_some(), listed);
+            assert_eq!(tab.settle_player(start + SHORTEST * 2), None);
+        }
     }
 }

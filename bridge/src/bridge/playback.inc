@@ -21,9 +21,10 @@ static void sync_playback(ElarisLadybird& bridge) {
     Optional<Elaris::MediaKeys::Target> target;
 #endif
     for (auto* handle : bridge.views) {
-        auto state = sessions.state_for_view(handle->view->view_id());
+        auto view_id = handle->view->view_id();
+        auto state = sessions.state_for_view(view_id);
 #if defined(AK_OS_MACOS)
-        bridge.media_keys.consider(sessions, target, handle->view->view_id(), state);
+        bridge.media_keys.consider(sessions, target, view_id, state);
 #endif
         auto& previous = handle->playback;
         if (!state.has_value()) {
@@ -38,9 +39,20 @@ static void sync_playback(ElarisLadybird& bridge) {
         bool playing = info.playback_status == WebView::NowPlayingPlaybackStatus::Playing;
         advancing |= playing && info.commands.change_playback_position;
         double second = std::floor(info.elapsed_time.value_or(0.0));
-        if (previous.has_value() && *previous == *state && second == handle->playback_second)
+        Optional<Web::HTML::CrossProcessId> document;
+        if (handle->view->has_traversable()) {
+            auto const& entry = handle->view->traversable().active_session_history_entry();
+            if (entry && entry->document_state->document)
+                document = entry->document_state->document->id();
+        }
+        auto source = Elaris::MediaKeys::playback_source(sessions, view_id, *state, document);
+        if (!previous.has_value() || handle->playback_source != source)
+            ++handle->playback_activation;
+        else if (*previous == *state && second == handle->playback_second)
             continue;
+        handle->playback_source = source;
         JsonObject data;
+        data.set("activation"sv, handle->playback_activation);
         data.set("title"sv, info.title);
         data.set("artist"sv, info.artist);
         data.set("playing"sv, playing);

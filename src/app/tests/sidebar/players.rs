@@ -132,7 +132,7 @@ fn players_that_end_while_open_leave_nothing_open() {
     rest_on(&mut ui, playing[0]);
     ui.update(|state, _| {
         for id in &playing {
-            state.browser.tab_mut(*id).unwrap().playback = None;
+            state.browser.tab_mut(*id).unwrap().set_playback(None);
         }
     });
     settle(&mut ui);
@@ -141,17 +141,21 @@ fn players_that_end_while_open_leave_nothing_open() {
 
 #[test]
 fn a_live_stream_wakes_an_idle_window_for_its_player() {
+    use crate::engine::{Engine, TabUpdate, Update};
+
     let (mut ui, playing, _) = window(1);
     let idle = ui.wake_deadline();
     assert!(idle.is_none_or(|at| at - ui.clock > 11.0));
-    ui.update(|state, _| {
-        let tab = state.browser.tab_mut(playing[0]).unwrap();
-        tab.set_playback(None);
-        tab.set_playback(Some(Playback {
-            playing: true,
-            ..Default::default()
-        }));
-    });
+    let (engine, fake) = Engine::fake();
+    ui.update(|state, _| state.browser.connect(engine));
+    let stream = Playback {
+        activation: 1,
+        playing: true,
+        ..Default::default()
+    };
+    fake.updates
+        .send(Update::Tab(playing[0], TabUpdate::Playback(Some(stream))))
+        .unwrap();
     settle(&mut ui);
     assert!(element_rect(&ui, &card(playing[0])).is_none());
     assert!(ui.wake_deadline().is_some_and(|at| at - ui.clock <= 10.0));

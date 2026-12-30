@@ -15,6 +15,25 @@ class MediaKeys {
     using Action = Web::Bindings::MediaSessionAction;
 
   public:
+    // Frames can share a top-level document and independently reach the same activation counter.
+    struct PlaybackSource {
+        u64 activation_counter;
+        Optional<Web::HTML::CrossProcessId> document;
+        Optional<Web::PageId> page;
+
+        bool operator==(PlaybackSource const&) const = default;
+    };
+
+    static PlaybackSource playback_source(WebView::MediaSessionCoordinator& sessions, u64 view_id,
+                                          WebView::NowPlayingState const& state,
+                                          Optional<Web::HTML::CrossProcessId> document) {
+        PlaybackSource result{state.activation_counter, document, {}};
+        if (!state.supported_actions.is_empty())
+            result.page = source_for_action(sessions, view_id, state.supported_actions.first())
+                              .map([](auto const& source) { return source.page_id; });
+        return result;
+    }
+
     struct Target {
         u64 view_id;
         u64 activation;

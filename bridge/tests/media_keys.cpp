@@ -113,7 +113,16 @@ int main() {
     VERIFY(actions == 7);
     auto paused = target();
     VERIFY(paused.has_value() && !paused->playing);
+    auto playback_source = [&] {
+        return Elaris::MediaKeys::playback_source(sessions, a.view_id, *sessions.state_for_view(a.view_id), document);
+    };
+    auto before = playback_source();
+    VERIFY(before.page == a.page_id);
     sessions.remove(a);
+    auto after = playback_source();
+    VERIFY(after.activation_counter == before.activation_counter && after.document == before.document);
+    VERIFY(after.page == other.page_id && after != before);
+    VERIFY(actions == 7);
     expected = Action::Play;
     keys.handle(sessions, *paused, document, MediaCommand::Play);
     VERIFY(actions == 7);

@@ -98,6 +98,9 @@ pub(crate) struct Browser {
     /// The order or availability of the views reported to extensions may have changed.
     pub(super) extension_tabs_changed: bool,
     pub(super) resetting_loads: std::collections::HashSet<TabId>,
+    /// Earliest possible player qualification and the window clock wake armed for it.
+    pub(super) player_due: Option<Instant>,
+    pub(super) player_wake: Option<f64>,
     /// Bumped whenever the tabs change in a way the omnibox suggestions read: the list itself,
     /// or a tab's URL, title or section. The suggestion cache reuses results while this stays
     /// the same. Every reorder must bump this revision so `session_selection` cannot reuse
@@ -234,6 +237,8 @@ impl Default for Browser {
             view_slots: None,
             extension_tabs_changed: false,
             resetting_loads: Default::default(),
+            player_due: None,
+            player_wake: None,
             tabs_revision: 0,
             tab_membership_revision: 0,
             selection: Default::default(),

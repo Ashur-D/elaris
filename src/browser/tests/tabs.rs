@@ -44,7 +44,6 @@ fn listed_players(steps: impl IntoIterator<Item = elaris::engine_api::Playback>)
     let mut listed = |playback| {
         let update = TabUpdate::Playback(Some(playback));
         browser.tab_mut(tab).unwrap().update(update);
-        browser.settle_players(Instant::now());
         browser.background_player().is_some()
     };
     steps.into_iter().map(&mut listed).collect()
@@ -97,26 +96,37 @@ fn media_gets_a_player_at_once_and_keeps_it_while_paused() {
 
 #[test]
 fn a_live_stream_gets_a_player_once_it_plays_on() {
-    let (mut browser, _fake) = ready();
+    let (mut browser, fake) = ready();
     let tab = browser.open_tab("radio.test").unwrap();
     let active = browser.open_tab("notes.test").unwrap();
     browser.activate_tab(active);
     let report = |browser: &mut Browser, playback| {
-        let update = TabUpdate::Playback(playback);
-        browser.tab_mut(tab).unwrap().update(update);
+        fake.updates
+            .send(Update::Tab(tab, TabUpdate::Playback(playback)))
+            .unwrap();
+        browser.poll();
     };
-    let later = |seconds| Instant::now() + Duration::from_secs(seconds);
+    let deadline = |browser: &Browser| browser.tab(tab).unwrap().player_deadline().unwrap();
 
     // Playing again starts the wait over.
     report(&mut browser, Some(sound(true, None)));
+    let due = deadline(&browser);
+    let wait = Duration::from_secs(6);
+    assert_eq!(browser.poll_players(due - wait, 1.0), (false, Some(wait)));
+    assert_eq!(browser.poll_players(due - wait, 1.1), (false, None));
     report(&mut browser, Some(sound(false, None)));
-    assert_eq!(browser.settle_players(later(60)), (false, None));
+    assert_eq!(browser.poll_players(due, 7.0), (false, None));
     report(&mut browser, Some(sound(true, None)));
-    let (changed, wait) = browser.settle_players(later(4));
-    assert!(!changed && wait.is_some_and(|wait| wait <= Duration::from_secs(6)));
+    let due = deadline(&browser);
+    assert_eq!(browser.poll_players(due - wait, 8.0), (false, Some(wait)));
+    let early = Duration::from_millis(2);
+    assert_eq!(
+        browser.poll_players(due - early, 14.0),
+        (false, Some(early))
+    );
     assert!(browser.background_player().is_none());
 
-    assert_eq!(browser.settle_players(later(11)), (true, None));
+    assert_eq!(browser.poll_players(due, 14.002), (true, None));
     assert!(browser.background_player().is_some());
     report(&mut browser, Some(sound(false, None)));
     assert!(browser.background_player().is_some());
@@ -140,14 +150,14 @@ fn players_after_leaving(
     let report = |browser: &mut Browser, playback: &elaris::engine_api::Playback| {
         let update = TabUpdate::Playback(Some(playback.clone()));
         browser.tab_mut(tab).unwrap().update(update);
-        browser.settle_players(Instant::now());
+        browser.poll_players(Instant::now(), 0.0);
     };
     for playback in on_screen {
         report(&mut browser, playback);
         assert!(browser.background_player().is_none());
     }
     browser.activate_tab(notes);
-    browser.settle_players(Instant::now());
+    browser.poll_players(Instant::now(), 0.0);
     let mut listed = vec![browser.background_player().is_some()];
     for playback in after {
         report(&mut browser, playback);
@@ -224,10 +234,34 @@ fn media_in_a_split_pane_counts_as_on_screen() {
     browser.activate_tab(notes);
     let update = TabUpdate::Playback(Some(clip(true, 1.0)));
     browser.tab_mut(clip_tab).unwrap().update(update);
-    browser.settle_players(Instant::now());
+    browser.poll_players(Instant::now(), 0.0);
     assert!(browser.background_player().is_none());
     browser.activate_tab(other);
     assert!(browser.background_player().is_some());
+}
+
+#[test]
+fn a_pending_player_follows_its_tab_between_windows() {
+    let (mut source, fake) = ready();
+    let mut target = Browser::default();
+    target.connect(source.engine.clone().unwrap());
+    let tab = source.open_tab("radio.test").unwrap();
+    let active = source.open_tab("notes.test").unwrap();
+    source.activate_tab(active);
+    let update = TabUpdate::Playback(Some(sound(true, None)));
+    fake.updates.send(Update::Tab(tab, update)).unwrap();
+    source.poll();
+    let due = source.tab(tab).unwrap().player_deadline().unwrap();
+    let wait = Duration::from_secs(3);
+    assert_eq!(source.poll_players(due - wait, 20.0), (false, Some(wait)));
+    source
+        .hand_over_tab(&mut target, tab, TabSection::Regular, 0)
+        .unwrap();
+    assert_eq!(target.poll_players(due - wait, 1.0), (false, Some(wait)));
+    assert!(target.tab(tab).unwrap().player().is_none());
+    assert_eq!(source.poll_players(due, 23.0), (false, None));
+    assert_eq!(target.poll_players(due, 4.0), (true, None));
+    assert!(target.tab(tab).unwrap().player().is_some());
 }
 
 #[test]

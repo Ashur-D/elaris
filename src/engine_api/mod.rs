@@ -149,6 +149,9 @@ pub enum PlaybackAction {
 
 #[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub struct Playback {
+    /// Identifies an audible activation within a view, including across coalesced reports.
+    #[serde(default)]
+    pub activation: u64,
     pub title: String,
     pub artist: String,
     pub playing: bool,

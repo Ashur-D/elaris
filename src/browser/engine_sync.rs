@@ -253,6 +253,9 @@ impl Browser {
                             tab.title.clone(),
                         ));
                     }
+                    if let Some(due) = tab.player_deadline() {
+                        self.note_player_deadline(due);
+                    }
                     if started {
                         self.resetting_loads.insert(id);
                     }
