@@ -879,47 +879,62 @@ fn menus_and_panels_share_a_colour_tinted_as_strongly_as_the_space() {
 #[test]
 fn panel_content_stays_readable_in_every_space_theme() {
     let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
     let mut failures = Vec::new();
     let mut check = |theme: Theme, case: String| {
         let theme = theme.for_panel();
-        let states = |base| {
-            let hovered = paint(theme.hover, base);
-            [base, hovered, paint(theme.press, hovered)]
+        let backdrop = if theme.dark {
+            Color::WHITE
+        } else {
+            Color::BLACK
         };
         let mut require = |name: &str, ink, background, minimum| {
             let ratio = contrast(ink, background);
             if ratio < minimum {
-                failures.push(format!("{case}: {name} {ratio:.2} < {minimum}"));
+                failures.push(format!(
+                    "{case}: {name} on {} {ratio:.2} < {minimum}",
+                    background.hex()
+                ));
             }
         };
-        for row in states(theme.overlay_panel) {
-            require("row text", theme.text, row, 4.5);
-            require("row value", theme.text_muted, row, 4.5);
-            require("focus ring", theme.focus, row, 3.0);
-        }
-        let [resting, hovered, _] = states(theme.overlay_panel);
-        for row in [resting, hovered] {
-            for (name, ink, badge) in [
-                ("icon badge", theme.icon, theme.overlay_control),
-                ("accent badge", theme.accent, theme.accent.alpha(BADGE_TINT)),
-                ("danger badge", theme.danger, theme.danger.alpha(BADGE_TINT)),
-            ] {
-                require(name, ink, paint(badge, row), 3.0);
+        for over in [paint as fn(Color, Color) -> Color, srgb_over] {
+            let states = |base| {
+                let hovered = over(theme.hover, base);
+                [base, hovered, over(theme.press, hovered)]
+            };
+            let frosted = over(theme.menu_glass(theme.overlay_panel), backdrop);
+            for panel in [theme.overlay_panel, frosted] {
+                for row in states(panel) {
+                    require("row text", theme.text, row, 4.5);
+                    require("row value", theme.text_muted, row, 4.5);
+                    require("focus ring", theme.focus, row, 3.0);
+                    let well = over(theme.overlay_control, row);
+                    require("icon badge", theme.icon, well, 3.0);
+                    for (name, ink) in [("accent", theme.accent), ("danger", theme.danger)] {
+                        require(name, ink, over(ink.alpha(BADGE_TINT), row), 3.0);
+                    }
+                }
+                let card = over(theme.overlay_control, panel);
+                for button in states(card) {
+                    require("button text", theme.text, button, 4.5);
+                    require("button icon", theme.icon, button, 3.0);
+                }
+                require("card note", theme.text_muted, card, 4.5);
+                require("card warning", theme.danger, card, 3.0);
+                let well = over(theme.overlay_control, card);
+                require("inactive shields badge", theme.icon, well, 3.0);
             }
         }
-        let card = paint(theme.overlay_control, theme.overlay_panel);
-        for button in states(card) {
-            require("button text", theme.text, button, 4.5);
-            require("button icon", theme.icon, button, 3.0);
-        }
-        require("card note", theme.text_muted, card, 4.5);
-        require("card warning", theme.danger, card, 3.0);
     };
     for increased in [false, true] {
         follow_system_contrast(increased);
         for dark in [false, true] {
             let case = format!("dark {dark}, increased contrast {increased}");
-            check(solid(dark), format!("no theme, {case}"));
+            for accent in AccentColor::ALL {
+                let mut settings = Settings::default();
+                settings.set_accent_color(accent);
+                check(for_settings(&settings, dark), format!("{accent:?}, {case}"));
+            }
             for hue in (0..360).step_by(15) {
                 for saturation in [0, 50, 100] {
                     for strength in [0, 50, 100] {

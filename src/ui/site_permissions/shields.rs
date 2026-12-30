@@ -302,7 +302,7 @@ pub(super) fn body<S: 'static>(
                 .py(GAP)
                 .radius(design::INNER_RADIUS)
                 .fill(if active {
-                    theme.accent.alpha(0.09)
+                    theme.hover
                 } else {
                     theme.overlay_control
                 })
