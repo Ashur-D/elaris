@@ -390,6 +390,33 @@ fn pointer_titles_wrap_and_draw_only_the_lines_that_fit_the_window() {
 }
 
 #[test]
+fn returning_to_a_page_keeps_only_the_dismissed_pointer_title_hidden() {
+    let mut rt = Runtime::new(
+        "First",
+        |text, _| el().w_full().h_full().help(*text).help_at_pointer(),
+        (320.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt.pointer_move(100.0, 40.0);
+    rt.frame(0.01);
+    rt.frame(rt.help_delay + 0.1);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("First"));
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+
+    for (title, expected) in [("First", None), ("Second", Some("Second"))] {
+        rt.pointer_leave();
+        rt.update(|text, _| *text = title);
+        rt.frame(0.01);
+        rt.pointer_move(100.0, 40.0);
+        rt.frame(0.01);
+        assert!(rt.help_tooltip().is_none());
+        rt.frame(rt.help_delay + 0.1);
+        assert_eq!(rt.help_tooltip().map(|(t, _)| t), expected);
+    }
+}
+
+#[test]
 fn a_drag_onto_other_help_at_pointer_text_opens_its_tooltip_only_once_it_ends() {
     fn view(text: &&'static str, _: &mut Cx<&'static str>) -> El {
         el().w_full().h_full().help(*text).help_at_pointer().on_drag(|_: &mut &'static str, _, _| {})

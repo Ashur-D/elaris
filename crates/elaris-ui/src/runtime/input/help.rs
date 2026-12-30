@@ -55,7 +55,7 @@ pub(in crate::runtime) struct HelpState {
     /// The host shows system tooltips from `help_regions`.
     native: bool,
     regions: Vec<([f32; 4], String)>,
-    /// The text of the `El::help_at_pointer` element under the pointer.
+    /// The current `El::help_at_pointer` text, kept while its target is suppressed.
     pointer_text: Option<String>,
     /// When (`Tip::Open`'s `since`) and where its tooltip opened.
     pointer_at: Option<(f64, (f32, f32))>,
@@ -410,15 +410,21 @@ impl RuntimeCore {
             _ => None,
         };
         // A drag starts no tooltip, so text it crosses counts only once it ends.
-        if !self.pointer.captured() {
-            let pointer_text = pointer.and(under).and_then(|i| self.help_text(i, None)).cloned();
-            if pointer_text.is_some() && self.pointer.help.pointer_text.as_ref().is_some_and(|last| Some(last) != pointer_text.as_ref()) {
+        let captured = self.pointer.captured();
+        if !captured && let Some(text) = pointer.and(under).and_then(|i| self.help_text(i, None))
+            && self.pointer.help.pointer_text.as_ref() != Some(text)
+        {
+            let changed = self.pointer.help.pointer_text.is_some();
+            self.pointer.help.pointer_text = Some(text.clone());
+            if changed {
                 // New text is another thing under the pointer, so the last one's tooltip closes.
                 self.pointer.step_help(Event::Frame { over: Over::Nothing, now: self.clock }, delays, self.clock, fade_out);
             }
-            self.pointer.help.pointer_text = pointer_text;
         }
         self.pointer.step_help(Event::Frame { over, now: self.clock }, delays, self.clock, fade_out);
+        if !captured && pointer.is_none() && !matches!(self.pointer.help.state, Tip::Suppressed { .. }) {
+            self.pointer.help.pointer_text = None;
+        }
         self.pointer.help.tip = None;
         let motion = !self.reduced_motion;
         // The closed tooltip fades out first, under the next one.
