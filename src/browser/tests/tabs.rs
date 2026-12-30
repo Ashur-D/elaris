@@ -175,6 +175,50 @@ fn clip(playing: bool, elapsed: f64) -> elaris::engine_api::Playback {
 }
 
 #[test]
+fn a_clip_gets_a_player_only_if_it_played_before_the_new_tab_opened() {
+    for play_first in [true, false] {
+        let (mut browser, fake) = ready();
+        let tab = browser.open_tab("clip.test").unwrap();
+        browser.activate_tab(tab);
+        let play = Update::Tab(tab, TabUpdate::Playback(Some(clip(true, 1.0))));
+        let open = Update::NewTab(tab, "https://notes.test/".into(), 1, true);
+        let batch = if play_first {
+            [play, open]
+        } else {
+            [open, play]
+        };
+        for update in batch {
+            fake.updates.send(update).unwrap();
+        }
+        browser.poll();
+        browser.poll_players(Instant::now(), 0.0);
+        assert_ne!(browser.active_tab().unwrap().id(), tab);
+        assert_eq!(browser.background_player().is_some(), play_first);
+    }
+}
+
+#[test]
+fn a_clip_paused_in_the_same_batch_keeps_its_player_after_leaving_a_split() {
+    let (mut browser, fake) = ready();
+    let [notes, tab, other] =
+        ["notes.test", "clip.test", "other.test"].map(|url| browser.open_tab(url).unwrap());
+    browser.begin_split(notes, 0);
+    browser.place_split(tab, 1);
+    browser.activate_tab(notes);
+    for playback in [clip(true, 1.0), clip(false, 2.0)] {
+        fake.updates
+            .send(Update::Tab(tab, TabUpdate::Playback(Some(playback))))
+            .unwrap();
+    }
+    browser.poll();
+    browser.poll_players(Instant::now(), 0.0);
+    browser.activate_tab(other);
+    let (player, playback) = browser.background_player().unwrap();
+    assert_eq!(player.id(), tab);
+    assert!(!playback.playing);
+}
+
+#[test]
 fn a_clip_left_on_screen_keeps_its_player_until_it_ends() {
     let steps = [clip(true, 3.0), clip(false, 3.0), clip(true, 3.0)];
     let listed = players_after_leaving(&[clip(true, 1.0)], &steps);

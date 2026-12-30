@@ -52,7 +52,7 @@ impl Browser {
         players
     }
 
-    fn on_screen(&self, id: TabId) -> bool {
+    pub(super) fn on_screen(&self, id: TabId) -> bool {
         self.selection.active() == Some(id)
             || (self.displayed_split()).is_some_and(|split| split.panes().contains(&Some(id)))
     }
