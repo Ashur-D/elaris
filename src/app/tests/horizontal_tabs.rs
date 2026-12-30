@@ -1348,13 +1348,15 @@ fn new_tab_only_bookmarks_bar_follows_selection_and_navigation() {
     let mut window = runtime(state, 960.0);
     window.update(|_, tx| tx.scroll_into_view("setting-bookmarks-bar"));
     settle(&mut window);
-    click(&mut window, "settings-bookmarks-bar-field");
-    let choice = window
-        .elements()
-        .into_iter()
-        .find(|row| row.role == "menuitem" && row.label.as_deref() == Some("New Tab page only"))
-        .unwrap();
-    click(&mut window, &choice.key.unwrap());
+    let [x, y] = center(
+        window
+            .presented("setting-bookmarks-bar/segment1")
+            .unwrap()
+            .0,
+    );
+    window.pointer_down(x, y);
+    window.pointer_up(x, y);
+    settle(&mut window);
     assert_eq!(window.state.settings.bookmarks_bar, BookmarksBar::NewTab);
     assert!(window.presented("bookmarks-bar").is_none());
     let without_bar = rect(&window, "page-layout")[1];
@@ -1778,10 +1780,27 @@ fn empty_horizontal_header_does_not_double_the_bottom_padding() {
     settle(&mut window);
     let field = rect(&window, "toolbar-address-bar");
     let page = rect(&window, "page-layout");
+    assert!(field[2] > theme::COMPACT_ADDRESS_WIDTH);
     assert_eq!(page[1] - field[1] - field[3], field[1]);
     assert_eq!(page[1], theme::HORIZONTAL_STRIP_HEIGHT);
     assert_eq!(page[..2], crate::ui::viewport::page_origin(&window.state));
     assert_eq!(page[0], theme::HORIZONTAL_VIEWPORT_INSET);
+}
+
+#[test]
+fn compact_empty_windows_ignore_the_strip_preference_until_tabs_move_back() {
+    let mut state = AppState::new(Some("one.example"));
+    state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+    state.set_compact_tabs(true);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.close_tab(id);
+    let mut window = runtime(state, 960.0);
+    settle(&mut window);
+    assert!(window.presented("horizontal-tab-strip").is_none());
+    assert!(rect(&window, "toolbar-address-bar")[2] > theme::COMPACT_ADDRESS_WIDTH);
+    window.update(|state, _| state.set_compact_tabs(false));
+    settle(&mut window);
+    assert!(window.presented("horizontal-tab-strip").is_some());
 }
 
 #[test]
@@ -2214,17 +2233,11 @@ fn horizontal_spaces_switch_reorder_and_open_the_editor() {
 
 #[test]
 fn horizontal_spaces_fit_before_window_controls_even_with_a_long_name() {
-    for (compact, empty, full) in [
-        (false, false, false),
-        (true, false, false),
-        (false, true, false),
-        (false, true, true),
-    ] {
+    for (compact, empty) in [(false, false), (true, false), (false, true)] {
         let mut state = AppState::new(Some("one.example"));
         state.set_tab_layout(TabLayout::Horizontal);
         state.set_compact_tabs(compact);
         state.set_show_tab_strip_when_empty(false);
-        state.set_horizontal_address_bar_full_width(full);
         state
             .browser
             .rename_space(state.browser.active_space(), &"W".repeat(60));
@@ -2256,7 +2269,7 @@ fn horizontal_spaces_fit_before_window_controls_even_with_a_long_name() {
             let [mx, my, mw, _] = rect(&window, "toolbar-spaces-menu");
             assert!(
                 my >= y + h && mx >= 0.0 && mx + mw <= x + w + 0.5,
-                "{width}, compact={compact}, empty={empty}, full={full}: menu {mx}+{mw} at {my}, trigger {x}+{w} at {y}+{h}, controls {controls}"
+                "{width}, compact={compact}, empty={empty}: menu {mx}+{mw} at {my}, trigger {x}+{w} at {y}+{h}, controls {controls}"
             );
             click(&mut window, "toolbar-spaces-item0");
         }
