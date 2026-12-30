@@ -22,10 +22,11 @@ fn window(pages: usize) -> (Runtime<AppState>, Vec<TabId>, TabId) {
     for (age, id) in playing.iter().enumerate() {
         let tab = state.browser.tab_mut(*id).unwrap();
         tab.last_seen = seen - std::time::Duration::from_secs(age as u64);
-        tab.playback = Some(Playback {
+        tab.set_playback(Some(Playback {
+            artist: "Someone".into(),
             playing: true,
             ..Default::default()
-        });
+        }));
     }
     let mut ui = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::default());
     ui.poll = Some(crate::app::poll);
@@ -136,4 +137,22 @@ fn players_that_end_while_open_leave_nothing_open() {
     });
     settle(&mut ui);
     assert!(!ui.state.sidebar.players_open());
+}
+
+#[test]
+fn a_live_stream_wakes_an_idle_window_for_its_player() {
+    let (mut ui, playing, _) = window(1);
+    let idle = ui.wake_deadline();
+    assert!(idle.is_none_or(|at| at - ui.clock > 11.0));
+    ui.update(|state, _| {
+        let tab = state.browser.tab_mut(playing[0]).unwrap();
+        tab.set_playback(None);
+        tab.set_playback(Some(Playback {
+            playing: true,
+            ..Default::default()
+        }));
+    });
+    settle(&mut ui);
+    assert!(element_rect(&ui, &card(playing[0])).is_none());
+    assert!(ui.wake_deadline().is_some_and(|at| at - ui.clock <= 10.0));
 }

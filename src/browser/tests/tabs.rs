@@ -5,6 +5,7 @@ use crate::engine::{TabUpdate, Update};
 use crate::tab::TabSection;
 use elaris::engine_api::{FileDragStage, MouseEvent, MouseKind, PinchEvent};
 use elaris_ui::{GesturePhase, Key as RuneKey, KeyEvent, MagnifyEvent, Mods, PointerButton};
+use std::time::{Duration, Instant};
 
 #[test]
 fn sidebar_player_prefers_playing_tabs_and_excludes_visible_panes() {
@@ -17,6 +18,7 @@ fn sidebar_player_prefers_playing_tabs_and_excludes_visible_panes() {
             .tab_mut(id)
             .unwrap()
             .update(TabUpdate::Playback(Some(elaris::engine_api::Playback {
+                artist: "Someone".into(),
                 playing,
                 ..Default::default()
             })));
@@ -31,6 +33,98 @@ fn sidebar_player_prefers_playing_tabs_and_excludes_visible_panes() {
     assert_eq!(source(&browser), None);
     browser.activate_tab(music);
     assert_eq!(source(&browser), None);
+}
+
+/// Reports `steps` from a background tab, and says after each whether it has a player.
+fn listed_players(steps: impl IntoIterator<Item = elaris::engine_api::Playback>) -> Vec<bool> {
+    let (mut browser, _fake) = ready();
+    let tab = browser.open_tab("sound.test").unwrap();
+    let active = browser.open_tab("notes.test").unwrap();
+    browser.activate_tab(active);
+    let mut listed = |playback| {
+        let update = TabUpdate::Playback(Some(playback));
+        browser.tab_mut(tab).unwrap().update(update);
+        browser.settle_players(Instant::now());
+        browser.background_player().is_some()
+    };
+    steps.into_iter().map(&mut listed).collect()
+}
+
+/// What Ladybird reports for a page that names no artist and no other tracks.
+fn sound(playing: bool, duration: Option<f64>) -> elaris::engine_api::Playback {
+    elaris::engine_api::Playback {
+        title: "(1) Chat".into(),
+        playing,
+        elapsed: duration.map(|_| 0.0),
+        duration,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_short_sound_never_gets_a_player() {
+    // A ringtone, up to where the page drops it.
+    let ringtone = [(true, Some(5.4)), (false, Some(5.4)), (false, None)];
+    // One whose length is unknown until it has downloaded.
+    let streamed = [(true, None), (true, Some(1.2)), (false, Some(1.2))];
+    for steps in [ringtone, streamed] {
+        let steps = steps.map(|(playing, duration)| sound(playing, duration));
+        assert_eq!(listed_players(steps), [false; 3]);
+    }
+}
+
+#[test]
+fn media_gets_a_player_at_once_and_keeps_it_while_paused() {
+    let track = |playing| elaris::engine_api::Playback {
+        next: true,
+        ..sound(playing, Some(3.0))
+    };
+    let artist = |playing| elaris::engine_api::Playback {
+        artist: "Someone".into(),
+        ..sound(playing, None)
+    };
+    let long = |playing| sound(playing, Some(120.0));
+    for steps in [
+        [track(true), track(false)],
+        [artist(true), artist(false)],
+        [long(true), long(false)],
+        // A second sound on the page leaves the position unknown.
+        [long(true), sound(false, None)],
+    ] {
+        assert_eq!(listed_players(steps), [true; 2]);
+    }
+}
+
+#[test]
+fn a_live_stream_gets_a_player_once_it_plays_on() {
+    let (mut browser, _fake) = ready();
+    let tab = browser.open_tab("radio.test").unwrap();
+    let active = browser.open_tab("notes.test").unwrap();
+    browser.activate_tab(active);
+    let report = |browser: &mut Browser, playback| {
+        let update = TabUpdate::Playback(playback);
+        browser.tab_mut(tab).unwrap().update(update);
+    };
+    let later = |seconds| Instant::now() + Duration::from_secs(seconds);
+
+    // Playing again starts the wait over.
+    report(&mut browser, Some(sound(true, None)));
+    report(&mut browser, Some(sound(false, None)));
+    assert_eq!(browser.settle_players(later(60)), (false, None));
+    report(&mut browser, Some(sound(true, None)));
+    let (changed, wait) = browser.settle_players(later(4));
+    assert!(!changed && wait.is_some_and(|wait| wait <= Duration::from_secs(6)));
+    assert!(browser.background_player().is_none());
+
+    assert_eq!(browser.settle_players(later(11)), (true, None));
+    assert!(browser.background_player().is_some());
+    report(&mut browser, Some(sound(false, None)));
+    assert!(browser.background_player().is_some());
+
+    // The next page starts afresh.
+    report(&mut browser, None);
+    report(&mut browser, Some(sound(true, None)));
+    assert!(browser.background_player().is_none());
 }
 
 #[test]

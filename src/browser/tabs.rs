@@ -2,6 +2,8 @@
 
 //! The ordered tab collection: finding tabs, their sections, and their order.
 
+use std::time::Duration;
+
 use super::Browser;
 use super::Error;
 use crate::tab::{Tab, TabId, TabSection};
@@ -43,7 +45,7 @@ impl Browser {
         let mut players: Vec<_> = self
             .tabs()
             .iter()
-            .filter_map(|tab| tab.playback.as_ref().map(|session| (tab, session)))
+            .filter_map(|tab| tab.player().map(|session| (tab, session)))
             .filter(|(tab, _)| {
                 let id = Some(tab.id());
                 id != self.selection.active() && !split.is_some_and(|s| s.panes().contains(&id))
@@ -52,6 +54,21 @@ impl Browser {
         players.sort_by_key(|(tab, playback)| (playback.playing, tab.last_seen));
         players.reverse();
         players
+    }
+
+    /// Lists the players whose media has now played long enough. Says whether any did, and how long
+    /// until the next one may.
+    pub(crate) fn settle_players(&mut self, now: std::time::Instant) -> (bool, Option<Duration>) {
+        let mut changed = false;
+        let mut next: Option<Duration> = None;
+        for tab in &mut self.tabs {
+            match tab.settle_player(now) {
+                Some(Duration::ZERO) => changed = true,
+                Some(left) => next = Some(next.map_or(left, |next| next.min(left))),
+                None => {}
+            }
+        }
+        (changed, next)
     }
 
     /// The revision of the open tabs: what the omnibox suggestions read about them, so their
