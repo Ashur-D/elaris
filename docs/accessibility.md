@@ -135,9 +135,11 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
    Qt-specific parts do not apply. *Upstream.*
 5. **Caret browsing is not implemented by the engine** (upstream's own list says so). The Menu key,
    or Shift+F10 on Linux, opens the page menu at the focused element. Pages see Shift+F10 as the
-   Menu key. Without a visible focused element, the menu opens beside the selected text when
-   Ladybird reports a baseline inside the viewport. Otherwise it opens in the viewport's
-   top-left corner. *Upstream.*
+   Menu key. Without a visible focused element, Ladybird places the menu at the top-left corner
+   of the focused document's viewport. Elaris moves it beside the selection when Ladybird reports
+   a visible text baseline. In an iframe, including a nested one, Elaris keeps Ladybird's position
+   unless it can match the frame's origin and confirm the baseline is inside the visible part of
+   the frame. *Upstream.*
 
 **Chrome**
 
