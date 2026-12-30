@@ -155,8 +155,9 @@ fn a_players_tooltip_never_repeats_the_title_it_shows() {
     let long = "A very long evening of music from the hideout, part one of many";
     assert_eq!(title_tooltip(long, "").as_deref(), Some(long));
     assert_eq!(title_tooltip("Radio", "Song").as_deref(), Some("Radio"));
-    let named = title_tooltip("Lovely Day FM", "Love");
-    assert_eq!(named.as_deref(), Some("Lovely Day FM"));
+    for label in ["Lovely Day FM", "Songs I Love"] {
+        assert_eq!(title_tooltip(label, "Love").as_deref(), Some(label));
+    }
 }
 
 #[test]

@@ -132,8 +132,9 @@ fn card(
     multiple: bool,
 ) -> El {
     let id = tab.id();
+    let sidebar_title = tab.sidebar_title();
     let title = match session.title.trim() {
-        "" => tab.sidebar_title(),
+        "" => sidebar_title,
         title => title,
     };
     let artist = match session.artist.trim() {
@@ -142,10 +143,11 @@ fn card(
     };
     // The tab's own title helps only where it says more than the card does.
     let label = tab.label();
-    let told = label.match_indices(title).any(|(at, _)| {
-        let (before, after) = (&label[..at], &label[at + title.len()..]);
-        !before.ends_with(char::is_alphanumeric) && !after.starts_with(char::is_alphanumeric)
-    });
+    let told = title == label
+        || title == sidebar_title
+        || label
+            .rsplit_once(" | ")
+            .is_some_and(|(name, _)| name == title);
     let name = text(title)
         .font(type_::LABEL)
         .color(theme.text)
