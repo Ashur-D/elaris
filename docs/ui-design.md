@@ -375,6 +375,7 @@ To add a component, write a function in `src/ui/gallery.rs` that returns a `sect
 ./elaris shots --baseline target/shots/before  # capture again and compare
 ./elaris shots --only commands                # centred and inline command bars
 ./elaris shots --gallery --scale 1.25          # one surface, at a fractional scale
+./elaris shots --font "IBM Plex Mono"          # in a wide interface font, to find cut labels
 ```
 
 Each fixture gets a fresh test profile. A seeded library must not leak into

@@ -4,6 +4,7 @@
 //! a token of [`Theme`], named for what it is for, with a light and a dark value here; sizes
 //! build on Rune's spacing and radius scales.
 
+mod font;
 mod menu;
 pub(crate) use menu::MenuStyle;
 mod mix;
@@ -82,6 +83,8 @@ pub(crate) fn follow_compositor_blur(supported: bool) {
 #[derive(Clone)]
 pub(crate) struct Theme {
     pub(crate) dark: bool,
+    /// See [`Theme::widen`].
+    font_stretch: f32,
     pub(crate) wash: Option<mix::Wash>,
     /// The window behind the sidebar and around the page.
     pub(crate) window: Color,
@@ -170,6 +173,7 @@ impl Theme {
     pub(crate) fn digest(&self) -> u64 {
         let Self {
             dark,
+            font_stretch,
             wash,
             window,
             page,
@@ -211,7 +215,7 @@ impl Theme {
             disabled_opacity,
         } = self;
         let mut hasher = DefaultHasher::new();
-        (dark, disabled_opacity.to_bits()).hash(&mut hasher);
+        (dark, font_stretch.to_bits(), disabled_opacity.to_bits()).hash(&mut hasher);
         wash.hash(&mut hasher);
         window_control.hash(&mut hasher);
         [
@@ -412,6 +416,7 @@ fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme 
         panel_glass(settings),
         accent,
     );
+    theme.font_stretch = font::stretch(&settings.font);
     if !glass(settings) {
         theme.window = theme.window.alpha(1.0);
     }
@@ -581,6 +586,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
     if dark {
         Theme {
             dark,
+            font_stretch: 1.0,
             wash: None,
             window: neutral(0.185, 0.004).alpha(alpha),
             page: page_color(dark),
@@ -625,6 +631,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, choice: Accent) -> Theme {
     } else {
         Theme {
             dark,
+            font_stretch: 1.0,
             wash: None,
             window: neutral(0.956, 0.007).alpha(alpha),
             page: page_color(dark),

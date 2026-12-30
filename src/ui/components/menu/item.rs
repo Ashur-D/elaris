@@ -290,6 +290,8 @@ impl MenuItem {
                         .font(type_::LABEL)
                         .color(theme.text_muted)
                         .single_line()
+                        .truncate()
+                        .shrink()
                         .a11y_hidden(),
                 );
         }
