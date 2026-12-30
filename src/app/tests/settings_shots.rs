@@ -134,7 +134,9 @@ fn settings_screenshots() {
         let _scope = elaris_ui::text::with_fonts(&[], (family, default));
         let fonts = elaris_ui::text::TextSystem::new(&[], (family, default));
         if fonts.resolved_family(elaris_ui::Family::Sans).is_none() {
-            eprintln!("warning: could not resolve --font {family:?}, screenshots may use {default}");
+            eprintln!(
+                "warning: could not resolve --font {family:?}, screenshots may use {default}"
+            );
         }
     }
     let gpu = Gpu::headless();

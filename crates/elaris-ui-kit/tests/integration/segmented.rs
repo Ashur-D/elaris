@@ -424,7 +424,8 @@ fn by_default_segments_stay_equal_and_a_long_label_is_cut() {
 }
 
 fn assert_fitted_bounds(elements: &[elaris_ui::ElementInfo], count: usize) {
-    let find = |suffix: &str| elements.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
+    let find =
+        |suffix: &str| elements.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
     let inside = |child: &elaris_ui::ElementInfo| {
         let parent = &elements[child.parent.unwrap()];
         let [x, _, w, _] = child.rect;
@@ -432,7 +433,9 @@ fn assert_fitted_bounds(elements: &[elaris_ui::ElementInfo], count: usize) {
         assert!(
             x >= left + parent.inset[0] - 0.01 && x + w <= left + width - parent.inset[2] + 0.01,
             "{} {:?} outside {:?}",
-            child.path, child.rect, parent.rect
+            child.path,
+            child.rect,
+            parent.rect
         );
     };
     inside(find("switch"));
@@ -513,13 +516,8 @@ fn fitted_segments_keep_their_intrinsic_widths_when_only_the_labels_fit() {
 fn autoplay_gives_up_padding_before_cutting_labels_in_a_narrow_pane() {
     fn view(minimum: &bool, _: &mut Cx<bool>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.segmented = Some(elaris_ui_kit::SegmentedMetrics {
-            height: 32.0,
-            padding_x: 9.0,
-            radius: 10.0,
-            inset: 3.0,
-            gap: 2.0,
-        });
+        k.metrics.segmented =
+            Some(elaris_ui_kit::SegmentedMetrics { height: 32.0, padding_x: 9.0, radius: 10.0, inset: 3.0, gap: 2.0 });
         let control = SegmentedControl::new(&["Allow", "Block audio", "Block all"], Some(1));
         let control = if *minimum { control.min_width(160.0) } else { control.fit() };
         elaris_ui::row().child(control.build(&k).shrink().key("switch"))
