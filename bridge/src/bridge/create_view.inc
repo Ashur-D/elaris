@@ -428,6 +428,9 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.clipboard = &copy;
         handle->bridge->callback(handle->bridge->context, &event);
     };
+    // Ladybird only includes the selection baseline in page menus when the view accepts dictionary lookups.
+    if (!handle->view->on_request_dictionary_lookup)
+        handle->view->on_request_dictionary_lookup = [](WebView::DictionaryLookup const&, Gfx::IntPoint) {};
     handle->view->on_menu = [handle](WebView::ContextMenuRequest menu, Optional<URL::URL> highlight) {
         if (!handle->bridge->callback)
             return;
@@ -468,6 +471,14 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
         event.request_id = handle->menu_request = ++handle->bridge->next_request;
         auto opener = handle->view->menu_opener();
         event.press = opener.press;
+        // The viewport origin is Ladybird's fallback when there is no visible focused element.
+        if (opener.is_key && menu.kind == WebView::ContextMenuKind::Page && menu.widget_position.is_zero() &&
+            menu.dictionary_lookup.has_value() && menu.dictionary_lookup->baseline_origin.has_value()) {
+            WebView::ViewImplementation const& view = *handle->view;
+            Gfx::IntRect viewport{{}, view.viewport_size().to_type<int>()};
+            if (viewport.contains(menu.dictionary_lookup_position))
+                menu.widget_position = menu.dictionary_lookup_position;
+        }
         event.caret[0] = menu.widget_position.x();
         event.caret[1] = menu.widget_position.y();
         event.text = url.c_str();

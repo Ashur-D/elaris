@@ -135,8 +135,9 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
    Qt-specific parts do not apply. *Upstream.*
 5. **Caret browsing is not implemented by the engine** (upstream's own list says so). The Menu key,
    or Shift+F10 on Linux, opens the page menu at the focused element. Pages see Shift+F10 as the
-   Menu key. With nothing focused the menu opens in the page's top-left corner, even when text is
-   selected. *Upstream.*
+   Menu key. Without a visible focused element, the menu opens beside the selected text when
+   Ladybird reports a baseline inside the viewport. Otherwise it opens in the viewport's
+   top-left corner. *Upstream.*
 
 **Chrome**
 

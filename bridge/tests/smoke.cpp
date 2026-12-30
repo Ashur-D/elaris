@@ -33,6 +33,7 @@ struct Events {
     std::string peek_url;
     bool foreground{};
     std::string link_menu;
+    std::string menu_selection;
     uint64_t menu_press{};
     unsigned menus{};
     bool key_menu{};
@@ -127,6 +128,7 @@ static void on_event(void* context, ElarisLadybirdEvent const* event) {
         break;
     case ELARIS_LADYBIRD_CONTEXT_MENU:
         events.link_menu = event->text;
+        events.menu_selection = event->selection;
         events.menu_press = event->press;
         ++events.menus;
         events.key_menu = (event->value & 1024) != 0;
@@ -452,6 +454,36 @@ template <typename Done> static bool pump_until(ElarisLadybird* bridge, Done don
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return true;
+}
+
+static bool selection_menu(ElarisLadybird* bridge, ElarisLadybirdView* view, Events& events) {
+    auto page = R"HTML(data:text/html,<!doctype html><body style="height:1600px">
+<span style="position:absolute;left:48px;top:680px;font:16px/24px monospace;white-space:pre">one   two</span>
+<script>
+onscroll = () => {
+    getSelection().selectAllChildren(document.querySelector('span'));
+    document.title = 'Selection ready';
+};
+onload = () => scrollTo(0, 600);
+</script>)HTML";
+    ElarisLadybirdKeyEvent key{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_MENU, 0, 0, 0};
+    if (!check(elaris_ladybird_load(view, page), "load selection page") ||
+        !pump_until(bridge, [&] { return events.last_title == "Selection ready"; }) ||
+        !check(elaris_ladybird_set_focus(view, 1), "focus selection page") ||
+        !check(elaris_ladybird_key_event(view, &key), "open selection menu"))
+        return false;
+    key.type = ELARIS_LADYBIRD_KEY_RELEASE;
+    if (!check(elaris_ladybird_key_event(view, &key), "release Menu key") ||
+        !pump_until(bridge, [&] { return events.menus != 0; }))
+        return false;
+
+    // The selected line starts at (48, 80) in viewport CSS pixels. This view runs at scale two.
+    auto [x, y] = events.menu_point;
+    if (events.key_menu && !events.menu_press && events.menu_selection == "one two" && x == 96 && y >= 160 && y <= 208)
+        return true;
+    std::cerr << "expected a key menu at the selection, got '" << events.menu_selection << "' at " << x << ',' << y
+              << '\n';
+    return false;
 }
 
 static constexpr uint64_t menu_press = 41;
@@ -1049,6 +1081,8 @@ int main(int argc, char** argv) {
             passed = page_input(bridge, view, view_id, events_by_view);
         if (passed && cycle == 0)
             passed = page_dialogs(bridge, view, events) && page_before_unload(bridge, view, events);
+        if (passed && cycle == 1)
+            passed = selection_menu(bridge, view, events);
         elaris_ladybird_destroy_view(view);
         auto close_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
         while (std::chrono::steady_clock::now() < close_deadline) {
