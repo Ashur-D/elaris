@@ -235,7 +235,9 @@ fn glass_rows(cx: &mut PageContext) -> Vec<El> {
     if !(GLASS.visible)(state) {
         return Vec::new();
     }
-    let glass = cx.switch(GLASS.id, GLASS.title, glass_on, |state, next, tx| {
+    let owner = state.glass_owner();
+    let key = owner.key(GLASS.id);
+    let glass = cx.switch(&key, GLASS.title, glass_on, |state, next, tx| {
         state.glass_owner().set_glass(state, next);
         tx.animated();
     });
@@ -247,7 +249,6 @@ fn glass_rows(cx: &mut PageContext) -> Vec<El> {
         if glass_style_shown(state) {
             rows.push(setting(cx, &GLASS_STYLE, glass_style(cx)));
         }
-        let owner = state.glass_owner();
         let control = material_slider(
             cx,
             &TRANSPARENCY,
@@ -282,13 +283,14 @@ fn glass_style(cx: &PageContext) -> El {
 fn material(cx: &mut PageContext) -> El {
     let state = cx.state;
     let mut rows = glass_rows(cx);
-    let grain = cx.switch(GRAIN.id, GRAIN.title, grain_on, |state, next, tx| {
+    let owner = state.grain_owner();
+    let key = owner.key(GRAIN.id);
+    let grain = cx.switch(&key, GRAIN.title, grain_on, |state, next, tx| {
         state.set_space_grain_enabled(next);
         tx.animated();
     });
     rows.push(toggle(cx, &GRAIN, grain));
     if grain_intensity_shown(state) {
-        let owner = state.grain_owner();
         let control = material_slider(
             cx,
             &GRAIN_INTENSITY,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::tab::TabSection;
 use elaris_core::context::ProfileId;
 use elaris_session::spaces::SpaceTheme;
 use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
@@ -28,7 +29,22 @@ fn rect(ui: &Runtime<AppState>, key: &str) -> [f32; 4] {
 }
 
 fn click(ui: &mut Runtime<AppState>, key: &str) {
-    let [x, y, w, h] = rect(ui, key);
+    click_rect(ui, rect(ui, key));
+}
+
+fn switch_rect(ui: &Runtime<AppState>, label: &str) -> [f32; 4] {
+    ui.elements()
+        .into_iter()
+        .find(|e| e.role == "switch" && e.label.as_deref() == Some(label) && !e.exiting)
+        .unwrap_or_else(|| panic!("missing {label}"))
+        .rect
+}
+
+fn click_switch(ui: &mut Runtime<AppState>, label: &str) {
+    click_rect(ui, switch_rect(ui, label));
+}
+
+fn click_rect(ui: &mut Runtime<AppState>, [x, y, w, h]: [f32; 4]) {
     let (x, y) = (x + w / 2.0, y + h / 2.0);
     ui.pointer_move(x, y);
     ui.pointer_down(x, y);
@@ -162,8 +178,6 @@ fn themed(noise: u8, noise_only: bool) -> Option<SpaceTheme> {
     })
 }
 
-const GRAIN_SWITCH: &str = "page-switch-0-grain";
-
 #[test]
 fn grain_controls_edit_the_active_spaces_own_grain() {
     for noise_only in [false, true] {
@@ -182,9 +196,9 @@ fn grain_controls_edit_the_active_spaces_own_grain() {
         assert_eq!(ui.state.space_theme(), themed(51, noise_only));
 
         // Off is 0%, where the dial shows it too, and on brings the strength back.
-        click(&mut ui, GRAIN_SWITCH);
+        click_switch(&mut ui, "Grain");
         assert_eq!(ui.state.space_theme(), themed(0, noise_only));
-        click(&mut ui, GRAIN_SWITCH);
+        click_switch(&mut ui, "Grain");
         assert_eq!(ui.state.space_theme(), themed(51, noise_only));
 
         // Reaching 0% keeps the slider under the pointer.
@@ -365,8 +379,6 @@ fn cancelling_a_grain_drag_keeps_the_strength_to_turn_back_on_at() {
     assert_eq!(ui.state.space_grain(), (true, 70));
 }
 
-const GLASS_SWITCH: &str = "page-switch-0-glass";
-
 fn themed_glass() -> Runtime<AppState> {
     let mut ui = appearance(1280.0, true);
     ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
@@ -406,10 +418,10 @@ fn transparency_and_glass_change_a_themed_spaces_window() {
     assert!(last < 0.2, "{last}");
 
     let clear = ui.state.space_theme().unwrap();
-    click(&mut ui, GLASS_SWITCH);
+    click_switch(&mut ui, "Glass");
     assert_eq!(alpha(&ui), 1.0);
     assert!(ui.find("transparency-slider").is_none());
-    click(&mut ui, GLASS_SWITCH);
+    click_switch(&mut ui, "Glass");
     assert_eq!(alpha(&ui), last);
     assert_eq!(ui.state.space_theme(), Some(clear));
 
@@ -428,21 +440,65 @@ fn grain_and_glass_switches_leave_each_other_alone() {
         (mix.noise, mix.glass, mix.intensity)
     };
     assert_eq!(look(&ui), (24, true, 68));
-    click(&mut ui, GRAIN_SWITCH);
+    click_switch(&mut ui, "Grain");
     assert_eq!(look(&ui), (0, true, 68));
-    click(&mut ui, GLASS_SWITCH);
+    click_switch(&mut ui, "Glass");
     assert_eq!(look(&ui), (0, false, 68));
     // Grain comes back at its own strength, on a solid window and on glass.
-    click(&mut ui, GRAIN_SWITCH);
+    click_switch(&mut ui, "Grain");
     assert_eq!(look(&ui), (24, false, 68));
-    click(&mut ui, GRAIN_SWITCH);
-    click(&mut ui, GLASS_SWITCH);
+    click_switch(&mut ui, "Grain");
+    click_switch(&mut ui, "Glass");
     click(&mut ui, "transparency-slider");
     assert_eq!(look(&ui), (0, true, 50));
-    click(&mut ui, GRAIN_SWITCH);
+    click_switch(&mut ui, "Grain");
     assert_eq!(look(&ui), (24, true, 50));
     click(&mut ui, "grain-slider");
     assert_eq!(look(&ui), (50, true, 50));
+}
+
+#[test]
+fn a_switch_dragged_while_changing_space_leaves_both_spaces_alone() {
+    use crate::shortcuts::{Shortcut, dispatch};
+
+    for name in ["Glass", "Grain"] {
+        let mut ui = themed_glass();
+        let first = ui.state.browser.active_space();
+        ui.update(|state, _| {
+            let second = state
+                .browser
+                .create_space("Second", None, None, ProfileId::DEFAULT)
+                .unwrap();
+            state.browser.set_space_theme(second, themed(20, false));
+            // Favourites are shared, so this page stays under the pointer in both spaces.
+            let settings = state.browser.active_tab().unwrap().id();
+            state
+                .browser
+                .move_tab_to(settings, TabSection::Favourite, 0)
+                .unwrap();
+            state.browser.focus_space(second);
+            state.browser.activate_tab(settings);
+            state.browser.focus_space(first);
+        });
+        ui.frame(0.016);
+        ui.frame(0.016);
+        let [x, y, w, h] = switch_rect(&ui, name);
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_move(x - w, y);
+        ui.frame(0.016);
+        ui.update(|state, tx| dispatch(state, Shortcut::NextSpace, tx));
+        ui.frame(0.016);
+        ui.frame(0.016);
+        assert_ne!(ui.state.browser.active_space(), first);
+        switch_rect(&ui, name);
+        ui.pointer_up(x - w, y);
+        ui.frame(0.016);
+        let first = ui.state.browser.spaces().get(first).unwrap().theme;
+        assert_eq!(first, themed(24, false), "{name}");
+        assert_eq!(ui.state.space_theme(), themed(20, false), "{name}");
+    }
 }
 
 #[test]
@@ -450,7 +506,7 @@ fn a_grain_only_theme_leaves_glass_to_the_profile() {
     let mut ui = themed_glass();
     ui.update(|state, _| state.set_space_theme(themed(24, true)));
     ui.frame(0.016);
-    click(&mut ui, GLASS_SWITCH);
+    click_switch(&mut ui, "Glass");
     assert!(ui.state.settings.glass_enabled);
     click(&mut ui, "transparency-slider");
     press(&mut ui, Key::End);
