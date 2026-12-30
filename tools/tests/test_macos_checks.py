@@ -38,7 +38,8 @@ class MacCheckTests(unittest.TestCase):
             self.assertNotIn("\n    continue-on-error:", job("release", name))
         for publish in ("publish", "publish-canary"):
             self.assertIn("macos-sign", re.search(r"needs: \[(.*)\]", job("release", publish))[1])
-            self.assertNotRegex(job("release", publish), r"\n    if:.*(always|failure|cancelled)\(")
+        for name in ("macos-sign", "publish", "publish-canary"):
+            self.assertNotRegex(job("release", name), r"\n    if:.*(always|failure|cancelled)\(")
         for workflow in MAC_CHECKS:
             source = (WORKFLOWS / f"{workflow}.yml").read_text()
             self.assertIn("\n  workflow_dispatch:\n", source)
