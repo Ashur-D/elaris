@@ -98,9 +98,12 @@ class BridgeTestInputs(unittest.TestCase):
         self.assertIn("$(python3 -m tools.elaris_cli.release_engine prepare --bridge-tests)", action)
         self.assertIn('"$(python3 -m tools.elaris_cli.release_engine prepare)"',
                       (ROOT / ".github/workflows/release-engine.yml").read_text())
-        # Pull requests may only read what main saved.
+        # Pull requests and version tags may only read what main saved.
+        self.assertIn("github.event_name != 'workflow_dispatch' && github.run_attempt == '1'", action)
         self.assertRegex(action, r"event_name == 'push' && github\.ref == 'refs/heads/main'\n      uses: actions/cache@")
-        self.assertRegex(action, r"event_name == 'pull_request'\n      uses: actions/cache/restore@")
+        self.assertIn("steps.inputs.outputs.key && (github.event_name == 'pull_request' ||\n"
+                      "        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))\n"
+                      "      uses: actions/cache/restore@", action)
         for name in ("linux", "macos"):
             workflow = (ROOT / f".github/workflows/ladybird-bridge-{name}.yml").read_text()
             build = workflow.index("tools.elaris_cli.bridge_tests")
