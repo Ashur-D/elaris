@@ -4,6 +4,7 @@
 //! last told about it. The browser owns every tab and is the only one to change them.
 
 mod favicon_colors;
+mod player;
 mod surface;
 
 use crate::engine::{TabUpdate, Thumbnail};
@@ -244,6 +245,7 @@ pub(crate) struct Tab {
     pub(crate) playing_audio: bool,
     pub(crate) screen_wake_lock: bool,
     pub(crate) playback: Option<elaris::engine_api::Playback>,
+    player: player::Standing,
     pub(crate) artwork: Option<Pixels>,
     /// The user muted the tab. The engine forgets it with the view, so each new view gets it again.
     pub(crate) muted: bool,
@@ -542,6 +544,7 @@ impl Tab {
             playing_audio: false,
             screen_wake_lock: false,
             playback: None,
+            player: Default::default(),
             artwork: None,
             muted: false,
             crash: None,
@@ -973,12 +976,7 @@ impl Tab {
             TabUpdate::PlayingAudio(playing) => {
                 return std::mem::replace(&mut self.playing_audio, playing) != playing;
             }
-            TabUpdate::Playback(playback) => {
-                if playback.is_none() {
-                    self.artwork = None;
-                }
-                self.playback = playback;
-            }
+            TabUpdate::Playback(playback) => self.set_playback(playback),
             TabUpdate::Artwork(artwork) => {
                 self.artwork =
                     artwork.map(|image| Pixels::from_rgba(image.width, image.height, image.rgba));
@@ -997,8 +995,7 @@ impl Tab {
                 self.playing_audio = false;
                 self.screen_wake_lock = false;
                 self.permissions_in_use = [false; PermissionKind::ALL.len()];
-                self.playback = None;
-                self.artwork = None;
+                self.set_playback(None);
                 self.crash = crash;
             }
             // The browser's swipe tracking takes these before they reach a tab.

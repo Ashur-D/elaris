@@ -179,6 +179,8 @@ impl Browser {
                         }
                         self.invalidate_find(id);
                     }
+                    let visible_playback = matches!(update, crate::engine::TabUpdate::Playback(_))
+                        && self.on_screen(id);
                     let tab = if matches!(&update, crate::engine::TabUpdate::PageDialog(Some(dialog))
                         if dialog.kind == elaris::engine_api::PageDialogKind::BeforeUnload)
                         && self.tabs[index].awaiting_close
@@ -227,6 +229,10 @@ impl Browser {
                     let progress = tab.load_progress;
                     let reading = tab.reading();
                     polled.changed |= tab.update(update);
+                    // A later update in this batch can pause the clip or switch tabs.
+                    if visible_playback {
+                        tab.see_player();
+                    }
                     if reading && !tab.reading() {
                         sync_views = true;
                         polled.changed = true;
@@ -256,6 +262,9 @@ impl Browser {
                             tab.committed_url.clone(),
                             tab.title.clone(),
                         ));
+                    }
+                    if let Some(due) = tab.player_deadline() {
+                        self.note_player_deadline(due);
                     }
                     if started {
                         self.resetting_loads.insert(id);

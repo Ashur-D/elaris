@@ -449,6 +449,8 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
                 setup.progress = 1.;
             }
         }
+        // The window can return before Rune delivers the queued focus loss to the page.
+        state.cancel_pending_key_menu(tx);
         state.spaces_ui.cancel_swipe();
         crate::ui::dismiss_tab_preview(state);
         crate::ui::tab_switcher::finish(state, None, tx);

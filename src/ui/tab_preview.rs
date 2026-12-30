@@ -88,15 +88,7 @@ pub(super) fn view(
     let media = if let Some(pixels) = state.browser.thumbnail(id) {
         media.pixels_fit(&pixels, SurfaceFit::Fill)
     } else {
-        media.child(
-            col()
-                .w_full()
-                .px(PADDING)
-                .center()
-                .gap(GAP)
-                .child(symbol(tab, 30.0, theme))
-                .child(label(tab.label(), true)),
-        )
+        media.child(symbol(tab, 30.0, theme))
     };
     Some(
         el().key(format!("tab-preview-layer-{}", id.raw()))
@@ -302,6 +294,15 @@ mod tests {
             ("Settings", "elaris://settings")
         );
         assert!(runtime.state.browser.thumbnail(favourite).is_none());
+        assert_eq!(
+            runtime
+                .elements()
+                .iter()
+                .filter(|e| !e.exiting && e.path.contains("/tab-preview/"))
+                .filter(|e| e.text.as_deref() == Some(native.label()))
+                .count(),
+            1
+        );
         assert_eq!(runtime.state.browser.active_tab().unwrap().id(), regular);
 
         runtime.pointer_move(700.0, 300.0);

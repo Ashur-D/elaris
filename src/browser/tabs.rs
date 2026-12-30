@@ -2,6 +2,8 @@
 
 //! The ordered tab collection: finding tabs, their sections, and their order.
 
+use std::time::{Duration, Instant};
+
 use super::Browser;
 use super::Error;
 use crate::tab::{Tab, TabId, TabSection};
@@ -55,19 +57,71 @@ impl Browser {
     }
 
     pub(crate) fn background_players(&self) -> Vec<(&Tab, &elaris::engine_api::Playback)> {
-        let split = self.displayed_split();
         let mut players: Vec<_> = self
             .tabs()
             .iter()
-            .filter_map(|tab| tab.playback.as_ref().map(|session| (tab, session)))
-            .filter(|(tab, _)| {
-                let id = Some(tab.id());
-                id != self.selection.active() && !split.is_some_and(|s| s.panes().contains(&id))
-            })
+            .filter_map(|tab| tab.player().map(|session| (tab, session)))
+            .filter(|(tab, _)| !self.on_screen(tab.id()))
             .collect();
         players.sort_by_key(|(tab, playback)| (playback.playing, tab.last_seen));
         players.reverse();
         players
+    }
+
+    pub(super) fn on_screen(&self, id: TabId) -> bool {
+        self.selection.active() == Some(id)
+            || (self.displayed_split()).is_some_and(|split| split.panes().contains(&Some(id)))
+    }
+
+    pub(super) fn note_player_deadline(&mut self, due: Instant) {
+        if self.player_due.is_none_or(|pending| due < pending) {
+            self.player_due = Some(due);
+            self.player_wake = None;
+        }
+    }
+
+    /// Note visible playback on every poll. Only scan all tabs when a deadline arrives.
+    pub(crate) fn poll_players(&mut self, now: Instant, clock: f64) -> (bool, Option<Duration>) {
+        let active = self.selection.active();
+        let split = self.displayed_split();
+        let panes = split.iter().flat_map(|split| split.tabs());
+        let others = panes.filter(|&id| Some(id) != active);
+        for id in active.into_iter().chain(others) {
+            if let Some(tab) = self.tab_mut(id) {
+                tab.see_player();
+            }
+        }
+
+        let Some(due) = self.player_due else {
+            return (false, None);
+        };
+        let (changed, wait) = if now >= due {
+            self.settle_players(now)
+        } else {
+            // Rune rounds wakes to nanoseconds. A wake before the monotonic deadline must rearm.
+            if self.player_wake.is_some_and(|wake| wake - clock > 1e-9) {
+                return (false, None);
+            }
+            (false, Some(due - now))
+        };
+        self.player_due = wait.map(|delay| now + delay);
+        self.player_wake = wait.map(|delay| clock + delay.as_secs_f64());
+        (changed, wait)
+    }
+
+    /// Lists the players whose media has now played long enough. Says whether any did, and how long
+    /// until the next one may.
+    fn settle_players(&mut self, now: Instant) -> (bool, Option<Duration>) {
+        let mut changed = false;
+        let mut next: Option<Duration> = None;
+        for tab in &mut self.tabs {
+            match tab.settle_player(now) {
+                Some(Duration::ZERO) => changed = true,
+                Some(left) => next = Some(next.map_or(left, |next| next.min(left))),
+                None => {}
+            }
+        }
+        (changed, next)
     }
 
     /// The revision of the open tabs: what the omnibox suggestions read about them, so their
