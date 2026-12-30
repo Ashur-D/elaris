@@ -19,7 +19,6 @@ use crate::ui::sidebar::tabs::{
     Speaker, activate_pressed, clear_at_once, close_pressed, dim_if_asleep, drop_boxes, end_button,
     favourite_split_fill, hint_if_asleep, line_key, measure_slot, open_tab_menu, outgoing_slot,
     slot_shows_box, spoken_label, tab_drag_handler, tab_icon, tile_fill, with_audio,
-    with_owner_badge, with_owner_mark,
 };
 use crate::ui::split_tabs::{self, SplitItem, Unit, units};
 use crate::ui::tab_name;
@@ -368,7 +367,7 @@ fn split_view(
             let icon = if folded {
                 split_tabs::badged_icon(state, tab, active, theme::ICON, theme)
             } else {
-                titled_icon(state, tab, active, width, theme)
+                tab_icon(state, tab, active, theme::ICON, theme)
             };
             let title = if tab_name::renaming(state, id) {
                 tab_name::field(state, id, theme)
@@ -384,7 +383,7 @@ fn split_view(
             let end = if folded {
                 split_tabs::folded_close(state, tab, theme)
             } else if width >= theme::HORIZONTAL_TAB_MIN {
-                badged_end(state, tab, section, active, theme)
+                tab_end(state, tab, section, active, theme)
             } else {
                 None
             };
@@ -428,6 +427,12 @@ fn split_view(
             ));
         }
         previous = Some(id);
+        pane = crate::ui::profiles::container_fade(
+            pane,
+            state.tab_container(tab).map(|c| c.color),
+            bare && section != TabSection::Regular,
+            theme,
+        );
         tracker.tab(&mut pane);
         group = group.child(tab_actions(
             dim_if_asleep(pane, tab),
@@ -480,20 +485,7 @@ pub(in crate::ui) fn active_tab(connected: bool, tile: El, theme: &Theme) -> El 
         ))
 }
 
-/// The icon beside a tab's title. Where the tab is too narrow for a badge at its end, the icon
-/// carries that of an owner that is not its space's.
-fn titled_icon(state: &AppState, tab: &Tab, active: bool, width: f32, theme: &Theme) -> El {
-    let icon = tab_icon(state, tab, active, theme::ICON, theme);
-    if width >= theme::HORIZONTAL_TAB_MIN {
-        icon
-    } else {
-        with_owner_mark(state, tab, icon, theme::ICON, theme)
-    }
-}
-
-/// The buttons at the end of a tab with a title, and at rest the badge of an owner that is not
-/// its space's.
-fn badged_end(
+fn tab_end(
     state: &AppState,
     tab: &Tab,
     section: TabSection,
@@ -501,7 +493,6 @@ fn badged_end(
     theme: &Theme,
 ) -> Option<El> {
     let end = end_button(state, tab, section, active, theme);
-    let end = with_owner_badge(state, tab, active, end, theme::COMPACT_CLOSE_BUTTON, theme);
     if state.tab_drag.is_hidden(tab.id()) {
         end.map(El::inert)
     } else {
@@ -524,7 +515,7 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
     let section = tab.section();
     let label = tab.label();
     let mut tile = if !icon_only(tab, width) {
-        let icon = titled_icon(state, tab, active, width, theme);
+        let icon = tab_icon(state, tab, active, theme::ICON, theme);
         let color = if active { theme.text } else { theme.text_muted };
         let title = if tab_name::renaming(state, id) {
             tab_name::field(state, id, theme)
@@ -544,7 +535,7 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
         )
         .hover_group()
         .children(if width >= theme::HORIZONTAL_TAB_MIN {
-            badged_end(state, tab, section, active, theme)
+            tab_end(state, tab, section, active, theme)
         } else {
             split_tabs::folded_close(state, tab, theme)
         })
@@ -603,7 +594,14 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
                 ),
         );
     }
-    tab_actions(tile, state, tab, active, icon_only(tab, width), vec![id])
+    let bare = icon_only(tab, width);
+    tile = crate::ui::profiles::container_fade(
+        tile,
+        state.tab_container(tab).map(|c| c.color),
+        bare && section != TabSection::Regular,
+        theme,
+    );
+    tab_actions(tile, state, tab, active, bare, vec![id])
 }
 
 /// What every tab in the strip answers to: its label and role, presses, its place for drops,
@@ -619,6 +617,7 @@ fn tab_actions(
 ) -> El {
     let id = tab.id();
     let section = tab.section();
+    let owner = state.tab_container(tab);
     let mut tile = tile;
     if state.tab_drag.is_hidden(id) {
         tile = tile.layer_opacity(0.);
@@ -630,7 +629,12 @@ fn tab_actions(
         .checked(active)
         .focusable(true);
     let show_hint = tab.asleep && !active && tab_name::allows_tooltip(state, id);
-    tile = hint_if_asleep(tile, tab.asleep, show_hint, bare.then(|| tab.label()));
+    tile = hint_if_asleep(
+        tile,
+        tab.asleep,
+        show_hint,
+        (bare || owner.is_some()).then_some(&spoken_label(state, tab)),
+    );
     if !renaming {
         tile = tile.on_press_tx(move |state: &mut AppState, tx| {
             activate_pressed(state, id, tx);

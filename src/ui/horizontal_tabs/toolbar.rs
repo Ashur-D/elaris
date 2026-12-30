@@ -19,7 +19,7 @@ pub(super) fn new_tab_button(theme: &Theme) -> El {
         theme,
     )
     .command_hint(crate::shortcuts::Shortcut::NewTab)
-    .on_press_tx(app::press_strip_new_tab)
+    .on_press_tx(app::new_tab)
     .on_secondary_press(app::open_new_tab_menu)
 }
 

@@ -2,6 +2,7 @@
 
 mod management;
 mod private;
+mod works_in;
 
 use super::*;
 use crate::engine::{Command, ExtensionTarget, Update};
@@ -1039,10 +1040,12 @@ fn a_failed_action_is_a_notice_and_a_failed_listing_is_the_page() {
         page.runtime.state.extensions_page.load_error.as_deref(),
         Some("could not list")
     );
+    page.runtime.state.retry_extensions();
     page.answer(list(vec![extension("a@x", true)]));
     assert!(page.runtime.state.extensions_page.load_error.is_none());
     // A website can pin a new extension before the page refreshes its list.
     page.runtime.state.set_address_pin("b@x", "B", true);
+    page.runtime.state.set_extension_enabled("a@x", false);
     page.answer(Err("busy".into()));
     assert!(page.runtime.state.is_extension_pinned("b@x"));
     let tab = page.runtime.state.browser.tab(page.tab).unwrap();
@@ -1129,7 +1132,7 @@ fn private_windows_do_not_manage_extensions() {
             .extensions_page
             .load_error
             .as_deref()
-            .is_some_and(|error| error.contains("private"))
+            .is_some_and(|error| error.contains("regular tab using the original container"))
     );
 }
 
@@ -1213,7 +1216,8 @@ fn pinning_in_a_crowded_toolbar_shows_the_new_button_and_keeps_the_order() {
         use ToolbarItem::*;
         toolbar.start = vec![Back, Forward, Reload];
         toolbar.end = vec![
-            NewTab, Spacer, Downloads, Bookmarks, Settings, History, Spaces, Profile, Menu,
+            NewTab, Spacer, Downloads, Bookmarks, Spacer, Settings, History, Spacer, Spaces,
+            Spacer, Menu,
         ];
     });
     let mut window = elaris_ui::Runtime::new(

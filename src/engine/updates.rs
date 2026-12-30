@@ -242,7 +242,7 @@ impl Update {
             | Self::DownloadDirectoryFailed(_, origin)
             | Self::ContentBlockerRulesRejected(_, origin) => Some(*origin),
             Self::ExtensionInstalled(..)
-            | Self::Extensions(_, _, ExtensionTarget::Removal(_), _) => {
+            | Self::Extensions(_, _, ExtensionTarget::Removal { .. }, _) => {
                 Some(elaris_core::context::ContextKey::DEFAULT)
             }
             _ => None,
@@ -252,6 +252,11 @@ impl Update {
 
 pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
     match update {
+        Update::Extensions(id, _, ExtensionTarget::Removal { visit: Some(_), .. }, _)
+            if id.is_live() =>
+        {
+            Some(*id)
+        }
         Update::Tab(id, _)
         | Update::ViewReset(id, _)
         | Update::SleepClosed(id, _)

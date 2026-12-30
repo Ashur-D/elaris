@@ -85,6 +85,7 @@ pub(super) fn settle_chrome(state: &mut AppState, clock: f64, tx: &mut Tx) -> bo
         changed |= state.sync_font(tx);
     }
     changed |= crate::ui::settle_site_action(state, clock);
+    changed |= crate::ui::spaces::icon_picker::settle(state, clock, tx);
     changed |= state.settle_settings_highlight(clock, tx);
     changed |= crate::ui::press_ripple::advance(state, clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);

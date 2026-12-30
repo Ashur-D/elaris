@@ -768,6 +768,7 @@ extern "C" void elaris_ladybird_destroy(ElarisLadybird* bridge) {
     while (!s_discarded_tabs.empty())
         elaris_ladybird_forget_discarded(s_discarded_tabs.begin()->first);
     for (auto const& item : bridge->sessions) {
+        s_application->unload_extension_copies_of(*item.second);
         auto& downloader = item.second->file_downloader();
         downloader.cancel_unresumable_downloads();
         downloader.pause_active_downloads();

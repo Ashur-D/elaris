@@ -715,7 +715,7 @@ fn peek_held(state: &AppState) -> bool {
         || state.folder_close_prompt().is_some()
         || state.spaces_ui.menu_open
         || state.spaces_ui.editor.is_some()
-        || state.profile_editor
+        || state.container_editor.is_some()
         || state.feedback.open
         || state.customize.is_some()
         || state.sidebar.overflow_menu_open
@@ -948,8 +948,7 @@ fn search_field(
     let label = address
         .map(crate::omnibox::compact_address)
         .unwrap_or("Search or type a URL".into());
-    let container = super::omnibox::container_chip(state, theme);
-    let mut title = row_title(
+    let title = row_title(
         &label,
         if address.is_some() {
             theme.text
@@ -957,15 +956,6 @@ fn search_field(
             theme.text_muted
         },
     );
-    if container.is_some() {
-        // The address truncates before the chip does, down to enough of it to know the site by, and
-        // further when marks such as the zoom level need the room.
-        title = title.w(0.0).min_w(match marks.len() {
-            0 => theme::ICON_BUTTON * 1.5,
-            1 => theme::ICON_BUTTON,
-            _ => 0.0,
-        });
-    }
     let launcher = row_button_titled(
         "omnibox-launcher",
         address.is_none().then(|| {
@@ -985,38 +975,30 @@ fn search_field(
     .h(theme::FIELD_HEIGHT)
     .radius(theme::FIELD_RADIUS)
     .continuous_corners()
-    .fill(theme.address_field);
-    let launcher = if container.is_some() && !marks.is_empty() {
-        launcher.gap(elaris_ui::tok::space::S1)
-    } else {
-        launcher
-    };
-    let launcher = launcher
-        .hover(theme.hover)
-        .label("Search or type a URL")
-        .help(address.unwrap_or("Open search and address suggestions"))
-        .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
-        .focusable(true)
-        .on_press_tx(app::open_from_launcher)
-        .children(marks)
-        .children(state.browser.active_tab().and_then(|tab| {
-            crate::ui::loading_bar::loading_bar(
-                "sidebar-address",
-                tab,
-                theme::FIELD_RADIUS,
-                theme,
-                reduced,
-            )
-        }));
-    let launcher = launcher
-        .children(address_actions(
-            state,
+    .fill(theme.address_field)
+    .hover(theme.hover)
+    .label("Search or type a URL")
+    .help(address.unwrap_or("Open search and address suggestions"))
+    .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
+    .focusable(true)
+    .on_press_tx(app::open_from_launcher)
+    .children(marks)
+    .children(state.browser.active_tab().and_then(|tab| {
+        crate::ui::loading_bar::loading_bar(
+            "sidebar-address",
+            tab,
+            theme::FIELD_RADIUS,
             theme,
             reduced,
-            pointer_on_sidebar(state),
-            star,
-        ))
-        .children(container);
+        )
+    }))
+    .children(address_actions(
+        state,
+        theme,
+        reduced,
+        pointer_on_sidebar(state),
+        star,
+    ));
 
     let Some(cx) = native_glass_cx else {
         return launcher;
