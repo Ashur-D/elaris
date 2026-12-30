@@ -5,6 +5,150 @@ use crate::engine::{Command as Request, Engine, Update, ViewCommand};
 use elaris::engine_api::devtools::Event;
 use elaris_ui::{Env, Runtime};
 
+mod responsive;
+
+#[test]
+fn background_traffic_is_recorded_without_invalidating_the_window() {
+    use elaris::engine_api::devtools::Message;
+
+    let mut state = AppState::new(Some("example.com"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    tools(&mut state, id).receive(9, Event::Reset);
+    state.browser.poll();
+    let send = |event| {
+        fake.updates
+            .send(Update::DevTools(id, 9, Box::new(event)))
+            .unwrap()
+    };
+    let mut redraws = 0;
+    for i in 0..100 {
+        send(Event::Console(Message::default()));
+        send(serde_json::from_str(&format!(
+            r#"{{"kind":"network","phase":"start","id":{i},"url":"/","method":"GET","initiator":"fetch","headers":[]}}"#
+        )).unwrap());
+        redraws += usize::from(state.browser.poll().changed);
+    }
+    assert_eq!(tools(&mut state, id).log.len(), 100);
+    assert_eq!(tools(&mut state, id).network.entries.len(), 100);
+    assert_eq!(redraws, 0);
+    switch(&mut state, id, 1);
+    send(Event::Console(Message::default()));
+    assert!(state.browser.poll().changed);
+    let other = state.browser.open_tab("example.org").unwrap();
+    state.browser.activate_tab(other);
+    state.browser.poll();
+    send(Event::Console(Message::default()));
+    assert!(!state.browser.poll().changed);
+    assert_eq!(tools(&mut state, id).log.len(), 102);
+}
+
+#[test]
+fn switching_tabs_pauses_dom_work_and_ignores_late_snapshots() {
+    let mut state = AppState::new(Some("example.com"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    tools(&mut state, id).receive(9, Event::Reset);
+    state.browser.poll();
+    let subscriptions = || {
+        fake.commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                Request::View(tab, ViewCommand::DevTools(9, Command::Elements { visible }))
+                    if tab == id =>
+                {
+                    Some(visible)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let other = state.browser.open_tab("example.org").unwrap();
+    state.browser.activate_tab(other);
+    state.browser.poll();
+    state.browser.poll();
+    assert_eq!(subscriptions(), [false]);
+    fake.updates
+        .send(Update::DevTools(id, 9, Box::new(tree())))
+        .unwrap();
+    assert!(!state.browser.poll().changed);
+    assert!(inspector(&state, id).tree.visible.is_empty());
+    state.browser.activate_tab(id);
+    state.browser.poll();
+    state.browser.poll();
+    assert_eq!(subscriptions(), [true]);
+    fake.updates
+        .send(Update::DevTools(id, 9, Box::new(tree())))
+        .unwrap();
+    assert!(state.browser.poll().changed);
+    assert_eq!(inspector(&state, id).selected, 5);
+    state.browser.suspend_window();
+    assert_eq!(subscriptions(), [false]);
+    state.browser.resume_window();
+    state.browser.poll();
+    assert_eq!(subscriptions(), [true]);
+}
+
+#[test]
+fn stale_inspections_hidden_details_and_duplicate_hover_do_not_rebuild() {
+    let mut t = State::open();
+    t.receive(9, Event::Reset);
+    t.receive(9, tree());
+    let computed = Event::Computed {
+        node: 5,
+        value: serde_json::json!({"color": "blue"}),
+    };
+    assert!(!t.affects_view(9, &computed));
+    t.detail = 1;
+    assert!(t.affects_view(9, &computed));
+    assert!(!t.affects_view(8, &computed));
+    t.select(6);
+    assert!(!t.affects_view(9, &computed));
+    let hover = || Event::Hover {
+        node: 6,
+        value: Default::default(),
+    };
+    assert!(t.affects_view(9, &hover()));
+    t.receive(9, hover());
+    assert!(!t.affects_view(9, &hover()));
+}
+
+#[test]
+fn computed_styles_only_mount_visible_properties_and_can_filter_to_the_last_row() {
+    let mut state = AppState::new(Some("example.com"));
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    let t = tools(&mut state, id);
+    t.receive(9, Event::Reset);
+    t.receive(9, tree());
+    t.detail = 1;
+    let values = (0..1000)
+        .map(|i| (format!("--prop-{i:03}"), serde_json::json!(i)))
+        .collect();
+    t.receive(
+        9,
+        Event::Computed {
+            node: 5,
+            value: serde_json::Value::Object(values),
+        },
+    );
+    let mut ui = Runtime::new(state, crate::ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    ui.set_system_reduced_motion(true);
+    for _ in 0..5 {
+        ui.frame(0.016);
+    }
+    assert!(ui.presented("property-0").is_some());
+    assert!(ui.presented("property-999").is_none());
+    ui.update(|s, _| tools(s, id).filter.replace_text("PROP-999"));
+    ui.frame(0.016);
+    assert!(ui.presented("property-999").is_some());
+    assert!(ui.presented("property-0").is_none());
+}
+
 #[test]
 fn overflow_opens_network_and_keeps_the_selection_when_resized() {
     let mut state = AppState::new(Some("example.com"));
@@ -118,6 +262,85 @@ fn network_follows_navigation_filters_and_ignores_cleared_transfers() {
     let t = tools(&mut ui.state, id);
     t.receive(2,event(r#"{"kind":"network","phase":"finish","id":3,"size":5,"elapsed":7,"dns":0,"connect":0,"wait":3,"download":4,"preview":"hello"}"#));
     assert!(t.network.entries.is_empty() && t.network.selected.is_none() && t.network.paused);
+}
+
+#[test]
+fn failed_requests_include_http_and_transport_errors_and_respect_the_filter() {
+    let mut state = AppState::new(Some("example.com"));
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    switch(&mut state, id, 3);
+    let t = tools(&mut state, id);
+    t.receive(1, Event::Reset);
+    for i in 1..=4 {
+        t.receive(1, serde_json::from_str(&format!(
+            r#"{{"kind":"network","phase":"start","id":{i},"url":"/api/{i}","method":"GET","initiator":"fetch","headers":[]}}"#
+        )).unwrap());
+    }
+    for event in [
+        r#"{"kind":"network","phase":"headers","id":1,"status":200,"cache":"","headers":[]}"#,
+        r#"{"kind":"network","phase":"headers","id":2,"status":404,"cache":"","headers":[]}"#,
+        r#"{"kind":"network","phase":"finish","id":3,"size":0,"elapsed":7,"dns":0,"connect":0,"wait":3,"download":4,"error":"timeout"}"#,
+    ] {
+        t.receive(1, serde_json::from_str(event).unwrap());
+    }
+    t.width = 304.0;
+    let mut ui = Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::new(true, 1.0));
+    ui.set_system_reduced_motion(true);
+    for _ in 0..5 {
+        ui.frame(0.016);
+    }
+    click(&mut ui, "network-failed");
+    let found = |ui: &Runtime<AppState>| {
+        (1..=4)
+            .filter(|i| ui.presented(&format!("request-{i}")).is_some())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found(&ui), [2, 3]);
+    ui.update(|s, _| tools(s, id).filter.replace_text("404"));
+    ui.frame(0.016);
+    assert_eq!(found(&ui), [2]);
+    ui.update(|s, _| tools(s, id).filter.replace_text(""));
+    click(&mut ui, "network-failed");
+    assert_eq!(found(&ui), [1, 2, 3, 4]);
+}
+
+#[test]
+fn console_recalls_inputs_not_page_logs_and_restores_the_draft() {
+    use elaris_ui::{Key, KeyEvent, Mods};
+    let mut state = AppState::new(Some("example.com"));
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    switch(&mut state, id, 1);
+    let t = tools(&mut state, id);
+    for input in ["document.title", "innerWidth"] {
+        t.prompt.replace_text(input);
+        t.evaluate().unwrap();
+        t.push(Default::default());
+    }
+    t.prompt.replace_text("draft");
+    let mut ui = Runtime::new(state, crate::ui::view, (1024.0, 640.0), Env::new(true, 1.0));
+    ui.frame(0.0);
+    click(&mut ui, "devtools-prompt");
+    for (key, expected) in [
+        (Key::Up, "innerWidth"),
+        (Key::Up, "document.title"),
+        (Key::Down, "innerWidth"),
+        (Key::Down, "draft"),
+    ] {
+        ui.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        ui.frame(0.016);
+        assert_eq!(inspector(&ui.state, id).prompt.text, expected);
+    }
+    let t = tools(&mut ui.state, id);
+    t.prompt.replace_text("first\nsecond");
+    assert!(!t.recall(true));
+    t.clear_log();
+    t.prompt.replace_text("");
+    assert!(!t.recall(true));
 }
 
 fn click(ui: &mut Runtime<AppState>, key: &str) {

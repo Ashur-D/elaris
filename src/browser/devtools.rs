@@ -2,13 +2,14 @@
 
 use super::Browser;
 use crate::engine::ViewCommand;
-use crate::tab::TabId;
+use crate::tab::{Tab, TabId};
 use elaris::engine_api::devtools::{Command, Event, Message, Node, Overlay, ScriptText, Source};
 use elaris_ui::TextEdit;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub(crate) mod network;
+pub(crate) mod responsive;
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub(crate) enum Panel {
@@ -88,6 +89,9 @@ pub(crate) struct State {
     pub document: u64,
     pub width: f32,
     pub panel: Panel,
+    watching: bool,
+    pub responsive: responsive::Responsive,
+    inspected_viewport: Option<(i32, i32, f64)>,
     pub detail: usize,
     pub tree: Tree,
     pub selected: i64,
@@ -97,12 +101,14 @@ pub(crate) struct State {
     pub overlay: Overlay,
     pub pointer: [f32; 4],
     pub styles: Value,
-    pub computed: Value,
-    pub layout: Value,
+    pub computed: Vec<(String, String)>,
+    pub layout: Vec<(String, String)>,
+    pub properties_revision: u64,
     pub name: TextEdit,
     pub value: TextEdit,
     pub filter: TextEdit,
     pub prompt: TextEdit,
+    history: Option<(u64, String)>,
     pub log: VecDeque<Message>,
     pub log_revision: u64,
     pub level: usize,
@@ -131,7 +137,59 @@ impl State {
     pub fn open() -> Self {
         Self {
             width: 464.0,
+            watching: true,
             ..Self::default()
+        }
+    }
+
+    pub fn watch_elements(&mut self, active: bool) -> Option<Command> {
+        let visible = active && self.panel == Panel::Elements;
+        if self.watching == visible {
+            return None;
+        }
+        self.watching = visible;
+        self.hover = 0;
+        Some(Command::Elements { visible })
+    }
+
+    pub fn inspect_viewport(&mut self, viewport: Option<(i32, i32, f64)>) -> Option<Command> {
+        if self.responsive.dragging() || self.inspected_viewport == viewport {
+            return None;
+        }
+        self.inspected_viewport = viewport;
+        self.hover = 0;
+        (self.watching && self.tree.get(self.selected)?.r#type == "element").then_some(
+            Command::Inspect {
+                node: self.selected,
+            },
+        )
+    }
+
+    pub fn affects_view(&self, document: u64, event: &Event) -> bool {
+        match event {
+            Event::Reset | Event::Unavailable => true,
+            _ if self.document != document => false,
+            Event::Console(_) => self.panel == Panel::Console,
+            Event::Network(_) => self.panel == Panel::Network,
+            Event::Sources { .. } => self.panel == Panel::Sources,
+            Event::Source {
+                document, script, ..
+            } => self.panel == Panel::Sources && self.source == Some((*document, *script)),
+            Event::Styles { node, .. } => {
+                self.watching && *node == self.selected && self.detail == 0
+            }
+            Event::Computed { node, .. } => {
+                self.watching && *node == self.selected && self.detail == 1
+            }
+            Event::Layout { node, .. } => {
+                self.watching && *node == self.selected && self.detail == 2
+            }
+            Event::Tree { .. } => self.watching,
+            Event::Hover { node, value } => {
+                self.watching && (*node != self.hover || *value != self.overlay)
+            }
+            Event::Picked { .. } | Event::Error { .. } => true,
+            Event::Edited => false,
         }
     }
 
@@ -191,8 +249,8 @@ impl State {
         self.selected = node;
         self.error = None;
         self.styles = Value::Null;
-        self.computed = Value::Null;
-        self.layout = Value::Null;
+        self.computed.clear();
+        self.layout.clear();
         self.edit(if element { "style" } else { "" });
         element.then_some(Command::Inspect { node })
     }
@@ -273,12 +331,53 @@ impl State {
             return None;
         }
         self.prompt.replace_text("");
+        self.history = None;
         self.push(Message {
             level: "input".into(),
             message: text.clone(),
             ..Message::default()
         });
         Some(Command::Evaluate { text })
+    }
+
+    pub fn clear_log(&mut self) {
+        self.log.clear();
+        self.history = None;
+        self.log_revision += 1;
+    }
+
+    pub fn recall(&mut self, previous: bool) -> bool {
+        let prompt = &mut self.prompt;
+        if prompt.is_composing()
+            || prompt.anchor != prompt.focus
+            || previous && prompt.text[..prompt.focus].contains('\n')
+            || !previous && prompt.text[prompt.focus..].contains('\n')
+        {
+            return false;
+        }
+        let first = self.log_revision - self.log.len() as u64;
+        let cursor = self.history.as_ref().map_or(self.log_revision, |h| h.0);
+        let mut inputs = self.log.iter().enumerate().filter_map(|(i, entry)| {
+            let key = first + i as u64;
+            (entry.level == "input" && if previous { key < cursor } else { key > cursor })
+                .then_some((key, &entry.message))
+        });
+        let next = if previous {
+            inputs.next_back()
+        } else {
+            inputs.next()
+        };
+        if let Some((key, text)) = next {
+            self.history
+                .get_or_insert_with(|| (key, prompt.text.clone()))
+                .0 = key;
+            prompt.replace_text(text);
+        } else if !previous && let Some((_, draft)) = self.history.take() {
+            prompt.replace_text(draft);
+        } else {
+            return false;
+        }
+        true
     }
 
     pub fn receive(&mut self, document: u64, event: Event) -> Option<Command> {
@@ -290,6 +389,9 @@ impl State {
                 *self = Self {
                     document,
                     panel: self.panel,
+                    watching: self.watching,
+                    responsive: std::mem::take(&mut self.responsive),
+                    inspected_viewport: self.inspected_viewport,
                     width: self.width,
                     detail: self.detail,
                     network: std::mem::take(&mut self.network),
@@ -298,7 +400,7 @@ impl State {
                 return (self.panel == Panel::Sources).then_some(Command::Sources);
             }
             _ if self.document != document => return None,
-            Event::Tree { nodes } if self.panel == Panel::Elements => {
+            Event::Tree { nodes } if self.watching => {
                 return self.update_tree(nodes);
             }
             Event::Picked { node } => {
@@ -311,13 +413,19 @@ impl State {
                 self.pending_pick = Some(node);
                 return Some(Command::Refresh);
             }
-            Event::Hover { node, value } => {
+            Event::Hover { node, value } if self.watching => {
                 self.hover = node;
                 self.overlay = value;
             }
-            Event::Layout { node, value } if node == self.selected => self.layout = value,
+            Event::Layout { node, value } if node == self.selected => {
+                self.layout = properties(value);
+                self.properties_revision += 1;
+            }
             Event::Styles { node, value } if node == self.selected => self.styles = value,
-            Event::Computed { node, value } if node == self.selected => self.computed = value,
+            Event::Computed { node, value } if node == self.selected => {
+                self.computed = properties(value);
+                self.properties_revision += 1;
+            }
             Event::Console(message) => self.push(message),
             Event::Network(event) => self.network.receive(event),
             Event::Sources { sources } => {
@@ -355,6 +463,32 @@ impl State {
     }
 }
 
+fn properties(value: Value) -> Vec<(String, String)> {
+    let Value::Object(values) = value else {
+        return Vec::new();
+    };
+    values
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                key,
+                match value {
+                    Value::String(text) => text,
+                    other => other.to_string(),
+                },
+            )
+        })
+        .collect()
+}
+
+impl Tab {
+    pub(crate) fn responsive(&self) -> Option<&responsive::Responsive> {
+        let r = &self.devtools.as_ref()?.responsive;
+        (r.enabled && !self.wants_fullscreen() && !self.reading() && !self.is_internal())
+            .then_some(r)
+    }
+}
+
 impl Browser {
     pub(crate) fn devtools_mut(&mut self, id: TabId) -> Option<&mut State> {
         self.tab_mut(id)?.devtools.as_deref_mut()
@@ -380,6 +514,7 @@ impl Browser {
         } else {
             let tools = tab.devtools.get_or_insert_with(|| Box::new(State::open()));
             tools.panel = Panel::Elements;
+            tools.watching = true;
             self.inspect(id, Command::Open { context });
         }
     }
