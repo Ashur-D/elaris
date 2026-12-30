@@ -17,6 +17,13 @@ Example: “Fix keyboard focus after closing the active tab. Include a regressio
 - Keep default `cargo run` independent of Ladybird. Integrate the pinned upstream engine from Elaris. Leave vendor sources untouched and document any necessary minimal patches.
 - Prefer the current checkout. If a worktree is necessary, reuse the main Ladybird build where possible.
 
+## Keep the code lean
+
+- Delete before you add. Remove code, options and docs that nothing uses instead of building around them.
+- When you replace an API, move its callers and delete the old path in the same change.
+- Comment only what the code can’t say: a non-obvious reason, a platform or Ladybird quirk, or a safety argument. Keep SPDX headers and `SAFETY` comments.
+- Update the existing doc instead of adding another. Don’t commit plans, progress notes or review reports.
+
 ## Build and test
 
 - For interface work, use `./elaris build --ui` or `./elaris run --ui`. For real pages, `./elaris build --fast` compiles against a current local or verified prebuilt Ladybird without launching. It stops if neither is available.

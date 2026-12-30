@@ -79,8 +79,7 @@ pub(crate) struct SidebarState {
     /// [`ToolbarArea`]: elaris_core::settings::ToolbarArea
     pub(in crate::ui) toolbar_reserved: [Option<f32>; 2],
     pub(in crate::ui) overflow_menu_open: bool,
-    pub(in crate::ui) preferred_tab_widths:
-        std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
+    pub(in crate::ui) strip_widths: std::cell::RefCell<crate::ui::horizontal_tabs::StripWidths>,
     pub(in crate::ui) hover: hover::Hover,
     pub(crate) folder_panel: folder_panel::FolderPanel,
     /// The part of a split item under the pointer, by key: a badge grows.
@@ -125,7 +124,7 @@ impl Default for SidebarState {
             horizontal_strip_width: None,
             toolbar_reserved: [None; 2],
             overflow_menu_open: false,
-            preferred_tab_widths: Default::default(),
+            strip_widths: Default::default(),
             hover: hover::Hover::default(),
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
@@ -148,7 +147,7 @@ impl SidebarState {
         self.horizontal_strip_width = None;
         self.overflow_menu_open = false;
         self.reveal.reset();
-        self.preferred_tab_widths.get_mut().clear();
+        self.strip_widths.take();
     }
 
     /// Forgets how the pointer left or may leave the window, which counts only for the side the
@@ -227,7 +226,7 @@ pub(crate) fn view(
     reduced_motion: bool,
 ) -> El {
     let collapsed = state.sidebar.collapsed;
-    let native_address_glass =
+    let native_controls_glass =
         !collapsed && cfg!(elaris_ui = "macos") && !cx.system_reduced_transparency();
     let docked = !collapsed || state.sidebar.collapsing;
     let surface = docked.then(|| {
@@ -242,7 +241,7 @@ pub(crate) fn view(
                 theme,
                 overlays,
                 reduced_motion,
-                native_address_glass,
+                native_controls_glass,
             ));
         if state.sidebar.promoting_peek {
             // A live fill skips interpolation from the translucent native glass tint.
@@ -314,6 +313,7 @@ pub(crate) fn peek(
     let native_peek_glass = (state.sidebar.peeking || closing)
         && !state.toolbar_address_bar()
         && cfg!(elaris_ui = "macos")
+        && !cx.system_increased_contrast()
         && !cx.system_reduced_transparency();
     // The peek panel is in front of its native material views, so let its backdrop show through.
     let peek_tint_alpha = if native_peek_glass {
@@ -774,7 +774,7 @@ fn body(
     theme: &Theme,
     overlays: &mut Vec<El>,
     reduced_motion: bool,
-    native_address_glass: bool,
+    native_controls_glass: bool,
 ) -> El {
     let mut body = col()
         .key("sidebar-body")
@@ -816,13 +816,19 @@ fn body(
     }
     body = body.children(spaces::edge(state, theme));
     if !state.toolbar_address_bar() {
-        body = body.child(search_launcher(
+        let increased_contrast = cx.system_increased_contrast();
+        let launcher = search_launcher(
             state,
             theme,
             reduced_motion,
-            native_address_glass.then_some(&mut *cx),
+            (native_controls_glass && !increased_contrast).then_some(&mut *cx),
             overlays,
-        ));
+        );
+        body = body.child(if increased_contrast {
+            launcher.fill(theme.address_field.alpha(1.0))
+        } else {
+            launcher
+        });
     } else if state.sidebar.collapsing && state.settings.address_bar == AddressBarPosition::Sidebar
     {
         body = body.child(el().h(theme::FIELD_HEIGHT));
@@ -860,7 +866,7 @@ fn body(
                         ToolbarArea::End,
                         super::toolbar::Bar::Vertical,
                         overlays,
-                        native_address_glass.then_some(cx),
+                        native_controls_glass.then_some(cx),
                     )
                     .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
                 ),

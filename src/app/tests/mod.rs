@@ -127,3 +127,4 @@ mod tabs;
 mod task_manager;
 mod themes;
 mod toolbar;
+mod wide_font;

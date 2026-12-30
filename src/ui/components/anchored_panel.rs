@@ -90,7 +90,7 @@ impl AnchoredPanel {
                 light.alpha(bottom),
             )
         } else {
-            panel.border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
+            panel
         };
         panel
             .token_motion(theme::spatial_motion(
@@ -111,14 +111,14 @@ impl AnchoredPanel {
             .fill(if self.glass {
                 theme.settings_panel
             } else {
-                theme.settings_panel.alpha(1.0)
+                theme.overlay_panel
             })
             .liquid_glass(
                 self.glass,
                 theme.overlay_glass,
                 theme::OMNIBOX_BACKDROP_BLUR,
             )
-            .border(theme::OMNIBOX_BORDER_WIDTH, theme.control_border)
+            .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
             .mount_together()
             .diagnostic_animation_source(MotionSource::Panels)
             .children(self.native_glass().then(|| {

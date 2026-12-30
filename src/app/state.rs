@@ -263,6 +263,9 @@ pub(crate) struct AppState {
     pub(crate) site_controls_anchor: Option<[f32; 4]>,
     /// The Customize popover, while open.
     pub(crate) customize: Option<crate::ui::customize::Customize>,
+    /// The strength each space's own grain had when Settings last turned it off, to turn it back on at.
+    /// A space theme saves only the strength, so this lasts as long as the window.
+    pub(super) space_grain: HashMap<elaris_session::spaces::SpaceId, u8>,
     /// Customize Toolbar, while the page area shows its workbench.
     pub(crate) toolbar_customize: Option<crate::ui::toolbar::Customizing>,
     /// The page currently shown inside the site controls popover.
