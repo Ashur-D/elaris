@@ -110,10 +110,8 @@ static int32_t create_view(ElarisLadybird* bridge, uint64_t view_id, WebView::Br
             emit(handle, ELARIS_LADYBIRD_PERMISSION_USE, "camera", visible);
             break;
         case WebView::TabIndicator::PlayingAudio:
-#if defined(AK_OS_MACOS)
             // A change in a background session may leave Ladybird's global Now Playing state unchanged.
             handle->bridge->playback_dirty = true;
-#endif
             emit(handle, ELARIS_LADYBIRD_PLAYING_AUDIO, {}, visible);
             break;
         }

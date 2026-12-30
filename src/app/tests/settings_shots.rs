@@ -1038,10 +1038,11 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                     let id = state.browser.open_tab(url).unwrap();
                     let tab = state.browser.tab_mut(id).unwrap();
                     tab.title = title.into();
-                    tab.playback = Some(elaris::engine_api::Playback {
+                    tab.set_playback(Some(elaris::engine_api::Playback {
+                        artist: "Example".into(),
                         playing: true,
                         ..Default::default()
-                    });
+                    }));
                 }
             }
             let id = state
@@ -1050,7 +1051,8 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 .unwrap();
             let tab = state.browser.tab_mut(id).unwrap();
             tab.title = "Radio".into();
-            tab.playback = Some(elaris::engine_api::Playback {
+            tab.set_playback(Some(elaris::engine_api::Playback {
+                activation: 1,
                 title: if live {
                     "Live from the Barbican".into()
                 } else if key.ends_with("title-hover") {
@@ -1059,7 +1061,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                     "Sunset Lover".into()
                 },
                 artist: if live {
-                    String::new()
+                    "Radio".into()
                 } else {
                     "Petit Biscuit".into()
                 },
@@ -1068,7 +1070,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
                 next: !live,
                 elapsed: (!live).then_some(83.0),
                 duration: (!live).then_some(237.0),
-            });
+            }));
             if !live {
                 let pixels = (0..32)
                     .flat_map(|y| {

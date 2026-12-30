@@ -54,6 +54,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     state.browser.expire_fullscreen_resize(clock);
     state.browser.expire_sidebar_resize(clock);
     let mut polled = poll_browser(state, tx);
+    let (players_changed, next_player) =
+        state.browser.poll_players(std::time::Instant::now(), clock);
+    changed |= players_changed;
+    if let Some(wait) = next_player {
+        tx.wake_after(wait);
+    }
     if !state.reduced_motion() {
         state
             .swipe_motion
