@@ -751,6 +751,32 @@ fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
     assert!(runtime.state.page_menu.open());
 }
 
+/// The menu takes the keyboard, so the page can miss the release of the F10 that opened it.
+#[test]
+fn f10_is_released_as_the_key_it_was_last_pressed_as() {
+    let (mut runtime, fake, _) = window(false);
+    focus_page(&mut runtime);
+    fake.commands.try_iter().for_each(drop);
+    let mut f10 = |shift, pressed| {
+        let mods = Mods {
+            shift,
+            ..Mods::default()
+        };
+        let key = Key::Function(10);
+        let code = Some(elaris_ui::PhysicalKeyCode::F10);
+        let event = KeyEvent { key, mods };
+        assert!(runtime.state.browser.key(&event, pressed, false, code));
+        fake.commands.try_iter().find_map(|command| match command {
+            Command::View(_, ViewCommand::Key(key)) => Some(key.key),
+            _ => None,
+        })
+    };
+    f10(true, true);
+    let pressed = f10(false, true);
+    assert_eq!(pressed, Some(elaris::engine_api::Key::Function(10)));
+    assert_eq!(f10(false, false), pressed);
+}
+
 /// Gives the active page the keyboard. Returns its rect in the window.
 fn focus_page(runtime: &mut Runtime<AppState>) -> [f32; 4] {
     let key = crate::ui::viewport::page_focus_key(&runtime.state.browser);

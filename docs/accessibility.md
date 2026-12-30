@@ -133,9 +133,10 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
 4. **The engine's accessibility tree quality** (missing names, unexposed ARIA, no Windows support
    upstream) is Ladybird's. Compare against `vendor/ladybird/ACCESSIBILITY.md`, remembering its
    Qt-specific parts do not apply. *Upstream.*
-5. **Caret browsing is not implemented by the engine** (upstream's own list says so). The Menu key
-   opens the page menu at the focused element, but Shift+F10 does not. With nothing focused the
-   menu opens in the page's top-left corner, even when text is selected. *Upstream.*
+5. **Caret browsing is not implemented by the engine** (upstream's own list says so). The Menu key,
+   or Shift+F10 on Linux, opens the page menu at the focused element. Pages see Shift+F10 as the
+   Menu key. With nothing focused the menu opens in the page's top-left corner, even when text is
+   selected. *Upstream.*
 
 **Chrome**
 

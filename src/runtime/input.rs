@@ -170,6 +170,12 @@ pub(crate) fn key(event: &RuneKeyEvent, pressed: bool, repeat: bool) -> Option<K
         RuneKey::End => Key::End,
         RuneKey::PageUp => Key::PageUp,
         RuneKey::PageDown => Key::PageDown,
+        // Ladybird opens a page's menu for the Menu key only. macOS has no such chord.
+        RuneKey::Function(10)
+            if cfg!(not(target_os = "macos")) && modifiers(event.mods) == modifier::SHIFT =>
+        {
+            Key::ContextMenu
+        }
         RuneKey::Function(n @ 1..=19) => Key::Function(*n),
         RuneKey::CapsLock => Key::CapsLock,
         RuneKey::NumLock => Key::NumLock,
@@ -297,6 +303,29 @@ mod tests {
             };
             assert!(key(&event, true, false).is_none());
         }
+    }
+
+    #[test]
+    fn shift_f10_alone_is_the_menu_key_outside_macos() {
+        let chord = |ctrl, shift| {
+            let event = RuneKeyEvent {
+                key: RuneKey::Function(10),
+                mods: Mods {
+                    ctrl,
+                    shift,
+                    ..Mods::default()
+                },
+            };
+            key(&event, true, false).unwrap().key
+        };
+        let menu = if cfg!(target_os = "macos") {
+            Key::Function(10)
+        } else {
+            Key::ContextMenu
+        };
+        assert_eq!(chord(false, true), menu);
+        assert_eq!(chord(true, true), Key::Function(10));
+        assert_eq!(chord(false, false), Key::Function(10));
     }
 
     #[test]
