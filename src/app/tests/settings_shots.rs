@@ -1051,10 +1051,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             let tab = state.browser.tab_mut(id).unwrap();
             tab.title = "Radio".into();
             tab.playback = Some(elaris::engine_api::Playback {
-                title: if key.ends_with("title-hover") {
-                    String::new()
-                } else if live {
+                title: if live {
                     "Live from the Barbican".into()
+                } else if key.ends_with("title-hover") {
+                    String::new()
                 } else {
                     "Sunset Lover".into()
                 },

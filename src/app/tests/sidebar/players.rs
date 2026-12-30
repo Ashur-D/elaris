@@ -125,19 +125,6 @@ fn a_tab_cut_off_while_the_players_are_open_shows_once_they_close() {
     assert!(top(&ui, &row) + element_rect(&ui, &row).unwrap()[3] <= y + h + 0.5);
 }
 
-#[test]
-fn players_that_end_while_open_leave_nothing_open() {
-    let (mut ui, playing, _) = window(1);
-    rest_on(&mut ui, playing[0]);
-    ui.update(|state, _| {
-        for id in &playing {
-            state.browser.tab_mut(*id).unwrap().playback = None;
-        }
-    });
-    settle(&mut ui);
-    assert!(!ui.state.sidebar.players_open());
-}
-
 /// The tooltip that resting on the front player's title shows, once its tab and what it plays
 /// have these titles.
 fn title_tooltip(tab_title: &str, media_title: &str) -> Option<String> {
@@ -170,4 +157,17 @@ fn a_players_tooltip_never_repeats_the_title_it_shows() {
     assert_eq!(title_tooltip("Radio", "Song").as_deref(), Some("Radio"));
     let named = title_tooltip("Lovely Day FM", "Love");
     assert_eq!(named.as_deref(), Some("Lovely Day FM"));
+}
+
+#[test]
+fn players_that_end_while_open_leave_nothing_open() {
+    let (mut ui, playing, _) = window(1);
+    rest_on(&mut ui, playing[0]);
+    ui.update(|state, _| {
+        for id in &playing {
+            state.browser.tab_mut(*id).unwrap().playback = None;
+        }
+    });
+    settle(&mut ui);
+    assert!(!ui.state.sidebar.players_open());
 }
