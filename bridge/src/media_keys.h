@@ -46,12 +46,21 @@ class MediaKeys {
                        MonotonicTime now) const {
             if (*this == next)
                 return true;
-            return resume_until.has_value() && now <= *resume_until && document == next.document && page == next.page &&
-                   next.activation_counter == activation_counter + 1 &&
-                   state.playback_state == Web::Bindings::MediaSessionPlaybackState::Playing &&
-                   previous.position.has_value() == state.position.has_value() &&
-                   (!state.position.has_value() || (state.position->duration == previous.position->duration &&
-                                                    state.position->position >= previous.position->position));
+            if (!resume_until.has_value() || now > *resume_until || document != next.document || page != next.page ||
+                next.activation_counter != activation_counter + 1 ||
+                state.playback_state != Web::Bindings::MediaSessionPlaybackState::Playing ||
+                previous.position.has_value() != state.position.has_value())
+                return false;
+            if (state.position.has_value())
+                return state.position->duration == previous.position->duration &&
+                       state.position->position >= previous.position->position;
+
+            // A second, finite sound adds seek actions even when Ladybird reports no position for the pair.
+            for (auto action : {Action::Seekto, Action::Seekbackward, Action::Seekforward}) {
+                if (previous.supported_actions.contains_slow(action) != state.supported_actions.contains_slow(action))
+                    return false;
+            }
+            return true;
         }
     };
 

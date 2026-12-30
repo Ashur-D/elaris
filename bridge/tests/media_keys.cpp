@@ -201,6 +201,7 @@ int main() {
     VERIFY(!stopped.continues(resumed, *snapshot, clip, until, now));
 
     // A live stream has no position, and resumes the same way.
+    clip.supported_actions = {Action::Play, Action::Pause, Action::Stop};
     clip.playback_state = Playback::Paused;
     sessions.update(a, clip, {});
     stopped = playback_source();
@@ -214,6 +215,12 @@ int main() {
     now = *until - AK::Duration::from_seconds(1);
     VERIFY(stopped.continues(resumed, *snapshot, clip, until, now));
     VERIFY(!stopped.continues(resumed, *snapshot, clip, {}, now));
+
+    // If Play was ignored, a 5.3-second ringtone can start alongside the paused stream.
+    clip.supported_actions.append(Action::Seekto);
+    clip.supported_actions.append(Action::Seekbackward);
+    clip.supported_actions.append(Action::Seekforward);
+    VERIFY(!stopped.continues(resumed, *snapshot, clip, until, now));
 
     std::puts("Media keys: kept the pause across same-document history and cleared it on replacement");
     std::puts("Media keys: rejected a different page with the same view and activation counter");
