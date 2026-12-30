@@ -551,13 +551,15 @@ static bool page_input(ElarisLadybird* bridge, ElarisLadybirdView* view, uint64_
 #else
     constexpr int new_tab_mod = ELARIS_LADYBIRD_MOD_CTRL;
 #endif
+    ElarisLadybirdKeyEvent repeat{ELARIS_LADYBIRD_KEY_PRESS, ELARIS_LADYBIRD_KEY_MENU, 0, 0, 1};
     if (!check(elaris_ladybird_set_focus(view, 1), "focus") || !click(ELARIS_LADYBIRD_BUTTON_SECONDARY, 0, 20) ||
+        !check(elaris_ladybird_key_event(view, &repeat), "repeat Menu while the right-click is in flight") ||
         !expect(
             [&] {
                 return events.link_menu.ends_with("smoke.html#target") && events.menu_press == menu_press &&
                        !events.key_menu;
             },
-            "link menu"))
+            "link menu retains its press during Menu repeat"))
         return false;
 
     // The bridge hears from the page only while it pumps, so both presses of a pair are in flight together. The button
