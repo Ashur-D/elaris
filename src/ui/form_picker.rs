@@ -9,8 +9,10 @@ use crate::ui::components::menu::{MenuItem, context_menu};
 use crate::ui::components::widgets;
 use elaris::engine_api::{FormPicker, SelectRow};
 use elaris_ui::tok::{radius, space};
-use elaris_ui::{El, FileDialogOptions, TextEdit, Tx, col, el, row, text};
-use elaris_ui_kit::{Button, ButtonVariant, Dialog, Kit};
+use elaris_ui::{
+    El, FileDialogFilesResult, FileDialogOptions, LiveRegion, TextEdit, Tx, col, el, row,
+};
+use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::AppState;
 use crate::browser::Polled;
@@ -27,7 +29,6 @@ pub(crate) struct ActivePicker {
     picker: FormPicker,
     input: TextEdit,
     calendar_month: Option<(u32, u32)>,
-    files: Vec<PathBuf>,
 }
 
 pub(super) fn datalist_open(state: &AppState) -> bool {
@@ -81,13 +82,9 @@ pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
             FormPicker::Color { value } | FormPicker::Date { value, .. } => {
                 input.replace_text(value.clone())
             }
-            FormPicker::File {
-                accept,
-                multiple: false,
-            } => {
-                choose_file(tx, tab, request_id, accept.clone(), false);
+            FormPicker::File { accept, multiple } => {
+                choose_file(tx, tab, request_id, accept.clone(), *multiple);
             }
-            FormPicker::File { multiple: true, .. } => {}
             FormPicker::Select { .. } | FormPicker::Datalist { .. } => {}
         }
         state.form_picker = Some(ActivePicker {
@@ -96,43 +93,78 @@ pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
             picker,
             input,
             calendar_month: None,
-            files: Vec::new(),
         });
     }
 }
 
 fn choose_file(tx: &mut Tx, tab: TabId, request_id: u64, accept: Vec<String>, multiple: bool) {
     let mut options = FileDialogOptions {
-        title: "Choose a file to upload".into(),
+        title: if multiple {
+            "Choose files to upload"
+        } else {
+            "Choose a file to upload"
+        }
+        .into(),
         ..Default::default()
     };
     if !accept.is_empty() {
         options.filters.push(("Accepted files".into(), accept));
     }
-    tx.open_file(options, move |state: &mut AppState, result, tx| {
-        let path = match result {
-            Ok(path) => path,
-            Err(error) => {
-                elaris_core::log::warn!("ui", "file picker failed: {error}");
-                None
-            }
-        };
-        if multiple {
-            if let Some(active) = state.form_picker.as_mut()
-                && active.tab == tab
-                && active.request_id == request_id
-                && let Some(path) = path
-                && !active.files.contains(&path)
-            {
-                active.files.push(path);
-            }
-        } else {
-            let response = path.map(|path| path.as_os_str().as_encoded_bytes().to_vec());
-            if reply(state, tab, request_id, response) {
-                tx.focus(viewport::focus_key(&state.browser), false);
-            }
+    if multiple {
+        tx.open_files(options, move |state: &mut AppState, result, tx| {
+            finish_file_picker(state, tab, request_id, result, tx);
+        });
+    } else {
+        tx.open_file(options, move |state: &mut AppState, result, tx| {
+            finish_file_picker(
+                state,
+                tab,
+                request_id,
+                result.map(|path| path.map(|path| vec![path])),
+                tx,
+            );
+        });
+    }
+}
+
+fn finish_file_picker(
+    state: &mut AppState,
+    tab: TabId,
+    request_id: u64,
+    result: FileDialogFilesResult,
+    tx: &mut Tx,
+) {
+    let active_tab = state.browser.input_page() == Some(tab)
+        && state
+            .browser
+            .page(tab)
+            .is_some_and(|page| page.error.is_none());
+    let failed = result.is_err();
+    let response = match result {
+        Ok(Some(paths)) if active_tab => encode_file_paths(paths),
+        Ok(_) => None,
+        Err(_) => {
+            elaris_core::log::warn!("ui", "file picker failed");
+            None
         }
-    });
+    };
+    if reply(state, tab, request_id, response) && active_tab {
+        if failed {
+            let message = "Could not open the file picker";
+            state.toasts.show(tx, message);
+            tx.announce(message, LiveRegion::Polite);
+        }
+        tx.focus(viewport::page_focus_key(&state.browser), false);
+    }
+}
+
+fn encode_file_paths(paths: Vec<PathBuf>) -> Option<Vec<u8>> {
+    let encoded: Vec<&[u8]> = paths
+        .iter()
+        .map(|path| path.as_os_str().as_encoded_bytes())
+        .filter(|bytes| !bytes.is_empty() && !bytes.contains(&0))
+        .collect();
+    (!encoded.is_empty()).then(|| encoded.join(&0))
 }
 
 fn reply(state: &mut AppState, tab: TabId, request_id: u64, response: Option<Vec<u8>>) -> bool {
@@ -175,6 +207,9 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
     let Some(active) = &state.form_picker else {
         return;
     };
+    if matches!(active.picker, FormPicker::File { .. }) {
+        return;
+    }
     if let FormPicker::Datalist {
         x,
         y,
@@ -253,14 +288,6 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
     const FULL_PICKER_HEIGHT: f32 = 464.0;
     let compact = window_height < FULL_PICKER_HEIGHT;
     let kit = widgets::dialog_kit(theme, compact);
-    if let FormPicker::File {
-        accept,
-        multiple: true,
-    } = &active.picker
-    {
-        multiple_files(active, accept, theme, &kit, overlays);
-        return;
-    }
     let (title, placeholder) = match &active.picker {
         FormPicker::Color { .. } => ("Choose a color", "#RRGGBB"),
         FormPicker::Date { input_type, .. } => match input_type.as_str() {
@@ -344,91 +371,6 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
         .child(widgets::dialog_fields("page-picker-fields", body, &kit))
         .child(actions)
         .build(&kit, overlays);
-}
-
-fn multiple_files(
-    active: &ActivePicker,
-    accept: &[String],
-    theme: &Theme,
-    kit: &Kit,
-    overlays: &mut Vec<El>,
-) {
-    let tab = active.tab;
-    let request_id = active.request_id;
-    let accept = accept.to_vec();
-    let mut files = col().w_full().gap(space::S1);
-    for (index, file) in active.files.iter().enumerate() {
-        let name = file
-            .file_name()
-            .unwrap_or(file.as_os_str())
-            .to_string_lossy();
-        files = files.child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(space::S2)
-                .child(
-                    text(&*name)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate_middle()
-                        .help_when_truncated(&*name)
-                        .color(theme.text),
-                )
-                .child(
-                    Button::new("Remove")
-                        .on_press(move |state: &mut AppState| {
-                            if let Some(active) = state.form_picker.as_mut()
-                                && index < active.files.len()
-                            {
-                                active.files.remove(index);
-                            }
-                        })
-                        .build(kit),
-                ),
-        );
-    }
-    let cancel = move |state: &mut AppState| {
-        reply(state, tab, request_id, None);
-    };
-    let actions = widgets::dialog_actions(
-        kit,
-        [
-            Button::new("Add file…")
-                .on_press_tx(move |_: &mut AppState, tx| {
-                    choose_file(tx, tab, request_id, accept.clone(), true);
-                })
-                .build(kit)
-                .autofocus(),
-            Button::new("Cancel").on_press(cancel).build(kit),
-            Button::new("Upload")
-                .variant(ButtonVariant::Submit)
-                .disabled(active.files.is_empty())
-                .on_press(move |state: &mut AppState| {
-                    if let Some(active) = &state.form_picker
-                        && !active.files.is_empty()
-                    {
-                        let files: Vec<_> = active
-                            .files
-                            .iter()
-                            .map(|path| path.as_os_str().as_encoded_bytes())
-                            .collect();
-                        reply(state, tab, request_id, Some(files.join(&0)));
-                    }
-                })
-                .build(kit),
-        ],
-    );
-    Dialog::new("page-upload-files", "Choose files to upload")
-        .instance(format_args!("{}-{request_id}", tab.raw()))
-        .open(true)
-        .fit()
-        .width(360.0)
-        .click_outside(false)
-        .on_close(cancel)
-        .child(widgets::dialog_fields("page-upload-list", files, kit).max_h(180.0))
-        .child(actions)
-        .build(kit, overlays);
 }
 
 fn color_palette(value: &str, theme: &Theme) -> El {
