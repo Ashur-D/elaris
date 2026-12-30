@@ -279,11 +279,17 @@ fn captioned_section(
             caption,
             action,
         );
-        let glow = row::highlight(cx, &entry.key(), [0.0, space::S1])
+        let key = entry.key();
+        let glow = row::highlight(cx, &key, [0.0, space::S1])
             .map(|glow| glow.radius(theme::PAGE_GROUP_RADIUS));
+        // The sidebar targets section/section-heading, while search targets the entry inside it.
+        let heading = col()
+            .key("section-heading")
+            .w_full()
+            .child(header.key(key).children(glow));
         return widgets::section_frame(cx.theme)
             .key(format!("{SECTION_PREFIX}{title}"))
-            .child(header.key(entry.key()).children(glow))
+            .child(heading)
             .child(settings_rows(cx.theme, rows));
     }
     section_content(
