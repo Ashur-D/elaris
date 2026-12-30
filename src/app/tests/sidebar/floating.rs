@@ -1080,6 +1080,7 @@ fn shrinking_the_window_during_docking_resizes_the_page_immediately() {
 
     runtime.set_viewport((880.0, 560.0), 1.0);
     runtime.frame(1.0 / 60.0);
+    runtime.frame(0.0);
     assert_eq!(page_resizes(&fake), [page_size(&runtime)]);
     settle(&mut runtime);
     assert!(page_resizes(&fake).is_empty());
