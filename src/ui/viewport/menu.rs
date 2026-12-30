@@ -23,10 +23,16 @@ use crate::{
 /// The menu's key, which the native page menu shares for the same highlight and dismissal.
 pub(crate) const KEY: &str = "page-context-menu";
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Opener {
+    Key,
+    Pointer(PointerPress, u64),
+}
+
 #[derive(Default)]
 pub(crate) struct PageMenuState {
-    /// The press the engine has yet to answer, and the `MouseEvent::press` naming it.
-    pub(super) anchor: Option<(TabId, PointerPress, u64)>,
+    /// A page may cancel a context menu without replying, so only the latest opener waits.
+    pub(super) pending: Option<(TabId, Opener)>,
     current: Option<(TabId, PointerPress, PageMenu)>,
     /// A system popup snapshots its rows once. Give Reader a short head start.
     pub(crate) reader_deadline: Option<f64>,
@@ -36,16 +42,16 @@ pub(crate) struct PageMenuState {
     pub(super) point_in_page: [f32; 2],
 }
 impl PageMenuState {
-    /// Opens the menu the engine built for tab `id`, if it answers the pending press. The menu of
-    /// any other press leaves the pending one waiting.
+    /// A reply for another tab or press leaves the pending opener waiting.
     pub(crate) fn receive(&mut self, id: TabId, menu: PageMenu) -> bool {
-        let answered = self
-            .anchor
-            .take_if(|(owner, _, press)| *owner == id && *press == menu.press);
-        let Some((owner, point, _)) = answered else {
+        let Some((owner, Opener::Pointer(point, press))) = self.pending else {
             return false;
         };
-        self.show(owner, point, menu);
+        if owner != id || press != menu.press {
+            return false;
+        }
+        self.pending = None;
+        self.show(id, point, menu);
         true
     }
 
@@ -70,10 +76,10 @@ impl PageMenuState {
             .is_some_and(|(_, _, info)| info.url.is_empty() && info.media.is_none())
     }
 
-    /// Whether tab `id` has a menu open, or a press the engine has yet to answer with one.
+    /// Whether tab `id` has a menu open or is waiting for one.
     pub(crate) fn belongs_to(&self, id: TabId) -> bool {
         [
-            self.anchor.map(|(owner, ..)| owner),
+            self.pending.map(|(owner, _)| owner),
             self.current.as_ref().map(|(owner, ..)| *owner),
             self.internal.map(|(owner, _)| owner),
         ]
@@ -112,6 +118,10 @@ impl AppState {
         let Some(pixels) = menu.key_point else {
             return self.page_menu.receive(id, menu);
         };
+        if self.page_menu.pending != Some((id, Opener::Key)) {
+            return false;
+        }
+        self.page_menu.pending = None;
         // Rune retains the focused element when the window loses focus.
         if !self.browser.page_focused()
             || self.browser.input_page() != Some(id)

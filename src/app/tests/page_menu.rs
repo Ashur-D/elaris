@@ -663,8 +663,7 @@ fn a_page_menu_opens_only_for_the_newest_press() {
     }
 }
 
-/// The menu of a key has no press to answer, and opens where a right-click at the point the engine
-/// gave would open it.
+/// A key opens the menu where a right-click at the point the engine gave would open it.
 #[test]
 fn a_key_opens_the_menu_where_the_engine_placed_it() {
     let menu_rect = |runtime: &mut Runtime<AppState>| {
@@ -741,6 +740,64 @@ fn key_menu(tab: TabId) -> Update {
 }
 
 #[test]
+fn a_right_click_supersedes_a_key_even_if_the_page_cancels_the_click() {
+    let (mut runtime, fake, tab) = window(false);
+    focus_page(&mut runtime);
+    press_key(&mut runtime, Key::ContextMenu);
+    let press = right_click(&mut runtime, &fake);
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
+    assert!(!runtime.state.page_menu.open());
+
+    // If the page does answer, only the pointer's menu can open.
+    let pointer = PageMenu {
+        press,
+        request: 8,
+        ..link("https://target.example/b")
+    };
+    let answer = Update::ContextMenu(tab, pointer);
+    poll(&mut runtime, &fake, vec![answer, key_menu(tab)]);
+    assert!(runtime.state.page_menu_answers(tab, 8));
+}
+
+#[test]
+fn a_menu_key_replaces_a_pending_right_click() {
+    let (mut runtime, fake, tab) = window(false);
+    focus_page(&mut runtime);
+    let press = right_click(&mut runtime, &fake);
+    let pointer = PageMenu {
+        press,
+        ..link("https://target.example/b")
+    };
+    if cfg!(target_os = "macos") {
+        press_key(&mut runtime, Key::ContextMenu);
+    } else {
+        runtime.key(KeyEvent {
+            key: Key::Function(10),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        });
+        runtime.frame(0.3);
+    }
+    poll(&mut runtime, &fake, vec![Update::ContextMenu(tab, pointer)]);
+    assert!(!runtime.state.page_menu.open());
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
+    assert!(runtime.state.page_menu_answers(tab, 7));
+}
+
+#[test]
+fn dismissing_a_pending_key_menu_discards_its_reply() {
+    let (mut runtime, fake, tab) = window(false);
+    focus_page(&mut runtime);
+    press_key(&mut runtime, Key::ContextMenu);
+    assert!(runtime.state.page_menu.belongs_to(tab));
+    runtime.state.dismiss_page_menu();
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
+    assert!(!runtime.state.page_menu.open());
+}
+
+#[test]
 fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
     let (mut runtime, fake, tab) = window(false);
     focus_page(&mut runtime);
@@ -751,6 +808,8 @@ fn a_late_key_menu_stays_closed_once_the_page_loses_the_keyboard() {
     assert!(!runtime.state.page_menu.open());
 
     focus_page(&mut runtime);
+    poll(&mut runtime, &fake, vec![key_menu(tab)]);
+    assert!(!runtime.state.page_menu.open());
     press_key(&mut runtime, Key::ContextMenu);
     poll(&mut runtime, &fake, vec![key_menu(tab)]);
     assert!(runtime.state.page_menu.open());

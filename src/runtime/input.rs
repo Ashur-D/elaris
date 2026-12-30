@@ -142,6 +142,14 @@ pub(crate) fn command_character(c: char, mods: Mods) -> char {
     }
 }
 
+// Ladybird opens a page's menu for the Menu key only. macOS has no Shift+F10 chord.
+pub(crate) fn opens_page_menu(event: &RuneKeyEvent) -> bool {
+    event.key == RuneKey::ContextMenu
+        || (cfg!(not(target_os = "macos"))
+            && event.key == RuneKey::Function(10)
+            && modifiers(event.mods) == modifier::SHIFT)
+}
+
 pub(crate) fn key(event: &RuneKeyEvent, pressed: bool, repeat: bool) -> Option<KeyEvent> {
     let named = match &event.key {
         RuneKey::Text(text) => {
@@ -170,16 +178,10 @@ pub(crate) fn key(event: &RuneKeyEvent, pressed: bool, repeat: bool) -> Option<K
         RuneKey::End => Key::End,
         RuneKey::PageUp => Key::PageUp,
         RuneKey::PageDown => Key::PageDown,
-        // Ladybird opens a page's menu for the Menu key only. macOS has no such chord.
-        RuneKey::Function(10)
-            if cfg!(not(target_os = "macos")) && modifiers(event.mods) == modifier::SHIFT =>
-        {
-            Key::ContextMenu
-        }
+        _ if opens_page_menu(event) => Key::ContextMenu,
         RuneKey::Function(n @ 1..=19) => Key::Function(*n),
         RuneKey::CapsLock => Key::CapsLock,
         RuneKey::NumLock => Key::NumLock,
-        RuneKey::ContextMenu => Key::ContextMenu,
         RuneKey::Insert => Key::Insert,
         RuneKey::PrintScreen => Key::PrintScreen,
         RuneKey::ScrollLock => Key::ScrollLock,
