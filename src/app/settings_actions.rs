@@ -25,21 +25,47 @@ use elaris_core::shared_settings::SettingsGroup;
 use elaris_session::internal::{InternalPage, InternalRoute};
 use elaris_session::spaces::{SpaceId, SpaceTheme};
 
-/// A slider can receive its cancelled release after the window has switched spaces.
+/// Whose window effects a control edits. A slider can receive its cancelled release after the
+/// window has switched spaces.
 #[derive(Clone, Copy)]
-pub(crate) enum GrainOwner {
+pub(crate) enum EffectOwner {
     Space(SpaceId),
     Profile(ProfileId),
 }
 
-impl GrainOwner {
-    pub(crate) fn get(self, state: &super::AppState) -> (bool, u8) {
+impl EffectOwner {
+    /// Tells controls of different owners apart. A held drag follows a rebuilt control with the
+    /// same key, and a new owner ends it.
+    pub(crate) fn key(self, control: &str) -> String {
         match self {
-            Self::Space(id) => state
-                .browser
-                .spaces()
-                .get(id)
-                .and_then(|space| space.theme)
+            Self::Space(id) => format!("{control}-space-{}", id.raw()),
+            Self::Profile(id) => format!("{control}-profile-{}", id.raw()),
+        }
+    }
+
+    fn theme(self, state: &super::AppState) -> Option<SpaceTheme> {
+        match self {
+            Self::Space(id) => state.browser.spaces().get(id)?.theme,
+            Self::Profile(_) => None,
+        }
+    }
+
+    fn edit_theme(self, state: &mut super::AppState, edit: impl FnOnce(&mut SpaceTheme)) {
+        let (Self::Space(id), Some(mut mix)) = (self, self.theme(state)) else {
+            return;
+        };
+        // Customize edits a copy of this theme, which would put the old value back.
+        if state.customize.is_some_and(|open| open.space == id) {
+            state.close_customize();
+        }
+        edit(&mut mix);
+        state.browser.set_space_theme(id, Some(mix));
+    }
+
+    pub(crate) fn grain(self, state: &super::AppState) -> (bool, u8) {
+        match self {
+            Self::Space(_) => self
+                .theme(state)
                 .map_or((false, 0), |mix| (mix.noise > 0, mix.noise)),
             Self::Profile(id) => {
                 let settings = state.settings_of(id);
@@ -48,22 +74,46 @@ impl GrainOwner {
         }
     }
 
-    pub(crate) fn set(self, state: &mut super::AppState, grain: u8) {
+    pub(crate) fn set_grain(self, state: &mut super::AppState, grain: u8) {
         match self {
             Self::Profile(id) => {
                 let _ = state.as_profile(id, |state| state.set_grain(grain));
             }
-            Self::Space(id) => {
-                let theme = state.browser.spaces().get(id).and_then(|space| space.theme);
-                let Some(mut mix) = theme else {
-                    return;
-                };
-                // Customize edits a copy of this theme, which would put the old grain back.
-                if state.customize.is_some_and(|open| open.space == id) {
-                    state.close_customize();
-                }
-                mix.noise = grain.min(100);
-                state.browser.set_space_theme(id, Some(mix));
+            Self::Space(_) => self.edit_theme(state, |mix| mix.noise = grain.min(100)),
+        }
+    }
+
+    pub(crate) fn glass(self, state: &super::AppState) -> bool {
+        match self {
+            Self::Space(_) => self.theme(state).is_some_and(|mix| mix.glass),
+            Self::Profile(id) => state.settings_of(id).glass_enabled,
+        }
+    }
+
+    pub(crate) fn set_glass(self, state: &mut super::AppState, enabled: bool) {
+        match self {
+            Self::Space(_) => self.edit_theme(state, |mix| mix.glass = enabled),
+            Self::Profile(id) => {
+                let _ = state.as_profile(id, |state| state.set_glass_enabled(enabled));
+            }
+        }
+    }
+
+    /// The inverse of the tint strength, which for a space is also the slider in Customize.
+    pub(crate) fn transparency(self, state: &super::AppState) -> u8 {
+        let tint = match self {
+            Self::Space(_) => self.theme(state).map_or(100, |mix| mix.intensity),
+            Self::Profile(id) => state.settings_of(id).tint_opacity,
+        };
+        100u8.saturating_sub(tint)
+    }
+
+    pub(crate) fn set_transparency(self, state: &mut super::AppState, transparency: u8) {
+        let tint = 100u8.saturating_sub(transparency);
+        match self {
+            Self::Space(_) => self.edit_theme(state, |mix| mix.intensity = tint),
+            Self::Profile(id) => {
+                let _ = state.as_profile(id, |state| state.set_tint_opacity(tint));
             }
         }
     }
@@ -740,17 +790,26 @@ impl super::AppState {
         self.space_theme().filter(|_| !self.settings.webpage_themes)
     }
 
-    pub(crate) fn grain_owner(&self) -> GrainOwner {
-        if self.own_space_theme().is_some() {
-            GrainOwner::Space(self.browser.active_space())
+    pub(crate) fn grain_owner(&self) -> EffectOwner {
+        self.effect_owner(self.own_space_theme().is_some())
+    }
+
+    /// The owner of glass and transparency. A theme with only grain leaves them to the profile.
+    pub(crate) fn glass_owner(&self) -> EffectOwner {
+        self.effect_owner(self.own_space_theme().is_some_and(|mix| !mix.noise_only))
+    }
+
+    fn effect_owner(&self, space: bool) -> EffectOwner {
+        if space {
+            EffectOwner::Space(self.browser.active_space())
         } else {
-            GrainOwner::Profile(self.window_profile())
+            EffectOwner::Profile(self.window_profile())
         }
     }
 
     /// Whether grain is on, and its strength, for the active space: its own, else the profile's.
     pub(crate) fn space_grain(&self) -> (bool, u8) {
-        self.grain_owner().get(self)
+        self.grain_owner().grain(self)
     }
 
     /// Turns grain on or off where [`Self::space_grain`] reads it.
@@ -773,7 +832,7 @@ impl super::AppState {
             self.space_grain.insert(space, mix.noise);
             0
         };
-        GrainOwner::Space(space).set(self, grain);
+        EffectOwner::Space(space).set_grain(self, grain);
     }
 
     /// The accent the user gave the space on screen, if it is one Elaris knows.
