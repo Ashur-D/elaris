@@ -456,7 +456,10 @@ mod tests {
         ] {
             let ipc = hyprland_ipc(desktop, runtime, instance).unwrap();
             let look = ipc.look(|socket, request| {
-                assert_eq!(socket, Path::new("/run/user/1000/hypr/instance/.socket.sock"));
+                assert_eq!(
+                    socket,
+                    Path::new("/run/user/1000/hypr/instance/.socket.sock")
+                );
                 match request {
                     "j/getoption decoration:blur:enabled" => Some(json!({ "bool": false })),
                     "j/getoption decoration:rounding" if expected.is_some() => {
