@@ -954,7 +954,7 @@ fn search_field(
         if address.is_some() {
             theme.text
         } else {
-            theme.text_muted
+            theme.control_muted()
         },
     );
     if container.is_some() {

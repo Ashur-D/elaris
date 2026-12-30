@@ -36,12 +36,11 @@ const INTERNAL_PAGE_OPACITY_BOOST: f32 = 0.08;
 /// The most opaque the selected tab and the address field get over glass, at full blur.
 const GLASS_MAX_CHROME_ALPHA: f32 = 0.7;
 const GLASS_MAX_FIELD_ALPHA: f32 = 0.55;
-/// How much white lifts the address field and tiles, a multi-selected tab, and the current tab
-/// over dark glass. White lightens the backdrop and keeps its hue, where a grey covers it.
-/// At the highest opacity these come out close to the solid look's greys.
+/// White highlights for the field, multi-selection and current tab over dark glass.
 const GLASS_FIELD_LIFT: f32 = 0.05;
 const GLASS_SELECTED_LIFT: f32 = 0.09;
 const GLASS_TAB_LIFT: f32 = 0.12;
+const LINUX_GLASS_LIFT: f32 = 0.75;
 const DARK_BELOW_LIGHTNESS: f32 = 0.62;
 /// With the system's Increase Contrast on, borders and hairlines are drawn in the text colour at
 /// these strengths, enough to meet 4.5:1 and 3:1 against every surface.
@@ -160,8 +159,7 @@ impl Theme {
         self.wash.map_or(self.page, |wash| wash.web_page)
     }
 
-    /// The address field's colour where the backdrop must not show. Over dark glass the token is
-    /// a faint white, which made opaque would be plain white.
+    /// Glass highlights need the backdrop. Opaque controls use solid colours.
     pub(crate) fn opaque_field(&self) -> Color {
         if self.lifts_glass() {
             dark_field()
@@ -190,7 +188,27 @@ impl Theme {
     }
 
     fn lifts_glass(&self) -> bool {
-        self.dark && self.address_field == Color::WHITE.alpha(GLASS_FIELD_LIFT)
+        self.dark && self.address_field == glass_fill(GLASS_FIELD_LIFT, self.address_field.a)
+    }
+
+    /// Strengthen secondary labels on tinted controls without changing unfilled rows or panels.
+    pub(super) fn control_muted(&self) -> Color {
+        if cfg!(elaris_ui = "linux") && self.lifts_glass() {
+            self.text_muted
+                .mix(self.text, (3.0 * self.address_field.a).min(0.95))
+        } else {
+            self.text_muted
+        }
+    }
+
+    pub(super) fn tab_text(&self, active: bool, filled: bool) -> Color {
+        if active {
+            self.text
+        } else if filled {
+            self.control_muted()
+        } else {
+            self.text_muted
+        }
     }
 
     pub(crate) fn syntax(&self) -> [Color; 3] {
@@ -457,13 +475,30 @@ pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
     over_wallpaper(settings, settings.accent(), system_dark)
 }
 
-/// [`with_accent`] for surfaces with the wallpaper behind them, which dark glass lightens.
+/// macOS supplies its own dark material. On Linux, keep the same fraction of wallpaper in
+/// each control so a brighter highlight can't obscure more of a bright desktop. The renderer
+/// premultiplies in sRGB, so divide the reduced white highlight by the shared alpha.
+fn glass_fill(lift: f32, alpha: f32) -> Color {
+    if cfg!(elaris_ui = "linux") {
+        Color::WHITE
+            .brightness(LINUX_GLASS_LIFT * lift / alpha)
+            .alpha(alpha)
+    } else {
+        Color::WHITE.alpha(lift)
+    }
+}
+
+/// [`with_accent`] for surfaces with the wallpaper behind them.
 fn over_wallpaper(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
     let mut theme = with_accent(settings, accent, system_dark);
     if theme.dark && glass(settings) && !INCREASED_CONTRAST.get() {
-        theme.address_field = Color::WHITE.alpha(GLASS_FIELD_LIFT);
-        theme.tab_active = Color::WHITE.alpha(GLASS_TAB_LIFT);
-        theme.tab_drag = Color::WHITE.alpha(GLASS_SELECTED_LIFT);
+        // Linear desktops let more light through. Ease off the backing as the window darkens.
+        let backing = if SRGB_DESKTOP.get() { 0.46 } else { 0.60 };
+        let alpha = (backing * (1.0 - theme.window.a))
+            .clamp(LINUX_GLASS_LIFT * GLASS_TAB_LIFT, 0.45);
+        theme.address_field = glass_fill(GLASS_FIELD_LIFT, alpha);
+        theme.tab_active = glass_fill(GLASS_TAB_LIFT, alpha);
+        theme.tab_drag = glass_fill(GLASS_SELECTED_LIFT, alpha);
     }
     theme
 }

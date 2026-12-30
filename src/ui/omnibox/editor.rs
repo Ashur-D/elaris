@@ -105,7 +105,11 @@ pub(super) fn editor(state: &AppState, suggestions: &[Suggestion], theme: &Theme
             } else {
                 placeholder.as_str()
             },
-            theme.text_muted,
+            if state.horizontal_bar() && !state.connected_tabs() && !state.compact_tabs() {
+                theme.control_muted()
+            } else {
+                theme.text_muted
+            },
         )
         .label(placeholder)
         .keys_scroll(crate::ui::OMNIBOX_RESULTS)

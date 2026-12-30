@@ -345,7 +345,9 @@ fn split_view(
             Some(Joined::Segment { folded }) => *folded,
             _ => true,
         };
-        let color = if active { theme.text } else { theme.text_muted };
+        let selected = !active && state.tab_selected(id);
+        let filled = !item.shown || !state.connected_tabs() || selected;
+        let color = theme.tab_text(active, filled);
         let width = widths
             .tabs
             .get(&id)
@@ -414,7 +416,7 @@ fn split_view(
         } else {
             pane.w(0.0).grow(1.0)
         };
-        if !active && state.tab_selected(id) {
+        if selected {
             pane = pane.fill(theme.tab_drag);
         } else if item.shown && id == item.focus {
             pane = pane.fill(theme.address_field);
@@ -523,9 +525,10 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
     let active = state.browser.active_tab().is_some_and(|tab| tab.id() == id);
     let section = tab.section();
     let label = tab.label();
+    let selected = !active && state.tab_selected(id);
     let mut tile = if !icon_only(tab, width) {
         let icon = titled_icon(state, tab, active, width, theme);
-        let color = if active { theme.text } else { theme.text_muted };
+        let color = theme.tab_text(active, selected || section == TabSection::Favourite);
         let title = if tab_name::renaming(state, id) {
             tab_name::field(state, id, theme)
         } else {
@@ -574,7 +577,7 @@ fn tab_view(state: &AppState, tab: &Tab, width: f32, theme: &Theme) -> El {
     );
     if active {
         tile = active_tab(state.connected_tabs(), tile, theme);
-    } else if state.tab_selected(id) {
+    } else if selected {
         tile = tile.fill(theme.tab_drag);
     } else if section == TabSection::Favourite {
         tile = tile.fill(tile_fill(tab.asleep, theme));

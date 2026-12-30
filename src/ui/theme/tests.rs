@@ -977,6 +977,7 @@ fn frosted(tint_opacity: u8, dark: bool) -> Theme {
     )
 }
 
+#[cfg(not(elaris_ui = "linux"))]
 #[test]
 fn dark_glass_fills_lighten_the_backdrop_without_greying_it() {
     let _guard = SystemPrefsGuard;
@@ -1001,19 +1002,75 @@ fn dark_glass_fills_lighten_the_backdrop_without_greying_it() {
     }
 }
 
-// macOS also draws its own glass material behind the tint, which these colours can't model.
 #[cfg(elaris_ui = "linux")]
 #[test]
-fn dark_glass_fills_keep_text_readable_over_a_dark_or_mid_wallpaper() {
+fn dark_glass_controls_keep_the_wallpaper_and_their_labels_distinct() {
+    use elaris_ui_kit::over;
+
     let _guard = SystemPrefsGuard;
     follow_compositor_blur(true);
-    for (tint, wallpaper) in [(15, "#0a0c16"), (15, "#226b9c"), (37, "#1ea896")] {
-        let t = frosted(tint, true);
-        let window = srgb_over(t.window, elaris_ui::color::hex(wallpaper).unwrap());
-        for fill in [t.address_field, t.tab_drag, t.tab_active] {
-            let shown = srgb_over(fill, window);
-            assert!(contrast(t.text, shown) >= 4.5, "{wallpaper} at {tint}");
-            assert!(contrast(t.icon, shown) >= 3.0, "{wallpaper} at {tint}");
+    let encoded = |c: Color| [c.r, c.g, c.b].map(elaris_ui::color::srgb_encode);
+    let distinct = |a, b| {
+        encoded(a)
+            .into_iter()
+            .zip(encoded(b))
+            .any(|(x, y)| (x - y).abs() >= 3.0 / 255.0)
+    };
+    // An unidentified desktop can blend either way. Rune first paints the whole window
+    // in encoded sRGB, including both overlays when a hovered row is pressed.
+    for (known_srgb, blend) in [
+        (true, srgb_over as fn(Color, Color) -> Color),
+        (false, srgb_over),
+        (false, paint),
+    ] {
+        SRGB_DESKTOP.set(known_srgb);
+        for tint in [0, 15, 20, 37, 60, 100] {
+            let t = frosted(tint, true);
+            assert_eq!(t.tab_text(false, false), t.text_muted);
+            assert_eq!(t.tab_text(false, true), t.control_muted());
+            assert_ne!(t.control_muted(), t.text);
+            let inks = [(t.text, 4.5), (t.control_muted(), 4.5), (t.icon, 3.0)];
+            for wallpaper in ["#226b9c", "#e15f3c", "#1ea896", "#783cbe", "#0a0c16", "#fdcb47"] {
+                let desktop = elaris_ui::color::hex(wallpaper).unwrap();
+                let show = |layer| blend(layer, desktop);
+                let window = show(t.window);
+                let case = format!("{wallpaper} at {tint}, known sRGB: {known_srgb}");
+                let bases = [t.address_field, t.tab_drag, t.tab_active].map(|fill| {
+                    // Keep more than half the wallpaper contribution, even at clear glass.
+                    assert!(fill.a < 0.5);
+                    let base = over(fill, t.window);
+                    assert!(distinct(show(base), window), "{case}: {fill:?}");
+                    base
+                });
+                let [field, selected, active] = bases.map(show);
+                for (lower, higher) in [(field, selected), (selected, active)] {
+                    assert!(distinct(lower, higher), "{case}");
+                    for (lit, below) in encoded(higher).into_iter().zip(encoded(lower)) {
+                        assert!(lit > below, "{case}");
+                    }
+                }
+                assert!(contrast(t.text, active) >= contrast(t.text_muted, window));
+                if wallpaper == "#0a0c16" {
+                    assert!(field.luminance() > window.luminance(), "{case}");
+                }
+                if wallpaper == "#fdcb47" && tint == 20 {
+                    assert!(contrast(window, active) >= 1.3, "{case}");
+                }
+                // Only Increase Contrast guarantees readability over very bright wallpaper.
+                if tint == 0 || wallpaper == "#fdcb47" {
+                    continue;
+                }
+                for base in bases {
+                    let hover = over(t.hover, base);
+                    for layer in [base, hover, over(t.press, base), over(t.press, hover)] {
+                        let bg = show(layer);
+                        for (ink, min) in inks {
+                            let ratio = contrast(ink, bg);
+                            assert!(ratio >= min, "{case}: {ink:?} on {bg:?} = {ratio}");
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1029,6 +1086,7 @@ fn a_toolbar_over_a_page_keeps_its_grey_under_glass() {
     let toolbar = toolbar_theme(&state, page);
     assert!(toolbar.dark);
     assert_eq!(toolbar.address_field.alpha(1.0), dark_field());
+    assert_eq!(toolbar.control_muted(), toolbar.text_muted);
     assert_ne!(
         toolbar.address_field,
         for_window(&state, true).address_field
@@ -1036,12 +1094,14 @@ fn a_toolbar_over_a_page_keeps_its_grey_under_glass() {
 }
 
 #[test]
-fn only_dark_glass_trades_its_greys_for_white() {
+fn only_dark_glass_uses_the_translucent_highlights() {
     let _guard = SystemPrefsGuard;
-    let is_white = |t: &Theme| t.address_field.alpha(1.0) == Color::WHITE;
     follow_compositor_blur(true);
     let glass = frosted(20, true);
-    assert!(is_white(&glass));
+    assert!(glass.lifts_glass());
+    assert!(!frosted(20, false).lifts_glass());
+    let is_white = |t: &Theme| t.address_field.alpha(1.0) == Color::WHITE;
+    assert_eq!(is_white(&glass), !cfg!(elaris_ui = "linux"));
     let greys = solid(true);
     // Opaque and carried surfaces keep a grey, never the white itself.
     assert_eq!(glass.opaque_field(), greys.address_field.alpha(1.0));

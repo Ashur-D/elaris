@@ -398,8 +398,10 @@ fn launcher(
         .font(type_::BODY)
         .color(if address.is_some() {
             theme.text
-        } else {
+        } else if state.connected_tabs() {
             theme.text_muted
+        } else {
+            theme.control_muted()
         })
         .single_line()
         .truncate();
