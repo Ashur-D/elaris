@@ -271,7 +271,13 @@ pub(in crate::ui) fn address_bar(
                 .child(glyph)
         })
     });
-    let mut input = editor(state, suggestions, theme).transition(Transition::none());
+    let use_field = horizontal && !hangs && !state.compact_tabs();
+    let placeholder = if use_field && !opaque {
+        theme.control_muted()
+    } else {
+        theme.text_muted
+    };
+    let mut input = editor(state, suggestions, theme, placeholder).transition(Transition::none());
     if horizontal {
         let mut slot = address_slot().instant_changes();
         if !contained {
@@ -280,11 +286,7 @@ pub(in crate::ui) fn address_bar(
         input = slot.child(input);
     }
     bar = bar
-        .fill(if horizontal && !hangs && !state.compact_tabs() {
-            field
-        } else {
-            theme.overlay_panel
-        })
+        .fill(if use_field { field } else { theme.overlay_panel })
         // The focus ring sits outside the field, so it never moves what's inside.
         .outline(
             if hangs {

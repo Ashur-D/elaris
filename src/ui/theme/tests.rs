@@ -1073,8 +1073,50 @@ fn dark_glass_controls_keep_the_wallpaper_and_their_labels_distinct() {
                         }
                     }
                 }
+                // The zoom pill replaces its fill on hover. The sidebar can also light
+                // the enclosing launcher, while the horizontal toolbar has no overlay.
+                let [field, _, tab] = bases;
+                let launcher = over(t.press, over(t.hover, field));
+                let press = elaris_ui_kit::press_over(t.hover, t.press);
+                for parent in [field, launcher, tab] {
+                    let held = show(over(press, over(t.press, parent)));
+                    let ratio = contrast(t.control_muted(), held);
+                    assert!(ratio >= 4.5, "{case}: zoom on {held:?} = {ratio}");
+                }
             }
         }
+    }
+}
+
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn address_zoom_strengthens_its_label_only_on_glass() {
+    use crate::ui::sidebar::header::zoom_indicator;
+    use elaris_ui::{Env, Runtime};
+
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    let t = frosted(15, true);
+    for (connected, ink) in [(false, t.control_muted()), (true, t.text_muted)] {
+        let mut state = crate::app::AppState::new(Some("https://example.org"));
+        state.settings.tab_layout = elaris_core::settings::TabLayout::Horizontal;
+        state.settings.compact_tabs = false;
+        state.settings.horizontal_connected_tabs = connected;
+        let id = state.browser.active_tab().unwrap().id();
+        state.browser.tab_mut(id).unwrap().zoom_override = Some(125);
+        let mut ui = Runtime::new(
+            state,
+            |state, _| zoom_indicator(state, &frosted(15, true), &mut Vec::new()).unwrap(),
+            (200.0, 40.0),
+            Env::new(true, 1.0),
+        );
+        ui.frame(0.0);
+        let label = ui
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some("125%"))
+            .unwrap();
+        assert_eq!(label.text_color, Some(ink));
     }
 }
 
