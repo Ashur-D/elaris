@@ -56,6 +56,11 @@ pub(crate) const HORIZONTAL_DIVIDER_HEIGHT: f32 = 16.0;
 pub(crate) const HORIZONTAL_DIVIDER_SPACE: f32 = 1.0 + TAB_GAP;
 pub(crate) const HORIZONTAL_TAB_MIN: f32 = 96.0;
 pub(crate) const HORIZONTAL_TAB_MAX: f32 = 200.0;
+/// How wide a tab grows for a long title while the strip has room to spare: about 40 characters.
+pub(crate) const HORIZONTAL_TAB_ROOMY: f32 = 320.0;
+/// The empty strip that tabs leave for dragging the window before they grow past
+/// [`HORIZONTAL_TAB_MAX`].
+pub(crate) const HORIZONTAL_DRAG_ROOM: f32 = 80.0;
 pub(crate) const HORIZONTAL_EMPTY_SECTION: f32 = space::S2;
 pub(crate) const HORIZONTAL_VIEWPORT_INSET: f32 = 4.0;
 pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = ICON_BUTTON_RADIUS;
