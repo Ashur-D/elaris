@@ -954,6 +954,7 @@ pub struct Settings {
     /// Extensions pinned to the toolbar, in order.
     pub pinned_extensions: crate::pinned_extensions::PinnedExtensions,
     pub extension_access: crate::extension_access::ExtensionAccess,
+    pub extension_warning_acknowledged: bool,
     pub memory_saver: elaris_memory_saver::MemorySaver,
     /// Sites whose tabs Memory Saver never puts to sleep, as [`elaris_memory_saver::site_of`] names them.
     pub keep_awake_sites: Vec<String>,
@@ -1034,6 +1035,7 @@ impl Default for Settings {
             reduce_motion: false,
             pinned_extensions: Default::default(),
             extension_access: Default::default(),
+            extension_warning_acknowledged: false,
             memory_saver: elaris_memory_saver::MemorySaver::default(),
             keep_awake_sites: Vec::new(),
             keep_spare_renderer: false,
@@ -1364,6 +1366,7 @@ pub enum SettingsChange {
     ReduceMotion(bool),
     PinnedExtensions(crate::pinned_extensions::PinnedExtensions),
     ExtensionAccess(crate::extension_access::ExtensionAccess),
+    ExtensionWarningAcknowledged,
     ForceDark(bool),
     /// Adds or removes one host's force-dark override.
     SiteForceDark(String, SiteForceDark),
