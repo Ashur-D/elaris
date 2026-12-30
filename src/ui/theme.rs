@@ -179,11 +179,11 @@ impl Theme {
         }
     }
 
-    /// `resting` for a card carried over other tabs. Over dark glass a faint white would let their
-    /// titles run into the card's, so it takes a denser grey.
+    /// A dragged card can cross a white page. The darker field grey leaves room for the
+    /// white pane fill behind muted split titles.
     pub(crate) fn carried(&self, resting: Color) -> Color {
         if self.lifts_glass() {
-            dark_tab().alpha(GLASS_MAX_CHROME_ALPHA)
+            dark_field()
         } else {
             resting
         }

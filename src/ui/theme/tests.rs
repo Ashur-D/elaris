@@ -1046,8 +1046,7 @@ fn only_dark_glass_trades_its_greys_for_white() {
     // Opaque and carried surfaces keep a grey, never the white itself.
     assert_eq!(glass.opaque_field(), greys.address_field.alpha(1.0));
     assert_eq!(glass.opaque_tab(), greys.tab_active.alpha(1.0));
-    assert!(glass.carried(glass.tab_drag).a > 0.5);
-    assert!(contrast(glass.text, glass.carried(glass.tab_drag).alpha(1.0)) >= 4.5);
+    assert_eq!(glass.carried(glass.tab_drag), glass.opaque_field());
 
     assert!(!is_white(&greys));
     assert_eq!(greys.carried(greys.tab_drag), greys.tab_drag);
@@ -1067,4 +1066,22 @@ fn only_dark_glass_trades_its_greys_for_white() {
     assert_eq!(increased.address_field, expected.address_field);
     assert_eq!(increased.tab_active, expected.tab_active);
     assert_eq!(increased.tab_drag, expected.tab_drag);
+}
+
+#[test]
+fn dark_glass_drag_titles_stay_readable_over_white() {
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    let t = frosted(60, true);
+    for over in [paint as fn(Color, Color) -> Color, srgb_over] {
+        let drag = over(t.carried(t.tab_drag), Color::WHITE);
+        let active = over(t.carried(t.tab_active), Color::WHITE);
+        let pane = over(t.address_field, active);
+        for background in [drag, active, pane] {
+            for ink in [t.text, t.text_muted] {
+                let ratio = contrast(ink, background);
+                assert!(ratio >= 4.5, "{ink:?} on {background:?}: {ratio}");
+            }
+        }
+    }
 }
