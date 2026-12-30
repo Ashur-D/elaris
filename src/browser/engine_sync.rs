@@ -234,8 +234,12 @@ impl Browser {
                     polled.progress_changed |= tab.load_progress != progress;
                     let started = !progress.resetting && tab.load_progress.resetting;
                     if committed {
-                        // A menu reported before the commit is for the page that just left.
+                        // Menus and install reminders belong to the previous document,
+                        // even when a reload commits the same URL.
                         polled.menus.retain(|(owner, _)| *owner != id);
+                        for (_, tabs) in &mut polled.extension_installs {
+                            tabs.retain(|&tab| tab != id);
+                        }
                         polled.committed.push((
                             id,
                             tab.profile(),

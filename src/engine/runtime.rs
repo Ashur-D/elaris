@@ -88,8 +88,8 @@ pub(super) struct Runtime {
     /// What Ladybird's callback raised during the last wait, by view id, handled after it
     /// returns.
     events: Rc<RefCell<Vec<(u64, Event)>>>,
-    /// Install reminders go to the existing views independently of the management reply.
-    extension_installs: Vec<Update>,
+    /// Install reminders and any callbacks that preceded them, in delivery order.
+    pending_updates: Vec<Update>,
     /// A cache clear that should reload its originating tab on completion.
     cache_reloads: HashMap<u64, TabId>,
     /// Clears a window asked for and waits on, by request, with the session each is in.
@@ -217,7 +217,7 @@ impl Backend for Runtime {
                 sessions: Default::default(),
                 retiring: Default::default(),
                 events,
-                extension_installs: Vec::new(),
+                pending_updates: Vec::new(),
                 cache_reloads: HashMap::new(),
                 data_clears: HashMap::new(),
                 next_clear_request: 1,
@@ -260,7 +260,7 @@ impl Backend for Runtime {
     /// only runs ready work then rather than blocking on unrelated activity.
     fn wait(&mut self) -> Result<(), String> {
         self.trim_hidden_frames();
-        let timeout = (!self.events.borrow().is_empty() || !self.extension_installs.is_empty())
+        let timeout = (!self.events.borrow().is_empty() || !self.pending_updates.is_empty())
             .then_some(Duration::ZERO)
             .or(self.bitmap_spare.idle_timeout());
         let timeout = timeout
@@ -285,7 +285,9 @@ impl Backend for Runtime {
 
     fn handle_events(&mut self) -> Vec<Update> {
         let mut updates = self.collect_updates();
-        updates.append(&mut self.extension_installs);
+        if !self.pending_updates.is_empty() {
+            updates.splice(..0, self.pending_updates.drain(..));
+        }
         for key in self.restoring.drain(..) {
             self.interrupted.settle(key);
         }

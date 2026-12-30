@@ -202,6 +202,43 @@ fn bitmap_surface() -> Surface {
 
 #[test]
 #[ignore = "requires a built Ladybird bridge and helper processes"]
+fn an_install_includes_a_same_document_navigation_before_the_next_commit() {
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();
+    let tab = TabId::from_raw(1);
+    runtime
+        .open(tab, bitmap_surface(), ViewContext::DEFAULT, 60.0.into(), 0)
+        .unwrap();
+    runtime.handle_events();
+    let original = "https://example.com/";
+    let url = "https://example.com/#section";
+    runtime.events.borrow_mut().extend([
+        (tab.raw(), Event::NavigationCommitted(original.into())),
+        (tab.raw(), Event::DocumentUrl(url.into())),
+        (tab.raw(), Event::Navigation(url.into())),
+    ]);
+    runtime.queue_extension_install(1, "Reader".into());
+    runtime
+        .events
+        .borrow_mut()
+        .push((tab.raw(), Event::NavigationCommitted(url.into())));
+
+    let mut updates = runtime.handle_events().into_iter().filter(|update| {
+        matches!(
+            update,
+            Update::Tab(_, TabUpdate::NavigationCommitted(_)) | Update::ExtensionInstalled(..)
+        )
+    });
+    assert!(matches!(updates.next(), Some(Update::Tab(..))));
+    assert!(
+        matches!(updates.next(), Some(Update::ExtensionInstalled(_, _, tabs)) if tabs == [tab])
+    );
+    assert!(matches!(updates.next(), Some(Update::Tab(..))));
+    runtime.close();
+}
+
+#[test]
+#[ignore = "requires a built Ladybird bridge and helper processes"]
 fn canvas_updates_are_deduplicated_per_document() {
     let profile = tempfile::tempdir().unwrap();
     let (mut runtime, _) = Runtime::start(profile.path().to_owned(), None).unwrap();

@@ -216,17 +216,7 @@ impl Runtime {
                     self.ladybird.manage_extensions(action)
                 });
                 if let Some(name) = installed {
-                    let tabs = self
-                        .views
-                        .iter()
-                        .filter(|(_, view)| {
-                            view.preview_committed
-                                && view.view.context().key() == ContextKey::DEFAULT
-                        })
-                        .map(|(&tab, _)| tab)
-                        .collect();
-                    self.extension_installs
-                        .push(Update::ExtensionInstalled(generation, name, tabs));
+                    self.queue_extension_install(generation, name);
                 }
                 Some(Update::Extensions(tab, generation, target, result))
             }
@@ -260,6 +250,23 @@ impl Runtime {
             self.report_surfaces();
         }
         update.or(failure)
+    }
+
+    pub(super) fn queue_extension_install(&mut self, generation: u64, name: String) {
+        // Commands can raise callbacks before the next wait. Keep earlier commits
+        // ahead of the install and commits from the next pump behind it.
+        if !self.events.borrow().is_empty() {
+            let earlier = self.collect_updates();
+            self.pending_updates.extend(earlier);
+        }
+        let tabs = self
+            .views
+            .iter()
+            .filter(|(_, view)| view.view.context().key() == ContextKey::DEFAULT)
+            .map(|(&tab, _)| tab)
+            .collect();
+        self.pending_updates
+            .push(Update::ExtensionInstalled(generation, name, tabs));
     }
 
     fn apply_tab_command(&mut self, command: Command) -> Option<Update> {

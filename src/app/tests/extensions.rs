@@ -790,6 +790,39 @@ fn installing_with_a_website_open_suggests_reloading_it() {
 }
 
 #[test]
+fn a_commit_before_polling_supersedes_only_earlier_installs_for_that_tab() {
+    use crate::engine::TabUpdate;
+
+    let mut page = Page::open();
+    let reloaded = open_website(&mut page);
+    let unchanged = open_website(&mut page);
+    let first_load = open_background_page(&mut page, "https://example.com/");
+    let generation = page.engine.generation();
+    let send = |update| page.fake.updates.send(update).unwrap();
+    let install = |name: &str, tabs| {
+        send(Update::ExtensionInstalled(generation, name.into(), tabs));
+    };
+    install("Reader", vec![reloaded, first_load]);
+    install("Translate", vec![reloaded, unchanged]);
+    for tab in [reloaded, first_load] {
+        send(Update::Tab(
+            tab,
+            TabUpdate::NavigationCommitted("https://example.com/".into()),
+        ));
+    }
+    install("Later", vec![reloaded]);
+    let url = "https://example.com/#section";
+    send(Update::Tab(unchanged, TabUpdate::DocumentUrl(url.into())));
+    send(Update::Tab(unchanged, TabUpdate::Navigation(url.into())));
+    page.frame();
+    let messages: Vec<_> = toasts(&page)
+        .into_iter()
+        .map(|(message, _)| message)
+        .collect();
+    assert_eq!(messages, ["Translate installed", "Later installed"]);
+}
+
+#[test]
 fn installing_says_nothing_when_no_open_page_needs_a_reload() {
     let mut page = pending_install();
     install(&mut page, "Websites");
