@@ -28,6 +28,7 @@ static void sync_playback(ElarisLadybird& bridge) {
 #endif
         auto& previous = handle->playback;
         if (!state.has_value()) {
+            handle->resume_until.clear();
             if (previous.has_value()) {
                 previous.clear();
                 emit(handle, ELARIS_LADYBIRD_PLAYBACK);
@@ -46,10 +47,12 @@ static void sync_playback(ElarisLadybird& bridge) {
                 document = entry->document_state->document->id();
         }
         auto source = Elaris::MediaKeys::playback_source(sessions, view_id, *state, document);
-        if (!previous.has_value() || handle->playback_source != source)
+        if (!previous.has_value() ||
+            !handle->playback_source.continues(source, *previous, *state, handle->resume_until, now))
             ++handle->playback_activation;
         else if (*previous == *state && second == handle->playback_second)
             continue;
+        handle->resume_until.clear();
         handle->playback_source = source;
         JsonObject data;
         data.set("activation"sv, handle->playback_activation);

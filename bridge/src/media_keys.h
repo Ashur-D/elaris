@@ -22,6 +22,34 @@ class MediaKeys {
         Optional<Web::PageId> page;
 
         bool operator==(PlaybackSource const&) const = default;
+
+        Optional<MonotonicTime> resume_deadline(WebView::MediaSessionCoordinator& sessions, u64 view_id, Action command,
+                                                Optional<WebView::NowPlayingState> const& paused) const {
+            if (command != Action::Play || !document.has_value() || !page.has_value() || !paused.has_value() ||
+                paused->playback_state != Web::Bindings::MediaSessionPlaybackState::Paused ||
+                !paused->position.has_value() || paused->position->position <= 0 ||
+                paused->position->position >= paused->position->duration || sessions.state_for_view(view_id) != paused)
+                return {};
+            auto target = source_for_action(sessions, view_id, command);
+            if (!target.has_value() || target->page_id != *page)
+                return {};
+            // A site's Play handler may ignore the request.
+            return MonotonicTime::now() + AK::Duration::from_seconds(2);
+        }
+
+        // Ladybird increments the counter when the paused element becomes audible again.
+        bool continues(PlaybackSource const& next, WebView::NowPlayingState const& previous,
+                       WebView::NowPlayingState const& state, Optional<MonotonicTime> resume_until,
+                       MonotonicTime now) const {
+            if (*this == next)
+                return true;
+            return resume_until.has_value() && now <= *resume_until && document == next.document && page == next.page &&
+                   next.activation_counter == activation_counter + 1 &&
+                   state.playback_state == Web::Bindings::MediaSessionPlaybackState::Playing &&
+                   previous.position.has_value() && state.position.has_value() &&
+                   state.position->duration == previous.position->duration &&
+                   state.position->position >= previous.position->position;
+        }
     };
 
     static PlaybackSource playback_source(WebView::MediaSessionCoordinator& sessions, u64 view_id,

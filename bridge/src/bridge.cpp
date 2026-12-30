@@ -289,6 +289,7 @@ struct ElarisLadybirdView {
     AK::NonnullOwnPtr<ElarisWebView> view;
     Optional<WebView::NowPlayingState> playback{};
     Elaris::MediaKeys::PlaybackSource playback_source{};
+    Optional<MonotonicTime> resume_until{};
     u64 playback_activation{};
     double playback_second{-1};
     Gfx::IntSize copied_size{};
