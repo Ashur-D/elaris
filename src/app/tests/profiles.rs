@@ -3972,7 +3972,13 @@ fn windows_share_space_edits_but_keep_their_own_tabs() {
 fn an_unpublished_customization_cannot_overwrite_another_windows_glass_change() {
     use crate::ui::customize::Change;
 
-    for save_first in [false, true] {
+    enum First {
+        Poll,
+        Save,
+        Close,
+        EditGrain,
+    }
+    for first in [First::Poll, First::Save, First::Close, First::EditGrain] {
         let profile = ProfileShared::detached();
         let mut one = AppState::new_in(&profile, None);
         one.set_space_theme(Some(Default::default()));
@@ -3984,20 +3990,24 @@ fn an_unpublished_customization_cannot_overwrite_another_windows_glass_change() 
         one.browser.rename_space(one.browser.active_space(), "Home");
         two.glass_owner().set_glass(&mut two, false);
         two.persist_session_if_changed();
-        let incoming = two.space_theme();
-        assert!(!incoming.unwrap().glass);
+        let mut expected = two.space_theme().unwrap();
+        assert!(!expected.glass);
 
-        if save_first {
-            one.persist_session_if_changed();
-        } else {
-            assert!(one.sync_space_catalog());
+        match first {
+            First::Poll => assert!(one.sync_space_catalog()),
+            First::Save => one.persist_session_if_changed(),
+            First::Close => one.apply_customize(Change::Close),
+            First::EditGrain => {
+                one.grain_owner().set_grain(&mut one, 35);
+                expected.noise = 35;
+            }
         }
         assert!(one.customize.is_none());
-        assert_eq!(one.space_theme(), incoming);
+        assert_eq!(one.space_theme(), Some(expected));
         one.apply_customize(Change::Cancel);
         one.persist_session_if_changed();
         two.sync_space_catalog();
-        assert_eq!(two.space_theme(), incoming);
+        assert_eq!(two.space_theme(), Some(expected));
         assert_eq!(two.browser.spaces().all()[0].name, "Home");
     }
 }

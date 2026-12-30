@@ -51,13 +51,16 @@ impl EffectOwner {
     }
 
     fn edit_theme(self, state: &mut super::AppState, edit: impl FnOnce(&mut SpaceTheme)) {
-        let (Self::Space(id), Some(mut mix)) = (self, self.theme(state)) else {
+        let Self::Space(id) = self else {
             return;
         };
-        // Customize edits a copy of this theme, which would put the old value back.
-        if state.customize.is_some_and(|open| open.space == id) {
+        // Closing Customize can replace this Space's theme with another window's edit.
+        if state.customize.is_some_and(|open| open.space == id) && self.theme(state).is_some() {
             state.close_customize();
         }
+        let Some(mut mix) = self.theme(state) else {
+            return;
+        };
         edit(&mut mix);
         state.browser.set_space_theme(id, Some(mix));
     }
@@ -1036,22 +1039,25 @@ impl super::AppState {
 
     pub(crate) fn apply_customize(&mut self, change: crate::ui::customize::Change) {
         use crate::ui::customize::Change;
-        if matches!(
-            change,
-            Change::Cancel | Change::Noise(_) | Change::FinishNoise
-        ) || self
-            .customize
-            .is_some_and(|open| open.mixer.grain_preview.is_some())
-        {
-            self.sync_shared_settings();
-        }
-        let Some(open) = &mut self.customize else {
+        let Some(open) = &self.customize else {
             return;
         };
         let change = if open.space == self.browser.active_space() {
             change
         } else {
             Change::Close
+        };
+        if matches!(
+            change,
+            Change::Cancel | Change::Noise(_) | Change::FinishNoise
+        ) || open.mixer.grain_preview.is_some()
+        {
+            self.sync_shared_settings();
+        } else if change == Change::Close {
+            self.sync_space_catalog();
+        }
+        let Some(open) = &mut self.customize else {
+            return;
         };
         match change {
             Change::Close => {
