@@ -37,7 +37,7 @@ pub(in crate::ui) use visual::layout_sketch;
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::tok::type_;
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Tx, col, text};
 
 use crate::app::AppState;
@@ -271,11 +271,26 @@ fn captioned_section(
         .font(type_::BODY)
         .color(cx.theme.text_muted)
         .wrap();
+    if let Some(action) = action {
+        let header = widgets::section_heading_captioned(
+            cx,
+            style::section_icon(title),
+            title,
+            caption,
+            action,
+        );
+        let glow = row::highlight(cx, &entry.key(), [0.0, space::S1])
+            .map(|glow| glow.radius(theme::PAGE_GROUP_RADIUS));
+        return widgets::section_frame(cx.theme)
+            .key(format!("{SECTION_PREFIX}{title}"))
+            .child(header.key(entry.key()).children(glow))
+            .child(settings_rows(cx.theme, rows));
+    }
     section_content(
         title,
         "",
         cx.theme,
-        action,
+        None,
         col()
             .w_full()
             .gap(theme::PAGE_ROW_PADDING)

@@ -177,6 +177,7 @@ pub(crate) fn section_heading_with(
         .role("heading")
         .shrink();
     heading_row()
+        .py(space::S2)
         .flex_wrap()
         .justify_between()
         .child(
@@ -188,6 +189,41 @@ pub(crate) fn section_heading_with(
                 .child(title),
         )
         .child(action)
+}
+
+/// [`section_heading`] with `caption` under it and `action` beside both, laid out as a
+/// [`setting_with`] row is. The title and caption sit where they do without an action.
+pub(crate) fn section_heading_captioned(
+    cx: &PageContext,
+    glyph: &'static Icon,
+    title: &str,
+    caption: El,
+    action: El,
+) -> El {
+    let copy = col()
+        .min_w(0.0)
+        .child(section_heading(glyph, title, "", cx.theme))
+        .child(caption.px(theme::PAGE_GROUP_PADDING));
+    if cx.compact {
+        col()
+            .w_full()
+            .pb(theme::PAGE_ROW_PADDING)
+            .gap(theme::PAGE_ROW_PADDING)
+            .child(copy.w_full())
+            .child(
+                row()
+                    .w_full()
+                    .px(theme::PAGE_GROUP_PADDING)
+                    .child(action.shrink()),
+            )
+    } else {
+        row()
+            .w_full()
+            .center_y()
+            .pr(theme::PAGE_GROUP_PADDING)
+            .child(copy.grow(1.0).pb(theme::PAGE_ROW_PADDING))
+            .child(action)
+    }
 }
 
 /// The rounded surface that groups a native page's rows.

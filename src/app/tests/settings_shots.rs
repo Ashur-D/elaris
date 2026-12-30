@@ -301,6 +301,7 @@ pub(super) fn cases(
                 "sidebar-player-live",
                 "sidebar-player-stack",
                 "sidebar-player-stack-hover",
+                "settings-space-theme",
                 "tab-awake-audio",
                 "tab-awake-edits",
                 "tab-awake-prompt",
@@ -514,6 +515,7 @@ pub(super) fn stage(
         "settings-preview-sidebar" => Some("setting-hidden-sidebar"),
         "settings-preview-split" => Some("setting-split-all-titles"),
         "settings-preview-page" => Some("setting-page-style"),
+        "settings-space-theme" => Some("setting-grain"),
         "settings-preview-layout" => Some("setting-new-tab-button"),
         _ => None,
     };
@@ -1372,6 +1374,10 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
         }
         "settings-preview-page" => state.show_settings_category("settings-appearance"),
+        "settings-space-theme" => {
+            state.show_settings_category("settings-appearance");
+            state.set_space_theme(Some(elaris_session::spaces::SpaceTheme::default()));
+        }
         "settings-preview-layout" | "settings-preview-sidebar" | "settings-preview-split" => {
             state.show_settings_category("settings-layout");
         }
