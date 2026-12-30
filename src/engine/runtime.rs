@@ -53,6 +53,8 @@ struct View {
     gate: FrameGate,
     visible: bool,
     showing_fallback: bool,
+    /// Stays true across preview invalidations until this view closes.
+    has_committed_document: bool,
     preview_revision: u64,
     preview_committed: bool,
     background_color: Option<[u8; 3]>,

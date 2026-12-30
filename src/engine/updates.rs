@@ -79,7 +79,7 @@ pub(crate) enum Update {
     ExtensionIcon(Option<elaris::ladybird::ExtensionButton>),
     ExtensionBindings(elaris::ladybird::ExtensionBindings),
     WindowRequest(u64, Box<elaris::ladybird::WindowRequest>),
-    /// Engine generation, extension name and Default views open when the install succeeded.
+    /// Engine generation, extension name and Default views still showing a pre-install document.
     ExtensionInstalled(u64, String, Vec<TabId>),
     /// The installed extensions after a management action or a site removal.
     Extensions(

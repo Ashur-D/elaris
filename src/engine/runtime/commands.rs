@@ -3,8 +3,8 @@
 use super::session_settings::shields_rejected;
 use super::view_commands::apply_to_view;
 use super::{
-    Command, ContextKey, PrivateForceDarkChange, Runtime, Stage, TabUpdate, Update, ViewCommand,
-    configure_download_directory, perf, restore_frame,
+    Command, ContextKey, PrivateForceDarkChange, Runtime, Stage, TabId, TabUpdate, Update,
+    ViewCommand, configure_download_directory, perf, restore_frame,
 };
 
 impl Runtime {
@@ -259,14 +259,29 @@ impl Runtime {
             let earlier = self.collect_updates();
             self.pending_updates.extend(earlier);
         }
-        let tabs = self
+        let tabs: Vec<_> = self
             .views
             .iter()
-            .filter(|(_, view)| view.view.context().key() == ContextKey::DEFAULT)
+            .filter(|(_, view)| {
+                view.has_committed_document && view.view.context().key() == ContextKey::DEFAULT
+            })
             .map(|(&tab, _)| tab)
             .collect();
-        self.pending_updates
-            .push(Update::ExtensionInstalled(generation, name, tabs));
+        if !tabs.is_empty() {
+            self.pending_updates
+                .push(Update::ExtensionInstalled(generation, name, tabs));
+        }
+    }
+
+    /// The UI can poll between any two updates in a single engine batch.
+    pub(super) fn cancel_install_reminders(&mut self, tab: TabId) {
+        self.pending_updates.retain_mut(|update| {
+            if let Update::ExtensionInstalled(_, _, tabs) = update {
+                tabs.retain(|&id| id != tab);
+                return !tabs.is_empty();
+            }
+            true
+        });
     }
 
     fn apply_tab_command(&mut self, command: Command) -> Option<Update> {
