@@ -237,9 +237,11 @@ fn glass_rows(cx: &mut PageContext) -> Vec<El> {
     }
     let owner = state.glass_owner();
     let key = owner.key(GLASS.id);
-    let glass = cx.switch(&key, GLASS.title, glass_on, |state, next, tx| {
-        state.glass_owner().set_glass(state, next);
-        tx.animated();
+    let glass = cx.switch(&key, GLASS.title, glass_on, move |state, next, tx| {
+        if state.glass_owner() == owner {
+            owner.set_glass(state, next);
+            tx.animated();
+        }
     });
     let mut rows = vec![toggle(cx, &GLASS, glass)];
     // The other glass settings only show through glass, so their rows leave while it is off.
@@ -285,9 +287,11 @@ fn material(cx: &mut PageContext) -> El {
     let mut rows = glass_rows(cx);
     let owner = state.grain_owner();
     let key = owner.key(GRAIN.id);
-    let grain = cx.switch(&key, GRAIN.title, grain_on, |state, next, tx| {
-        state.set_space_grain_enabled(next);
-        tx.animated();
+    let grain = cx.switch(&key, GRAIN.title, grain_on, move |state, next, tx| {
+        if state.grain_owner() == owner {
+            state.set_space_grain_enabled(next);
+            tx.animated();
+        }
     });
     rows.push(toggle(cx, &GRAIN, grain));
     if grain_intensity_shown(state) {

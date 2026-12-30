@@ -461,7 +461,12 @@ fn grain_and_glass_switches_leave_each_other_alone() {
 fn a_switch_dragged_while_changing_space_leaves_both_spaces_alone() {
     use crate::shortcuts::{Shortcut, dispatch};
 
-    for name in ["Glass", "Grain"] {
+    for (name, redraw_before_release) in [
+        ("Glass", false),
+        ("Glass", true),
+        ("Grain", false),
+        ("Grain", true),
+    ] {
         let mut ui = themed_glass();
         let first = ui.state.browser.active_space();
         ui.update(|state, _| {
@@ -489,15 +494,18 @@ fn a_switch_dragged_while_changing_space_leaves_both_spaces_alone() {
         ui.pointer_move(x - w, y);
         ui.frame(0.016);
         ui.update(|state, tx| dispatch(state, Shortcut::NextSpace, tx));
-        ui.frame(0.016);
-        ui.frame(0.016);
+        if redraw_before_release {
+            ui.frame(0.016);
+            ui.frame(0.016);
+            switch_rect(&ui, name);
+        }
         assert_ne!(ui.state.browser.active_space(), first);
-        switch_rect(&ui, name);
         ui.pointer_up(x - w, y);
         ui.frame(0.016);
         let first = ui.state.browser.spaces().get(first).unwrap().theme;
-        assert_eq!(first, themed(24, false), "{name}");
-        assert_eq!(ui.state.space_theme(), themed(20, false), "{name}");
+        let case = format!("{name}, redraw_before_release={redraw_before_release}");
+        assert_eq!(first, themed(24, false), "{case}");
+        assert_eq!(ui.state.space_theme(), themed(20, false), "{case}");
     }
 }
 

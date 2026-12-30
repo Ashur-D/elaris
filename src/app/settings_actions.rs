@@ -27,7 +27,7 @@ use elaris_session::spaces::{SpaceId, SpaceTheme};
 
 /// Whose window effects a control edits. A slider can receive its cancelled release after the
 /// window has switched spaces.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EffectOwner {
     Space(SpaceId),
     Profile(ProfileId),
