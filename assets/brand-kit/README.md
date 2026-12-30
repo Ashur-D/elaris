@@ -7,6 +7,17 @@
 - mockups/: cap and T-shirt digital presentation images.
 - brand-guide/: palette, CSS variables and usage notes.
 
+## Social sets
+
+Each set pairs a 1024×1024 profile picture with a 1500×500 X banner. The banners use Instrument Sans.
+
+| Elaris | Canary |
+| --- | --- |
+| Nebula · [avatar](social/elaris/nebula-avatar.png) · [banner](social/elaris/nebula-banner.png) | Flare · [avatar](social/canary/flare-avatar.png) · [banner](social/canary/flare-banner.png) |
+| Azure · [avatar](social/elaris/azure-avatar.png) · [banner](social/elaris/azure-banner.png) | Honey · [avatar](social/canary/honey-avatar.png) · [banner](social/canary/honey-banner.png) |
+| Eclipse · [avatar](social/elaris/eclipse-avatar.png) · [banner](social/elaris/eclipse-banner.png) | Graphite · [avatar](social/canary/graphite-avatar.png) · [banner](social/canary/graphite-banner.png) |
+| Eclipse Gradient · [avatar](social/elaris/eclipse-gradient-avatar.png) · [banner](social/elaris/eclipse-gradient-banner.png) | Graphite Gradient · [avatar](social/canary/graphite-gradient-avatar.png) · [banner](social/canary/graphite-gradient-banner.png) |
+
 ## Website
 Copy web/ contents into your site's /brand/ public directory, and social/ to /brand/social/. Adapt metadata.html to your framework. Replace example.com and description placeholders; adjust start_url if needed. A manifest alone does not create an installable PWA.
 
@@ -14,4 +25,4 @@ Copy web/ contents into your site's /brand/ public directory, and social/ to /br
 Import AppIcon.appiconset into Xcode Assets.xcassets; select it as the app icon. The default source is opaque and square. Merge Android res/ into your app resources and the icon attribute into your existing manifest, resolving naming conflicts. Adaptive artwork fits inside the 66dp safe circle. Native resources have not been compiled in Xcode/Android Studio: preview them on device before release.
 
 ## Source
-All technical files use the same stored vector revision. Kit logo exports remain transparent even if you preview the SVG on white. Mockups are illustrative; no physical merchandise is included. This local edition has no payment or order processing.
+The [white orbit logo](logo/logo-white-orbit.svg) has its own SVG master and transparent PNGs at 512, 1024 and 2048 pixels. Kit logo exports remain transparent even if you preview the SVG on white. Mockups are illustrative; no physical merchandise is included. This local edition has no payment or order processing.
