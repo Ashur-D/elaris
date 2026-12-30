@@ -86,6 +86,7 @@ pub(crate) fn for_mix(settings: &Settings, mix: SpaceTheme, system_dark: bool) -
     };
     let colors = [start, middle, end];
     let mut theme = tinted(dark, alpha, glass, settings.accent());
+    theme.font_stretch = super::font::stretch(&settings.font);
     theme.window = start;
     theme.wash = Some(Wash {
         colors,

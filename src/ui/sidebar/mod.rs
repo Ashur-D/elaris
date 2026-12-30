@@ -79,8 +79,7 @@ pub(crate) struct SidebarState {
     /// [`ToolbarArea`]: elaris_core::settings::ToolbarArea
     pub(in crate::ui) toolbar_reserved: [Option<f32>; 2],
     pub(in crate::ui) overflow_menu_open: bool,
-    pub(in crate::ui) preferred_tab_widths:
-        std::cell::RefCell<std::collections::HashMap<crate::tab::TabId, f32>>,
+    pub(in crate::ui) strip_widths: std::cell::RefCell<crate::ui::horizontal_tabs::StripWidths>,
     pub(in crate::ui) hover: hover::Hover,
     pub(crate) folder_panel: folder_panel::FolderPanel,
     /// The part of a split item under the pointer, by key: a badge grows.
@@ -125,7 +124,7 @@ impl Default for SidebarState {
             horizontal_strip_width: None,
             toolbar_reserved: [None; 2],
             overflow_menu_open: false,
-            preferred_tab_widths: Default::default(),
+            strip_widths: Default::default(),
             hover: hover::Hover::default(),
             folder_panel: folder_panel::FolderPanel::default(),
             split_hover_part: None,
@@ -148,7 +147,7 @@ impl SidebarState {
         self.horizontal_strip_width = None;
         self.overflow_menu_open = false;
         self.reveal.reset();
-        self.preferred_tab_widths.get_mut().clear();
+        self.strip_widths.take();
     }
 
     /// Forgets how the pointer left or may leave the window, which counts only for the side the

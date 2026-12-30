@@ -16,9 +16,6 @@ pub(crate) const INSET: f32 = space::S2;
 pub(crate) const ACTION_HEIGHT: f32 = 32.0;
 pub(crate) const EXTENSION_COLUMNS: usize = 5;
 pub(crate) const EXTENSION_HEIGHT: f32 = OVERFLOW_SIZE;
-pub(crate) const EXTENSION_WIDTH: f32 =
-    (WIDTH - 2.0 * PADDING - (EXTENSION_COLUMNS - 1) as f32 * ACTION_GAP)
-        / EXTENSION_COLUMNS as f32;
 pub(crate) const ACTION_GAP: f32 = space::S2;
 pub(crate) const HEADER_HEIGHT: f32 = 44.0;
 pub(crate) const FOOTER_HEIGHT: f32 =
@@ -33,7 +30,8 @@ pub(crate) const ROW_GAP: f32 = 2.0;
 pub(crate) const ICON_GAP: f32 = space::S2;
 pub(crate) const SECTION_GAP: f32 = space::S3;
 pub(crate) const CAPTION_HEIGHT: f32 = 24.0;
-/// A note takes this many lines of its text, so the popover's height doesn't depend on wrapping.
+/// A note has room for this many lines, which the native popover's height counts on. In the panel
+/// Elaris draws, a longer one takes more.
 pub(crate) const NOTE_LINES: f32 = 2.0;
 pub(crate) const NOTE_LINE_HEIGHT: f32 = 18.0;
 pub(crate) const NOTE_HEIGHT: f32 = NOTE_LINES * NOTE_LINE_HEIGHT + SECTION_GAP;
@@ -44,6 +42,11 @@ pub(crate) const ROW_TITLE: TextStyle = TextStyle::new(13.0, 500.0).lh(17.0);
 pub(crate) const ORIGIN: TextStyle = TextStyle::new(12.0, 500.0).lh(17.0);
 pub(crate) const SUBTITLE: TextStyle = TextStyle::new(11.5, 400.0).lh(15.0);
 pub(crate) const CAPTION: TextStyle = TextStyle::new(14.0, 600.0).lh(18.0);
+
+/// Each extension tile's width in a panel `panel` wide.
+pub(crate) fn extension_width(panel: f32) -> f32 {
+    (panel - 2.0 * PADDING - (EXTENSION_COLUMNS - 1) as f32 * ACTION_GAP) / EXTENSION_COLUMNS as f32
+}
 
 #[cfg(test)]
 mod tests {

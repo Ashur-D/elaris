@@ -60,7 +60,7 @@ pub(crate) struct Panel<'a> {
 pub(crate) fn shell(theme: &Theme, reduced_motion: bool, child: El) -> El {
     let frame = crate::ui::components::widgets::block_pointer(col())
         .key("site-controls-popover")
-        .w(design::WIDTH)
+        .w(theme.widen(design::WIDTH))
         .padding(design::PADDING)
         .gap(0.0);
     crate::ui::components::surface::popover(frame, design::OUTER_RADIUS, theme.overlay_panel, theme)
@@ -322,7 +322,7 @@ fn page_header<S: 'static>(theme: &Theme, title: &str, subtitle: &str, apply: Ed
             text(subtitle.to_owned())
                 .font(design::SUBTITLE)
                 .color(theme.text_muted)
-                .max_w(design::WIDTH - 2.0 * design::PADDING)
+                .max_w(theme.widen(design::WIDTH) - 2.0 * design::PADDING)
                 .help(subtitle.to_owned())
                 .single_line()
                 .truncate(),
@@ -377,7 +377,7 @@ fn security_page<S: 'static>(
                         .font(design::SUBTITLE.lh(16.0))
                         .color(theme.text_muted)
                         .wrap()
-                        .h(design::EXPLANATION_HEIGHT),
+                        .min_h(design::EXPLANATION_HEIGHT),
                 ),
         );
     subpage(theme, presentation, "Security", apply, body)
@@ -647,7 +647,7 @@ pub(super) fn note(message: &str, theme: &Theme) -> El {
         .wrap()
         .px(design::INSET)
         .py(design::SECTION_GAP / 2.0)
-        .h(design::NOTE_HEIGHT)
+        .min_h(design::NOTE_HEIGHT)
 }
 
 fn origin_label(presentation: &SiteControlPresentation) -> &str {
@@ -1019,8 +1019,9 @@ fn extensions<S: 'static>(
     buttons: &[std::sync::Arc<crate::tab::TabExtensionButton>],
     apply: Edit<'_, S>,
 ) -> El {
+    let width = design::extension_width(theme.widen(design::WIDTH));
     let tile = |label: &str| {
-        el().size(design::EXTENSION_WIDTH, design::EXTENSION_HEIGHT)
+        el().size(width, design::EXTENSION_HEIGHT)
             .center()
             .radius(design::INNER_RADIUS)
             .fill(theme.overlay_control)
@@ -1100,10 +1101,7 @@ fn extensions<S: 'static>(
             "Manage"
         };
         manage = manage
-            .w(
-                remaining as f32 * (design::EXTENSION_WIDTH + design::ACTION_GAP)
-                    - design::ACTION_GAP,
-            )
+            .w(remaining as f32 * (width + design::ACTION_GAP) - design::ACTION_GAP)
             .child(
                 row()
                     .center()

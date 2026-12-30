@@ -534,7 +534,7 @@ defaults.
 ```toml
 [keybindings]
 new_tab = "mod+k"                          # one chord
-toggle_sidebar = ["mod+shift+s", "mod+e"]  # several; menus show the first
+toggle_sidebar = ["mod+shift+s", "mod+e"]  # menus show the first usable chord
 copy_address = ""                          # no keys at all
 ```
 
@@ -545,19 +545,29 @@ key as `plus`. Use `ctrl` for physical Control on either platform. Named keys in
 `pageup` and `pagedown`. Function keys `f1` to `f19` can be used alone or with `shift`.
 Modifier names are case-insensitive.
 
+On Linux a chord can also use `alt` alone or with `shift`. Write the unshifted key on your
+layout, for example `alt+shift+1` for Alt+Shift+1 on a US keyboard, even though Shift+1 types
+`!`. The browser gets a matching shortcut before a web page or extension, unless the desktop
+takes it first. AltGr still types characters.
+
+On macOS, Option types characters. Elaris reports and skips Alt-only chords but keeps them
+in the file when you edit other shortcuts. For example, `find = ["mod+g", "alt+1"]` binds
+Command+G on macOS. If every chord for an action is Alt-only, its default keys stay active
+on macOS. Clearing or resetting the action still replaces or removes its entire entry.
+
 Overrides win: a chord you assign is removed from whichever action had it by default. These are
 reported in Settings and skipped:
 
 - an unknown action name;
 - two actions claiming the same chord (the first in alphabetical order keeps it);
 - a chord reserved for editing or the application: `mod` with `z`, `shift+z`, `x`, `c`, `v`, `a`
-  or `q`, and on macOS `h` and `m`.
+  or `q`, on macOS `h` and `m`, and on Linux `alt+tab`.
 
 By default, Control+Page Up and Control+Page Down switch immediately to the previous or
 next tab in the current space. Control+Tab and Control+Shift+Tab preview recently used
 tabs until you release Control. Rebind each direction separately in **Settings → Keyboard shortcuts**.
 With a `mod` binding, release Command on macOS or Control on Linux to select the tab.
-Function keys without a primary modifier switch immediately.
+Function keys and Linux `alt` chords without a primary modifier switch immediately.
 
 Escape remains contextual. Use `mod+k` to search commands by name, including
 ones without a default shortcut. Numbered shortcuts follow the current order of tabs and spaces.
