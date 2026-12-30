@@ -242,9 +242,9 @@ pub(super) fn tab_style_sketch(cx: &PageContext, connected: bool) -> El {
         .gap(theme::ROW_GAP)
         .radius(theme::HORIZONTAL_TAB_RADIUS)
         .fill(if connected {
-            theme.address_field.alpha(1.0)
+            theme.opaque_field()
         } else {
-            theme.tab_active.alpha(1.0)
+            theme.opaque_tab()
         })
         .child(icon(&icons::SITE_CONTROLS, theme::ICON).color(theme.icon))
         .child(
@@ -274,9 +274,7 @@ pub(super) fn tab_style_sketch(cx: &PageContext, connected: bool) -> El {
         )
         .child(field);
     if connected {
-        navigation = navigation
-            .py(theme::NAV_GAP)
-            .fill(theme.tab_active.alpha(1.0));
+        navigation = navigation.py(theme::NAV_GAP).fill(theme.opaque_tab());
     }
     let window = col()
         .absolute(
@@ -310,7 +308,7 @@ fn mini_address(theme: &Theme) -> El {
         .center_y()
         .px(space::S1)
         .radius(radius::SM)
-        .fill(theme.tab_active.alpha(1.0))
+        .fill(theme.opaque_tab())
         .child(icon(&icons::SEARCH, space::S2).color(theme.icon))
 }
 
@@ -567,7 +565,7 @@ pub(super) fn split_titles_sketch(state: &AppState, theme: &Theme, all: bool) ->
         .gap(space::S1)
         .h(space::S6)
         .radius(radius::SM)
-        .fill(theme.tab_active.alpha(1.0))
+        .fill(theme.opaque_tab())
         .child(icon(&icons::HISTORY, space::S3).color(theme.icon))
         .child(title("History").key("sketch-title-first"))
         .child(el().w(1.0).h(theme::ICON).fill(theme.separator))

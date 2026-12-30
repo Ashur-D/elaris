@@ -125,7 +125,7 @@ const PINNED_NEW_TAB: Entry = Entry::new(
 const SEPARATE_FAVOURITES: Entry = Entry::new(
     "separate-favourites",
     "Separate favourites by space",
-    "Show each favourite only in its own space instead of sharing it across the profile.",
+    "Show each favourite only in its own Space.",
 )
 .keywords(&["favourite", "favorite", "space", "profile", "shared"]);
 const FOLDER_DELETE: Entry = Entry::new(
