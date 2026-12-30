@@ -362,6 +362,10 @@ fn key_equivalent(shortcut: elaris_commands::Shortcut) -> Option<elaris_ui::Shor
     };
     let shift = if chord.shift { "shift+" } else { "" };
     let option = if chord.option { "alt+" } else { "" };
-    let primary = if chord.control { "ctrl" } else { "mod" };
-    format!("{primary}+{option}{shift}{key}").parse().ok()
+    let primary = match chord {
+        chord if chord.alt_only => "",
+        chord if chord.control => "ctrl+",
+        _ => "mod+",
+    };
+    format!("{primary}{option}{shift}{key}").parse().ok()
 }
