@@ -1288,7 +1288,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             let website = state.browser.open_tab("https://example.com/").unwrap();
             state.browser.tab_mut(website).unwrap().engine.opened = true;
             state.browser.activate_tab(page);
-            state.suggest_reloading_tabs("Reader View", &mut elaris_ui::Tx::default());
+            state.suggest_reloading_tabs("Reader View", &[website], &mut elaris_ui::Tx::default());
         }
         "page-extensions-empty" => state.extensions_page.list = Some(Vec::new()),
         "page-extensions-unmatched" => {

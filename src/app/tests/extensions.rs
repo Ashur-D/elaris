@@ -690,16 +690,57 @@ fn an_install_is_asked_on_the_page_and_answered_through_the_engine() {
     assert!(page.sent().is_empty());
 }
 
+fn website_extension(id: &str) -> InstalledExtension {
+    let mut new = extension(id, true);
+    new.permissions = Some(vec![elaris::ladybird::ExtensionPermissions {
+        heading: "Websites".into(),
+        lines: vec!["Something it can do".into()],
+    }]);
+    new
+}
+
+fn answer_install(
+    page: &mut Page,
+    before: Vec<InstalledExtension>,
+    after: Result<ExtensionList, String>,
+) {
+    let [action]: [_; 1] = page.sent().try_into().unwrap();
+    assert!(matches!(action, ExtensionManagement::Answer(7, _)));
+    let (reply, installed) = crate::engine::manage_extensions(action, |action| match action {
+        ExtensionManagement::List => list(before.clone()),
+        ExtensionManagement::Answer(7, _) => after.clone(),
+        _ => unreachable!(),
+    });
+    if let Some(name) = installed {
+        let tabs = page
+            .runtime
+            .state
+            .browser
+            .tabs()
+            .iter()
+            .map(|tab| tab.id())
+            .collect();
+        page.fake
+            .updates
+            .send(Update::ExtensionInstalled(
+                page.engine.generation(),
+                name,
+                tabs,
+            ))
+            .unwrap();
+    }
+    page.answer(reply);
+}
+
 fn install(page: &mut Page, heading: &str) {
     page.runtime
         .update(|state, _| state.answer_extension_prompt(page.tab, 7, true));
-    let mut new = extension("translate@x", true);
+    let mut new = website_extension("translate@x");
     new.name = "Simple Translate".into();
-    new.permissions = Some(vec![elaris::ladybird::ExtensionPermissions {
-        heading: heading.into(),
-        lines: vec!["Something it can do".into()],
-    }]);
-    page.answer(list(vec![new]));
+    new.permissions.as_mut().unwrap()[0].heading = heading.into();
+    // A different window already installed this one, unknown to the page.
+    let other = website_extension("earlier@x");
+    answer_install(page, vec![other.clone()], list(vec![other, new]));
 }
 
 fn toasts(page: &Page) -> Vec<(&str, Option<&str>)> {
@@ -717,19 +758,24 @@ fn open_background_page(page: &mut Page, url: &str) -> crate::tab::TabId {
     tab
 }
 
+fn open_website(page: &mut Page) -> crate::tab::TabId {
+    let url = "https://example.com/";
+    let tab = open_background_page(page, url);
+    page.fake
+        .updates
+        .send(Update::Tab(
+            tab,
+            crate::engine::TabUpdate::NavigationCommitted(url.into()),
+        ))
+        .unwrap();
+    page.frame();
+    tab
+}
+
 #[test]
 fn installing_with_a_website_open_suggests_reloading_it() {
     let mut page = pending_install();
-    let website = open_background_page(&mut page, "https://example.com/");
-    assert!(
-        page.runtime
-            .state
-            .browser
-            .tab(website)
-            .unwrap()
-            .engine
-            .opened
-    );
+    open_website(&mut page);
     install(&mut page, "Websites");
     let expected = [(
         "Simple Translate installed",
@@ -766,7 +812,7 @@ fn installing_says_nothing_when_no_open_page_needs_a_reload() {
     assert!(toasts(&page).is_empty(), "the website is not loaded");
 
     let mut page = pending_install();
-    open_background_page(&mut page, "https://example.com/");
+    open_website(&mut page);
     install(&mut page, "Other");
     assert!(toasts(&page).is_empty(), "it does not run on websites");
 }
@@ -775,12 +821,116 @@ fn installing_says_nothing_when_no_open_page_needs_a_reload() {
 fn declining_or_failing_an_install_suggests_no_reload() {
     for accepted in [false, true] {
         let mut page = pending_install();
-        open_background_page(&mut page, "https://example.com/");
+        open_website(&mut page);
         page.runtime
             .update(|state, _| state.answer_extension_prompt(page.tab, 7, accepted));
-        page.answer(list(vec![]));
+        let other = website_extension("other");
+        answer_install(&mut page, vec![other.clone()], list(vec![other]));
         assert!(toasts(&page).is_empty());
     }
+}
+
+#[test]
+fn stale_lists_failures_and_updates_do_not_announce_another_windows_install() {
+    let other = website_extension("earlier@x");
+    let old = website_extension("translate@x");
+    let mut updated = old.clone();
+    updated.version = "2.0".into();
+    let mut notice = list(vec![other.clone(), old.clone()]).unwrap();
+    notice.prompt = Some(ManagedPrompt {
+        kind: ManagedPromptKind::Notice,
+        request: 0,
+        message: "Install failed".into(),
+    });
+    for reply in [
+        Ok(notice),
+        Err("Registry unavailable".into()),
+        list(vec![other.clone(), updated]),
+    ] {
+        let mut page = pending_install();
+        open_website(&mut page);
+        page.runtime
+            .update(|state, _| state.answer_extension_prompt(page.tab, 7, true));
+        // An unrelated list can arrive while the answer is still pending.
+        page.answer(list(vec![other.clone()]));
+        answer_install(&mut page, vec![other.clone(), old.clone()], reply);
+        assert!(toasts(&page).is_empty());
+    }
+}
+
+#[test]
+fn leaving_the_install_page_keeps_only_the_reload_reminder() {
+    for close in [false, true] {
+        let mut page = pending_install();
+        open_website(&mut page);
+        page.runtime.update(|state, _| {
+            state.answer_extension_prompt(page.tab, 7, true);
+            if close {
+                state.browser.close_tab(page.tab);
+            } else {
+                state
+                    .browser
+                    .navigate(page.tab, "https://example.org/")
+                    .unwrap();
+            }
+        });
+        answer_install(&mut page, vec![], list(vec![website_extension("reader")]));
+        assert_eq!(toasts(&page)[0].0, "Extension reader installed");
+        assert!(
+            page.runtime
+                .state
+                .extensions_page
+                .list
+                .as_ref()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn an_install_reaches_the_window_with_the_website_after_the_manager_polls() {
+    let mut manager = pending_install();
+    let mut other = AppState::new(Some("https://example.com/"));
+    other.browser.connect(manager.engine.clone());
+    let website = other.browser.active_tab().unwrap().id();
+    other
+        .browser
+        .tab_mut(website)
+        .unwrap()
+        .update(crate::engine::TabUpdate::NavigationCommitted(
+            "https://example.com/".into(),
+        ));
+    manager
+        .fake
+        .updates
+        .send(Update::ExtensionInstalled(
+            manager.engine.generation(),
+            "Reader".into(),
+            vec![website],
+        ))
+        .unwrap();
+    manager.frame();
+    assert!(toasts(&manager).is_empty());
+    let container = manager.engine.owned_by(crate::engine::Owner {
+        container: elaris_core::context::ContainerId::from_raw(2).unwrap(),
+        ..crate::engine::Owner::DEFAULT
+    });
+    assert!(
+        manager
+            .engine
+            .in_mode(true)
+            .profile_updates(|| |id| id == website, true)
+            .is_empty()
+    );
+    assert!(
+        container
+            .profile_updates(|| |id| id == website, false)
+            .is_empty()
+    );
+    let mut polled = other.browser.poll();
+    other.poll_extensions(&mut polled, &mut elaris_ui::Tx::default());
+    assert_eq!(other.toasts.shown[0].toast.message, "Reader installed");
 }
 
 #[test]

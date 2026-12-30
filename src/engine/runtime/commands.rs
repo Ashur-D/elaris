@@ -211,12 +211,22 @@ impl Runtime {
                 });
                 Some(Update::Processes(tab, processes))
             }
-            Command::Extensions(tab, generation, target, action) => Some(Update::Extensions(
-                tab,
-                generation,
-                target,
-                self.ladybird.manage_extensions(action),
-            )),
+            Command::Extensions(tab, generation, target, action) => {
+                let (result, installed) = crate::engine::manage_extensions(action, |action| {
+                    self.ladybird.manage_extensions(action)
+                });
+                if let Some(name) = installed {
+                    let tabs = self
+                        .views
+                        .iter()
+                        .filter(|(_, view)| view.view.context().key() == ContextKey::DEFAULT)
+                        .map(|(&tab, _)| tab)
+                        .collect();
+                    self.extension_installs
+                        .push(Update::ExtensionInstalled(generation, name, tabs));
+                }
+                Some(Update::Extensions(tab, generation, target, result))
+            }
             Command::EndProcess(tab, id, pid) => self
                 .end_process(id, pid)
                 .err()

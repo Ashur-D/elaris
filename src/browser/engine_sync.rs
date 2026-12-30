@@ -508,6 +508,11 @@ impl Browser {
                 | Update::Restarted(_) => {
                     unreachable!("shared by the engine")
                 }
+                Update::ExtensionInstalled(generation, name, tabs) => {
+                    if self.engine.as_ref().map(Engine::generation) == Some(generation) {
+                        polled.extension_installs.push((name, tabs));
+                    }
+                }
                 Update::Extensions(id, generation, target, list) => {
                     if self.engine.as_ref().map(Engine::generation) == Some(generation) {
                         polled.extensions.push((id, target, list));
