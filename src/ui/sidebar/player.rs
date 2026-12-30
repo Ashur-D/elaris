@@ -140,6 +140,22 @@ fn card(
         "" => elaris_core::address::compact_address(&tab.url),
         artist => artist,
     };
+    // The tab's own title helps only where it says more than the card does.
+    let label = tab.label();
+    let told = label.match_indices(title).any(|(at, _)| {
+        let (before, after) = (&label[..at], &label[at + title.len()..]);
+        !before.ends_with(char::is_alphanumeric) && !after.starts_with(char::is_alphanumeric)
+    });
+    let name = text(title)
+        .font(type_::LABEL)
+        .color(theme.text)
+        .single_line()
+        .truncate();
+    let name = if told {
+        name.help_when_truncated(label)
+    } else {
+        name
+    };
     let size = theme::ICON_BUTTON;
     let tile = el()
         .size(size, size)
@@ -167,7 +183,7 @@ fn card(
         .key(key("player-source"))
         .role("button")
         .label(format!("Go to tab: {title}"))
-        .help(tab.label())
+        .help(if told { "" } else { label })
         .grow(1.0)
         .min_w(0.0)
         .center_y()
@@ -178,23 +194,13 @@ fn card(
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .child(artwork)
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(
-                    text(title)
-                        .font(type_::LABEL)
-                        .color(theme.text)
-                        .single_line()
-                        .truncate(),
-                )
-                .child(
-                    text(artist)
-                        .font(theme::PLAYER_ARTIST)
-                        .color(theme.text_muted)
-                        .single_line()
-                        .truncate(),
-                ),
+            col().grow(1.0).min_w(0.0).child(name).child(
+                text(artist)
+                    .font(theme::PLAYER_ARTIST)
+                    .color(theme.text_muted)
+                    .single_line()
+                    .truncate(),
+            ),
         )
         .on_press(move |state: &mut AppState| state.activate(id));
     let button = |name, label, glyph, action| {
