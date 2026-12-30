@@ -127,6 +127,16 @@ fn settings_screenshots() {
     let mut captured = 0;
     let scale = capture_scale();
     let font = std::env::var("ELARIS_SETTINGS_FONT").ok();
+    if let Some(family) = font.as_deref() {
+        // Resolve the requested slot before apply_interface_font appends the default.
+        let default = elaris_core::settings::DEFAULT_FONT;
+        elaris_ui::text::add_font(wide_font::BYTES);
+        let _scope = elaris_ui::text::with_fonts(&[], (family, default));
+        let fonts = elaris_ui::text::TextSystem::new(&[], (family, default));
+        if fonts.resolved_family(elaris_ui::Family::Sans).is_none() {
+            eprintln!("warning: could not resolve --font {family:?}, screenshots may use {default}");
+        }
+    }
     let gpu = Gpu::headless();
     for dark in [false, true] {
         for (key, size_name, size) in cases(0, 1) {
