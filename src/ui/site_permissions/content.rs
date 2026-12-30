@@ -278,7 +278,6 @@ fn header_button(
     theme: &Theme,
 ) -> El {
     controls::icon_button_style(key, label, glyph, size, theme)
-        .hover(theme.overlay_control_hover)
         .role("button")
         .focusable(true)
 }
