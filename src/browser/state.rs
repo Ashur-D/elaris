@@ -75,6 +75,7 @@ pub(crate) struct Polled {
     pub(crate) processes: Option<(TabId, Result<Vec<elaris_core::processes::Process>, String>)>,
     /// Why a process the Task Manager in this tab asked to end could not be ended.
     pub(crate) processes_error: Option<(TabId, String)>,
+    pub(crate) extension_installs: Vec<(String, Vec<TabId>)>,
     pub(crate) extensions: Vec<(
         TabId,
         crate::engine::ExtensionTarget,

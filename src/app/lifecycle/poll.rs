@@ -326,7 +326,7 @@ fn poll_services(state: &mut AppState, clock: f64, tx: &mut Tx, polled: &mut Pol
     changed |= state.poll_omnibox_history();
     super::super::memory_saver::note_tab_memory(polled);
     changed |= state.poll_task_manager(polled, tx);
-    changed |= state.poll_extensions(polled);
+    changed |= state.poll_extensions(polled, tx);
     state.poll_memory_saver(tx);
     changed |= state.poll_bookmarks();
     changed |= state.poll_bookmark_edit(tx);
