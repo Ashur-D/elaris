@@ -402,8 +402,8 @@ pub(crate) const OMNIBOX_TOP_OFFSET: f32 = 150.0;
 pub(crate) const OMNIBOX_MOTION: Spring = Spring::new(0.24, 0.0);
 /// Retains a small outside-dismissal cue without darkening a native glass panel's backdrop.
 pub(crate) const NATIVE_GLASS_SCRIM_FACTOR: f32 = 0.25;
-/// The omnibox dims the page about twice as much as other panels, so a page of the panel's own
-/// colour doesn't run into it. Much more would make a white page flash on every new tab.
+/// The new tab omnibox dims the page about twice as much as other panels so it stands out
+/// against pages of the same colour. Much more would make a white page flash on every new tab.
 pub(crate) const OMNIBOX_SCRIM_DARK: f32 = 0.30;
 pub(crate) const OMNIBOX_SCRIM_LIGHT: f32 = 0.22;
 /// How much of that dim native glass keeps, since it also darkens what the glass samples.

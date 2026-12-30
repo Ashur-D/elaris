@@ -86,5 +86,5 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, front
             Scope::Engine => "Search with one engine",
         })
         .child(contents);
-    anchor.float(cx, theme, "omnibox-dim", place, panel)
+    anchor.float(cx, theme, "omnibox-dim", state.omnibox.mode, place, panel)
 }

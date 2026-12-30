@@ -31,7 +31,7 @@ fn window(glass: bool) -> Runtime<AppState> {
         .unwrap();
     let mut window = Runtime::new(state, crate::ui::view, (1000.0, 700.0), Env::new(true, 1.0));
     window.set_window_backdrop_supported(WindowBackdrop::Blur, glass);
-    window.set_system_reduced_transparency(false);
+    window.set_system_reduced_transparency(!glass);
     window.frame(0.0);
     window.frame(1.0);
     window
@@ -97,10 +97,6 @@ fn reversing_the_new_tab_panel_halfway_never_jumps() {
                 _ => {}
             }
             window.frame(FRAME);
-            // Native glass leaves at once, so there is nothing to turn around.
-            if cfg!(target_os = "macos") {
-                continue;
-            }
             let now = opacity(&window, PANEL).expect("the panel stays while it turns around");
             assert!((now - last).abs() < 0.2, "{last} to {now} at {step}");
             last = now;
@@ -176,8 +172,30 @@ fn the_new_tab_panel_does_not_cut_off_its_own_shadow() {
         .filter(|draw| draw.clip[0] < x && draw.clip[1] < y)
         .filter(|draw| draw.clip[2] > x + width && draw.clip[3] > y + height)
         .count();
-    if !cfg!(target_os = "macos") {
-        assert_eq!(reach, crate::ui::theme::OMNIBOX_DEPTH.len());
+    assert_eq!(reach, crate::ui::theme::OMNIBOX_DEPTH.len());
+}
+
+#[test]
+fn only_new_tab_mode_uses_the_stronger_dim() {
+    use crate::ui::theme;
+
+    for shortcut in [
+        Shortcut::NewTab,
+        Shortcut::FocusOmnibox,
+        Shortcut::SearchBookmarks,
+        Shortcut::OpenPeek,
+    ] {
+        let mut window = window(false);
+        window.update(|state, tx| dispatch(state, shortcut, tx));
+        settle(&mut window);
+        let elements = window.elements();
+        let dim = elements.iter().find(|el| el.key.as_deref() == Some(DIM));
+        let expected = if shortcut == Shortcut::NewTab {
+            theme::OMNIBOX_SCRIM_DARK
+        } else {
+            theme::for_window(&window.state, true).overlay_scrim.a
+        };
+        assert_eq!(dim.unwrap().fill.a, expected, "{shortcut:?}");
     }
 }
 

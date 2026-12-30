@@ -2,6 +2,7 @@
 
 use super::frosted::Frosted;
 use crate::app::AppState;
+use crate::omnibox::Mode;
 use crate::ui::theme::{self, Theme};
 use elaris_ui::{Cx, El, KeyEvent, MotionSource, Transition, col, el};
 
@@ -170,15 +171,20 @@ impl AnchoredPanel {
         cx: &mut Cx<AppState>,
         theme: &Theme,
         dim: &'static str,
+        mode: Mode,
         place: El,
         panel: El,
     ) -> El {
+        let (scrim, native_factor) = if mode == Mode::New {
+            (theme.omnibox_scrim(), theme::OMNIBOX_NATIVE_SCRIM_FACTOR)
+        } else {
+            (theme.overlay_scrim, theme::NATIVE_GLASS_SCRIM_FACTOR)
+        };
         let share = if self.native_glass() {
-            theme::OMNIBOX_NATIVE_SCRIM_FACTOR
+            native_factor
         } else {
             1.0
         };
-        let scrim = theme.omnibox_scrim();
         let dim = el()
             .key(dim)
             .absolute(0.0, 0.0)
