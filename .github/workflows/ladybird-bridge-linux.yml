@@ -184,6 +184,18 @@ jobs:
           export CCACHE_DIR="${GITHUB_WORKSPACE}/.ccache"
           ccache -M 3G
 
+      - name: Install sccache for Ladybird's Rust crates
+        if: steps.runtime.outputs.hit != 'true'
+        timeout-minutes: 5
+        run: |
+          # ccache covers only C and C++. Without this, every engine build compiles all of Ladybird's Rust again.
+          release=sccache-v0.23.0-x86_64-unknown-linux-musl
+          archive="$(mktemp)"
+          curl -fsSL --retry 3 "https://github.com/mozilla/sccache/releases/download/v0.23.0/${release}.tar.gz" -o "${archive}"
+          echo "14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb  ${archive}" | sha256sum --check
+          tar -xzf "${archive}" -C /usr/local/bin --strip-components=1 "${release}/sccache"
+          rm -f "${archive}"
+
       - name: Identify the Rust build environment
         run: |
           # Keep the Cargo registry outside the checkout: rust-cache prunes in-repo package outputs.
@@ -220,15 +232,17 @@ jobs:
         timeout-minutes: 210
         env:
           CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+          RUSTC_WRAPPER: /usr/local/bin/sccache
+          # Inside ccache's directory, so both travel in one cache entry and the existing entries stay usable.
+          SCCACHE_DIR: ${{ github.workspace }}/.ccache/sccache
+          SCCACHE_CACHE_SIZE: 1G
+          SCCACHE_IDLE_TIMEOUT: "0"
         run: |
           ccache --zero-stats
-          trap 'ccache --show-stats || true' EXIT
+          # Start the server outside the build, or it inherits and holds Ninja's jobserver.
+          runuser -u elaris-builder -- sccache --start-server
+          trap 'ccache --show-stats || true; runuser -u elaris-builder -- sccache --stop-server || true' EXIT
           runuser -u elaris-builder -- ./elaris engine build --jobs 4
-
-      - name: Run clang-tidy on Elaris C++ sources
-        if: steps.runtime.outputs.hit != 'true'
-        timeout-minutes: 45
-        run: ./elaris cpp-tidy
 
       - name: Build C++ bridge integration smoke tests
         if: steps.runtime.outputs.hit != 'true'
@@ -243,12 +257,35 @@ jobs:
           ELARIS_RELINK_BRIDGE: ${{ steps.runtime.outputs.relink }}
         run: runuser -u elaris-builder -- python3 -m tools.elaris_cli.bridge_tests
 
-      - name: Run clang-tidy on the rebuilt sources
-        if: steps.runtime.outputs.hit == 'true'
-        timeout-minutes: 45
-        env:
-          ELARIS_RELINK_BRIDGE: ${{ steps.runtime.outputs.relink }}
-        run: python3 -m tools.elaris_cli.bridge_tests --tidy
+      # None of these run the engine. The tests that do stay one at a time below, with the machine to themselves.
+      - parallel:
+          - name: Run clang-tidy on Elaris C++ sources
+            if: steps.runtime.outputs.hit != 'true'
+            timeout-minutes: 45
+            run: ./elaris cpp-tidy
+
+          - name: Run clang-tidy on the rebuilt sources
+            if: steps.runtime.outputs.hit == 'true'
+            timeout-minutes: 45
+            env:
+              ELARIS_RELINK_BRIDGE: ${{ steps.runtime.outputs.relink }}
+            run: python3 -m tools.elaris_cli.bridge_tests --tidy
+
+          - name: Run Rust Clippy
+            timeout-minutes: 20
+            env:
+              ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+              LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
+            # The features a Linux build ships with. `--all-features` also turns on the update preview, which replaces the
+            # real updater, leaving it unused.
+            run: cargo clippy --all-targets --features ladybird-bridge,linux-updates --locked -- -D warnings
+
+          - name: Build the Rust FFI tests
+            timeout-minutes: 20
+            env:
+              ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
+              LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
+            run: cargo test --no-run --locked -p elaris -p elaris-core --features ladybird-bridge,linux-updates
 
       - name: Run C++ bridge integration smoke tests
         timeout-minutes: 10
@@ -266,16 +303,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run Rust Clippy
-        timeout-minutes: 10
-        env:
-          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
-          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
-        # The features a Linux build ships with. `--all-features` also turns on the update preview, which replaces the
-        # real updater, leaving it unused.
-        run: cargo clippy --all-targets --features ladybird-bridge,linux-updates --locked -- -D warnings
-
-      - name: Link Elaris and run Rust FFI boundary tests
+      - name: Run Rust FFI boundary tests
         timeout-minutes: 20
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -283,6 +311,7 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
         run: xvfb-run --auto-servernum cargo test --locked -p elaris -p elaris-core --features ladybird-bridge,linux-updates
 
+      # Every Cargo command below keeps the features above. Another set compiles the whole browser again.
       - name: Test Rust persistent session leases
         timeout-minutes: 10
         env:
@@ -290,7 +319,7 @@ jobs:
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge native_session_leases
+        run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge,linux-updates native_session_leases
 
       - name: Test two profiles in native sessions
         timeout-minutes: 10
@@ -299,7 +328,7 @@ jobs:
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge two_profiles_keep
+        run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge,linux-updates two_profiles_keep
 
       - name: Test two profiles through the host runtime
         timeout-minutes: 10
@@ -308,7 +337,7 @@ jobs:
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run --auto-servernum cargo test --locked --bin elaris --features ladybird-bridge -- two_profiles --include-ignored
+        run: xvfb-run --auto-servernum cargo test --locked --bin elaris --features ladybird-bridge,linux-updates -- two_profiles --include-ignored
 
 
       - name: Link and run Rust FFI smoke example
@@ -318,7 +347,7 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: >-
-          xvfb-run --auto-servernum cargo run --locked --features ladybird-bridge
+          xvfb-run --auto-servernum cargo run --locked --features ladybird-bridge,linux-updates
           --example ladybird_smoke --
           "$PWD/vendor/ladybird/Base/res"
           "$PWD/build/cpp-ladybird/elaris-rust-profile"
