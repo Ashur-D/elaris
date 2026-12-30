@@ -263,7 +263,9 @@ fn recorder(cx: &PageContext, shortcut: Shortcut, title: &str, name: &str, keys:
         .on_press(move |state: &mut AppState| state.toggle_recording(shortcut));
     if keys.recording {
         field
-            .on_key(|state: &mut AppState, event, tx| tx.key_repeat() || state.record_key(event))
+            .on_key(|state: &mut AppState, event, tx| {
+                tx.key_repeat() || state.record_key(event, tx.key_base())
+            })
             .modal(true, |state: &mut AppState| state.stop_recording())
     } else {
         field

@@ -227,6 +227,53 @@ fn alt_keys_stay_with_the_webpage_until_one_is_a_shortcut() {
     assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn shifted_alt_shortcut_takes_priority_over_the_page_and_extension() {
+    use crate::engine::Update;
+    use elaris::ladybird::ExtensionBindings;
+    use elaris_core::keybindings::Chord;
+
+    let (mut window, fake) = super::page_undo::window();
+    fake.updates
+        .send(Update::ExtensionBindings(ExtensionBindings {
+            normal: vec!["Alt+Shift+1".into()],
+            ..Default::default()
+        }))
+        .unwrap();
+    window.state.browser.poll();
+    let press = |window: &mut Runtime<AppState>| {
+        let event = KeyEvent {
+            key: Key::Text("!".into()),
+            mods: Mods {
+                alt: true,
+                shift: true,
+                ..Mods::default()
+            },
+        };
+        window.key_with(event, elaris_ui::PhysicalKeyCode::Digit1, Some('1'));
+        settle(window);
+    };
+    press(&mut window);
+    assert!(fake.commands.try_iter().any(
+        |c| matches!(c, Command::View(_, ViewCommand::ExtensionShortcut(k)) if k == "Alt+Shift+1")
+    ));
+
+    window
+        .state
+        .settings
+        .keybindings
+        .insert("find".into(), vec![Chord::alt('1', true)]);
+    press(&mut window);
+    assert!(window.state.find_open);
+    assert!(
+        !fake.commands.try_iter().any(|c| matches!(
+            c,
+            Command::View(_, ViewCommand::Key(_) | ViewCommand::ExtensionShortcut(_))
+        ))
+    );
+}
+
 #[test]
 fn plain_page_keys_and_extra_modifiers_stay_with_the_webpage() {
     let (mut window, fake) = super::page_undo::window();

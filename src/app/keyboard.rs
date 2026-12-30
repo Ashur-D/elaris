@@ -52,7 +52,7 @@ impl AppState {
     /// becomes the action's only key, Backspace or Delete removes its keys, and Escape stops
     /// listening. A chord another action uses waits for a second press to move it. Returns
     /// whether an action was listening.
-    pub(crate) fn record_key(&mut self, event: &KeyEvent) -> bool {
+    pub(crate) fn record_key(&mut self, event: &KeyEvent, base: Option<char>) -> bool {
         let Some(shortcut) = self.shortcut_recorder.recording else {
             return false;
         };
@@ -68,7 +68,7 @@ impl AppState {
             }
             _ => {}
         }
-        let Some(chord) = shortcuts::chord_of(event) else {
+        let Some(chord) = shortcuts::chord_of(event, base) else {
             self.shortcut_recorder.pending = None;
             self.refuse(unusable_key(event));
             return true;

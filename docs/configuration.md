@@ -534,7 +534,7 @@ defaults.
 ```toml
 [keybindings]
 new_tab = "mod+k"                          # one chord
-toggle_sidebar = ["mod+shift+s", "mod+e"]  # several; menus show the first
+toggle_sidebar = ["mod+shift+s", "mod+e"]  # menus show the first usable chord
 copy_address = ""                          # no keys at all
 ```
 
@@ -545,12 +545,15 @@ key as `plus`. Use `ctrl` for physical Control on either platform. Named keys in
 `pageup` and `pagedown`. Function keys `f1` to `f19` can be used alone or with `shift`.
 Modifier names are case-insensitive.
 
-On Linux a chord can also use `alt` alone, optionally with `shift`, such as `alt+1` or
-`alt+shift+b`. It matches the character your keyboard layout types, so record it again after
-switching to a layout with different letters. A web page or extension that uses the same keys no
-longer gets them, and neither does Elaris if your desktop takes them first. AltGr still types
-characters. macOS reports such a chord and keeps the action's default keys, because Option types
-characters there. Changing any shortcut in Settings on macOS removes it from the file.
+On Linux a chord can also use `alt` alone or with `shift`. Write the unshifted key on your
+layout, for example `alt+shift+1` for Alt+Shift+1 on a US keyboard, even though Shift+1 types
+`!`. The browser gets a matching shortcut before a web page or extension, unless the desktop
+takes it first. AltGr still types characters.
+
+On macOS, Option types characters. Elaris reports and skips Alt-only chords but keeps them
+in the file when you edit other shortcuts. For example, `find = ["mod+g", "alt+1"]` binds
+Command+G on macOS. If every chord for an action is Alt-only, its default keys stay active
+on macOS. Clearing or resetting the action still replaces or removes its entire entry.
 
 Overrides win: a chord you assign is removed from whichever action had it by default. These are
 reported in Settings and skipped:

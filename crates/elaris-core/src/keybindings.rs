@@ -16,7 +16,7 @@ pub struct Chord {
     /// Option on macOS, Alt elsewhere.
     pub option: bool,
     pub control: bool,
-    /// Alt with neither `mod` nor `ctrl`. Never set on macOS, where Option types characters.
+    /// Alt with neither `mod` nor `ctrl`. Stored but inactive on macOS.
     pub alt_only: bool,
 }
 
@@ -31,7 +31,7 @@ impl Chord {
         }
     }
 
-    /// `key` with Alt and no Control, which only exists off macOS.
+    /// `key` with Alt and no Control.
     pub const fn alt(key: char, shift: bool) -> Self {
         Self {
             alt_only: true,
@@ -76,7 +76,7 @@ impl Chord {
         }
     }
 
-    /// Reads a chord such as `"mod+t"`, `"mod+shift+["` or `"mod+alt+b"`, and off macOS `"alt+1"`.
+    /// Reads a chord such as `"mod+t"`, `"mod+shift+["`, `"mod+alt+b"` or `"alt+1"`.
     /// Case and spaces around `+` are ignored, and the `+` key itself is written as `plus`.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
@@ -108,13 +108,11 @@ impl Chord {
         {
             return Ok(Self::function(n, shift));
         }
-        let alt_only = option && !primary && !control && !cfg!(target_os = "macos");
+        let alt_only = option && !primary && !control;
         if primary == control && !alt_only {
-            return Err(if cfg!(target_os = "macos") {
-                format!("{text:?} must include either mod or ctrl")
-            } else {
-                format!("{text:?} must include either mod or ctrl, or alt alone")
-            });
+            return Err(format!(
+                "{text:?} must include either mod or ctrl, or alt alone"
+            ));
         }
         let key = match key.as_str() {
             "plus" => '=',
@@ -239,11 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn alt_works_alone_except_on_macos() {
-        if cfg!(target_os = "macos") {
-            assert!(Chord::parse("alt+1").is_err());
-            return;
-        }
+    fn alt_chords_round_trip_on_every_platform() {
         for (text, chord) in [
             ("alt+1", Chord::alt('1', false)),
             ("alt+shift+ü", Chord::alt('ü', true)),

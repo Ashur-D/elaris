@@ -46,9 +46,14 @@ fn resolve(overrides: &KeyBindings) -> (Vec<Binding>, Vec<Conflict>) {
             });
             continue;
         };
-        overridden.push(shortcut);
+        let supported = |chord: &Chord| !cfg!(target_os = "macos") || !chord.alt_only;
+        if chords.is_empty() || chords.iter().any(supported) {
+            overridden.push(shortcut);
+        }
         for &chord in chords {
-            let problem = if let Some(owner) = reserved_by(chord) {
+            let problem = if !supported(&chord) {
+                "is unavailable on macOS because Option types characters".to_owned()
+            } else if let Some(owner) = reserved_by(chord) {
                 format!("is reserved for {owner}")
             } else if let Some(taken) = shortcut_in(&keymap, chord) {
                 let other = title(taken).to_lowercase();
@@ -128,6 +133,11 @@ pub fn owner(chord: Chord) -> Option<Shortcut> {
 /// Resolve a chord against the current keymap.
 pub fn shortcut(pressed: Chord) -> Option<Shortcut> {
     owner(pressed)
+}
+
+/// Resolve a chord without replacing the process-wide keymap.
+pub fn shortcut_with_overrides(overrides: &KeyBindings, chord: Chord) -> Option<Shortcut> {
+    shortcut_in(&resolve(overrides).0, chord)
 }
 
 fn shortcut_in(keymap: &[Binding], chord: Chord) -> Option<Shortcut> {
@@ -325,6 +335,29 @@ mod tests {
             issues[0].message,
             "[keybindings].find: Alt+Tab is reserved for switching windows"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn option_typing_skips_only_alt_chords_and_preserves_explicit_clears() {
+        let (keymap, issues) = resolve(&overrides(&[
+            ("find", &["alt+1", "mod+g"]),
+            ("reload", &["alt+shift+2"]),
+            ("new_tab", &[]),
+        ]));
+        let run = |text| shortcut_in(&keymap, Chord::parse(text).unwrap());
+        assert_eq!(run("alt+1"), None);
+        assert_eq!(run("alt+shift+2"), None);
+        assert_eq!(run("mod+g"), Some(Shortcut::Find));
+        assert_eq!(run("mod+f"), None);
+        assert_eq!(run("mod+r"), Some(Shortcut::Reload));
+        assert_eq!(run("mod+t"), None);
+        assert_eq!(issues.len(), 2);
+        assert_eq!(
+            issues[0].message,
+            "[keybindings].find: ⌥1 is unavailable on macOS because Option types characters"
+        );
+        assert_eq!(issues[1].shortcut, Some(Shortcut::Reload));
     }
 
     #[test]
