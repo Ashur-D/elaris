@@ -74,6 +74,18 @@ def outputs(files: list[Path]) -> Iterator[str]:
         yield f"target/debug/deps/{library}-*.d"
 
 
+def separate_times(files: list[Path]) -> None:
+    """Give every input its own time, all just before the checkout's.
+
+    A build script that names no inputs is fingerprinted by its package's newest file and that file's path. A checkout
+    leaves many files with the same time, and Cargo then picks whichever one the disk lists first. Hosted runners on
+    different clouds list them in different orders, which rebuilt naga and everything above it.
+    """
+    latest = min(path.stat().st_mtime_ns for path in files)
+    for age, path in enumerate(files):
+        os.utime(path, ns=(path.stat().st_atime_ns, latest - age * 1000), follow_symlinks=False)
+
+
 def restore(key: str, files: list[Path]) -> None:
     snapshot = json.loads(STAMP.read_text())
     if not isinstance(snapshot, list) or len(snapshot) != 2 or snapshot[0] != key:
@@ -96,6 +108,7 @@ def main() -> None:
     key = identity(files + tracked(CONFIG))
     if sys.argv[1:] == ["prepare"]:
         paths = list(outputs(files))
+        separate_times(files)
         STAMP.parent.mkdir(exist_ok=True)
         STAMP.write_text(json.dumps([key, [path.stat().st_mtime_ns for path in files]]))
         print(f"key={key}\npaths<<END", *paths, "END", sep="\n")

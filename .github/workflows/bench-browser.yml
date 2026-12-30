@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  registry:
+  before-seed:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
@@ -23,8 +23,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: bench-browser
-          save-if: true
+          save-if: false
       - run: python3 -c 'from tools.elaris_cli.version import sync_workspace_lockfile; sync_workspace_lockfile()'
+      - run: cp .bench/old_ci_rust_cache.py tools/ci_rust_cache.py; git -c user.name=b -c user.email=b@b commit -qam old
+      - id: inputs
+        run: GITHUB_JOB=browser-tests python3 tools/ci_rust_cache.py prepare >> "$GITHUB_OUTPUT"
       - name: Build the tests
         env:
           CARGO_LOG: cargo::core::compiler::fingerprint=info
@@ -32,8 +35,52 @@ jobs:
           cargo test --locked --no-run 2>&1 | tee build.log | grep -E "Compiling|Finished|error" || true
           grep -E "stale|dirty|fingerprint" build.log | cut -c1-600 | head -60
           grep -q "Finished" build.log
-  paths:
-    needs: registry
+      - uses: actions/cache/save@v4
+        with:
+          key: bench-before-${{ github.run_id }}-${{ steps.inputs.outputs.key }}
+          path: ${{ steps.inputs.outputs.paths }}
+  before:
+    needs: before-seed
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      RUNE_PAINT_KEEP_STRICT: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: bench-browser
+          save-if: false
+      - run: python3 -c 'from tools.elaris_cli.version import sync_workspace_lockfile; sync_workspace_lockfile()'
+      - run: cp .bench/old_ci_rust_cache.py tools/ci_rust_cache.py; git -c user.name=b -c user.email=b@b commit -qam old
+      - id: inputs
+        run: GITHUB_JOB=browser-tests python3 tools/ci_rust_cache.py prepare >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          key: bench-before-${{ github.run_id }}-${{ steps.inputs.outputs.key }}
+          path: ${{ steps.inputs.outputs.paths }}
+          fail-on-cache-miss: true
+      - run: GITHUB_JOB=browser-tests python3 tools/ci_rust_cache.py restore
+      - name: Build the tests
+        env:
+          CARGO_LOG: cargo::core::compiler::fingerprint=info
+        run: |
+          cargo test --locked --no-run 2>&1 | tee build.log | grep -E "Compiling|Finished|error" || true
+          grep -E "stale|dirty|fingerprint" build.log | cut -c1-600 | head -60
+          grep -q "Finished" build.log
+  after-seed:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
@@ -64,14 +111,14 @@ jobs:
           grep -q "Finished" build.log
       - uses: actions/cache/save@v4
         with:
-          key: bench-${{ github.run_id }}-${{ steps.inputs.outputs.key }}
+          key: bench-after-${{ github.run_id }}-${{ steps.inputs.outputs.key }}
           path: ${{ steps.inputs.outputs.paths }}
-  probe:
-    needs: paths
+  after:
+    needs: after-seed
     strategy:
       fail-fast: false
       matrix:
-        rep: [1, 2, 3, 4, 5, 6]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
@@ -95,7 +142,7 @@ jobs:
         run: GITHUB_JOB=browser-tests python3 tools/ci_rust_cache.py prepare >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         with:
-          key: bench-${{ github.run_id }}-${{ steps.inputs.outputs.key }}
+          key: bench-after-${{ github.run_id }}-${{ steps.inputs.outputs.key }}
           path: ${{ steps.inputs.outputs.paths }}
           fail-on-cache-miss: true
       - run: GITHUB_JOB=browser-tests python3 tools/ci_rust_cache.py restore
