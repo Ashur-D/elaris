@@ -96,15 +96,9 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         show_panels,
         &mut overlays,
     );
-    if show_panels
-        && let Some(panel) = hosted_panel(
-            state,
-            cx,
-            &theme,
-            overlays.is_empty() && onboarding.is_none(),
-        )
-    {
-        window = window.child(panel);
+    if show_panels {
+        let frontmost = overlays.is_empty() && onboarding.is_none();
+        window = window.children(hosted_panels(state, cx, &theme, frontmost));
     }
     overlays.extend(onboarding);
     // With focus in the toolbar, or nowhere, the page keys are the page's, as they are in the page
@@ -318,19 +312,24 @@ fn collect_overlays(
 
 // AppKit draws hosted glass above the entire Metal layer. A menu or prompt
 // must win, so decide whether glass can be frontmost after collecting overlays.
-fn hosted_panel(
+fn hosted_panels(
     state: &AppState,
     cx: &mut Cx<AppState>,
     theme: &theme::Theme,
     frontmost: bool,
-) -> Option<El> {
-    if !state.inline_omnibox()
-        && let Some(panel) = omnibox::view(state, cx, theme, frontmost)
-    {
-        return Some(panel);
+) -> Vec<El> {
+    let floating = !state.inline_omnibox();
+    let mut panels = Vec::new();
+    if floating {
+        panels.push(omnibox::view(state, cx, theme, frontmost));
     }
-    shortcuts_panel::view(state, cx, theme, frontmost)
-        .or_else(|| downloads::view(state, cx, theme, frontmost))
+    if !(floating && state.omnibox.open) {
+        panels.extend(
+            shortcuts_panel::view(state, cx, theme, frontmost)
+                .or_else(|| downloads::view(state, cx, theme, frontmost)),
+        );
+    }
+    panels
 }
 
 /// The window's background, glass included.

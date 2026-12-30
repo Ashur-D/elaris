@@ -6,19 +6,15 @@ use super::editor::{editor, leading};
 use super::results::{PANEL_RADIUS, results};
 use crate::app::AppState;
 use crate::omnibox::Scope;
-use crate::ui::components::anchored_panel::AnchoredPanel;
+use crate::ui::components::anchored_panel::{AnchoredPanel, place};
 use crate::ui::theme::{self, Theme};
 use elaris_ui::tok::type_;
-use elaris_ui::{Cx, El, el, icon, row, text};
+use elaris_ui::{Cx, El, col, el, icon, row, text};
 
-pub(crate) fn view(
-    state: &AppState,
-    cx: &mut Cx<AppState>,
-    theme: &Theme,
-    frontmost: bool,
-) -> Option<El> {
+pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme, frontmost: bool) -> El {
+    let place = place("omnibox-place");
     if !state.omnibox.open {
-        return None;
+        return place;
     }
 
     let reduced_motion = cx.is_reduced_motion();
@@ -63,11 +59,18 @@ pub(crate) fn view(
     let anchor =
         AnchoredPanel::new(state, cx, "omnibox-panel", frontmost).with_radius(PANEL_RADIUS);
     let results_limit = anchor.list_limit(theme::OMNIBOX_INPUT_HEIGHT);
-    let results = results(state, &suggestions, theme, results_limit);
+    let results = results(state, &suggestions, theme, results_limit, reduced_motion);
 
+    // Rows change at once while the panel's height eases around them.
+    let contents = col()
+        .key("omnibox-contents")
+        .w_full()
+        .clip_soft(0.0)
+        .child(input)
+        .child(results.instant_changes())
+        .children(status);
     let panel = anchor
-        .surface(theme)
-        .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
+        .raised_surface(theme)
         .preserve_focus_on_press(true)
         .modal_tx(true, |state: &mut AppState, tx| {
             state.omnibox.close();
@@ -82,15 +85,6 @@ pub(crate) fn view(
             Scope::Commands => "Command palette",
             Scope::Engine => "Search with one engine",
         })
-        .child(input)
-        .child(results)
-        .children(status);
-
-    // Keep the scrim stationary so the glass samples the page throughout the reveal.
-    let panel = if state.omnibox.from_compact_launcher {
-        panel.transition(theme::overlay_reveal(reduced_motion))
-    } else {
-        panel
-    };
-    Some(anchor.wrap(cx, theme, "omnibox-scrim", panel))
+        .child(contents);
+    anchor.float(cx, theme, "omnibox-dim", place, panel)
 }

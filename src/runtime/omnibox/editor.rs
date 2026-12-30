@@ -55,7 +55,6 @@ pub(crate) struct State {
     pub(crate) open: bool,
     /// The profile the text, scope and completion were typed for.
     pub(crate) owner: ProfileId,
-    pub(crate) from_compact_launcher: bool,
     pub(crate) mode: Mode,
     pub(crate) scope: Scope,
     pub(crate) input: TextEdit,
@@ -82,7 +81,6 @@ impl State {
         Self {
             open: false,
             owner,
-            from_compact_launcher: false,
             mode: Mode::default(),
             scope: Scope::default(),
             input: TextEdit::default(),
@@ -101,7 +99,6 @@ impl State {
     pub(crate) fn open(&mut self, query: &str, select_all: bool) {
         self.selection_moved = false;
         self.open = true;
-        self.from_compact_launcher = false;
         self.scope = Scope::All;
         self.input.replace_text(query.to_owned());
         if select_all {

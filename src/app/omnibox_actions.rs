@@ -390,6 +390,14 @@ impl super::AppState {
         self.omnibox.complete(completion, pending);
     }
 
+    /// How many suggestions the omnibox last showed, without computing new ones.
+    pub(crate) fn shown_suggestions(&self) -> usize {
+        self.suggestion_cache
+            .borrow()
+            .as_ref()
+            .map_or(0, |(_, shown)| shown.len())
+    }
+
     /// The suggestions for what the omnibox holds, computed once per change and reused across
     /// the frames in between. The view calls this on every frame while the omnibox is open, so
     /// the computation must not run then: the cache key captures every input the result reads.

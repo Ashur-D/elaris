@@ -185,7 +185,6 @@ pub(crate) fn submit_omnibox(state: &mut AppState, tx: &mut Tx) {
 /// The sidebar launcher edits the current address.
 pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     state.open_omnibox(omnibox::Mode::Current);
-    state.omnibox.from_compact_launcher = state.compact_toolbar();
     tx.focus("omnibox-input", false);
 }
 
@@ -203,6 +202,7 @@ pub(crate) fn open_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(crate) fn search_bookmarks(state: &mut AppState, tx: &mut Tx) {
+    tx.animated();
     state.open_bookmark_search();
     tx.focus("omnibox-input", false);
 }
@@ -346,11 +346,17 @@ pub(crate) fn open_privacy_notice(state: &mut AppState, tx: &mut Tx) {
 
 /// Runs after each edit to the omnibox's text.
 pub(crate) fn omnibox_input_change(state: &mut AppState, tx: &mut Tx) {
+    let shown = state.shown_suggestions();
     tx.instant();
     state.omnibox.selected = 0;
     state.omnibox.selection_moved = false;
     tx.scroll_to_instant(crate::ui::OMNIBOX_RESULTS, 0.0, 0.0);
     state.omnibox_edited();
+    // A longer list needs its room at once. A shorter one can let the panel's height settle, but
+    // not on macOS, where every step would resize the native glass.
+    if !cfg!(elaris_ui = "macos") && !state.inline_omnibox() && state.suggestions().len() < shown {
+        tx.animated();
+    }
     state.request_history_search();
 }
 

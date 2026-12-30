@@ -55,6 +55,7 @@ pub(super) fn results(
     suggestions: &[Suggestion],
     theme: &Theme,
     results_limit: f32,
+    reduced_motion: bool,
 ) -> El {
     let height = if state.horizontal_bar() {
         theme::HORIZONTAL_FIELD_HEIGHT
@@ -107,7 +108,38 @@ pub(super) fn results(
         })
         .w_full()
         .gap(theme::OMNIBOX_ROW_GAP);
-    results.child(content.children(rows))
+    let highlight = glides(state).then(|| {
+        let last = state.omnibox.selected + 1 == suggestions.len();
+        let top = row_radius(state);
+        let low = if last { bottom } else { top };
+        let y = state.omnibox.selected as f32 * (height + theme::OMNIBOX_ROW_GAP);
+        el().key("omnibox-highlight")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h(height)
+            .corners([top, top, low, low])
+            .continuous_corners()
+            .fill(selected_fill(theme))
+            .offset(0.0, y)
+            .offset_motion(theme::spatial_motion(
+                reduced_motion,
+                theme::OMNIBOX_GLIDE_MOTION,
+            ))
+            .animated_changes()
+            .transition(elaris_ui::Transition::none())
+            .a11y_hidden()
+    });
+    let highlight = highlight.filter(|_| state.omnibox.selected < suggestions.len());
+    results.child(content.children(highlight).children(rows))
+}
+
+/// In the centred panel one highlight moves between the rows. The toolbar's list fills them.
+fn glides(state: &AppState) -> bool {
+    !state.inline_omnibox() && state.omnibox.armed()
+}
+
+fn selected_fill(theme: &Theme) -> elaris_ui::Color {
+    theme.press.mix(theme.overlay_selected, 0.25)
 }
 
 fn result_row(
@@ -173,7 +205,7 @@ fn result_row(
             .border(0.0, elaris_ui::Color::TRANSPARENT);
     } else if panel && selected {
         result = result
-            .fill(theme.press.mix(theme.overlay_selected, 0.25))
+            .fill(elaris_ui::Color::TRANSPARENT)
             .border(0.0, elaris_ui::Color::TRANSPARENT);
     }
     let width = if panel {
