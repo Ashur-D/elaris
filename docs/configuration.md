@@ -297,9 +297,9 @@ peek_click = "shift" # "alt" or "off"
 
 Set the default under **Settings → Site settings**. Zooming with the shortcut or zoom menu
 remembers the level for the current HTTP(S) origin (scheme, host and port). The zoom level appears in the
-top right of the page for two seconds. On pages with an override, it then appears in the
-address bar. Click either percentage to adjust the zoom. **Reset Page Zoom** removes that site's override and returns
-to the browser default. Pinch gestures don't save a zoom level.
+top right of the page for two seconds. If it differs from the default, it then appears in the
+address bar. Click either percentage to adjust the zoom. **Reset Page Zoom**, or zooming back to
+the default level, removes that site's override. Pinch gestures don't save a zoom level.
 
 Regular-window overrides are stored by origin in `[site_zoom]` in `config.toml`:
 
