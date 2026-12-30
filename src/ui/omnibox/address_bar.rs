@@ -286,7 +286,11 @@ pub(in crate::ui) fn address_bar(
         input = slot.child(input);
     }
     bar = bar
-        .fill(if use_field { field } else { theme.overlay_panel })
+        .fill(if use_field {
+            field
+        } else {
+            theme.overlay_panel
+        })
         // The focus ring sits outside the field, so it never moves what's inside.
         .outline(
             if hangs {

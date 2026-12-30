@@ -1031,7 +1031,9 @@ fn dark_glass_controls_keep_the_wallpaper_and_their_labels_distinct() {
             assert_eq!(t.tab_text(false, true), t.control_muted());
             assert_ne!(t.control_muted(), t.text);
             let inks = [(t.text, 4.5), (t.control_muted(), 4.5), (t.icon, 3.0)];
-            let wallpapers = ["#226b9c", "#e15f3c", "#1ea896", "#783cbe", "#0a0c16", "#fdcb47"];
+            let wallpapers = [
+                "#226b9c", "#e15f3c", "#1ea896", "#783cbe", "#0a0c16", "#fdcb47",
+            ];
             for wallpaper in wallpapers.into_iter().chain((tint == 15).then_some(dark)) {
                 let desktop = elaris_ui::color::hex(wallpaper).unwrap();
                 let show = |layer| blend(layer, desktop);
