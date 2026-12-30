@@ -184,6 +184,7 @@ pub struct VisualCold {
     /// `El::motion(Spring::NONE)` written on this element itself, not inherited or from a
     /// token: what that spring governs here lands at once by design.
     pub(crate) instant_motion: bool,
+    pub(crate) paint_revision: Option<u64>,
     /// A scroll area's wrapper (`El::wrap_scroll_area`): rectangular clips and fades set on it
     /// go to its first child, the viewport, so what it draws beside that stays whole.
     pub(crate) clip_to_content: bool,
@@ -299,6 +300,7 @@ impl Empty for VisualCold {
         enter_delay: 0.0,
         motion_intent: crate::el::motion::MotionIntent::NONE,
         instant_motion: false,
+        paint_revision: None,
         clip_to_content: false,
         flight_crop: false,
         flight_in_place: false,

@@ -23,7 +23,7 @@ fn same_visual_cold(a: &crate::el::VisualCold, b: &crate::el::VisualCold) -> boo
         clip, clip_radius, clip_corners, cutouts, icon, icon_inked, icon_one_color, icon_stroke_scale, icon_anim_rate, icon_playback, gradient, radial, outline, shape, shape_builder,
         grid, pixels, pixels_fit, pixels_wrap, pixels_tint, web_image, image_filter, image_menu, effect, shader, backdrop_blur, unpainted, hover_motion, hover_motion_default, hover_within, press_motion,
         group_opacity, group_scale, group_color, hover_alone, hover_share, hover_pointer_only, group_focus, group_motion, icon_turn, cache_key, offset_motion, scale_motion,
-        origin, rotate_motion, child_exit, enter_delay, motion_intent, instant_motion, clip_to_content, flight_crop, flight_in_place,
+        origin, rotate_motion, child_exit, enter_delay, motion_intent, instant_motion, paint_revision, clip_to_content, flight_crop, flight_in_place,
         hold_landing, row_face, press_color, hover_fill, press_fill, hover_border, press_border, brightness, hover_brightness, press_brightness, brightness_motion, paint_contain, motion_snaps, hairline, offset, paint_alpha, layer_opacity, blur, rotate, mark, mirror_rtl, paint_order,
     } = b;
     a.native_glass_root == *native_glass_root && a.interactive_glass == *interactive_glass && a.native_glass_group == *native_glass_group && (match (&a.surface, surface) {
@@ -72,6 +72,7 @@ fn same_visual_cold(a: &crate::el::VisualCold, b: &crate::el::VisualCold) -> boo
         && a.origin == *origin && opt_box_eq(&a.rotate_motion, rotate_motion)
         && opt_box_eq(&a.child_exit, child_exit) && a.enter_delay == *enter_delay
         && a.motion_intent == *motion_intent && a.instant_motion == *instant_motion
+        && a.paint_revision == *paint_revision
         && a.clip_to_content == *clip_to_content
         && a.flight_crop == *flight_crop
         && a.flight_in_place == *flight_in_place

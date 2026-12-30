@@ -283,6 +283,11 @@ impl RuntimeCore {
             };
             let enters_at_once = cut_for_enter || (nodes[i].parent.is_some_and(|p| nodes[p].instant_changes) && nodes[i].instant_changes);
             let lands = instant || nodes[i].instant_changes;
+            let animate_paint = keeps_flights && !nodes[i].instant_changes && !self.reduced_motion
+                && nodes[i].vis.paint_revision.is_some_and(|revision| {
+                    paint_tracks::prev_node(&self.tree.nodes, &nodes, old, i)
+                        .and_then(|n| n.vis.paint_revision).is_some_and(|old| old != revision)
+                });
             let layout_instant = lands || row_like || tx.relayout || is_virtual
                 || (!self.tree.aspect_snap.is_empty() && self.tree.aspect_snap.contains(&id));
 
@@ -498,7 +503,7 @@ impl RuntimeCore {
                     }
                     self.scene.set_frame(id, scene_rect, frame_anim);
                 }
-                let quiet = (lands && !riding) || out_of_sight;
+                let quiet = (lands && !riding && !animate_paint) || out_of_sight;
                 let joins = live_row.is_some_and(|(_, row)| row.joins) && !nodes[i].instant_changes;
                 self.set_or_anim(id, prop::RADIUS, Corners(nodes[i].vis.radii()), spring_l, (lands && !riding && !joins) || out_of_sight);
                 if nodes[i].live.iter().any(|b| b.property == crate::live::Property::Opacity) {
@@ -589,7 +594,9 @@ impl RuntimeCore {
                 self.snap_or_animate(id, prop::ROTATION, turn, rest_quiet, 0.0, nodes[i].vis.rotate_motion.as_deref().copied(), spring_l);
             }
             // A joined row's neighbour only rounds its corner (above); its paint lands with the commit.
-            let (instant, vis) = ((instant && !riding) || self.enters_unseen(&nodes, &unseen, i), &nodes[i].vis);
+            let unseen = self.enters_unseen(&nodes, &unseen, i);
+            let (instant, vis) = ((instant && !riding) || unseen, &nodes[i].vis);
+            let paint_instant = (instant && !animate_paint) || unseen;
             if !nodes[i].live.iter().any(|b| b.property == crate::live::Property::Blur)
                 && (vis.blur != 0.0 || (was_present && self.scene.store().has(id, prop::BLUR)))
             {
@@ -603,7 +610,7 @@ impl RuntimeCore {
             };
             let live_colors = paint_tracks::live_colors(&nodes[i]);
             if !live_colors.fill {
-                paint_tracks::commit_paint(&mut self.scene, id, P_FILL, prev_fill, vis.fill, spring_c, instant);
+                paint_tracks::commit_paint(&mut self.scene, id, P_FILL, prev_fill, vis.fill, spring_c, paint_instant);
             }
             if vis.border_width() > 0.0 {
                 let had_bottom = was_present && self.scene.store().has(id, P_BORDER_BOTTOM);
@@ -614,14 +621,14 @@ impl RuntimeCore {
                     self.scene.set(id, P_BORDER_BOTTOM, c);
                 }
                 if !live_colors.border {
-                    paint_tracks::commit_paint(&mut self.scene, id, P_BORDER, prev_border, vis.border(), spring_c, instant);
+                    paint_tracks::commit_paint(&mut self.scene, id, P_BORDER, prev_border, vis.border(), spring_c, paint_instant);
                 }
                 if vis.border_bottom.is_some() || had_bottom {
-                    self.set_or_anim(id, P_BORDER_BOTTOM, vis.border_bottom.unwrap_or(vis.border()), spring_c, instant);
+                    self.set_or_anim(id, P_BORDER_BOTTOM, vis.border_bottom.unwrap_or(vis.border()), spring_c, paint_instant);
                 }
             }
             if !live_colors.text && let Some(c) = paint_tracks::text_color(&nodes[i]) {
-                paint_tracks::commit_paint(&mut self.scene, id, P_TEXT, prev_text, c, spring_tc, instant);
+                paint_tracks::commit_paint(&mut self.scene, id, P_TEXT, prev_text, c, spring_tc, paint_instant);
             }
             if vis.cold.get().is_some_and(|c| c.icon.is_some()) && (vis.icon_turn != 0.0 || (was_present && self.scene.store().has(id, P_ICON_TURN))) {
                 if was_present && !self.scene.store().has(id, P_ICON_TURN) {
@@ -630,13 +637,13 @@ impl RuntimeCore {
                 self.set_or_anim(id, P_ICON_TURN, vis.icon_turn, spring_l, instant || !was_present);
             }
             if vis.hover().a > 0.0 || prev_hover.is_some_and(|h| h.a > 0.0) || (instant && was_present && self.scene.store().has(id, P_HOVER_C)) {
-                paint_tracks::commit_paint(&mut self.scene, id, P_HOVER_C, prev_hover, vis.hover(), spring_c, instant);
+                paint_tracks::commit_paint(&mut self.scene, id, P_HOVER_C, prev_hover, vis.hover(), spring_c, paint_instant);
             }
             if vis.press().a > 0.0 || prev_press.is_some_and(|p| p.a > 0.0) || (instant && was_present && self.scene.store().has(id, P_PRESS_C)) {
-                paint_tracks::commit_paint(&mut self.scene, id, P_PRESS_C, prev_press, vis.press(), spring_c, instant);
+                paint_tracks::commit_paint(&mut self.scene, id, P_PRESS_C, prev_press, vis.press(), spring_c, paint_instant);
             }
             if !vis.cold.is_empty() || prev_cold {
-                paint_tracks::commit_cold_paint(&mut self.scene, &self.tree.nodes, id, vis, old, live_colors, spring_c, spring_l, instant);
+                paint_tracks::commit_cold_paint(&mut self.scene, &self.tree.nodes, id, vis, old, live_colors, spring_c, spring_l, paint_instant);
             }
 
             // Streaming word reveal.

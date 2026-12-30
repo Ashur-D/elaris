@@ -121,6 +121,7 @@ pub(crate) fn dock(
     }
     let pill = el()
         .key("space-pill")
+        .animate_paint_on(state.browser.active_space().raw())
         .interactive_glass()
         .press_scale(if reduced { 1.0 } else { 1.055 })
         .press_motion(Spring::new(0.2, 0.24), theme::SIDEBAR_SETTLE)

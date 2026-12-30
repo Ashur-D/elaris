@@ -226,6 +226,13 @@ impl El {
         self.flags.set(ElFlags::INSTANT_CHANGES, true);
         self
     }
+    /// Animate this element's paint and opacity when `revision` changes, even if another
+    /// handler requests [`Tx::instant`](crate::Tx::instant) in the same frame. Layout,
+    /// descendants, explicit settles and Reduce Motion keep their usual behaviour.
+    pub fn animate_paint_on(mut self, revision: u64) -> Self {
+        self.vis.cold_mut().paint_revision = Some(revision);
+        self
+    }
     /// Stop an ancestor's [`Self::instant_changes`] at this element: it and what it holds enter,
     /// exit and change on their own motion again. A favicon that fades in as it loads, inside a
     /// panel whose contents land at once.
