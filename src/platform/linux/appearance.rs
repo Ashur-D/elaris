@@ -28,7 +28,10 @@ pub(crate) struct WindowLook {
 /// A compositor that answers questions about its settings.
 #[derive(Clone, Debug, PartialEq)]
 enum Ipc {
-    Hyprland(PathBuf),
+    Hyprland {
+        socket: PathBuf,
+        query_rounding: bool,
+    },
     Umbriel(PathBuf),
 }
 
@@ -48,24 +51,28 @@ pub(crate) enum Backdrop {
     },
 }
 
-fn hyprland_socket(
+fn hyprland_ipc(
     desktop: &str,
     runtime: Option<&OsStr>,
     instance: Option<&OsStr>,
-) -> Result<PathBuf, Backdrop> {
+) -> Result<Ipc, Backdrop> {
+    let running = desktop
+        .split(':')
+        .any(|name| name.eq_ignore_ascii_case("Hyprland"));
     if let (Some(runtime), Some(instance)) = (runtime, instance)
         && Path::new(runtime).is_absolute()
         && Path::new(instance).file_name() == Some(instance)
     {
-        return Ok(Path::new(runtime)
-            .join("hypr")
-            .join(instance)
-            .join(".socket.sock"));
+        return Ok(Ipc::Hyprland {
+            socket: Path::new(runtime)
+                .join("hypr")
+                .join(instance)
+                .join(".socket.sock"),
+            // A nested desktop can inherit the outer compositor's socket.
+            query_rounding: desktop.is_empty() || running,
+        });
     }
-    if desktop
-        .split(':')
-        .any(|name| name.eq_ignore_ascii_case("Hyprland"))
-    {
+    if running {
         Err(Backdrop::Unknown)
     } else {
         Err(Backdrop::Unasked)
@@ -95,12 +102,12 @@ impl Default for Compositor {
             {
                 return Ok(watch_compositor(Ipc::Umbriel(socket)));
             }
-            hyprland_socket(
+            hyprland_ipc(
                 &desktop,
                 std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
                 std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref(),
             )
-            .map(|socket| watch_compositor(Ipc::Hyprland(socket)))
+            .map(watch_compositor)
         }) {
             Ok(changes) => Self::subscribe(changes.clone()),
             Err(backdrop) => Self {
@@ -160,7 +167,7 @@ impl Compositor {
 fn watch_compositor(ipc: Ipc) -> watch::Receiver<WindowLook> {
     let (sender, changes) = watch::channel(WindowLook {
         backdrop: match ipc {
-            Ipc::Hyprland(_) => Backdrop::Unknown,
+            Ipc::Hyprland { .. } => Backdrop::Unknown,
             Ipc::Umbriel(_) => Backdrop::Unasked,
         },
         corner_radius: None,
@@ -186,10 +193,17 @@ fn watch_compositor(ipc: Ipc) -> watch::Receiver<WindowLook> {
 impl Ipc {
     fn look(&self, ask: impl Fn(&Path, &str) -> Option<serde_json::Value>) -> WindowLook {
         match self {
-            Self::Hyprland(socket) => WindowLook {
+            Self::Hyprland {
+                socket,
+                query_rounding,
+            } => WindowLook {
                 backdrop: hyprland_backdrop(|request| ask(socket, request)),
-                corner_radius: ask(socket, "j/getoption decoration:rounding")
-                    .and_then(|option| corner_radius(&option["int"])),
+                corner_radius: if *query_rounding {
+                    ask(socket, "j/getoption decoration:rounding")
+                        .and_then(|option| corner_radius(&option["int"]))
+                } else {
+                    None
+                },
             },
             Self::Umbriel(socket) => WindowLook {
                 backdrop: Backdrop::Unasked,
@@ -423,15 +437,37 @@ mod tests {
             (runtime, Some(OsStr::new("other/instance"))),
         ] {
             assert_eq!(
-                hyprland_socket("wlroots:hYpRlAnD:other", dir, name),
+                hyprland_ipc("wlroots:hYpRlAnD:other", dir, name),
                 Err(Backdrop::Unknown)
             );
-            assert_eq!(hyprland_socket("KDE", dir, name), Err(Backdrop::Unasked));
+            assert_eq!(hyprland_ipc("KDE", dir, name), Err(Backdrop::Unasked));
         }
-        assert_eq!(
-            hyprland_socket("", runtime, instance).unwrap(),
-            Path::new("/run/user/1000/hypr/instance/.socket.sock")
-        );
+    }
+
+    #[test]
+    fn an_inherited_hyprland_socket_still_answers_blur_but_not_rounding() {
+        use serde_json::json;
+        let runtime = Some(OsStr::new("/run/user/1000"));
+        let instance = Some(OsStr::new("instance"));
+        for (desktop, expected) in [
+            ("KDE", None),
+            ("", Some(12.0)),
+            ("wlroots:hYpRlAnD", Some(12.0)),
+        ] {
+            let ipc = hyprland_ipc(desktop, runtime, instance).unwrap();
+            let look = ipc.look(|socket, request| {
+                assert_eq!(socket, Path::new("/run/user/1000/hypr/instance/.socket.sock"));
+                match request {
+                    "j/getoption decoration:blur:enabled" => Some(json!({ "bool": false })),
+                    "j/getoption decoration:rounding" if expected.is_some() => {
+                        Some(json!({ "int": 12 }))
+                    }
+                    _ => panic!("unexpected request for {desktop}: {request}"),
+                }
+            });
+            assert_eq!(look.backdrop, Backdrop::Off);
+            assert_eq!(look.corner_radius, expected);
+        }
     }
 
     #[test]
@@ -487,7 +523,10 @@ mod tests {
             })
             .corner_radius
         };
-        let hyprland = || Ipc::Hyprland("/run/socket".into());
+        let hyprland = || Ipc::Hyprland {
+            socket: "/run/socket".into(),
+            query_rounding: true,
+        };
         let umbriel = || Ipc::Umbriel("/run/socket".into());
         let reply = |value: Value| json!({ "ok": { "override": false, "value": value } });
         assert_eq!(radius(hyprland(), json!({ "int": 12 })), Some(12.0));
@@ -527,7 +566,10 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let socket = directory.path().join("hypr.sock");
             let listener = UnixListener::bind(&socket).unwrap();
-            let mut changes = watch_compositor(Ipc::Hyprland(socket));
+            let mut changes = watch_compositor(Ipc::Hyprland {
+                socket,
+                query_rounding: true,
+            });
             let mut windows = [
                 Compositor::subscribe(changes.clone()),
                 Compositor::subscribe(changes.clone()),
