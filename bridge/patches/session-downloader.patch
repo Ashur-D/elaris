@@ -1,19 +1,20 @@
 --- a/Libraries/LibWebView/FileDownloader.h
 +++ b/Libraries/LibWebView/FileDownloader.h
-@@ -96,7 +96,12 @@
+@@ -96,7 +96,13 @@
          Optional<AK::Duration> estimated_time_remaining() const;
      };
 
 +    AK_ALLOC_WITH_KMALLOC;
      FileDownloader();
 +    FileDownloader(BrowsingSession&, DownloadStore&);
-+    bool has_active_downloads() const;
++    enum class SessionOperation { Close, Clear };
++    bool blocks_session_operation(SessionOperation) const;
 +    bool has_active_download_path(LexicalPath const&) const;
 +    void set_private_temporary_directory(ByteString directory) { m_private_temporary_directory = move(directory); }
      ~FileDownloader();
 
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -211,6 +216,9 @@
+@@ -211,6 +217,9 @@
      HashMap<u64, NonnullRefPtr<Requests::Request>> m_requests;
      HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
      Vector<FileDownloaderObserver&> m_observers;
@@ -76,15 +77,17 @@
                              .request_context = move(request_context),
                              .on_response_finished = {},
                              .response_timing = {},
-@@ -428,6 +444,37 @@
+@@ -428,6 +444,39 @@
      }
  }
 
-+bool FileDownloader::has_active_downloads() const
++bool FileDownloader::blocks_session_operation(SessionOperation operation) const
 +{
 +    if (!m_pending_downloads.is_empty())
 +        return true;
 +    for (auto const& download : downloads()) {
++        if (operation == SessionOperation::Close && download.status == DownloadStatus::Paused && download.can_resume_after_quit())
++            continue;
 +        if (status_is_active(download.status))
 +            return true;
 +    }
@@ -114,7 +117,7 @@
  bool FileDownloader::has_detached_downloads() const
  {
      return FFI::webview_downloads_has_detached(m_rust)
-@@ -478,7 +516,7 @@
+@@ -478,7 +518,7 @@
      auto session = transfer.private_session.has_value() ? transfer.private_session->strong_ref() : nullptr;
      auto session_has_ended = transfer.private_session.has_value() && !session;
      if (!transfer.request_session && !session_has_ended)
@@ -123,7 +126,7 @@
      transfer.request_context->start_over();
      FFI::webview_downloads_retry(m_rust, id, session_has_ended);
  }
-@@ -523,6 +561,11 @@
+@@ -523,6 +563,11 @@
  }
 
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
@@ -135,7 +138,7 @@
  {
      m_download_store = &download_store;
      HashMap<u64, DownloadRequestContext> request_contexts;
-@@ -538,7 +581,7 @@
+@@ -538,7 +583,7 @@
          if (!download(id).has_value())
              continue;
          auto& transfer = m_transfers.ensure(id);

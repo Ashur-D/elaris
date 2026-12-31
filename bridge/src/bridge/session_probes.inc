@@ -159,7 +159,7 @@ extern "C" int32_t elaris_ladybird_test_clear_session(ElarisLadybird* bridge, ui
     auto& session = *bridge->sessions.at(id);
     if (category != ClearCategory::HttpCache && category != ClearCategory::SiteData)
         return fail("unknown clear category");
-    if (session.file_downloader().has_active_downloads())
+    if (session.file_downloader().blocks_session_operation(WebView::FileDownloader::SessionOperation::Clear))
         return fail("clear blocked by downloads");
     auto& roots = *bridge->roots.at(id);
     if (!bridge->clearing.contains(id)) {

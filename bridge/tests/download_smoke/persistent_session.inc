@@ -657,6 +657,8 @@ static bool persistent_probe(ElarisLadybird* bridge, Events& events, std::string
                     return events.session_downloads[b][paused].status == ELARIS_LADYBIRD_DOWNLOAD_PAUSED;
                 }))
                 return fail("pause resumable download of B");
+            if (elaris_ladybird_test_clear_session(bridge, b, ClearCategory::SiteData) >= 0)
+                return fail("paused transfer must block clearing B");
         } else {
             if (!load(one, 301, "permission", "allowed") || !load(two, 302, "permission", "error:1"))
                 return false;
