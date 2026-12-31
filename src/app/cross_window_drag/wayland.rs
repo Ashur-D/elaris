@@ -30,7 +30,9 @@ pub(super) fn pointer_release(state: &AppState, drag: &Drag) -> Option<Destinati
         return Some(Destination::Local);
     }
     Some(match window.wayland_pointer_drop(only_source()) {
-        Some(elaris_ui::WaylandDrop::Window { surface, point }) => resolve(state, surface, point),
+        Some(elaris_ui::WaylandDrop::Window { surface, point }) => {
+            resolve(state, surface_window(surface), point).0
+        }
         Some(elaris_ui::WaylandDrop::Outside) => desktop(state, point),
         None => Destination::Cancel,
     })
@@ -87,14 +89,22 @@ fn desktop(state: &AppState, point: [f32; 2]) -> Destination {
     }
 }
 
-fn resolve(state: &AppState, surface: u32, point: [f32; 2]) -> Destination {
-    let id = WINDOW_REGISTRY.get().and_then(|registry| {
-        registry.lock().ok()?.iter().find_map(|(&id, window)| {
-            (window.is_ready() && window.wayland_surface() == Some(surface)).then_some(id)
-        })
-    });
-    match id {
+// Wayland reports surface points. Drag::window_point() already includes UI zoom.
+fn source_point(state: &AppState, point: [f32; 2]) -> [f32; 2] {
+    point.map(|v| v / state.browser.ui_zoom())
+}
+
+fn surface_window(surface: u32) -> Option<u64> {
+    let windows = WINDOW_REGISTRY.get()?.lock().ok()?;
+    windows.iter().find_map(|(&id, window)| {
+        (window.is_ready() && window.wayland_surface() == Some(surface)).then_some(id)
+    })
+}
+
+fn resolve(state: &AppState, id: Option<u64>, mut point: [f32; 2]) -> (Destination, [f32; 2]) {
+    let destination = match id {
         Some(id) if id == state.window_id => {
+            point = source_point(state, point);
             if state.browser.contains_window_point(point) {
                 Destination::Local
             } else {
@@ -108,7 +118,8 @@ fn resolve(state: &AppState, surface: u32, point: [f32; 2]) -> Destination {
             Destination::Window(id, point)
         }
         _ => Destination::Cancel,
-    }
+    };
+    (destination, point)
 }
 
 fn only_source() -> bool {
@@ -203,9 +214,11 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     };
     let (destination, point) = match event {
         WaylandDragEvent::Motion { surface, point } | WaylandDragEvent::Drop { surface, point } => {
-            (resolve(state, surface, point), point)
+            resolve(state, surface_window(surface), point)
         }
         WaylandDragEvent::DesktopDrop { exit, travel } => {
+            let exit = source_point(state, exit);
+            let travel = source_point(state, travel);
             let size = state.browser.window_size();
             let destination = if crate::platform::desktop_drag::crossed_margin(exit, travel, size) {
                 Destination::Desktop(DetachTarget { placement: None })
@@ -277,4 +290,29 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         tx.motion(crate::ui::TAB_REORDER_MOTION);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_source_hits_use_the_source_zoom_for_layout_and_detach() {
+        let mut state = AppState::new(None);
+        state.browser.note_scale(2., 1.25);
+        state.browser.window_resized([800., 600.]);
+
+        let source = |x| resolve(&state, Some(state.window_id), [x, 50.]);
+        let (destination, point) = source(900.);
+        assert!(matches!(destination, Destination::Local));
+        assert_eq!(point, [720., 40.]);
+        assert!(matches!(source(1035.).0, Destination::Cancel));
+        assert!(matches!(source(1036.).0, Destination::Desktop(_)));
+
+        let other = AppState::new(None);
+        let (destination, _) = resolve(&state, Some(other.window_id), [900., 50.]);
+        assert!(
+            matches!(destination, Destination::Window(id, p) if id == other.window_id && p == [900., 50.])
+        );
+    }
 }
