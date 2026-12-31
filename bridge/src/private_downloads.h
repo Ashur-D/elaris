@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <cstdint>
 #include <random>
 #include <string>
 #include <string_view>
@@ -49,13 +50,19 @@ class PrivateDownloads {
         return m_path;
     }
 
-    // Removes the files of this generation and then the directory, whose lock is released last.
+    // A failed staged unlink leaves its journal for recovery. Never wait for an external drive on reset.
     // Anything but plain files owned by this user leaves the directory in place and fails.
     bool remove(std::filesystem::path const& root) {
         if (m_fd < 0)
             return true;
         Root locked;
-        if (!locked.open(root) || !empty(m_fd) || ::unlinkat(locked.fd, m_name.c_str(), AT_REMOVEDIR))
+        if (!locked.open(root))
+            return false;
+        struct stat marker{};
+        bool pending = !::fstatat(m_fd, "cleanup.pending", &marker, AT_SYMLINK_NOFOLLOW);
+        if ((!pending && errno != ENOENT) || !empty(m_fd, pending))
+            return false;
+        if (!pending && ::unlinkat(locked.fd, m_name.c_str(), AT_REMOVEDIR))
             return false;
         ::close(m_fd);
         m_fd = -1;
@@ -90,8 +97,10 @@ class PrivateDownloads {
                     ::close(fd);
                 continue;
             }
-            // The journal goes with the directory, so it must be honoured first.
-            ok = reclaim_staged(fd, name) && empty(fd) && !::unlinkat(locked.fd, name.c_str(), AT_REMOVEDIR) && ok;
+            // An offline drive delays the journal, never cleanup of local private files.
+            bool recovered = reclaim_staged(fd, name);
+            if (!empty(fd, !recovered) || !recovered || ::unlinkat(locked.fd, name.c_str(), AT_REMOVEDIR))
+                ok = false;
             ::close(fd);
         }
         return ok;
@@ -114,15 +123,20 @@ class PrivateDownloads {
 
     // A copy staged beside a user's destination is named after its generation, and the generation lists
     // where copies may be. Only a regular, unlinked file of ours that carries that exact name is removed.
-    // A user file that merely looks similar is left alone, and so is a directory the user has since removed.
+    // A missing path can be an unmounted volume. Retry until the original directory can be inspected.
     static bool reclaim_staged(int generation, std::string const& token) {
         int journal = ::openat(generation, "destinations", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-        if (journal < 0)
-            return errno == ENOENT;
+        if (journal < 0) {
+            struct stat marker{};
+            return errno == ENOENT && ::fstatat(generation, "cleanup.pending", &marker, AT_SYMLINK_NOFOLLOW) &&
+                   errno == ENOENT;
+        }
         std::string text(64 * 1024, '\0');
+        struct stat file{};
         auto length = ::read(journal, text.data(), text.size());
+        bool complete = !::fstat(journal, &file) && file.st_size == length;
         ::close(journal);
-        if (length < 0 || static_cast<size_t>(length) == text.size())
+        if (!complete || length < 0 || static_cast<size_t>(length) == text.size())
             return false;
         text.resize(static_cast<size_t>(length));
         auto prefix = "." + token + ".";
@@ -134,11 +148,29 @@ class PrivateDownloads {
                 return false;
             auto directory = text.substr(start, end - start);
             start = end + 1;
-            if (directory.empty() || directory[0] != '/')
+            // Older journals contain just the absolute path, which may itself include tabs.
+            std::string identity;
+            if (!directory.starts_with('/')) {
+                auto tab = directory.find('\t');
+                if (!tab || tab == directory.npos) {
+                    ok = false;
+                    continue;
+                }
+                identity = directory.substr(0, tab);
+                directory.erase(0, tab + 1);
+            }
+            if (!directory.starts_with('/') || directory.find('\0') != directory.npos) {
+                ok = false;
                 continue;
+            }
             int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-            if (fd < 0) {
-                ok = ok && errno == ENOENT;
+            struct stat info{};
+            if (fd < 0 || ::fstat(fd, &info) ||
+                (!identity.empty() &&
+                 identity != std::to_string(static_cast<uint64_t>(info.st_dev)) + ":" + std::to_string(info.st_ino))) {
+                if (fd >= 0)
+                    ::close(fd);
+                ok = false;
                 continue;
             }
             DIR* dir = ::fdopendir(fd);
@@ -148,22 +180,26 @@ class PrivateDownloads {
                 continue;
             }
             std::vector<std::string> names;
+            errno = 0;
             while (auto* entry = ::readdir(dir)) {
                 std::string_view name = entry->d_name;
                 if (name.starts_with(prefix) && name.ends_with(".download"))
                     names.emplace_back(name);
             }
+            if (errno)
+                ok = false;
             for (auto const& name : names) {
                 struct stat st{};
-                ok = ok && !::fstatat(::dirfd(dir), name.c_str(), &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode) &&
-                     st.st_nlink == 1 && st.st_uid == ::geteuid() && !::unlinkat(::dirfd(dir), name.c_str(), 0);
+                if (::fstatat(::dirfd(dir), name.c_str(), &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
+                    st.st_nlink != 1 || st.st_uid != ::geteuid() || ::unlinkat(::dirfd(dir), name.c_str(), 0))
+                    ok = false;
             }
             ::closedir(dir);
         }
         return ok;
     }
 
-    static bool empty(int directory) {
+    static bool empty(int directory, bool keep_journal = false) {
         int fd = ::openat(directory, ".", SessionDirectory::directory_flags);
         DIR* dir = fd >= 0 ? ::fdopendir(fd) : nullptr;
         if (!dir) {
@@ -173,19 +209,28 @@ class PrivateDownloads {
         }
         struct stat self{};
         bool ok = !::fstat(directory, &self);
+        bool journal = false;
         std::vector<std::string> names;
+        errno = 0;
         while (auto* entry = ::readdir(dir)) {
             if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
                 names.emplace_back(entry->d_name);
         }
+        ok = ok && !errno;
         ::closedir(dir);
         for (auto const& name : names) {
             struct stat st{};
-            ok = ok && !::fstatat(directory, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode) &&
-                 st.st_nlink == 1 && st.st_uid == self.st_uid && st.st_dev == self.st_dev &&
-                 !::unlinkat(directory, name.c_str(), 0);
+            if (!ok || ::fstatat(directory, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
+                st.st_nlink != 1 || st.st_uid != self.st_uid || st.st_dev != self.st_dev)
+                return false;
+            if (keep_journal && (name == "destinations" || name == "cleanup.pending")) {
+                journal |= name == "destinations";
+                continue;
+            }
+            if (::unlinkat(directory, name.c_str(), 0))
+                return false;
         }
-        return ok;
+        return ok && (!keep_journal || journal);
     }
 
     static std::string random_name() {

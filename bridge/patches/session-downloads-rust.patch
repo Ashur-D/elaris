@@ -319,7 +319,7 @@
      let mut handles = Vec::new();
      let mut path = root.to_owned();
      for name in subdirectories(root, destination)? {
-@@ -215,20 +210,151 @@
+@@ -215,20 +210,157 @@
          {
              return Err(error);
          }
@@ -421,7 +421,15 @@
 +        }
 +    }
 +
-+    let mut directory = root.as_os_str().as_encoded_bytes().to_vec();
++    #[cfg(unix)]
++    let mut directory = {
++        use std::os::unix::fs::MetadataExt;
++        let info = root.metadata()?;
++        format!("{}:{}\t", info.dev(), info.ino()).into_bytes()
++    };
++    #[cfg(windows)]
++    let mut directory = Vec::new();
++    directory.extend_from_slice(root.as_os_str().as_encoded_bytes());
 +    let mut journal = open(&generation.join("destinations"), MustBeNew::No)?;
 +    directory.push(b'\n');
 +    // The recovery reader rejects a full 64 KiB buffer and unterminated records.
@@ -444,7 +452,6 @@
 +    journal.sync_all()?;
 +
 +    // Arm cleanup before staging. A later transfer must never clear an earlier transfer's marker.
-+    #[cfg(windows)]
 +    let pending = {
 +        let path = generation.join("cleanup.pending");
 +        match File::create_new(&path) {
@@ -471,7 +478,6 @@
 +    } else if created && std::fs::remove_file(&staged).is_err() {
 +        return result;
 +    }
-+    #[cfg(windows)]
 +    if let Some(path) = pending {
 +        std::fs::remove_file(path).ok();
 +    }
@@ -481,7 +487,7 @@
  /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
  /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
  /// fails with `AlreadyExists` if there is a file that it may not replace.
-@@ -237,7 +363,15 @@
+@@ -237,7 +369,15 @@
      destination: &Path,
      move_file: impl Fn(&Path, &Path) -> Result<()>,
  ) -> Result<PathBuf> {
@@ -500,19 +506,18 @@
          .transpose()?;
 --- a/Libraries/LibWebView/Rust/src/downloads/tests.rs
 +++ b/Libraries/LibWebView/Rust/src/downloads/tests.rs
-@@ -19,6 +19,11 @@
+@@ -19,6 +19,10 @@
  struct TestHost {
      options: Cell<DownloadOptions>,
      hsts: Cell<bool>,
 +    cross_device: Cell<bool>,
-+    #[cfg(windows)]
 +    lock_publish: Cell<bool>,
 +    #[cfg(windows)]
 +    staged_lock: RefCell<Option<File>>,
      marked: RefCell<Vec<(PathBuf, bool)>>,
  }
 
-@@ -32,6 +37,17 @@
+@@ -32,6 +36,24 @@
      }
 
      fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {
@@ -520,6 +525,13 @@
 +            && files::directory_of(from).canonicalize()? != files::directory_of(to).canonicalize()?
 +        {
 +            return Err(std::io::ErrorKind::CrossesDevices.into());
++        }
++        #[cfg(unix)]
++        if self.lock_publish.get() {
++            // Simulate an unavailable mount between staging and publication, even when run as root.
++            let root = files::directory_of(from);
++            std::fs::rename(root, root.with_extension("offline"))?;
++            return Err(std::io::ErrorKind::PermissionDenied.into());
 +        }
 +        #[cfg(windows)]
 +        if self.lock_publish.get() {
@@ -530,19 +542,18 @@
          if !may_replace && to.exists() {
              return Err(std::io::ErrorKind::AlreadyExists.into());
          }
-@@ -86,6 +102,11 @@
+@@ -86,6 +108,10 @@
              }),
              marked: RefCell::default(),
              hsts: Cell::new(false),
 +            cross_device: Cell::new(false),
-+            #[cfg(windows)]
 +            lock_publish: Cell::new(false),
 +            #[cfg(windows)]
 +            staged_lock: RefCell::default(),
          });
          Self {
              downloads: Downloads::new(Box::new(host.clone())),
-@@ -99,6 +120,7 @@
+@@ -99,6 +125,7 @@
              url: url("http://a.test/file"),
              destination: self.directory.join("file.bin"),
              temporary_directory: None,
@@ -550,7 +561,7 @@
              is_private: false,
              private_session: None,
              total_size: None,
-@@ -1093,3 +1115,184 @@
+@@ -1093,3 +1120,198 @@
          );
      }
  }
@@ -672,21 +683,32 @@
 +
 +    let journal = std::fs::read(generation.join("destinations")).unwrap();
 +    assert!(!generation.join("cleanup.pending").exists());
-+    let child = child.as_os_str().as_encoded_bytes();
-+    let parent = parent.as_os_str().as_encoded_bytes();
-+    assert_eq!(journal, [child, b"\n", parent, b"\n"].concat());
++    let mut expected = Vec::new();
++    for path in [child, parent] {
++        #[cfg(unix)]
++        {
++            use std::os::unix::fs::MetadataExt;
++            let info = path.metadata().unwrap();
++            expected.extend_from_slice(format!("{}:{}\t", info.dev(), info.ino()).as_bytes());
++        }
++        expected.extend_from_slice(path.as_os_str().as_encoded_bytes());
++        expected.push(b'\n');
++    }
++    assert_eq!(journal, expected);
 +}
 +
-+#[cfg(windows)]
 +#[test]
-+fn elaris_private_locked_copy_stays_pending_after_a_later_save() {
++fn elaris_private_failed_cleanup_stays_pending_after_a_later_save() {
 +    let mut browser = Browser::new();
 +    browser.host.cross_device.set(true);
 +    let generation = browser.directory.join("Private-0123456789abcdef0123456789abcdef");
 +    std::fs::create_dir(&generation).unwrap();
++    let root = browser.directory.join("dest");
++    std::fs::create_dir(&root).unwrap();
 +    for (locked, expected) in [(true, DownloadStatus::Failed), (false, DownloadStatus::Completed)] {
 +        browser.host.lock_publish.set(locked);
 +        let mut new = browser.new_download();
++        new.destination = root.join("file.bin");
 +        new.is_private = true;
 +        new.private_directory = Some(generation.clone());
 +        let id = browser.downloads.add(new);
@@ -695,6 +717,9 @@
 +        assert_eq!(browser.get(id).status, expected);
 +        assert!(generation.join("cleanup.pending").is_file());
 +        if locked {
++            #[cfg(unix)]
++            std::fs::rename(root.with_extension("offline"), &root).unwrap();
++            #[cfg(windows)]
 +            browser.host.staged_lock.borrow_mut().take().unwrap();
 +            let marked = browser.host.marked.borrow();
 +            assert_eq!(std::fs::read(&marked.last().unwrap().0).unwrap(), b"private");

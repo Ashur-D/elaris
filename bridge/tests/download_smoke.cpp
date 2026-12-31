@@ -452,6 +452,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::cerr << "Starting download smoke: download termination recovery\n";
+    if (!deferred_private_cleanup(root)) {
+        std::cerr << "Private download deferred cleanup failure\n";
+        return 1;
+    }
     if (!kill_probe(argv, fixture.url(""), root)) {
         std::cerr << "Private download termination recovery failure\n";
         return 1;

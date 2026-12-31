@@ -1,3 +1,38 @@
+// A failed staged deletion must survive reset, an unavailable mount and a different directory at the same path.
+static bool deferred_private_cleanup(std::filesystem::path const& root) {
+    namespace fs = std::filesystem;
+    auto generations = root / "private-retry";
+    auto destination = root / "private-destination";
+    auto offline = root / "unmounted";
+    Elaris::PrivateDownloads live, next;
+    if (!live.create(generations) || !fs::create_directory(destination))
+        return false;
+    auto directory = live.path();
+    auto journal = directory / "destinations";
+    auto partial = directory / "partial";
+    auto staged =
+        destination / ("." + directory.filename().string() + ".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download");
+    struct stat info{};
+    if (::stat(destination.c_str(), &info) ||
+        !(std::ofstream(journal) << static_cast<uint64_t>(info.st_dev) << ':' << info.st_ino << '\t'
+                                 << destination.string() << '\n') ||
+        !std::ofstream(directory / "cleanup.pending") || !(std::ofstream(partial) << "private") ||
+        !(std::ofstream(staged) << "private"))
+        return false;
+    fs::rename(destination, offline);
+    if (!live.remove(generations) || fs::exists(partial) || !fs::exists(journal) || !next.create(generations) ||
+        Elaris::PrivateDownloads::recover(generations) || !fs::exists(journal))
+        return false;
+    // After a crash there may also be local partials to clear while the drive is unavailable.
+    if (!(std::ofstream(partial) << "private") || !fs::create_directory(destination) ||
+        !(std::ofstream(staged) << "keep") || Elaris::PrivateDownloads::recover(generations) || fs::exists(partial) ||
+        !fs::exists(journal) || !fs::remove(staged) || !fs::remove(destination))
+        return false;
+    fs::rename(offline, destination);
+    return Elaris::PrivateDownloads::recover(generations) && !fs::exists(staged) && !fs::exists(directory) &&
+           next.remove(generations) && fs::remove(generations) && fs::remove(destination);
+}
+
 // Runs in a child that the test ends with SIGKILL, so nothing it owns is released in an orderly way.
 static bool kill_child(ElarisLadybird* bridge, std::string const& origin, std::string_view phase,
                        std::filesystem::path const& profile, std::filesystem::path const& destination) {
