@@ -290,7 +290,17 @@
  }
 
  // A download chosen by an extension may name subdirectories of the downloads directory.
-@@ -199,13 +180,27 @@
+@@ -159,6 +140,9 @@
+     use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
+     use rustix::io::Errno;
+
++    #[cfg(target_os = "linux")]
++    let flags = OFlags::PATH | OFlags::CLOEXEC | OFlags::DIRECTORY;
++    #[cfg(not(target_os = "linux"))]
+     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY;
+     let mut directory = open(root, flags, Mode::empty())?;
+     for name in subdirectories(root, destination)? {
+@@ -199,13 +183,27 @@
 
  // Keep each directory open without sharing delete access until the move is complete.
  #[cfg(windows)]
@@ -319,7 +329,7 @@
      let mut handles = Vec::new();
      let mut path = root.to_owned();
      for name in subdirectories(root, destination)? {
-@@ -215,20 +210,196 @@
+@@ -215,20 +213,219 @@
          {
              return Err(error);
          }
@@ -457,24 +467,31 @@
 +    if records.len() == LIMIT || (!records.is_empty() && !records.ends_with(b"\n")) {
 +        return Err(Error::other("Invalid private download journal"));
 +    }
-+    if !records.split_inclusive(|&b| b == b'\n').any(|line| line == directory) {
-+        if records.len() + directory.len() >= LIMIT {
-+            return Err(Error::other("Private download journal full"));
-+        }
-+        if let Err(error) = journal.write_all(&directory) {
-+            journal.set_len(records.len() as u64)?;
-+            return Err(error);
-+        }
++    let append = !records.split_inclusive(|&b| b == b'\n').any(|line| line == directory);
++    if append && records.len() + directory.len() >= LIMIT {
++        return Err(Error::other("Private download journal full"));
 +    }
-+    journal.sync_all()?;
 +
 +    // Arm cleanup before staging. A later transfer must never clear an earlier transfer's marker.
-+    let pending = {
++    let mut arm_cleanup = || {
++        if append {
++            journal.write_all(&directory)?;
++        }
++        journal.sync_all()?;
 +        let path = generation.join("cleanup.pending");
 +        match File::create_new(&path) {
-+            Ok(_) => Some(path),
-+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
-+            Err(error) => return Err(error),
++            Ok(_) => Ok(Some(path)),
++            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
++            Err(error) => Err(error),
++        }
++    };
++    let pending = match arm_cleanup() {
++        Ok(pending) => pending,
++        Err(error) => {
++            if append {
++                journal.set_len(records.len() as u64)?;
++            }
++            return Err(error);
 +        }
 +    };
 +    #[cfg(unix)]
@@ -484,32 +501,48 @@
 +        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
 +        openat(&folder, name_of(&staged), flags, Mode::from_raw_mode(0o600)).map(File::from)
 +    };
-+    #[cfg(not(unix))]
++    #[cfg(windows)]
 +    let output = OpenOptions::new().write(true).create_new(true).open(&staged);
++    #[cfg(windows)]
 +    let created = output.is_ok();
 +    let result = (|| {
++        #[cfg(unix)]
++        let mut output = output.as_ref().map_err(|&error| Error::from(error))?;
++        #[cfg(windows)]
 +        let mut output = output?;
 +        std::io::copy(&mut File::open(from)?, &mut output)?;
 +        output.sync_all()?;
++        #[cfg(windows)]
 +        drop(output);
 +        host.mark_as_downloaded(&staged, true);
 +        publish(&staged)
 +    })();
 +    if result.is_ok() {
 +        std::fs::remove_file(from).ok();
-+    } else if created && std::fs::remove_file(&staged).is_err() {
++    }
++    #[cfg(windows)]
++    if result.is_err() && created && std::fs::remove_file(&staged).is_err() {
 +        return result;
 +    }
 +    #[cfg(unix)]
-+    if created {
-+        use rustix::fs::{AtFlags, statat};
++    if let Ok(file) = output {
++        use rustix::fs::{AtFlags, fstat, statat, unlinkat};
++        use rustix::io::Errno;
 +
-+        // Publication can succeed via a hard link even if unlinking the staged name failed.
-+        if !matches!(
-+            statat(&folder, name_of(&staged), AtFlags::SYMLINK_NOFOLLOW),
-+            Err(rustix::io::Errno::NOENT)
-+        ) {
-+            return result;
++        // A hard-link publication can leave the stage behind. Only unlink our own file in the pinned folder.
++        let name = name_of(&staged);
++        match statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW) {
++            Err(Errno::NOENT) => {}
++            Err(_) => return result,
++            Ok(entry) => {
++                let Ok(info) = fstat(&file) else { return result };
++                if entry.st_dev == info.st_dev
++                    && entry.st_ino == info.st_ino
++                    && !matches!(unlinkat(&folder, name, AtFlags::empty()), Ok(()) | Err(Errno::NOENT))
++                {
++                    return result;
++                }
++            }
 +        }
 +    }
 +    if let Some(path) = pending
@@ -526,7 +559,7 @@
  /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
  /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
  /// fails with `AlreadyExists` if there is a file that it may not replace.
-@@ -237,7 +408,15 @@
+@@ -237,7 +434,15 @@
      destination: &Path,
      move_file: impl Fn(&Path, &Path) -> Result<()>,
  ) -> Result<PathBuf> {
@@ -556,7 +589,7 @@
      marked: RefCell<Vec<(PathBuf, bool)>>,
  }
 
-@@ -32,6 +36,24 @@
+@@ -32,6 +36,26 @@
      }
 
      fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {
@@ -567,9 +600,11 @@
 +        }
 +        #[cfg(unix)]
 +        if self.lock_publish.get() {
-+            // Simulate an unavailable mount between staging and publication, even when run as root.
++            // Replace the downloads root and reuse the stage name before publication fails.
 +            let root = files::directory_of(from);
 +            std::fs::rename(root, root.with_extension("offline"))?;
++            std::fs::create_dir(root)?;
++            std::fs::write(from, b"unrelated")?;
 +            return Err(std::io::ErrorKind::PermissionDenied.into());
 +        }
 +        #[cfg(windows)]
@@ -581,7 +616,7 @@
          if !may_replace && to.exists() {
              return Err(std::io::ErrorKind::AlreadyExists.into());
          }
-@@ -86,6 +108,10 @@
+@@ -86,6 +110,10 @@
              }),
              marked: RefCell::default(),
              hsts: Cell::new(false),
@@ -592,7 +627,7 @@
          });
          Self {
              downloads: Downloads::new(Box::new(host.clone())),
-@@ -99,6 +125,7 @@
+@@ -99,6 +127,7 @@
              url: url("http://a.test/file"),
              destination: self.directory.join("file.bin"),
              temporary_directory: None,
@@ -600,7 +635,7 @@
              is_private: false,
              private_session: None,
              total_size: None,
-@@ -1093,3 +1120,219 @@
+@@ -1093,3 +1122,260 @@
          );
      }
  }
@@ -710,7 +745,18 @@
 +        new.destination = root.join(name);
 +        let id = browser.downloads.add(new);
 +        browser.downloads.did_receive_data(id, None, b"finished");
++        #[cfg(target_os = "linux")]
++        let permissions = {
++            use std::os::unix::fs::PermissionsExt;
++
++            // Staging in a write-and-search-only folder must not require listing it.
++            let permissions = root.metadata().unwrap().permissions();
++            std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o300)).unwrap();
++            permissions
++        };
 +        browser.downloads.finish(id);
++        #[cfg(target_os = "linux")]
++        std::fs::set_permissions(root, permissions).unwrap();
 +        assert_eq!(browser.get(id).status, DownloadStatus::Completed);
 +        assert_eq!(browser.get(id).destination, root.join(name));
 +        assert_eq!(std::fs::read(root.join(name)).unwrap(), b"finished");
@@ -742,6 +788,37 @@
 +    assert_eq!(journal, expected);
 +}
 +
++#[cfg(unix)]
++#[test]
++fn elaris_private_marker_failure_rolls_back_the_new_record() {
++    use std::os::unix::fs::PermissionsExt;
++
++    let mut browser = Browser::new();
++    browser.host.cross_device.set(true);
++    let generation = browser.directory.join("Private-0123456789abcdef0123456789abcdef");
++    std::fs::create_dir(&generation).unwrap();
++    let journal = generation.join("destinations");
++    std::fs::write(&journal, b"/offline\n").unwrap();
++    let mut new = browser.new_download();
++    new.is_private = true;
++    new.private_directory = Some(generation.clone());
++    let id = browser.downloads.add(new);
++    browser.downloads.did_receive_data(id, None, b"private");
++
++    // The existing journal stays writable, but only privileged users can create a marker.
++    let permissions = generation.metadata().unwrap().permissions();
++    std::fs::set_permissions(&generation, std::fs::Permissions::from_mode(0o500)).unwrap();
++    let privileged = File::create_new(generation.join("probe")).is_ok();
++    browser.downloads.finish(id);
++    std::fs::set_permissions(&generation, permissions).unwrap();
++    if !privileged {
++        assert_eq!(browser.get(id).status, DownloadStatus::Failed);
++        assert_eq!(browser.host.marked.borrow().len(), 1);
++    }
++    assert!(!generation.join("cleanup.pending").exists());
++    assert_eq!(std::fs::read(journal).unwrap(), b"/offline\n");
++}
++
 +#[test]
 +fn elaris_private_failed_cleanup_stays_pending_after_a_later_save() {
 +    let mut browser = Browser::new();
@@ -751,7 +828,7 @@
 +    let root = browser.directory.join("dest");
 +    std::fs::create_dir(&root).unwrap();
 +    #[cfg(unix)]
-+    let mut record = Vec::new();
++    let journal = generation.join("destinations");
 +    for (locked, expected) in [(true, DownloadStatus::Failed), (false, DownloadStatus::Completed)] {
 +        browser.host.lock_publish.set(locked);
 +        let mut new = browser.new_download();
@@ -762,28 +839,27 @@
 +        browser.downloads.did_receive_data(id, None, b"private");
 +        browser.downloads.finish(id);
 +        assert_eq!(browser.get(id).status, expected);
-+        assert!(generation.join("cleanup.pending").is_file());
++        #[cfg(unix)]
 +        if locked {
-+            #[cfg(unix)]
-+            std::fs::rename(root.with_extension("offline"), &root).unwrap();
-+            #[cfg(windows)]
++            let marked = browser.host.marked.borrow();
++            assert_eq!(std::fs::read(&marked.last().unwrap().0).unwrap(), b"unrelated");
++            assert_eq!(std::fs::read_dir(root.with_extension("offline")).unwrap().count(), 0);
++            assert!(!generation.join("cleanup.pending").exists());
++            assert!(std::fs::read(&journal).unwrap().is_empty());
++
++            // An earlier unresolved copy still needs recovery after the next successful save.
++            std::fs::write(&journal, b"/offline\n").unwrap();
++            File::create_new(generation.join("cleanup.pending")).unwrap();
++        }
++        #[cfg(windows)]
++        if locked {
 +            browser.host.staged_lock.borrow_mut().take().unwrap();
 +            let marked = browser.host.marked.borrow();
 +            assert_eq!(std::fs::read(&marked.last().unwrap().0).unwrap(), b"private");
-+            #[cfg(unix)]
-+            {
-+                use std::os::unix::fs::MetadataExt;
-+
-+                let info = root.metadata().unwrap();
-+                record.extend_from_slice(format!("{}:{}\t", info.dev(), info.ino()).as_bytes());
-+                record.extend_from_slice(marked.last().unwrap().0.file_name().unwrap().as_encoded_bytes());
-+                record.push(b'\t');
-+                record.extend_from_slice(root.as_os_str().as_encoded_bytes());
-+                record.push(b'\n');
-+            }
 +        }
++        assert!(generation.join("cleanup.pending").is_file());
 +        #[cfg(unix)]
-+        assert_eq!(std::fs::read(generation.join("destinations")).unwrap(), record);
++        assert_eq!(std::fs::read(&journal).unwrap(), b"/offline\n");
 +    }
 +}
 +
