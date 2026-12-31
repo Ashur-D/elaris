@@ -669,10 +669,10 @@ impl Browser {
         self.space_memory.remove(&id);
         self.visited_spaces.retain(|space| *space != id);
         self.relayout();
+        self.trim_splits();
         if let Some(tab) = incoming {
             self.activate_tab(tab);
         }
-        self.trim_splits();
         self.bump_tab_membership_revision();
         self.mark_session_changed();
         Some(target)
