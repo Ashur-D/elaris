@@ -166,6 +166,33 @@ static bool staged_copy(std::wstring_view name, std::wstring_view prefix) {
     return true;
 }
 
+static bool reclaim_directory(std::string_view encoded, std::wstring_view prefix) {
+    if (encoded.empty() || encoded.find('\0') != encoded.npos)
+        return false;
+    auto length = static_cast<int>(encoded.size());
+    std::wstring directory(length, L'\0');
+    auto count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, encoded.data(), length, directory.data(), length);
+    if (!count)
+        return false;
+    directory.resize(count);
+    bool missing = false;
+    std::vector<Handle> ancestors;
+    if (!pin_directory(directory, false, ancestors, &missing))
+        return missing;
+
+    bool ok = true;
+    std::error_code error;
+    fs::directory_iterator it(directory, error);
+    for (; !error && it != fs::directory_iterator{}; it.increment(error)) {
+        if (!staged_copy(it->path().filename().native(), prefix))
+            continue;
+        auto file = open_entry(it->path(), DELETE, false);
+        if (!file || !mark_for_deletion(file.get()))
+            ok = false;
+    }
+    return ok && !error;
+}
+
 static bool reclaim_staged(fs::path const& generation_path) {
     bool missing = false;
     auto journal = open_entry(generation_path / L"destinations", GENERIC_READ, false, &missing);
@@ -177,45 +204,22 @@ static bool reclaim_staged(fs::path const& generation_path) {
         return false;
     text.resize(size);
     auto prefix = L"." + generation_path.filename().native() + L".";
-    if (text.find('\0') != text.npos)
-        return false;
-    for (size_t start = 0; start < text.size();) {
-        auto end = text.find('\n', start);
-        if (end == text.npos || end == start)
+    bool ok = true;
+    std::string_view remaining(text);
+    while (!remaining.empty()) {
+        auto end = remaining.find('\n');
+        if (end == remaining.npos)
             return false;
-        auto length = static_cast<int>(end - start);
-        std::wstring directory(length, L'\0');
-        auto count =
-            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data() + start, length, directory.data(), length);
-        if (!count)
-            return false;
-        directory.resize(count);
-        start = end + 1;
-        missing = false;
-        std::vector<Handle> ancestors;
-        if (!pin_directory(directory, false, ancestors, &missing)) {
-            if (missing)
-                continue;
-            return false;
-        }
-        std::error_code error;
-        fs::directory_iterator it(directory, error);
-        for (; !error && it != fs::directory_iterator{}; it.increment(error)) {
-            if (!staged_copy(it->path().filename().native(), prefix))
-                continue;
-            auto file = open_entry(it->path(), DELETE, false);
-            if (!file || !mark_for_deletion(file.get()))
-                return false;
-        }
-        if (error)
-            return false;
+        if (!reclaim_directory(remaining.substr(0, end), prefix))
+            ok = false;
+        remaining.remove_prefix(end + 1);
     }
-    return true;
+    return ok;
 }
 
 bool PrivateDownloads::remove(fs::path const& root) {
-    if (!m_directory.m_lock || path().parent_path() != root || !generation(path()) || !reclaim_staged(path()) ||
-        !m_directory.clear_cache())
+    // Live transfers have drained. Only crash recovery needs access to past destinations.
+    if (!m_directory.m_lock || path().parent_path() != root || !generation(path()) || !m_directory.clear_cache())
         return false;
     auto directory = path();
     m_directory.m_lock->file.reset();
@@ -233,20 +237,22 @@ bool PrivateDownloads::recover(fs::path const& root) {
     auto parent = open_entry(root, 0, true);
     if (!parent)
         return false;
+    bool ok = true;
     fs::directory_iterator it(root, error);
     for (; !error && it != fs::directory_iterator{}; it.increment(error)) {
         if (!generation(it->path()))
             continue;
         PrivateDownloads leftover;
         if (!leftover.m_directory.lock_directory(it->path(), false)) {
-            if (GetLastError() == ERROR_SHARING_VIOLATION)
-                continue;
-            return false;
+            if (GetLastError() != ERROR_SHARING_VIOLATION)
+                ok = false;
+            continue;
         }
-        if (!leftover.remove(root))
-            return false;
+        // Keep this generation's journal for retry without blocking unrelated generations.
+        if (!reclaim_staged(leftover.path()) || !leftover.remove(root))
+            ok = false;
     }
-    return !error;
+    return ok && !error;
 }
 
 } // namespace Elaris

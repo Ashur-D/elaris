@@ -6,6 +6,13 @@
 
 namespace fs = std::filesystem;
 
+static bool record(fs::path const& generation, fs::path const& directory) {
+    auto encoded = directory.u8string();
+    std::ofstream journal(generation / "destinations", std::ios::binary | std::ios::app);
+    journal.write(reinterpret_cast<char const*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
+    return static_cast<bool>(journal << '\n');
+}
+
 static bool exercise(fs::path const& root) {
     auto path = root / "Identity-one";
     Elaris::SessionDirectory first;
@@ -46,10 +53,7 @@ static bool exercise(fs::path const& root) {
         auto prefix = L"." + abandoned.filename().native();
         staged = downloads / (prefix + suffix);
         similar = downloads / (prefix + L".keep.download");
-        auto encoded = downloads.u8string();
-        std::ofstream journal(abandoned / "destinations", std::ios::binary);
-        journal.write(reinterpret_cast<char const*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
-        if (!(journal << '\n') || !(std::ofstream(abandoned / "part") << "partial") ||
+        if (!record(abandoned, downloads) || !(std::ofstream(abandoned / "part") << "partial") ||
             !(std::ofstream(similar) << "keep"))
             return false;
     }
@@ -65,9 +69,50 @@ static bool exercise(fs::path const& root) {
            fs::exists(generation.path() / "part") && generation.remove(root);
 }
 
+static bool unavailable_destination(fs::path const& root) {
+    // Replacing the directory with a file makes it inaccessible even when running as administrator.
+    auto offline = root / "offline";
+    Elaris::PrivateDownloads live;
+    if (!(std::ofstream(offline) << "keep") || !live.create(root) || !record(live.path(), offline) ||
+        !(std::ofstream(live.path() / "partial") << "private"))
+        return false;
+    auto directory = live.path();
+    Elaris::PrivateDownloads next;
+    return live.remove(root) && !fs::exists(directory) && next.create(root) && next.remove(root) && fs::remove(offline);
+}
+
+static bool independent_recovery(fs::path const& root) {
+    auto blocked = root / "blocked";
+    auto downloads = root / "Downloads";
+    if (!(std::ofstream(blocked) << "keep") || !fs::create_directory(downloads))
+        return false;
+    for (int i = 0; i < 2; ++i) {
+        Elaris::PrivateDownloads old;
+        if (!old.create(root) || !(std::ofstream(old.path() / "part") << "partial"))
+            return false;
+    }
+    fs::path first, second;
+    for (auto const& entry : fs::directory_iterator(root)) {
+        if (entry.path().filename().native().starts_with(L"Private-"))
+            (first.empty() ? first : second) = entry.path();
+    }
+    auto staged = downloads / (L"." + first.filename().native() + L".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download");
+    if (first.empty() || second.empty() || !record(first, blocked) || !record(first, downloads) ||
+        !(std::ofstream(staged) << "private"))
+        return false;
+    if (Elaris::PrivateDownloads::recover(root) || fs::exists(staged) || fs::exists(second) ||
+        !fs::exists(first / "destinations") || !fs::remove(blocked))
+        return false;
+    return Elaris::PrivateDownloads::recover(root) && !fs::exists(first) && fs::remove(downloads);
+}
+
 int main() {
     auto root = fs::temp_directory_path() / ("elaris-sessions-" + std::to_string(std::random_device{}()));
     if (!fs::create_directory(root) || !exercise(root))
         return 1;
+    if (!unavailable_destination(root))
+        return 2;
+    if (!independent_recovery(root))
+        return 3;
     return fs::remove(root / "Identity-one") && fs::remove(root) ? 0 : 1;
 }
