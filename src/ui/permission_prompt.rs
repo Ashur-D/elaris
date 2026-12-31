@@ -154,6 +154,9 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(elaris_ui = "macos")]
     let below_find = below_find && !guards.native;
     if let Some((_, kind, _, deadline)) = &mut guards.prompt {
+        if new_prompt && *kind != PromptKind::Passkey {
+            tx.scroll_to_y("prompt-content", 0.0);
+        }
         // Moving a live choice under the pointer needs the same delay as showing a new one.
         if *kind != PromptKind::Passkey && guards.below_find != below_find {
             guards.below_find = below_find;
@@ -229,7 +232,6 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, mut origin: [f32; 2]) -> Opt
         );
         return Some(
             PromptCard::new("website-permission", "Website permission", theme, origin)
-                .right_gap(crate::ui::viewport::pane_right_gap(state))
                 .mark(Mark::Glyph(permission_glyph(kind)))
                 .title(format!(
                     "System settings block {}",
@@ -237,7 +239,7 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, mut origin: [f32; 2]) -> Opt
                 ))
                 .detail(site)
                 .child(actions)
-                .build(),
+                .build(state),
         );
     }
     let (allow_label, block_label) = if state.browser.private {
@@ -256,9 +258,10 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, mut origin: [f32; 2]) -> Opt
         .disabled(!armed)
         .on_press(move |state| answer(state, Some(false)))
         .build(&kit);
-    let mut actions = col()
-        .w_full()
-        .gap(space::S1)
+    let mut card = PromptCard::new("website-permission", "Website permission", theme, origin)
+        .mark(Mark::Tile(permission_glyph(kind)))
+        .title(format!("{site} wants to {}", request_phrase(kind)))
+        .detail("Your system may then ask you to let Elaris use this.")
         .child(col().w_full().child(allow));
     // A private session already forgets its decisions when it ends.
     if !state.browser.private && kind.allows_while_visiting() {
@@ -270,27 +273,9 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, mut origin: [f32; 2]) -> Opt
                     .send(id, ViewCommand::AllowPermissionWhileVisiting { request_id });
             })
             .build(&kit);
-        actions = actions.child(col().w_full().child(visiting));
+        card = card.child(col().w_full().child(visiting));
     }
-    actions = actions.child(col().w_full().child(block));
-    // Below Find, a mini window or a short split can have less room than the buttons alone.
-    if state.page_guards.below_find
-        && (state.is_mini() || state.browser.displayed_split().is_some())
-    {
-        actions = actions
-            .shrink()
-            .min_h(theme::ACTION_HEIGHT)
-            .scroll(elaris_ui::ScrollSpec::default());
-    }
-    Some(
-        PromptCard::new("website-permission", "Website permission", theme, origin)
-            .right_gap(crate::ui::viewport::pane_right_gap(state))
-            .mark(Mark::Tile(permission_glyph(kind)))
-            .title(format!("{site} wants to {}", request_phrase(kind)))
-            .detail("Your system may then ask you to let Elaris use this.")
-            .child(actions)
-            .build(),
-    )
+    Some(card.child(col().w_full().child(block)).build(state))
 }
 
 fn external_url(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<El> {
@@ -346,11 +331,10 @@ fn external_url(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) ->
             theme,
             origin,
         )
-        .right_gap(crate::ui::viewport::pane_right_gap(state))
         .title(title)
         .detail(detail)
         .child(actions)
-        .build(),
+        .build(state),
     )
 }
 

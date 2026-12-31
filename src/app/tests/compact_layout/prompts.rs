@@ -307,3 +307,78 @@ fn extension_prompt_hides_the_permission_prompt_until_it_closes() {
         "permission prompt did not return after the extension prompt closed"
     );
 }
+
+#[test]
+fn short_prompts_below_find_show_the_requester_and_scroll_to_the_last_choice() {
+    use crate::browser::split::PaneDrop;
+    use elaris_core::settings::AddressBarPosition;
+
+    for mini in [false, true] {
+        let mut state = AppState::new(Some("https://one.example/"));
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        let first = state.browser.active_tab().unwrap().id();
+        let size = if mini {
+            state.mini = true;
+            state.sidebar.collapsed = true;
+            theme::MINI_WINDOW_MIN_SIZE
+        } else {
+            state.set_address_bar(AddressBarPosition::CompactToolbar);
+            let lower = state.browser.open_tab("https://two.example/").unwrap();
+            state.activate(first);
+            state.place_split_tab(lower, 1);
+            assert!(state.browser.move_pane(1, 0, PaneDrop::Below));
+            theme::WINDOW_MIN_SIZE
+        };
+        let id = state.browser.active_tab().unwrap().id();
+        state.browser.tab_mut(id).unwrap().permission_prompt =
+            Some(std::sync::Arc::new(elaris::engine_api::PermissionPrompt {
+                request_id: 1,
+                origin: "https://host.example".into(),
+                requesting_origin: "https://camera.example".into(),
+                key: "camera".into(),
+                os_denied: false,
+            }));
+        let mut ui = scene(state, size);
+        ui.poll = Some(crate::app::poll);
+        ui.set_system_reduced_motion(true);
+        ui.update(|state, tx| state.open_find(tx));
+        settle(&mut ui);
+        let [_, fy, _, fh] = ui.presented("find-bar").unwrap().0;
+        let [x, y, w, h] = ui.presented("website-permission").unwrap().0;
+        assert!(mini || fy > size.1 / 2.0);
+        assert!(y >= fy + fh && y + h <= size.1);
+        let title = ui
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("https://camera.example embedded"))
+            })
+            .unwrap();
+        let [left, top, width, _] = title.rect;
+        inside(
+            [left, top, width, elaris_ui::tok::type_::TITLE.line_px()],
+            title.visible,
+        );
+
+        ui.wheel(x + w / 2.0, y + h / 2.0, -1000.0);
+        settle(&mut ui);
+        let block = ui
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "button" && e.label.as_deref() == Some("Never allow"))
+            .unwrap();
+        inside(block.rect, block.visible);
+        let [x, y, w, h] = block.rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        ui.frame(0.0);
+        assert!(fake.commands.try_iter().any(|command| matches!(command,
+            Command::View(tab, ViewCommand::ReplyToPermission { request_id: 1, choice: Some(false), .. }) if tab == id
+        )));
+    }
+}

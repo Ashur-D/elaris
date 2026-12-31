@@ -29,7 +29,6 @@ pub(super) struct PromptCard<'a> {
     body: Vec<El>,
     theme: &'a Theme,
     origin: [f32; 2],
-    right_gap: f32,
 }
 
 impl<'a> PromptCard<'a> {
@@ -50,13 +49,7 @@ impl<'a> PromptCard<'a> {
             body: Vec::new(),
             theme,
             origin,
-            right_gap: 0.0,
         }
-    }
-
-    pub(super) fn right_gap(mut self, gap: f32) -> Self {
-        self.right_gap = gap;
-        self
     }
 
     pub(super) fn mark(mut self, mark: Mark) -> Self {
@@ -75,13 +68,20 @@ impl<'a> PromptCard<'a> {
         self
     }
 
-    /// Content below the explanation, in order: options, fields, actions.
+    /// One row of actions below the explanation.
     pub(super) fn child(mut self, child: El) -> Self {
         self.body.push(child);
         self
     }
 
-    pub(super) fn build(self) -> El {
+    pub(super) fn build(self, state: &crate::app::AppState) -> El {
+        self.layout(
+            super::viewport::pane_right_gap(state),
+            super::window::size(state)[1],
+        )
+    }
+
+    fn layout(self, right_gap: f32, height: f32) -> El {
         let theme = self.theme;
         let heading = text(self.title)
             .font(type_::TITLE)
@@ -115,6 +115,21 @@ impl<'a> PromptCard<'a> {
                 )
                 .child(words),
         };
+        // Leave at least one readable line above fixed actions. In a short pane the
+        // site and all choices share one viewport, starting at the site.
+        let top = self.origin[1] + theme::FIND_INSET;
+        let room = height - top - theme::FIND_INSET;
+        let actions = self.body.len() as f32 * (theme::ACTION_HEIGHT + space::S1) - space::S1;
+        let scroll_all =
+            room < 2.0 * theme::PROMPT_PADDING + type_::TITLE.line_px() + space::S3 + actions;
+        let body = col().w_full().gap(space::S1).children(self.body);
+        let content = col()
+            .key("prompt-content")
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(header);
         let card = surface::popover(
             block_pointer(col()),
             theme::FIND_RADIUS,
@@ -127,26 +142,21 @@ impl<'a> PromptCard<'a> {
         .shrink()
         .min_h(0.0)
         .px(theme::PROMPT_PADDING)
-        .py(theme::PROMPT_PADDING)
         .gap(space::S3)
         .role("group")
-        .label(self.label)
-        .child(
-            col()
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(header),
-        )
-        .children(self.body);
+        .label(self.label);
+        let card = if scroll_all {
+            card.py(space::S2).child(content.gap(space::S3).child(body))
+        } else {
+            card.py(theme::PROMPT_PADDING).child(content).child(body)
+        };
+        // In the last of several stacked panes, move up only enough for one choice.
+        let latest = height - theme::FIND_INSET - theme::ACTION_HEIGHT - 2.0 * space::S2;
         col()
             .pin(
                 Some(self.origin[0] + theme::FIND_INSET),
-                Some(self.origin[1] + theme::FIND_INSET),
-                Some(self.right_gap + theme::FIND_INSET),
+                Some(top.min(latest)),
+                Some(right_gap + theme::FIND_INSET),
                 Some(theme::FIND_INSET),
             )
             .items_start()
@@ -172,7 +182,7 @@ mod tests {
                     .detail("Scan this code with your phone's camera, or connect your security key and touch it.")
                     .child(el().key("qr").w(184.0).h(184.0))
                     .child(el().key("btn").w_full().h(28.0))
-                    .build();
+                    .layout(0.0, 600.0);
                 el().child(card)
             },
             (800.0, 600.0),
@@ -197,7 +207,7 @@ mod tests {
                 let theme: &'static Theme = Box::leak(Box::new(theme));
                 let card = PromptCard::new("card", "Card", theme, [0.0, 0.0])
                     .title("Allow notifications?")
-                    .build();
+                    .layout(0.0, 600.0);
                 el().child(el().key("page").w_full().h_full().on_press(|_: &mut ()| {}))
                     .child(card)
             },
