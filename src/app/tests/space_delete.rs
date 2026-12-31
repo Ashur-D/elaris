@@ -1415,3 +1415,39 @@ fn deleting_an_empty_shared_space_does_not_move_any_tabs() {
     desk.state.delete_space_confirmed(tx);
     assert!(desk.state.browser.spaces().contains(last));
 }
+
+#[test]
+fn deleting_active_space_activates_moved_tab_in_empty_neighbour() {
+    // The empty Space may already be on screen when the other one goes.
+    for leave_first in [false, true] {
+        let mut state = AppState::new(Some("elaris://about"));
+        let home = state.browser.active_space();
+        let first_tab = state.browser.active_tab().unwrap().id();
+        let work = state
+            .browser
+            .create_space("Work", None, None, HOME)
+            .unwrap();
+        state.browser.focus_space(work);
+        let favourite = state.browser.open_tab("elaris://bookmarks").unwrap();
+        state
+            .browser
+            .move_tab_to(favourite, TabSection::Favourite, 0)
+            .unwrap();
+        state.browser.open_tab("elaris://about").unwrap();
+        let shown = state.browser.open_tab("elaris://history").unwrap();
+        state.browser.activate_tab(shown);
+        state.browser.close_tab(first_tab);
+        assert_eq!(state.browser.active_tab().map(Tab::id), Some(shown));
+        if leave_first {
+            state.browser.focus_space(home);
+            assert!(state.browser.active_tab().is_none());
+        }
+
+        state.browser.delete_space(work);
+        assert_eq!(
+            state.browser.active_tab().map(Tab::id),
+            Some(shown),
+            "left first: {leave_first}"
+        );
+    }
+}

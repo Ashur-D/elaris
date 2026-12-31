@@ -623,8 +623,19 @@ impl Browser {
             }
         }
         self.spaces.remove(id);
-        self.space_memory.remove(&id);
+        let last_tab = self
+            .space_memory
+            .remove(&id)
+            .and_then(|memory| memory.last_tab);
         self.visited_spaces.retain(|space| *space != id);
+        if self.active_space == target
+            && self.active_tab().is_none()
+            && let Some(tab) = last_tab
+                .filter(|id| self.tab(*id).is_some_and(|tab| self.shows(tab)))
+                .or_else(|| self.tab_to_show(target))
+        {
+            self.activate_tab(tab);
+        }
         self.relayout();
         self.trim_splits();
         self.bump_tab_membership_revision();
