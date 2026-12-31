@@ -253,14 +253,15 @@ impl RuntimeCore {
     pub(in crate::runtime) fn run_input_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
         if self.focused_input_disabled() { return false; }
         let Some(input) = self.focused_input() else { return false };
-        let Some(f) = &input.key else { return false };
         let mut state = app.states();
         let edit: &crate::TextEdit = if let Some(access) = &input.access {
-            let Some(edit) = access(state.reborrow()) else { return false };
+            // A queued key still belongs to the removed field, even without a key handler.
+            let Some(edit) = access(state.reborrow()) else { return true };
             edit
         } else {
             &input.edit
         };
+        let Some(f) = &input.key else { return false };
         let before = if !self.edit.caret_follow && self.edit.caret_follow_check.is_none() {
             self.kbd.focus.owned().map(|path| selection::caret::CaretFollowCheck::new(path, edit))
         } else { None };
