@@ -14,7 +14,9 @@ const whatISee = async () => {
 };
 browser.runtime.onMessage.addListener((message, sender) => {
     if (message === "what-do-you-see") return whatISee();
-    if (message === "choose-login" && sender.tab && sender.frameId > 0) {
+    if (message === "choose-login") {
+        if (!sender.tab || !(sender.frameId > 0))
+            return Promise.reject(new Error("Expected a picker frame in a tab"));
         return browser.tabs.sendMessage(sender.tab.id, {
             username: "example",
             password: "fixture"
