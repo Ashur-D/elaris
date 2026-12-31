@@ -22,7 +22,7 @@ Each Space remembers its mix after a restart, even when Spaces share settings.
 The wave controls how strong and how opaque the tint is. At zero the desktop shows clearly
 through the window. Moving right adds colour and covers more of the desktop and, on macOS,
 blends in more frosted material. On Linux the compositor sets the blur radius. The round dial
-controls noise only.
+controls noise only. Menus, panels and Settings keep at least half of the first colour's full tint.
 
 While a Space has a mix, **Settings → Appearance → Window effects** edits that Space alone.
 **Transparency** there is the wave in reverse: 30% transparency is 70% tint. Turning **Glass**
@@ -31,8 +31,13 @@ colour field to remove it and restore the previous accent and effects.
 
 Choosing **Accent colour** replaces the mix. With several Spaces, it changes only the
 Space on screen. A Space without its own colour uses the default accent for Spaces
-that share its history. With one Space, the setting changes that default. **Reset…**
+that share its history. With one Space, the setting changes that default. An accent you pick
+also gives menus, panels and Settings a light tint; Grey keeps them neutral. **Reset…**
 clears the colours of Spaces that share the current Space's history in this window.
+
+In `[appearance]`, use `accent = "tinted-blue"` for blue controls and a light blue tint.
+Older configurations outside Linux used `accent = "blue"` by default, so that value keeps
+menus and panels neutral there. On Linux, `"blue"` is an explicit choice and adds the tint.
 
 ## Glass on macOS
 
