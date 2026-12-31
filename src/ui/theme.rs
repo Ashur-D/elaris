@@ -499,7 +499,7 @@ pub(crate) fn palette(dark: bool, glass_enabled: bool, tint_opacity: u8) -> Them
 
 /// The palette of `state`'s window, with the accent of the space it shows.
 pub(crate) fn for_window(state: &crate::app::AppState, system_dark: bool) -> Theme {
-    match state.color_mix() {
+    let current = match state.color_mix() {
         Some(mix) => for_mix(&state.settings, mix, system_dark),
         None => over_wallpaper(
             &state.settings,
@@ -507,7 +507,28 @@ pub(crate) fn for_window(state: &crate::app::AppState, system_dark: bool) -> The
             state.accent_chosen(),
             system_dark,
         ),
-    }
+    };
+    super::sidebar::spaces::preview(state).fold(current, |current, (space, progress)| {
+        let target = state.space_appearance(space.id, |look| {
+            match space.theme.filter(|mix| !mix.noise_only) {
+                Some(mix) => for_mix(look, mix, system_dark),
+                None => {
+                    let chosen = space
+                        .color
+                        .as_deref()
+                        .and_then(AccentColor::from_config_key);
+                    let accent = chosen.map_or_else(|| look.accent(), Accent::Named);
+                    over_wallpaper(
+                        look,
+                        accent,
+                        chosen.is_some() || look.accent_chosen,
+                        system_dark,
+                    )
+                }
+            }
+        });
+        mix::blend(current, target, progress)
+    })
 }
 
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
@@ -572,13 +593,27 @@ pub(crate) fn window_glass(state: &crate::app::AppState) -> bool {
 
 /// The compositor request is made before the view records this frame's blur support.
 pub(crate) fn window_glass_requested(state: &crate::app::AppState) -> bool {
-    if cfg!(target_os = "windows") && INCREASED_CONTRAST.get() {
+    space_glass_requested(state)
+        || (state.spaces_ui.glass_until.is_some() && !state.reduced_motion() && allows_glass())
+}
+
+fn allows_glass() -> bool {
+    !(REDUCED_TRANSPARENCY.get() || cfg!(target_os = "windows") && INCREASED_CONTRAST.get())
+}
+
+pub(crate) fn space_glass_requested(state: &crate::app::AppState) -> bool {
+    if !allows_glass() {
         return false;
     }
-    match state.color_mix() {
-        Some(mix) => mix::glass_requested(mix),
-        None => state.settings.glass_enabled && !REDUCED_TRANSPARENCY.get(),
-    }
+    let requested = |look: &Settings, mix: Option<elaris_session::spaces::SpaceTheme>| {
+        mix.map_or(look.glass_enabled, |mix| mix.glass)
+    };
+    requested(&state.settings, state.color_mix())
+        || super::sidebar::spaces::preview(state).any(|(space, _)| {
+            state.space_appearance(space.id, |look| {
+                requested(look, space.theme.filter(|mix| !mix.noise_only))
+            })
+        })
 }
 
 pub(super) fn window_panel_glass(state: &crate::app::AppState) -> bool {
@@ -895,6 +930,11 @@ fn accent_values(accent: AccentColor) -> (f32, f32, f32) {
     }
 }
 pub(super) fn ink_on(color: Color, surfaces: &[Color], minimum: f32) -> Color {
+    let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
+    adjust_ink(color, surfaces, minimum, darken)
+}
+
+fn adjust_ink(color: Color, surfaces: &[Color], minimum: f32, darken: bool) -> Color {
     if surfaces
         .iter()
         .all(|&surface| contrast(color, surface) >= minimum)
@@ -903,7 +943,6 @@ pub(super) fn ink_on(color: Color, surfaces: &[Color], minimum: f32) -> Color {
     }
     let [start, a, b, _] = color.to_oklab();
     let (chroma, hue) = (a.hypot(b), b.atan2(a).to_degrees());
-    let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
     let mut lightness = start;
     loop {
         let ink = oklch(lightness, chroma, hue);
