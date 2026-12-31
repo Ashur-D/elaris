@@ -39,20 +39,35 @@ class SetupTests(unittest.TestCase):
             self.invoke(["--ui", "--skip-system-deps", "--dry-run"])
             self.assertNotIn(key, git("config", "--local", "--list", "--name-only").stdout)
 
-            # UI-only setup with uninitialized Ladybird disables recursion per worktree,
-            # even if shared local config has submodule.recurse=true.
+            # UI-only setup does not enable worktreeConfig when submodule.recurse is unset.
+            self.invoke(["--ui", "--skip-system-deps"])
+            self.assertNotIn("extensions.worktreeconfig", git("config", "--local", "--list", "--name-only").stdout)
+
+            # UI-only setup with uninitialized Ladybird disables recursion per worktree
+            # when shared local config has submodule.recurse=true.
             git("config", "--local", key, "true")
             self.invoke(["--ui", "--skip-system-deps"])
             self.assertEqual(git("config", "--worktree", key).stdout.strip(), "false")
             self.assertEqual(git("config", "--get", key).stdout.strip(), "false")
 
-            # Explicit worktree preference is respected on subsequent UI setups.
-            git("config", "--worktree", key, "true")
-            self.invoke(["--ui", "--skip-system-deps"])
-            self.assertEqual(git("config", "--worktree", key).stdout.strip(), "true")
+            # A subsequent full setup replaces the setup-generated false with true.
+            self.invoke(["--skip-system-deps"])
+            self.assertEqual(git("config", "--get", key).stdout.strip(), "true")
 
-            # Native setup respects global/local false and enables per-worktree true when unset.
+            # User-set worktree false (without the setup marker) is preserved by full setup.
+            git("config", "--worktree", key, "false")
+            self.invoke(["--skip-system-deps"])
+            self.assertEqual(git("config", "--worktree", key).stdout.strip(), "false")
+
+            # Finding Ladybird already initialized also replaces a setup-generated false.
             git("config", "--worktree", "--unset", key)
+            self.invoke(["--ui", "--skip-system-deps"])
+            self.assertEqual(git("config", "--get", key).stdout.strip(), "false")
+            (self.root / "vendor" / "ladybird" / ".git").mkdir(parents=True)
+            self.invoke(["--ui", "--skip-system-deps"])
+            self.assertEqual(git("config", "--get", key).stdout.strip(), "true")
+
+            # Native setup respects global false and enables per-worktree true when unset.
             git("config", "--local", "--unset", key)
             git("config", "--global", key, "false")
             self.invoke(["--skip-system-deps"])
@@ -63,6 +78,49 @@ class SetupTests(unittest.TestCase):
             git("config", "--global", "--unset", key)
             self.invoke(["--skip-system-deps"])
             self.assertEqual(git("config", "--worktree", key).stdout.strip(), "true")
+
+    def test_setup_does_not_break_worktrees_from_bare_repositories(self):
+        env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": str(self.root / "global"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "0",
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+
+        def git(cwd, *args):
+            return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True)
+
+        seed = self.root / "seed"
+        seed.mkdir()
+        git(seed, "init", "-q", "-b", "main")
+        (seed / "README.md").write_text("hi\n")
+        git(seed, "add", "README.md")
+        git(seed, "commit", "-q", "-m", "init")
+
+        bare = self.root / "bare.git"
+        git(self.root, "clone", "-q", "--bare", str(seed), str(bare))
+        git(bare, "config", "--local", "submodule.recurse", "true")
+
+        worktree = self.root / "bare-wt"
+        git(bare, "worktree", "add", "-q", "-b", "wt-branch", str(worktree), "main")
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "ROOT", worktree),
+            patch.object(project, "dependencies"),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+
+        # git status must still succeed and worktreeConfig must remain unset.
+        git(worktree, "status", "--short")
+        self.assertNotIn(
+            "extensions.worktreeconfig",
+            git(bare, "config", "--local", "--list", "--name-only").stdout,
+        )
 
     def test_ui_worktree_git_operations_survive_submodule_pin_changes(self):
         env = {
