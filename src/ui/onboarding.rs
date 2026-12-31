@@ -403,22 +403,32 @@ fn preferences(state: &AppState, cx: &mut Cx<AppState>) -> El {
 
 /// The colour sets Customize offers, and none, for the first space.
 fn space_colours(state: &AppState) -> El {
-    use crate::ui::customize::{Change, Mixer, PRESETS, preset, swatch};
+    use crate::ui::customize::{Change, Mixer, PRESETS, preset, selected_preset, swatch};
     use elaris_session::spaces::ThemeMode;
 
     let theme = theme::for_window(state, false);
-    let current = state.own_space_theme();
+    let current = state.color_mix();
+    let selected = current.and_then(selected_preset);
     let none = el()
         .size(22., 22.)
         .radius(11.)
         .border(1.5, ink().alpha(0.35));
-    let choice = |name, selected, dot: El, action: Box<dyn Fn(&mut AppState)>| {
+    let choice = |name, selected, dot: El, index: Option<usize>| {
         control(name, move |s, tx| {
+            if s.settings.webpage_themes {
+                return;
+            }
             if !s.reduced_motion() {
                 tx.animated();
                 tx.motion(theme::SIDEBAR_TOGGLE);
             }
-            action(s);
+            if let Some(index) = index {
+                let mut mixer = Mixer::new(s.own_space_theme());
+                mixer.apply(Change::Preset(index), &s.settings);
+                s.set_space_theme(mixer.theme);
+            } else if s.color_mix().is_some() {
+                s.set_space_theme(None);
+            }
         })
         .role("radio")
         .checked(selected)
@@ -429,24 +439,18 @@ fn space_colours(state: &AppState) -> El {
         .hover_fill(WHITE.alpha(0.6))
         .child(dot.scale(if selected { 0.82 } else { 1. }))
     };
-    let mut swatches = row().role("radiogroup").label("Space colours").gap(2.);
-    swatches = swatches.child(choice(
-        "No colours",
-        current.is_none(),
-        none,
-        Box::new(|s| s.set_space_theme(None)),
-    ));
+    let mut swatches = row()
+        .role("radiogroup")
+        .label("Space colours")
+        .gap(2.)
+        .child(choice("No colours", current.is_none(), none, None));
     for (index, name) in PRESETS.into_iter().enumerate() {
         let colours = preset(index, ThemeMode::Auto);
         swatches = swatches.child(choice(
             name,
-            current.is_some_and(|mix| mix.colors == colours.colors && mix.count == colours.count),
+            selected == Some(index),
             swatch(colours, 22., &theme),
-            Box::new(move |s| {
-                let mut mixer = Mixer::new(s.own_space_theme());
-                mixer.apply(Change::Preset(index), &s.settings);
-                s.set_space_theme(mixer.theme);
-            }),
+            Some(index),
         ));
     }
     swatches
@@ -482,18 +486,23 @@ fn look(state: &AppState) -> El {
         )),
         TabLayout::Horizontal => None,
     };
+    let (subtitle, options) = if settings.webpage_themes {
+        ("Choose a tab layout.", detail.map(panel))
+    } else {
+        let colours = look_row("Space colours", space_colours(state));
+        (
+            "Choose a tab layout and colours.",
+            Some(panel(col().children(detail).child(colours))),
+        )
+    };
     let choices = col()
         .gap(12.)
         .child(panel(tabs))
         .child(layout_options(state))
-        .child(panel(
-            col()
-                .children(detail)
-                .child(look_row("Space colours", space_colours(state))),
-        ));
+        .children(options);
     page(
         "Make Elaris yours",
-        "Choose a tab layout and colours.",
+        subtitle,
         choices,
         Step::Welcome,
         primary("Continue", Some(Step::Preferences)),

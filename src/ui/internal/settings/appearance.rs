@@ -13,9 +13,10 @@ use crate::app::AppState;
 use crate::platform::haptics::{self, Haptic};
 use crate::ui::components::controls::settings_button;
 use crate::ui::components::menu::Dropdown;
-use crate::ui::customize::swatch;
+use crate::ui::customize::{PRESETS, selected_preset, swatch};
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
+use elaris_core::appearance::Accent;
 use elaris_core::settings::PageStyle;
 
 use super::entry::Entry;
@@ -45,7 +46,14 @@ const SPACE_COLOURS: Entry = Entry::new(
     "Space colours",
     "Choose colours for this Space’s window, menus and buttons.",
 )
-.keywords(&["color", "accent", "highlight", "customize", "gradient"]);
+.keywords(&[
+    "color",
+    "accent",
+    "blue",
+    "highlight",
+    "customize",
+    "gradient",
+]);
 const SPACE_THEME: Entry = Entry::new(
     "space-theme",
     "Remove space theme",
@@ -106,12 +114,26 @@ const COLOURS_DOT: f32 = 22.0;
 /// The space's own colours, or the accent it uses without them, beside the way to change them.
 fn space_colours(cx: &PageContext) -> El {
     let state = cx.state;
-    let colours = match state.color_mix() {
-        Some(mix) => swatch(mix, COLOURS_DOT, cx.theme),
-        None => el()
-            .size(COLOURS_DOT, COLOURS_DOT)
-            .radius(COLOURS_DOT / 2.0)
-            .fill(theme::accent_of(state.accent())),
+    let (colours, description) = match state.color_mix() {
+        Some(mix) => {
+            let description = match selected_preset(mix) {
+                Some(index) => format!("This Space uses the {} preset.", PRESETS[index]),
+                None => "This Space uses a custom mix.".into(),
+            };
+            (swatch(mix, COLOURS_DOT, cx.theme), description)
+        }
+        None => {
+            let accent = state.accent();
+            let description = match accent {
+                Accent::Named(color) => format!("This Space uses the {} accent.", color.label()),
+                Accent::Desktop(_) => "This Space uses the desktop accent.".into(),
+            };
+            let dot = el()
+                .size(COLOURS_DOT, COLOURS_DOT)
+                .radius(COLOURS_DOT / 2.0)
+                .fill(theme::accent_of(accent));
+            (dot, description)
+        }
     };
     let remove = state.has_removable_accent().then(|| {
         settings_button("Remove Accent")
@@ -128,6 +150,7 @@ fn space_colours(cx: &PageContext) -> El {
             settings_button("Customize…")
                 .on_press(AppState::open_customize)
                 .build(&cx.kit)
+                .description(description)
                 .key("space-colours-customize"),
         )
 }

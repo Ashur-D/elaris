@@ -8,7 +8,7 @@ mod interactions;
 mod mixer;
 
 pub(crate) use controls::swatch;
-pub(crate) use mixer::{Change, Mixer, PRESETS, preset};
+pub(crate) use mixer::{Change, Mixer, PRESETS, preset, selected_preset};
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
