@@ -47,7 +47,9 @@ pub(super) struct Startup {
 
 impl Drop for Startup {
     fn drop(&mut self) {
-        if let Some(engine) = self.router.get_mut() {
+        if let Some(engine) = self.router.get_mut()
+            && engine.generation() == 0
+        {
             engine.send(Command::ExtensionWindowsReady);
         }
     }
@@ -251,7 +253,10 @@ impl AppState {
         }
     }
 
-    fn finish_extension_startup(&mut self) {
+    fn finish_extension_startup(&mut self, restarted: bool) {
+        if restarted && let Some(router) = self.extension_router() {
+            router.finish_window_restart(self.window_id, false);
+        }
         if let Some(startup) = self.extension_window.startup.take()
             && let Some(router) = self.extension_router()
         {
@@ -260,8 +265,21 @@ impl AppState {
     }
 
     pub(super) fn close_extension_window(&mut self) {
+        self.end_extension_requests();
+        if let Some(router) = self.extension_router() {
+            router.finish_window_restart(self.window_id, true);
+        }
+        #[cfg(feature = "ladybird-bridge")]
+        if let Some(engine) = &self.shields.starting {
+            engine
+                .application()
+                .finish_window_restart(self.window_id, true);
+        }
+    }
+
+    fn end_extension_requests(&mut self) {
         self.report_window(true, None);
-        self.finish_extension_startup();
+        self.finish_extension_startup(false);
         if let Some(id) = self.extension_window.removing.take() {
             self.answer_window(id, Ok(None));
         }
@@ -314,7 +332,7 @@ impl AppState {
             }
         }
         if self.extension_window.engine.is_some() {
-            self.close_extension_window();
+            self.end_extension_requests();
             self.extension_window = Window::default();
         }
     }
@@ -324,15 +342,12 @@ impl AppState {
             return false;
         }
         if restarted {
-            self.extension_window = Window {
-                startup: Some(self.extension_window.startup.take().unwrap_or_default()),
-                ..Window::default()
-            };
+            self.extension_window = Window::default();
         }
         let containers = self.extension_containers();
         let Some(engine) = self.extension_router().filter(|_| !containers.is_empty()) else {
             if self.browser.engine_ready() || self.browser.engine_error().is_some() {
-                self.finish_extension_startup();
+                self.finish_extension_startup(restarted);
             }
             self.leave_extension_windows();
             return false;
@@ -350,7 +365,7 @@ impl AppState {
             return false;
         }
         self.report_window(false, None);
-        self.finish_extension_startup();
+        self.finish_extension_startup(restarted);
         for (id, key) in std::mem::take(&mut self.extension_window.resizing) {
             self.answer_window(id, Ok(key));
         }
@@ -683,6 +698,51 @@ mod tests {
             first.close_extension_window();
             second.close_extension_window();
             assert!(!reports().contains(&Command::ExtensionWindowsReady));
+            super::super::unregister_window(first.window_id);
+            super::super::unregister_window(second.window_id);
+        }
+    }
+
+    #[test]
+    fn restart_waits_for_every_window_even_before_its_first_poll() {
+        for close in [false, true] {
+            let mut first = AppState::new(Some("https://first.example"));
+            let mut second = first
+                .new_window_from_session(first.session_snapshot())
+                .unwrap();
+            let (engine, fake) = Engine::fake();
+            let mut tx = Tx::default();
+            for window in [&mut first, &mut second] {
+                window.browser.connect(engine.clone());
+                window.poll_extension_windows(false, &mut tx);
+            }
+            let ready = || {
+                fake.commands
+                    .try_iter()
+                    .filter(|command| matches!(command, Command::ExtensionWindowsReady))
+                    .count()
+            };
+            assert_eq!(ready(), 1);
+            engine.fake_restart();
+            assert!(first.browser.poll().engine_restarted);
+            first.poll_extension_windows(true, &mut tx);
+            first.poll_extension_windows(false, &mut tx);
+            assert_eq!(ready(), 0);
+            if close {
+                second.close_extension_window();
+            } else {
+                // The first window's report no longer counts if the engine dies again.
+                engine.fake_restart();
+                assert!(second.browser.poll().engine_restarted);
+                second.poll_extension_windows(true, &mut tx);
+                assert_eq!(ready(), 0);
+                assert!(first.browser.poll().engine_restarted);
+                first.poll_extension_windows(true, &mut tx);
+            }
+            assert_eq!(ready(), 1);
+            first.close_extension_window();
+            second.close_extension_window();
+            assert_eq!(ready(), 0);
             super::super::unregister_window(first.window_id);
             super::super::unregister_window(second.window_id);
         }
