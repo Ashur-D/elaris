@@ -46,12 +46,14 @@ static bool mark_for_deletion(HANDLE entry) {
     return SetFileInformationByHandle(entry, FileDispositionInfo, &disposition, sizeof(disposition));
 }
 
-static bool inspect(fs::path const& root, bool clear, bool allow_directories) {
+static bool inspect(fs::path const& root, bool clear, bool allow_directories, bool keep_journal = false) {
     std::error_code error;
     fs::directory_iterator it(root, error);
     for (; !error && it != fs::directory_iterator{}; it.increment(error)) {
         auto const& path = it->path();
         if (path.filename() == L".elaris-lock")
+            continue;
+        if (keep_journal && (path.filename() == L"destinations" || path.filename() == L"cleanup.pending"))
             continue;
         bool directory = it->is_directory(error);
         if (error || (directory && !allow_directories))
@@ -253,8 +255,23 @@ static bool reclaim_staged(fs::path const& generation_path) {
 }
 
 bool PrivateDownloads::remove(fs::path const& root) {
-    // Live transfers have drained. Only crash recovery needs access to past destinations.
-    if (!m_directory.m_lock || path().parent_path() != root || !generation(path()) || !m_directory.clear_cache())
+    if (!m_directory.m_lock || path().parent_path() != root || !generation(path()))
+        return false;
+    bool missing = false;
+    auto pending = open_entry(path() / L"cleanup.pending", 0, false, &missing);
+    if (!pending)
+        return missing && remove_directory();
+
+    // A failed staged unlink needs startup recovery. Clear local partials without probing old drives.
+    auto journal = open_entry(path() / L"destinations", GENERIC_READ, false);
+    if (!journal || !m_directory.valid() || !inspect(path(), true, false, true))
+        return false;
+    m_directory.m_lock.reset();
+    return true;
+}
+
+bool PrivateDownloads::remove_directory() {
+    if (!m_directory.clear_cache())
         return false;
     auto directory = path();
     m_directory.m_lock->file.reset();
@@ -285,7 +302,7 @@ bool PrivateDownloads::recover(fs::path const& root) {
             continue;
         }
         // Keep this generation's journal for retry without blocking unrelated generations.
-        if (!reclaim_staged(leftover.path()) || !leftover.remove(root))
+        if (!reclaim_staged(leftover.path()) || !leftover.remove_directory())
             ok = false;
     }
     return ok && !error;

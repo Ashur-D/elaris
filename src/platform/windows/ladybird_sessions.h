@@ -46,6 +46,7 @@ class PrivateDownloads {
     }
 
   private:
+    bool remove_directory();
     SessionDirectory m_directory;
 };
 

@@ -97,6 +97,35 @@ static bool unavailable_destination(fs::path const& root) {
     return live.remove(root) && !fs::exists(directory) && next.create(root) && next.remove(root) && fs::remove(offline);
 }
 
+static bool pending_cleanup(fs::path const& root) {
+    auto downloads = root / "Downloads";
+    Elaris::PrivateDownloads live;
+    if (!fs::create_directory(downloads) || !live.create(root))
+        return false;
+    auto directory = live.path();
+    auto journal = directory / "destinations";
+    auto partial = directory / "partial";
+    auto staged =
+        downloads / (L"." + directory.filename().native() + L".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download");
+    if (!record(directory, downloads) || !std::ofstream(directory / "cleanup.pending") ||
+        !(std::ofstream(partial) << "private") || !(std::ofstream(staged) << "private"))
+        return false;
+
+    auto linked = directory / "linked";
+    fs::create_hard_link(staged, linked);
+    if (live.remove(root) || !fs::exists(journal) || !fs::exists(partial) || !fs::remove(linked))
+        return false;
+    auto lock = CreateFileW(staged.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (lock == INVALID_HANDLE_VALUE)
+        return false;
+    Elaris::PrivateDownloads next;
+    bool retired = live.remove(root) && !fs::exists(partial) && next.create(root) && next.remove(root) &&
+                   !Elaris::PrivateDownloads::recover(root) && fs::exists(journal);
+    CloseHandle(lock);
+    return retired && Elaris::PrivateDownloads::recover(root) && !fs::exists(directory) && !fs::exists(staged) &&
+           fs::remove(downloads);
+}
+
 static bool independent_recovery(fs::path const& root) {
     auto blocked = root / "blocked";
     auto downloads = root / "Downloads";
@@ -156,5 +185,7 @@ int main() {
         return 3;
     if (!offline_drive(root))
         return 4;
+    if (!pending_cleanup(root))
+        return 5;
     return fs::remove(root / "Identity-one") && fs::remove(root) ? 0 : 1;
 }
