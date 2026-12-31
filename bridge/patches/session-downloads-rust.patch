@@ -290,10 +290,88 @@
  }
 
  // A download chosen by an extension may name subdirectories of the downloads directory.
-@@ -229,6 +210,77 @@
+@@ -199,13 +180,27 @@
+
+ // Keep each directory open without sharing delete access until the move is complete.
+ #[cfg(windows)]
+-fn open_subdirectory(root: &Path, destination: &Path) -> Result<Vec<File>> {
++fn pin_directory(path: &Path) -> Result<File> {
+     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+     use windows::Win32::Storage::FileSystem::{
+         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+         FILE_SHARE_READ, FILE_SHARE_WRITE,
+     };
+
++    let directory = OpenOptions::new()
++        .access_mode(FILE_READ_ATTRIBUTES.0)
++        .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
++        .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
++        .open(path)?;
++    let metadata = directory.metadata()?;
++    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
++        return Err(Error::other("Invalid download directory"));
++    }
++    Ok(directory)
++}
++
++#[cfg(windows)]
++fn open_subdirectory(root: &Path, destination: &Path) -> Result<Vec<File>> {
+     let mut handles = Vec::new();
+     let mut path = root.to_owned();
+     for name in subdirectories(root, destination)? {
+@@ -215,20 +210,120 @@
+         {
+             return Err(error);
+         }
+-        let directory = OpenOptions::new()
+-            .access_mode(FILE_READ_ATTRIBUTES.0)
+-            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+-            .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
+-            .open(&path)?;
+-        let metadata = directory.metadata()?;
+-        if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+-            return Err(Error::other("Invalid download directory"));
+-        }
+-        handles.push(directory);
++        handles.push(pin_directory(&path)?);
+     }
      Ok(handles)
  }
 
++#[cfg(windows)]
++fn private_staging_directory(root: &Path) -> Result<(PathBuf, Vec<File>)> {
++    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
++    use windows::core::PCWSTR;
++
++    // Recovery accepts only ordinary local drive paths and never follows junctions.
++    let resolved = root.canonicalize()?;
++    let path = resolved
++        .to_str()
++        .and_then(|path| path.strip_prefix(r"\\?\"))
++        .filter(|path| !path.contains('\n'))
++        .ok_or_else(|| Error::other("Invalid private download directory"))?;
++    let [letter @ (b'A'..=b'Z' | b'a'..=b'z'), b':', b'\\', ..] = path.as_bytes() else {
++        return Err(Error::other("Expected a local drive"));
++    };
++    let drive = [u16::from(*letter), u16::from(b':'), u16::from(b'\\'), 0];
++    // SAFETY: The drive root is NUL-terminated and lives through the call.
++    let kind = unsafe { GetDriveTypeW(PCWSTR(drive.as_ptr())) };
++    // DRIVE_REMOVABLE, DRIVE_FIXED and DRIVE_RAMDISK. Mapped network drives also have drive letters.
++    if !matches!(kind, 2 | 3 | 6) {
++        return Err(Error::other("Expected a removable, fixed or RAM drive"));
++    }
++
++    let path = Path::new(path);
++    let mut handles = Vec::new();
++    for directory in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
++        handles.push(pin_directory(directory)?);
++    }
++    if path.canonicalize()? != resolved {
++        return Err(Error::other("Ambiguous private download directory"));
++    }
++    Ok((path.to_owned(), handles))
++}
++
 +// The generation holds the partial. Only the original downloads root can authorize extension subdirectories.
 +pub fn move_private(
 +    from: &Path,
@@ -324,10 +402,14 @@
 +        .file_name()
 +        .and_then(OsStr::to_str)
 +        .ok_or_else(|| Error::other("Invalid generation"))?;
-+    let mut directory = root.as_os_str().as_encoded_bytes().to_vec();
-+    if !root.is_absolute() || directory.contains(&b'\n') {
++    if !root.is_absolute() || root.as_os_str().as_encoded_bytes().contains(&b'\n') {
 +        return Err(Error::other("Cannot record download directory"));
 +    }
++    #[cfg(windows)]
++    let (physical, _pins) = private_staging_directory(root)?;
++    #[cfg(windows)]
++    let root = physical.as_path();
++    let mut directory = root.as_os_str().as_encoded_bytes().to_vec();
 +    let mut journal = open(&generation.join("destinations"), MustBeNew::No)?;
 +    directory.push(b'\n');
 +    // The recovery reader rejects a full 64 KiB buffer and unterminated records.
@@ -368,7 +450,7 @@
  /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
  /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
  /// fails with `AlreadyExists` if there is a file that it may not replace.
-@@ -237,7 +289,15 @@
+@@ -237,7 +332,15 @@
      destination: &Path,
      move_file: impl Fn(&Path, &Path) -> Result<()>,
  ) -> Result<PathBuf> {
@@ -395,17 +477,19 @@
      marked: RefCell<Vec<(PathBuf, bool)>>,
  }
 
-@@ -32,6 +33,9 @@
+@@ -32,6 +33,11 @@
      }
 
      fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {
-+        if self.cross_device.get() && from.parent() != to.parent() {
++        if self.cross_device.get()
++            && files::directory_of(from).canonicalize()? != files::directory_of(to).canonicalize()?
++        {
 +            return Err(std::io::ErrorKind::CrossesDevices.into());
 +        }
          if !may_replace && to.exists() {
              return Err(std::io::ErrorKind::AlreadyExists.into());
          }
-@@ -86,6 +90,7 @@
+@@ -86,6 +92,7 @@
              }),
              marked: RefCell::default(),
              hsts: Cell::new(false),
@@ -413,7 +497,7 @@
          });
          Self {
              downloads: Downloads::new(Box::new(host.clone())),
-@@ -99,6 +104,7 @@
+@@ -99,6 +106,7 @@
              url: url("http://a.test/file"),
              destination: self.directory.join("file.bin"),
              temporary_directory: None,
@@ -421,7 +505,7 @@
              is_private: false,
              private_session: None,
              total_size: None,
-@@ -1093,3 +1099,85 @@
+@@ -1093,3 +1101,112 @@
          );
      }
  }
@@ -456,7 +540,29 @@
 +    std::fs::create_dir(&generation).unwrap();
 +    std::fs::create_dir(&nested).unwrap();
 +
-+    for (root, name) in [(&nested, "a"), (&browser.directory, "b"), (&nested, "c")] {
++    // On Windows the first save goes through a junction, the third goes directly to the same folder.
++    #[cfg(windows)]
++    let (first, parent) = {
++        assert!(
++            std::process::Command::new("cmd.exe")
++                .current_dir(&browser.directory)
++                .args(["/d", "/c", "mklink", "/j", "redirected", "nested"])
++                .status()
++                .unwrap()
++                .success()
++        );
++        let resolved = browser.directory.canonicalize().unwrap();
++        let parent = PathBuf::from(resolved.to_str().unwrap().strip_prefix(r"\\?\").unwrap());
++        (browser.directory.join("redirected"), parent)
++    };
++    #[cfg(not(windows))]
++    let (first, parent) = (nested.clone(), browser.directory.clone());
++    let child = parent.join("nested");
++    for (root, staged_in, name) in [
++        (&first, &child, "a"),
++        (&browser.directory, &parent, "b"),
++        (&nested, &child, "c"),
++    ] {
 +        let mut new = browser.new_download();
 +        new.is_private = true;
 +        new.private_directory = Some(generation.clone());
@@ -465,12 +571,17 @@
 +        browser.downloads.did_receive_data(id, None, b"finished");
 +        browser.downloads.finish(id);
 +        assert_eq!(browser.get(id).status, DownloadStatus::Completed);
++        assert_eq!(browser.get(id).destination, root.join(name));
 +        assert_eq!(std::fs::read(root.join(name)).unwrap(), b"finished");
++        assert_eq!(
++            browser.host.marked.borrow().last().unwrap().0.parent(),
++            Some(staged_in.as_path())
++        );
 +    }
 +
 +    let journal = std::fs::read(generation.join("destinations")).unwrap();
-+    let child = nested.as_os_str().as_encoded_bytes();
-+    let parent = browser.directory.as_os_str().as_encoded_bytes();
++    let child = child.as_os_str().as_encoded_bytes();
++    let parent = parent.as_os_str().as_encoded_bytes();
 +    assert_eq!(journal, [child, b"\n", parent, b"\n"].concat());
 +}
 +
