@@ -266,6 +266,11 @@ impl SearchEngineRef {
     }
 }
 
+/// Shortens an engine's name to follow the verb "Search", so "Brave Search" gives "Search Brave".
+pub fn name_after_search(name: &str) -> &str {
+    name.strip_suffix(" Search").unwrap_or(name)
+}
+
 /// Builds a URL for a search without sending the query until it is submitted.
 pub fn search_url(engine: SearchEngine, custom: &[CustomSearchEngine], query: &str) -> String {
     let mut encoded = String::with_capacity(query.len() * 3);
@@ -365,9 +370,24 @@ fn is_local_host(host: &str) -> bool {
 mod tests {
     use super::{
         CustomSearchEngine, Destination, SearchEngine, SearchEngineRef, destination_for_input,
-        file_url, search_url, url_for_address,
+        file_url, name_after_search, search_url, url_for_address,
     };
     use std::path::Path;
+
+    #[test]
+    fn engine_names_do_not_repeat_the_verb_search() {
+        let custom = ["Kagi Search", "Search"].map(|name| {
+            CustomSearchEngine::new("custom", name, "https://example.com/?q=%s").unwrap()
+        });
+        for (engine, expected) in [
+            (SearchEngine::Brave, "Brave"),
+            (SearchEngine::DuckDuckGo, "DuckDuckGo"),
+            (SearchEngine::Custom(0), "Kagi"),
+            (SearchEngine::Custom(1), "Search"),
+        ] {
+            assert_eq!(name_after_search(engine.label(&custom)), expected);
+        }
+    }
 
     #[test]
     fn local_path_keeps_filename_punctuation_out_of_url_syntax() {
