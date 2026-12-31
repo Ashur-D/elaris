@@ -17,7 +17,7 @@ tabs faster** in the default profile, or in any profile while profiles share Per
 private window. `ELARIS_PREWARM_WEB_CONTENT=1` forces it on in development. Whoever turns it on, only
 ordinary tabs in the default profile's own session use the spare process.
 
-## Ladybird 2026.53.0
+## Ladybird 2026.53.1
 
 The default profile owns Ladybird's installed extensions. Ordinary Default tabs share the
 engine's default session and registry, regardless of their Space. Only the default profile's
@@ -407,7 +407,7 @@ depend on context that an earlier patch in the sequence changed.
 
 The weekly `Ladybird patches` workflow runs the `--upstream` check so drift shows up before a bump.
 
-The [Rust dependencies patch](patches/rust-dependencies.patch) updates the `2026.53.0` engine's
+The [Rust dependencies patch](patches/rust-dependencies.patch) updates the `2026.53.1` engine's
 Rust dependencies without writing to the Ladybird checkout. CMake stages `Cargo.lock` and the
 build and license modules together. The pinned Cargo uses `CARGO_RESOLVER_LOCKFILE_PATH` for
 the engine workspace, including the content blocker. Builds use `--locked`.
