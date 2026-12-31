@@ -152,6 +152,11 @@ impl AppState {
         !self.browser.private && !self.is_mini()
     }
 
+    /// Whether the spaces switcher chrome is shown: hidden while only one space exists.
+    pub(crate) fn shows_spaces(&self) -> bool {
+        self.has_spaces() && self.browser.spaces().len() > 1
+    }
+
     /// Puts `id` on screen and gives the page focus, arriving from the side it lies on.
     pub(crate) fn switch_space(&mut self, id: SpaceId, tx: &mut Tx) {
         self.switch_space_from(id, tx);

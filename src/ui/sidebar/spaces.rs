@@ -50,7 +50,7 @@ pub(crate) fn dock(
     room: f32,
     cx: Option<&mut elaris_ui::Cx<AppState>>,
 ) -> Option<El> {
-    if !state.has_spaces() {
+    if !state.shows_spaces() {
         return None;
     }
     let spaces = state.browser.spaces();
@@ -317,7 +317,7 @@ pub(super) fn heading(
     };
     use crate::ui::icons;
     use elaris_ui::{text, tok::type_};
-    if !state.has_spaces() || !state.settings.show_space_name {
+    if !state.shows_spaces() || !state.settings.show_space_name {
         return None;
     }
     let space = state.browser.spaces().get(id)?;

@@ -6,6 +6,10 @@ use super::*;
 fn the_space_menu_and_its_editor_hold_the_floating_sidebar_until_dismissal() {
     for side in [SidebarSide::Left, SidebarSide::Right] {
         let mut state = AppState::new(Some("elaris://settings"));
+        state
+            .browser
+            .create_space("Work", None, None, state.browser.active_profile())
+            .unwrap();
         state.settings.sidebar_side = side;
         state.sidebar.collapsed = true;
         let mut runtime = peeking_runtime(state);
@@ -38,6 +42,10 @@ fn the_space_menu_and_its_editor_hold_the_floating_sidebar_until_dismissal() {
 #[test]
 fn new_space_from_the_floating_sidebar_shows_a_usable_creator() {
     let mut state = AppState::new(Some("elaris://settings"));
+    state
+        .browser
+        .create_space("Work", None, None, state.browser.active_profile())
+        .unwrap();
     state.sidebar.collapsed = true;
     state.settings.sidebar_collapsed = true;
     let mut runtime = peeking_runtime(state);

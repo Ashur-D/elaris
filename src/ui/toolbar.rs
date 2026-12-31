@@ -378,7 +378,7 @@ fn visible_items<'a>(
         .filter(move |&(_, item)| !shown_elsewhere(state, area, bar, item))
         .filter(move |&(_, item)| match item {
             ToolbarItem::SidebarToggle => !state.horizontal_tabs(),
-            ToolbarItem::Spaces => state.has_spaces(),
+            ToolbarItem::Spaces => state.shows_spaces(),
             ToolbarItem::Back | ToolbarItem::Forward | ToolbarItem::Reload => {
                 !state.compact_toolbar()
             }
@@ -659,7 +659,7 @@ pub(in crate::ui) fn measure(row: El, area: ToolbarArea) -> El {
         // The budget sizes a dock, and decides whether two spacers centre what is between them.
         let uses_budget = state.toolbar_customize.is_none()
             && (spacers.count() > 1
-                || (state.has_spaces() && items.contains(&ToolbarItem::Spaces)));
+                || (state.shows_spaces() && items.contains(&ToolbarItem::Spaces)));
         let changed = previous.is_none_or(|old| (old - reserved).abs() >= 0.5);
         // Compare to the last committed budget so successive small changes accumulate instead of
         // leaving the row indefinitely laid out for an old width.
