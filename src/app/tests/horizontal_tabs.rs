@@ -950,6 +950,7 @@ fn a_tab_dragged_out_of_the_window_leaves_no_gap_until_it_returns() {
     assert!((shown(&window, tabs[2]).unwrap()[0] - last[0]).abs() < 0.5);
     window.pointer_up(x + 20.0, y);
     settle(&mut window);
+    assert!(!window.state.tab_drag.is_dragging());
     assert!((shown(&window, tabs[1]).unwrap()[2] - middle[2]).abs() < 0.5);
 }
 
