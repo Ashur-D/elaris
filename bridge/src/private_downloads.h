@@ -3,6 +3,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <cstdio>
 #include <random>
 #include <string>
 #include <string_view>
@@ -122,11 +123,114 @@ class PrivateDownloads {
         }
     };
 
-    // A copy staged beside a user's destination is named after its generation, and the generation lists
-    // where copies may be. Only a regular, unlinked file of ours that carries that exact name is removed.
-    // A missing path can be an unmounted volume. Retry until the original directory can be inspected.
+    static bool parse_number(std::string_view text, uint64_t& value) {
+        auto* end = text.data() + text.size();
+        auto result = std::from_chars(text.data(), end, value);
+        return result.ec == std::errc{} && result.ptr == end;
+    }
+
+    // move_private stages .Private-<token>.<id>.<v4 uuid>.download, never the user's filename.
+    static bool staged_copy(std::string_view name, std::string_view prefix) {
+        constexpr std::string_view suffix = ".download";
+        if (!name.starts_with(prefix) || !name.ends_with(suffix))
+            return false;
+        name.remove_prefix(prefix.size());
+        auto dot = name.find('.');
+        uint64_t id{};
+        if (dot == name.npos || name.size() != dot + 1 + 36 + suffix.size() || (dot > 1 && name.front() == '0') ||
+            !parse_number(name.substr(0, dot), id))
+            return false;
+        auto uuid = name.substr(dot + 1, 36);
+        for (size_t i = 0; i < uuid.size(); ++i) {
+            if (i == 8 || i == 13 || i == 18 || i == 23) {
+                if (uuid[i] != '-')
+                    return false;
+            } else if (std::string_view("0123456789abcdef").find(uuid[i]) == uuid.npos)
+                return false;
+        }
+        return uuid[14] == '4' && std::string_view("89ab").find(uuid[19]) != uuid.npos;
+    }
+
+    // Records are device:inode<TAB>staged basename<TAB>absolute path. Older records omit
+    // the basename or both fields. Tabs in the path are part of the path.
+    static bool reclaim_directory(std::string const& record, std::string const& prefix) {
+        auto slash = record.find('/');
+        if (slash == record.npos || record.find('\0') != record.npos || (slash && record[slash - 1] != '\t'))
+            return false;
+        auto header = std::string_view(record).substr(0, slash ? slash - 1 : 0);
+        auto tab = header.find('\t');
+        bool recorded = slash != 0;
+        uint64_t device{}, inode{};
+        if (recorded) {
+            auto identity = header.substr(0, tab);
+            auto colon = identity.find(':');
+            if (colon == identity.npos || !parse_number(identity.substr(0, colon), device) ||
+                !parse_number(identity.substr(colon + 1), inode))
+                return false;
+        }
+        int fd = ::open(record.c_str() + slash, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        struct stat info{};
+        if (fd < 0 || ::fstat(fd, &info)) {
+            if (fd >= 0)
+                ::close(fd);
+            return false;
+        }
+        bool same_inode = recorded && inode == info.st_ino;
+        bool same = same_inode && device == static_cast<uint64_t>(info.st_dev);
+        auto remove = [&](std::string const& name, bool allow_missing) {
+            struct stat st{};
+            if (::fstatat(fd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW))
+                return allow_missing && errno == ENOENT;
+            return S_ISREG(st.st_mode) && st.st_dev == info.st_dev && st.st_nlink == 1 && st.st_uid == ::geteuid() &&
+                   !::unlinkat(fd, name.c_str(), 0);
+        };
+        if (tab != header.npos) {
+            // Remounts can change device numbers and synthetic inodes. Only the exact random
+            // basename is evidence of this copy if the directory identity changed.
+            std::string name(header.substr(tab + 1));
+            bool ok = staged_copy(name, prefix) && remove(name, same);
+            ::close(fd);
+            return ok;
+        }
+
+        // Older records lack a basename. A changed device needs both the original inode
+        // and a staged file carrying this generation's random token.
+        DIR* dir = !recorded || same_inode ? ::fdopendir(fd) : nullptr;
+        if (!dir) {
+            ::close(fd);
+            return false;
+        }
+        std::vector<std::string> names;
+        errno = 0;
+        while (auto* entry = ::readdir(dir)) {
+            if (staged_copy(entry->d_name, prefix))
+                names.emplace_back(entry->d_name);
+        }
+        // Neither a path alone nor an inode identifies an empty mountpoint.
+        bool ok = !errno && (same || !names.empty());
+        for (auto const& name : names) {
+            if (!remove(name, false))
+                ok = false;
+        }
+        return !::closedir(dir) && ok;
+    }
+
+    // The locked generation's next sweep removes an interrupted replacement like any other partial.
+    static void save_pending(int generation, std::string const& pending) {
+        auto temporary = random_name();
+        int fd = ::openat(generation, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd < 0)
+            return;
+        bool ready =
+            ::write(fd, pending.data(), pending.size()) == static_cast<ssize_t>(pending.size()) && !::fsync(fd);
+        if (::close(fd) || !ready || ::renameat(generation, temporary.c_str(), generation, "destinations"))
+            ::unlinkat(generation, temporary.c_str(), 0);
+        else
+            ::fsync(generation);
+    }
+
     static bool reclaim_staged(int generation, std::string const& token) {
-        int journal = ::openat(generation, "destinations", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        int journal = ::openat(generation, "destinations", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
         if (journal < 0) {
             struct stat marker{};
             return errno == ENOENT && ::fstatat(generation, "cleanup.pending", &marker, AT_SYMLINK_NOFOLLOW) &&
@@ -135,79 +239,31 @@ class PrivateDownloads {
         std::string text(64 * 1024, '\0');
         struct stat file{};
         auto length = ::read(journal, text.data(), text.size());
-        bool complete = !::fstat(journal, &file) && file.st_size == length;
+        struct stat self{};
+        bool complete = !::fstat(generation, &self) && !::fstat(journal, &file) && file.st_size == length &&
+                        S_ISREG(file.st_mode) && file.st_nlink == 1 && file.st_uid == self.st_uid &&
+                        file.st_dev == self.st_dev;
         ::close(journal);
         if (!complete || length < 0 || static_cast<size_t>(length) == text.size())
             return false;
         text.resize(static_cast<size_t>(length));
         auto prefix = "." + token + ".";
-        bool ok = true;
+        std::string pending;
         size_t start = 0;
         while (start < text.size()) {
             auto end = text.find('\n', start);
-            if (end == std::string::npos)
-                return false;
-            auto directory = text.substr(start, end - start);
+            if (end == std::string::npos) {
+                pending.append(text, start);
+                break;
+            }
+            if (!reclaim_directory(text.substr(start, end - start), prefix))
+                pending.append(text, start, end + 1 - start);
             start = end + 1;
-            // Older journals contain just the absolute path, which may itself include tabs.
-            bool recorded = !directory.starts_with('/');
-            uint64_t device{}, inode{};
-            if (recorded) {
-                auto tab = directory.find('\t');
-                auto colon = directory.find(':');
-                if (tab == directory.npos || colon >= tab) {
-                    ok = false;
-                    continue;
-                }
-                auto* begin = directory.data();
-                auto dev = std::from_chars(begin, begin + colon, device);
-                auto ino = std::from_chars(begin + colon + 1, begin + tab, inode);
-                if (dev.ec != std::errc{} || dev.ptr != begin + colon || ino.ec != std::errc{} ||
-                    ino.ptr != begin + tab) {
-                    ok = false;
-                    continue;
-                }
-                directory.erase(0, tab + 1);
-            }
-            if (!directory.starts_with('/') || directory.find('\0') != directory.npos) {
-                ok = false;
-                continue;
-            }
-            int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-            struct stat info{};
-            if (fd < 0 || ::fstat(fd, &info) || (recorded && inode != info.st_ino)) {
-                if (fd >= 0)
-                    ::close(fd);
-                ok = false;
-                continue;
-            }
-            DIR* dir = ::fdopendir(fd);
-            if (!dir) {
-                ::close(fd);
-                ok = false;
-                continue;
-            }
-            std::vector<std::string> names;
-            errno = 0;
-            while (auto* entry = ::readdir(dir)) {
-                std::string_view name = entry->d_name;
-                if (name.starts_with(prefix) && name.ends_with(".download"))
-                    names.emplace_back(name);
-            }
-            // Device numbers can change on remount. If only the inode matches, require this generation's
-            // random token too. An empty directory on a replacement drive must not consume the journal.
-            bool changed_device = recorded && device != static_cast<uint64_t>(info.st_dev);
-            if (errno || (changed_device && names.empty()))
-                ok = false;
-            for (auto const& name : names) {
-                struct stat st{};
-                if (::fstatat(::dirfd(dir), name.c_str(), &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
-                    st.st_nlink != 1 || st.st_uid != ::geteuid() || ::unlinkat(::dirfd(dir), name.c_str(), 0))
-                    ok = false;
-            }
-            ::closedir(dir);
         }
-        return ok;
+        // Two volumes at the same mountpoint may never be available together.
+        if (!pending.empty() && pending.size() != text.size())
+            save_pending(generation, pending);
+        return pending.empty();
     }
 
     static bool empty(int directory, bool keep_journal = false) {
@@ -234,14 +290,19 @@ class PrivateDownloads {
             if (!ok || ::fstatat(directory, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
                 st.st_nlink != 1 || st.st_uid != self.st_uid || st.st_dev != self.st_dev)
                 return false;
-            if (keep_journal && (name == "destinations" || name == "cleanup.pending")) {
-                journal |= name == "destinations";
+            if (name == "destinations") {
+                journal = true;
                 continue;
             }
+            if (keep_journal && name == "cleanup.pending")
+                continue;
             if (::unlinkat(directory, name.c_str(), 0))
                 return false;
         }
-        return ok && (!keep_journal || journal);
+        // Remove cleanup.pending first. A crash may leave a journal alone, never a marker alone.
+        if (keep_journal)
+            return ok && journal;
+        return ok && (!journal || !::unlinkat(directory, "destinations", 0));
     }
 
     static std::string random_name() {

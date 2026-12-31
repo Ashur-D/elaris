@@ -1,3 +1,70 @@
+static bool remounted_private_cleanup(std::filesystem::path const& root) {
+    namespace fs = std::filesystem;
+    using Elaris::PrivateDownloads;
+    auto generations = root / "private-remount";
+    auto mounted = root / "removable";
+    auto offline = root / "disconnected";
+    auto stage = [&](fs::path const& generation, int id, bool change_device = false) {
+        auto name = "." + generation.filename().string() + "." + std::to_string(id) +
+                    ".16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download";
+        struct stat info{};
+        if (::stat(mounted.c_str(), &info) ||
+            !(std::ofstream(generation / "destinations", std::ios::app)
+              << static_cast<uint64_t>(info.st_dev) + change_device << ':' << info.st_ino << '\t' << name << '\t'
+              << mounted.string() << '\n') ||
+            !(std::ofstream(mounted / name) << "private"))
+            return fs::path{};
+        return mounted / name;
+    };
+
+    // A remount can change both device and inode. An empty directory or a different copy
+    // from this generation is not proof that the journalled copy was removed.
+    PrivateDownloads remount;
+    if (!remount.create(generations) || !fs::create_directory(mounted))
+        return false;
+    auto copy = stage(remount.path(), 42, true);
+    auto decoy =
+        mounted / ("." + remount.path().filename().string() + ".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f8.download");
+    if (copy.empty() || !std::ofstream(remount.path() / "cleanup.pending") || !remount.remove(generations))
+        return false;
+    fs::rename(mounted, offline);
+    if (!fs::create_directory(mounted) || PrivateDownloads::recover(generations) || !(std::ofstream(decoy) << "keep") ||
+        PrivateDownloads::recover(generations) || !fs::exists(decoy))
+        return false;
+    fs::create_hard_link(offline / copy.filename(), copy);
+    if (PrivateDownloads::recover(generations) || !fs::exists(copy) || !fs::remove(offline / copy.filename()) ||
+        !PrivateDownloads::recover(generations) || fs::exists(remount.path()) || fs::exists(copy) ||
+        !fs::remove(decoy) || !fs::remove(offline))
+        return false;
+
+    // Only one of the two directories can be available at a time.
+    PrivateDownloads alternating;
+    if (!alternating.create(generations))
+        return false;
+    auto journal = alternating.path() / "destinations";
+    auto first = stage(alternating.path(), 44);
+    if (first.empty())
+        return false;
+    auto first_size = fs::file_size(journal);
+    fs::rename(mounted, offline);
+    if (!fs::create_directory(mounted))
+        return false;
+    auto second = stage(alternating.path(), 45);
+    if (second.empty() || !std::ofstream(alternating.path() / "cleanup.pending") || !alternating.remove(generations) ||
+        PrivateDownloads::recover(generations) || fs::exists(second) || fs::file_size(journal) != first_size ||
+        !fs::exists(offline / first.filename()) || !fs::remove(mounted))
+        return false;
+    fs::rename(offline, mounted);
+    // A blocked marker must leave the journal intact. Simulate a crash just after removing the marker.
+    auto marker = alternating.path() / "cleanup.pending";
+    auto link = root / "held-marker";
+    fs::create_hard_link(marker, link);
+    if (PrivateDownloads::recover(generations) || !fs::exists(journal) || !fs::remove(link) || !fs::remove(marker))
+        return false;
+    return PrivateDownloads::recover(generations) && !fs::exists(alternating.path()) && !fs::exists(first) &&
+           fs::remove(generations) && fs::remove(mounted);
+}
+
 // A failed staged deletion must survive reset, an unavailable mount and a different directory at the same path.
 static bool deferred_private_cleanup(std::filesystem::path const& root) {
     namespace fs = std::filesystem;
@@ -38,7 +105,8 @@ static bool deferred_private_cleanup(std::filesystem::path const& root) {
         return false;
     fs::rename(offline, staged);
     return Elaris::PrivateDownloads::recover(generations) && !fs::exists(staged) && !fs::exists(directory) &&
-           next.remove(generations) && fs::remove(generations) && fs::remove(destination);
+           next.remove(generations) && fs::remove(generations) && fs::remove(destination) &&
+           remounted_private_cleanup(root);
 }
 
 // Runs in a child that the test ends with SIGKILL, so nothing it owns is released in an orderly way.

@@ -319,7 +319,7 @@
      let mut handles = Vec::new();
      let mut path = root.to_owned();
      for name in subdirectories(root, destination)? {
-@@ -215,20 +210,168 @@
+@@ -215,20 +210,196 @@
          {
              return Err(error);
          }
@@ -422,10 +422,16 @@
 +    }
 +
 +    #[cfg(unix)]
-+    let mut directory = {
++    let (folder, mut directory) = {
 +        use std::os::unix::fs::MetadataExt;
-+        let info = root.metadata()?;
-+        format!("{}:{}\t", info.dev(), info.ino()).into_bytes()
++
++        // Record the directory we actually stage into, even if the mount changes under us.
++        let folder = File::from(open_subdirectory(root, &staged)?);
++        let info = folder.metadata()?;
++        let mut record = format!("{}:{}\t", info.dev(), info.ino()).into_bytes();
++        record.extend_from_slice(name_of(&staged));
++        record.push(b'\t');
++        (folder, record)
 +    };
 +    #[cfg(windows)]
 +    let mut directory = {
@@ -471,10 +477,15 @@
 +            Err(error) => return Err(error),
 +        }
 +    };
-+    let mut options = OpenOptions::new();
 +    #[cfg(unix)]
-+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-+    let output = options.write(true).create_new(true).open(&staged);
++    let output = {
++        use rustix::fs::{Mode, OFlags, openat};
++
++        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
++        openat(&folder, name_of(&staged), flags, Mode::from_raw_mode(0o600)).map(File::from)
++    };
++    #[cfg(not(unix))]
++    let output = OpenOptions::new().write(true).create_new(true).open(&staged);
 +    let created = output.is_ok();
 +    let result = (|| {
 +        let mut output = output?;
@@ -489,16 +500,33 @@
 +    } else if created && std::fs::remove_file(&staged).is_err() {
 +        return result;
 +    }
-+    if let Some(path) = pending {
-+        std::fs::remove_file(path).ok();
++    #[cfg(unix)]
++    if created {
++        use rustix::fs::{AtFlags, statat};
++
++        // Publication can succeed via a hard link even if unlinking the staged name failed.
++        if !matches!(
++            statat(&folder, name_of(&staged), AtFlags::SYMLINK_NOFOLLOW),
++            Err(rustix::io::Errno::NOENT)
++        ) {
++            return result;
++        }
 +    }
++    if let Some(path) = pending
++        && std::fs::remove_file(path).is_err()
++    {
++        return result;
++    }
++    // Only this transfer appended to the journal. Keep any earlier failed copies for recovery.
++    #[cfg(unix)]
++    journal.set_len(records.len() as u64).ok();
 +    result
 +}
 +
  /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
  /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
  /// fails with `AlreadyExists` if there is a file that it may not replace.
-@@ -237,7 +380,15 @@
+@@ -237,7 +408,15 @@
      destination: &Path,
      move_file: impl Fn(&Path, &Path) -> Result<()>,
  ) -> Result<PathBuf> {
@@ -572,7 +600,7 @@
              is_private: false,
              private_session: None,
              total_size: None,
-@@ -1093,3 +1120,206 @@
+@@ -1093,3 +1120,219 @@
          );
      }
  }
@@ -657,7 +685,7 @@
 +}
 +
 +#[test]
-+fn elaris_private_cross_device_saves_record_each_root_once() {
++fn elaris_private_cross_device_saves_keep_the_journal_bounded() {
 +    let mut browser = Browser::new();
 +    browser.host.cross_device.set(true);
 +    let generation = browser.directory.join("Private-0123456789abcdef0123456789abcdef");
@@ -700,19 +728,17 @@
 +        .unwrap()
 +        .parse::<u32>()
 +        .unwrap();
++    #[cfg(unix)]
++    assert!(journal.is_empty());
++    #[cfg(windows)]
 +    let mut expected = Vec::new();
++    #[cfg(windows)]
 +    for path in [child, parent] {
-+        #[cfg(windows)]
 +        expected.extend_from_slice(format!("{serial}\t").as_bytes());
-+        #[cfg(unix)]
-+        {
-+            use std::os::unix::fs::MetadataExt;
-+            let info = path.metadata().unwrap();
-+            expected.extend_from_slice(format!("{}:{}\t", info.dev(), info.ino()).as_bytes());
-+        }
 +        expected.extend_from_slice(path.as_os_str().as_encoded_bytes());
 +        expected.push(b'\n');
 +    }
++    #[cfg(windows)]
 +    assert_eq!(journal, expected);
 +}
 +
@@ -724,6 +750,8 @@
 +    std::fs::create_dir(&generation).unwrap();
 +    let root = browser.directory.join("dest");
 +    std::fs::create_dir(&root).unwrap();
++    #[cfg(unix)]
++    let mut record = Vec::new();
 +    for (locked, expected) in [(true, DownloadStatus::Failed), (false, DownloadStatus::Completed)] {
 +        browser.host.lock_publish.set(locked);
 +        let mut new = browser.new_download();
@@ -742,7 +770,20 @@
 +            browser.host.staged_lock.borrow_mut().take().unwrap();
 +            let marked = browser.host.marked.borrow();
 +            assert_eq!(std::fs::read(&marked.last().unwrap().0).unwrap(), b"private");
++            #[cfg(unix)]
++            {
++                use std::os::unix::fs::MetadataExt;
++
++                let info = root.metadata().unwrap();
++                record.extend_from_slice(format!("{}:{}\t", info.dev(), info.ino()).as_bytes());
++                record.extend_from_slice(marked.last().unwrap().0.file_name().unwrap().as_encoded_bytes());
++                record.push(b'\t');
++                record.extend_from_slice(root.as_os_str().as_encoded_bytes());
++                record.push(b'\n');
++            }
 +        }
++        #[cfg(unix)]
++        assert_eq!(std::fs::read(generation.join("destinations")).unwrap(), record);
 +    }
 +}
 +
