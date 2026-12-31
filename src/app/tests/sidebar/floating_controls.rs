@@ -171,3 +171,26 @@ fn zoom_hud_in_a_collapsed_sidebar_window_does_not_hold_the_sidebar_open() {
     assert!(element_rect(&runtime, "sidebar-peek").is_none());
     assert!(element_rect(&runtime, "page-zoom-in").is_some());
 }
+
+#[test]
+fn the_bookmarks_menu_holds_the_peeking_sidebar_open() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.collapsed_toolbar = false;
+    state.settings.reduce_motion = true;
+    state
+        .settings
+        .toolbar
+        .end
+        .insert(1, elaris_core::settings::ToolbarItem::Bookmarks);
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    press_center(&mut runtime, "bookmarks-button");
+    assert!(runtime.state.bookmarks.sidebar_menu);
+    runtime.pointer_move(800.0, 320.0);
+    settle_peek(&mut runtime, 0.05);
+    settle_peek(&mut runtime, 1.0);
+    assert!(
+        element_rect(&runtime, "sidebar-peek").is_some(),
+        "peeking sidebar closed while its bookmarks menu was open"
+    );
+}
