@@ -193,6 +193,35 @@ fn overflow_opens_network_and_keeps_the_selection_when_resized() {
 }
 
 #[test]
+fn both_docks_can_close_beside_a_split_at_minimum_window_width() {
+    use crate::ui::theme::{SIDEBAR_MAX_WIDTH, WINDOW_MIN_SIZE};
+
+    for key in ["devtools-close", "extension-sidebar-close"] {
+        let mut state = AppState::new(Some("example.com"));
+        state.sidebar.width = SIDEBAR_MAX_WIDTH;
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        let id = state.browser.open_tab("example.org").unwrap();
+        state.place_split_tab(id, 1);
+        state.browser.toggle_devtools(id, false);
+        fake.updates
+            .send(Update::ExtensionSidebarOpen(id, 1, "Notes".into()))
+            .unwrap();
+        state.browser.poll();
+        let mut ui = Runtime::new(state, crate::ui::view, WINDOW_MIN_SIZE, Env::default());
+        ui.set_system_reduced_motion(true);
+        ui.frame(0.0);
+        assert_eq!(ui.presented("devtools").unwrap().0[2], 122.0);
+        assert!(ui.presented("devtools-more").is_some());
+        click(&mut ui, key);
+        let browser = &mut ui.state.browser;
+        let closed_tools = key == "devtools-close";
+        assert_eq!(browser.devtools_mut(id).is_none(), closed_tools);
+        assert_eq!(browser.shown_sidebar().is_some(), closed_tools);
+    }
+}
+
+#[test]
 fn only_elements_subscribes_to_dom_changes() {
     let mut state = AppState::new(Some("example.com"));
     let (engine, fake) = Engine::fake();
