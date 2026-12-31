@@ -18,10 +18,9 @@ mod swipe;
 mod toolbar;
 
 pub(crate) use arrange::{PaneDrag, PaneHandle, poll_handle};
-pub(crate) use input::ime;
-pub(crate) use input::paste;
 #[cfg(target_os = "macos")]
 pub(crate) use input::{PageEdit, menu_edit, redo};
+pub(crate) use input::{ime, ime_target, paste};
 pub(super) use input::{mouse_kind, page_key};
 pub(super) use overlay::header_right_gap;
 pub(crate) use overlay::{page_origin, pane_right_gap};
