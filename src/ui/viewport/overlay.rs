@@ -104,6 +104,9 @@ pub(crate) fn pane_right_gap(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         return 0.0;
     }
+    if state.is_mini() {
+        return state.page_inset();
+    }
     let panels =
         crate::ui::devtools::panel_width(state) + crate::ui::extension_sidebar::panel_width(state);
     header_right_gap(state)
