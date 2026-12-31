@@ -118,7 +118,7 @@ pub(super) fn view(id: TabId, t: &State, theme: &Theme, width: f32) -> El {
             .wrap(true)
             .line_numbers(true)
             .scroll_bar(true)
-            .on_edit(move |s: &mut AppState| &mut tools(s, id).snippet)
+            .try_on_edit(move |s: &mut AppState| Some(&mut s.browser.devtools_mut(id)?.snippet))
             .build(&theme.kit(theme.overlay_panel))
             .key("devtools-snippet");
         body = body.child(

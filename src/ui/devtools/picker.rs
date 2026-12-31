@@ -141,7 +141,9 @@ pub(in crate::ui) fn picker(
             tx.live_only();
         })
         .on_pointer_move_local(move |s: &mut AppState, p, tx| {
-            let t = tools(s, id);
+            let Some(t) = s.browser.devtools_mut(id) else {
+                return;
+            };
             let before = hint_placement(t, zoom);
             t.pointer = [p.x, p.y, p.w, p.h];
             if hint_placement(t, zoom) == before {

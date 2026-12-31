@@ -3,10 +3,11 @@
 use super::passkey_shots::{deliver, runtime as passkey_runtime, step};
 use super::*;
 use crate::app::BookmarkEditorOrigin;
+use crate::browser::devtools::Panel;
 use crate::engine::{Engine, TabUpdate};
 use elaris::engine_api::FormPicker;
 use elaris_core::bookmarks::BookmarkId;
-use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime, Tx};
+use elaris_ui::{Env, Key, KeyEvent, Mods, PhysicalInput, Runtime, Tx};
 
 fn settle_frames(runtime: &mut Runtime<AppState>, count: usize) {
     for _ in 0..count {
@@ -20,6 +21,59 @@ fn type_letter(runtime: &mut Runtime<AppState>) {
         mods: Mods::default(),
     });
     runtime.frame(0.016);
+}
+
+#[test]
+fn devtools_resize_drag_survives_closing_devtools_mid_drag() {
+    let mut state = AppState::new(Some("https://example.com/"));
+    let (engine, _fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    let mut runtime = Runtime::new(state, crate::ui::view, (1100.0, 640.0), Env::new(true, 2.0));
+    runtime.poll = Some(crate::app::poll);
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 5);
+
+    let ([rx, ry, rw, rh], _) = runtime
+        .presented("devtools-resize")
+        .expect("devtools resize handle rendered");
+    let (sx, sy) = (rx + rw / 2.0, ry + rh / 2.0);
+    runtime.pointer_move(sx, sy);
+    runtime.pointer_down(sx, sy);
+    runtime.frame(0.016);
+    for dx in [-40.0_f32, -80.0, -120.0] {
+        runtime.pointer_move(sx + dx, sy);
+        runtime.frame(0.016);
+    }
+    // Close DevTools without rebuilding the frame, then keep dragging and release.
+    runtime.state.browser.toggle_devtools(id, false);
+    runtime.pointer_move(sx - 160.0, sy);
+    runtime.pointer_up(sx - 160.0, sy);
+    settle_frames(&mut runtime, 4);
+    assert!(runtime.state.browser.devtools_mut(id).is_none());
+}
+
+#[test]
+fn devtools_picker_pointer_move_survives_closing_devtools_same_frame() {
+    let mut state = AppState::new(Some("https://example.com/"));
+    let (engine, _fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    state.browser.devtools_mut(id).unwrap().picking = true;
+    let mut runtime = Runtime::new(state, crate::ui::view, (1100.0, 640.0), Env::new(true, 2.0));
+    runtime.poll = Some(crate::app::poll);
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 5);
+    let pane_key = format!("web-pane-{}", id.raw());
+    let ([px, py, pw, ph], _) = runtime.presented(&pane_key).expect("page pane rendered");
+    runtime.pointer_move(px + pw * 0.4, py + ph * 0.4);
+    // Close DevTools without rebuilding the frame before moving the pointer again.
+    runtime.state.browser.toggle_devtools(id, false);
+    runtime.pointer_move(px + pw * 0.5, py + ph * 0.5);
+    runtime.frame(0.016);
+    assert!(runtime.state.browser.devtools_mut(id).is_none());
 }
 
 #[test]
@@ -209,6 +263,39 @@ fn bookmark_editor_input_survives_same_frame_dismissal() {
         runtime.frame(0.016);
         assert_eq!(runtime.presented_focus_key().unwrap(), field);
         runtime.state.bookmarks.editor = None;
+        type_letter(&mut runtime);
+    }
+}
+
+#[test]
+fn devtools_fields_survive_closing_devtools_same_frame() {
+    for (field, panel) in [
+        ("devtools-prompt", Panel::Console),
+        ("devtools-filter", Panel::Console),
+        ("devtools-snippet", Panel::Sources),
+    ] {
+        let mut state = AppState::new(Some("https://example.com/"));
+        let (engine, _fake) = Engine::fake();
+        state.browser.connect(engine);
+        let id = state.browser.active_tab().unwrap().id();
+        state.browser.toggle_devtools(id, false);
+        let tools = state.browser.devtools_mut(id).unwrap();
+        tools.panel = panel;
+        tools.scratch = true;
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (1100.0, 640.0), Env::new(true, 2.0));
+        runtime.set_system_reduced_motion(true);
+        settle_frames(&mut runtime, 4);
+        runtime.update(|_, tx| tx.focus(field, true));
+        runtime.frame(0.016);
+        assert!(runtime.presented_focus_key().is_some(), "{field}");
+        runtime.state.browser.toggle_devtools(id, false);
+        for key in [Key::Up, Key::Enter] {
+            runtime.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+        }
         type_letter(&mut runtime);
     }
 }

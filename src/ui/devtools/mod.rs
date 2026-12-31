@@ -105,7 +105,7 @@ fn filter(id: TabId, state: &State, theme: &Theme, label: &'static str) -> El {
         .leading_icon(&icons::SEARCH)
         .label(label)
         .placeholder(label)
-        .on_edit(move |s: &mut AppState| &mut tools(s, id).filter)
+        .try_on_edit(move |s: &mut AppState| Some(&mut s.browser.devtools_mut(id)?.filter))
         .build(&theme.kit(theme.overlay_panel))
         .key("devtools-filter")
         .min_w(0.0)
@@ -207,8 +207,10 @@ pub(super) fn view(
                     } else {
                         drag.data - drag.dx
                     };
-                    if limit > MIN_WIDTH {
-                        tools(s, id).width = target.clamp(MIN_WIDTH, limit);
+                    if limit > MIN_WIDTH
+                        && let Some(t) = s.browser.devtools_mut(id)
+                    {
+                        t.width = target.clamp(MIN_WIDTH, limit);
                     }
                 }
             }

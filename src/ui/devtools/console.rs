@@ -118,12 +118,14 @@ pub(super) fn view(id: TabId, t: &State, theme: &Theme) -> El {
         .help("Use Up and Down to recall earlier expressions")
         .caret(theme.text, theme.selection)
         .color(theme.text)
-        .on_edit(move |s: &mut AppState| &mut tools(s, id).prompt)
+        .try_on_edit(move |s: &mut AppState| Some(&mut s.browser.devtools_mut(id)?.prompt))
         .on_key_preview(move |s: &mut AppState, event, _| {
             use elaris_ui::Key;
             event.mods == Default::default()
                 && matches!(event.key, Key::Up | Key::Down)
-                && tools(s, id).recall(event.key == Key::Up)
+                && s.browser
+                    .devtools_mut(id)
+                    .is_some_and(|t| t.recall(event.key == Key::Up))
         })
         .on_submit(move |s: &mut AppState, tx| {
             run(s, id, State::evaluate);

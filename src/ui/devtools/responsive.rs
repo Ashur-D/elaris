@@ -176,9 +176,14 @@ fn field(id: TabId, r: &Responsive, axis: usize, theme: &Theme) -> El {
         .text_style(type_::MONO_CAPTION.mono())
         .input_mode(InputMode::Numeric)
         .label(label)
-        .on_edit(move |s: &mut AppState| &mut tools(s, id).responsive.fields[axis])
+        .try_on_edit(move |s: &mut AppState| {
+            Some(&mut s.browser.devtools_mut(id)?.responsive.fields[axis])
+        })
         .on_submit(move |s: &mut AppState, tx| {
-            let r = &mut tools(s, id).responsive;
+            let Some(t) = s.browser.devtools_mut(id) else {
+                return;
+            };
+            let r = &mut t.responsive;
             r.commit(axis, 0);
             let field = &mut r.fields[axis];
             field.set_selection(0, field.text.len());
@@ -199,14 +204,20 @@ fn field(id: TabId, r: &Responsive, axis: usize, theme: &Theme) -> El {
                 Key::Up => amount,
                 Key::Down => -amount,
                 Key::Escape => {
-                    let r = &mut tools(s, id).responsive;
+                    let Some(t) = s.browser.devtools_mut(id) else {
+                        return false;
+                    };
+                    let r = &mut t.responsive;
                     r.set_size(r.size);
                     tx.focus(viewport::page_focus_key(&s.browser), false);
                     return true;
                 }
                 _ => return false,
             };
-            let r = &mut tools(s, id).responsive;
+            let Some(t) = s.browser.devtools_mut(id) else {
+                return false;
+            };
+            let r = &mut t.responsive;
             r.commit(axis, step);
             let field = &mut r.fields[axis];
             field.set_selection(0, field.text.len());
