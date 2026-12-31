@@ -249,7 +249,7 @@ extern "C" int32_t elaris_ladybird_test_view_permission(ElarisLadybirdView* hand
         return fail("invalid permission probe");
     auto& session = handle->view->session();
     *blocked = blocked_by_policy(*handle->bridge, session, *name);
-    auto found = session.permission_manager->decision(*name, url->origin());
+    auto found = session.permission_manager->site_permission(*name, url->origin()).decision;
     *decision = found == WebView::PermissionDecision::Allow ? 1 : found == WebView::PermissionDecision::Block ? 2 : 0;
     return succeed();
 }
