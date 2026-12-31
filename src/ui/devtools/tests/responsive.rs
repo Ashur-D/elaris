@@ -78,6 +78,7 @@ fn closing_devtools_dismisses_its_menu_before_a_late_release() {
         assert_eq!(ui.state.open_dropdown, None, "{trigger}");
         ui.state.open_keyed_dropdown("toolbar-menu");
         ui.pointer_up(x, y);
+        ui.frame(0.016);
         assert_eq!(ui.state.open_dropdown, Some("toolbar-menu"), "{trigger}");
     }
 }
