@@ -854,6 +854,10 @@ impl super::AppState {
             .map_or_else(|| self.settings.accent(), Accent::Named)
     }
 
+    pub(crate) fn accent_chosen(&self) -> bool {
+        self.space_accent().is_some() || self.settings.accent_chosen
+    }
+
     /// The settings for a surface that draws from a copy of them, with [`Self::accent`]. Never
     /// saved: the space's accent would become the profile's.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

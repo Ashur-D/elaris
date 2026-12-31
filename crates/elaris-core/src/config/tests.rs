@@ -1757,6 +1757,42 @@ fn glass_style_and_grain_default_round_trip_and_reject_bad_values() {
 }
 
 #[test]
+fn only_linux_treats_legacy_blue_as_an_explicit_accent() {
+    for (value, linux, chosen) in [
+        ("blue", false, false),
+        ("blue", true, true),
+        ("tinted-blue", false, true),
+        ("tinted-blue", true, true),
+    ] {
+        let mut settings = Settings::default();
+        load::load_accent(&mut settings, value, linux).unwrap();
+        assert_eq!(settings.accent_chosen, chosen);
+        assert_eq!(settings.accent_color, crate::appearance::AccentColor::Blue);
+    }
+}
+
+#[test]
+fn configured_tinted_blue_is_explicit_until_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "[appearance]\naccent = \"blue\"\n").unwrap();
+    let legacy = load_or_create(&path).unwrap();
+    assert!(legacy.issues.is_empty());
+    assert_eq!(legacy.settings.accent_chosen, cfg!(target_os = "linux"));
+
+    fs::write(&path, "[appearance]\naccent = \"tinted-blue\"\n").unwrap();
+    let loaded = load_or_create(&path).unwrap();
+    assert!(loaded.issues.is_empty());
+    assert_eq!(
+        loaded.settings.accent_color,
+        crate::appearance::AccentColor::Blue
+    );
+    assert!(loaded.settings.accent_chosen);
+    reset_settings(&path, ResetScope::All).unwrap();
+    assert!(!load_or_create(&path).unwrap().settings.accent_chosen);
+}
+
+#[test]
 fn legacy_colours_and_theme_files_do_not_override_glass() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
@@ -1769,6 +1805,7 @@ fn legacy_colours_and_theme_files_do_not_override_glass() {
     assert!(loaded.issues.is_empty());
     assert!(loaded.settings.glass_enabled);
     assert_eq!(loaded.settings.tint_opacity, 37);
+    assert!(loaded.settings.accent_chosen);
     assert_eq!(
         loaded.settings.accent_color,
         crate::appearance::AccentColor::Pink
