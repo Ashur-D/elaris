@@ -21,8 +21,8 @@
     "unwrap_used": 9
   },
   "elaris-ui-kit": {
-    "expect_used": 6,
-    "unwrap_used": 20
+    "expect_used": 2,
+    "unwrap_used": 6
   },
   "elaris-ui-media": {
     "expect_used": 3,
