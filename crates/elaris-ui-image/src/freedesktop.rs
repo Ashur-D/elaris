@@ -10,17 +10,17 @@
 use super::{Image, ImageCache, ImageError, Input, icon_pixels};
 
 pub(crate) struct ThemedIconRequest {
-    #[cfg_attr(not(any(target_os = "linux", all(test, not(target_arch = "wasm32")))), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub names: Vec<String>,
-    #[cfg_attr(not(any(target_os = "linux", all(test, not(target_arch = "wasm32")))), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub theme: Option<String>,
-    #[cfg_attr(not(any(target_os = "linux", all(test, not(target_arch = "wasm32")))), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub nominal_px: u32,
-    #[cfg_attr(not(any(target_os = "linux", all(test, not(target_arch = "wasm32")))), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub scale: u32,
-    #[cfg_attr(not(any(target_os = "linux", all(test, not(target_arch = "wasm32")))), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub raster_px: u32,
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub data_dirs: Option<Vec<std::path::PathBuf>>,
 }
 
@@ -109,13 +109,13 @@ impl ImageCache {
                 nominal_px,
                 scale: scale_int,
                 raster_px,
-                #[cfg(all(test, not(target_arch = "wasm32")))]
+                #[cfg(test)]
                 data_dirs: None,
             })),
         )
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(crate) fn themed_icon_in(
         &self,
         names: &[&str],
@@ -147,7 +147,7 @@ impl ImageCache {
 }
 
 pub(crate) fn decode_themed_request(req: ThemedIconRequest) -> Result<super::Decoded, super::DecodeFailure> {
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     if let Some(dirs) = req.data_dirs {
         return decode_themed_icon_in(
             &req.names,
@@ -218,11 +218,11 @@ fn themed_icon_id(
     *hash.finalize().as_bytes()
 }
 
-#[cfg(any(target_os = "linux", all(test, not(target_arch = "wasm32"))))]
+#[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) use spec::*;
 
-#[cfg(any(target_os = "linux", all(test, not(target_arch = "wasm32"))))]
+#[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod spec {
     use std::collections::{HashMap, HashSet, VecDeque};

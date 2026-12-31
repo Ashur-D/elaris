@@ -55,7 +55,6 @@ block2 = "0.6"
 bytemuck = { version = "1.25", features = ["derive"] }
 half = "2"
 image = { version = "0.25", default-features = false }
-js-sys = "0.3"
 libc = "0.2"
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 moxcms = "0.8"
@@ -78,9 +77,6 @@ skrifa = "0.44"
 taffy = { version = "0.15.1", default-features = false }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 unicode-segmentation = "1.13"
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = "0.3"
 wgpu = { version = "~30.0.1", default-features = false }
 wgpu-naga-bridge = "~30.0.1"
 windows = "0.62"
