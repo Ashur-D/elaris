@@ -10,6 +10,9 @@ use crate::ui::components::surface;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 
+// Leave room for the requesting site beside the icon and the private-session choices below.
+const MIN_WIDTH: f32 = 256.0;
+
 /// What leads a card's title.
 #[derive(Clone, Copy)]
 pub(super) enum Mark {
@@ -77,11 +80,11 @@ impl<'a> PromptCard<'a> {
     pub(super) fn build(self, state: &crate::app::AppState) -> El {
         self.layout(
             super::viewport::pane_right_gap(state),
-            super::window::size(state)[1],
+            super::window::size(state),
         )
     }
 
-    fn layout(self, right_gap: f32, height: f32) -> El {
+    fn layout(self, right_gap: f32, [width, height]: [f32; 2]) -> El {
         let theme = self.theme;
         let heading = text(self.title)
             .font(type_::TITLE)
@@ -150,13 +153,17 @@ impl<'a> PromptCard<'a> {
         } else {
             card.py(theme::PROMPT_PADDING).child(content).child(body)
         };
+        // Slide left before crossing the pane's right edge, which may border a dock.
+        let slack = (width - MIN_WIDTH).max(0.0);
+        let right = (right_gap + theme::FIND_INSET).min(slack);
+        let left = (self.origin[0] + theme::FIND_INSET).min(slack - right);
         // In the last of several stacked panes, move up only enough for one choice.
         let latest = height - theme::FIND_INSET - theme::ACTION_HEIGHT - 2.0 * space::S2;
         col()
             .pin(
-                Some(self.origin[0] + theme::FIND_INSET),
+                Some(left),
                 Some(top.min(latest)),
-                Some(right_gap + theme::FIND_INSET),
+                Some(right),
                 Some(theme::FIND_INSET),
             )
             .items_start()
@@ -182,7 +189,7 @@ mod tests {
                     .detail("Scan this code with your phone's camera, or connect your security key and touch it.")
                     .child(el().key("qr").w(184.0).h(184.0))
                     .child(el().key("btn").w_full().h(28.0))
-                    .layout(0.0, 600.0);
+                    .layout(0.0, [800.0, 600.0]);
                 el().child(card)
             },
             (800.0, 600.0),
@@ -207,7 +214,7 @@ mod tests {
                 let theme: &'static Theme = Box::leak(Box::new(theme));
                 let card = PromptCard::new("card", "Card", theme, [0.0, 0.0])
                     .title("Allow notifications?")
-                    .layout(0.0, 600.0);
+                    .layout(0.0, [800.0, 600.0]);
                 el().child(el().key("page").w_full().h_full().on_press(|_: &mut ()| {}))
                     .child(card)
             },

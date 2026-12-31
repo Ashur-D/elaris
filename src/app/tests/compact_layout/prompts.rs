@@ -382,3 +382,86 @@ fn short_prompts_below_find_show_the_requester_and_scroll_to_the_last_choice() {
         )));
     }
 }
+
+#[test]
+fn permission_prompt_keeps_the_requester_and_choices_visible_beside_both_docks() {
+    let mut state = AppState::new(Some("https://host.example/"));
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    fake.updates
+        .send(crate::engine::Update::ExtensionSidebarOpen(
+            id,
+            1,
+            "Notes".into(),
+        ))
+        .unwrap();
+    state.browser.poll();
+    state.browser.tab_mut(id).unwrap().permission_prompt =
+        Some(std::sync::Arc::new(elaris::engine_api::PermissionPrompt {
+            request_id: 1,
+            origin: "https://host.example".into(),
+            requesting_origin: "https://camera.example".into(),
+            key: "camera".into(),
+            os_denied: false,
+        }));
+
+    let ui = scene(state, (1088.0, 640.0));
+    assert!(ui.presented("page-layout").unwrap().0[2] <= 64.0);
+    let card = ui.presented("website-permission").unwrap().0;
+    for dock in ["devtools", "extension-sidebar"] {
+        let [x, ..] = ui.presented(dock).unwrap().0;
+        inside(card, [0.0, 0.0, x, 640.0]);
+    }
+    let title = ui
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|s| s.starts_with("https://camera.example embedded"))
+        })
+        .unwrap();
+    assert!(title.visible[2] >= 160.0);
+    inside(title.rect, title.visible);
+    inside(title.rect, card);
+    for name in ["Always allow", "Allow while visiting", "Never allow"] {
+        inside(button(&ui, name), card);
+    }
+}
+
+#[test]
+fn external_link_actions_fit_when_the_left_split_is_too_narrow() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.sidebar_side = elaris_core::settings::SidebarSide::Right;
+    state.sidebar.width = theme::SIDEBAR_MAX_WIDTH;
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("https://two.example/").unwrap();
+    state.activate(first);
+    state.place_split_tab(second, 1);
+    state.activate(first);
+    state.browser.tab_mut(first).unwrap().external_url =
+        Some(std::sync::Arc::new(elaris::engine_api::ExternalUrl {
+            request_id: 1,
+            origin: "https://one.example".into(),
+            application: "Mail".into(),
+            url: "mailto:a@example.org".into(),
+            unavailable: false,
+        }));
+
+    let size = theme::WINDOW_MIN_SIZE;
+    let ui = scene(state, size);
+    let card = ui.presented("external-link").unwrap().0;
+    let pane = ui
+        .presented(&format!("web-pane-{}", first.raw()))
+        .unwrap()
+        .0;
+    assert!(card[2] > pane[2]);
+    inside(card, [0.0, 0.0, size.0, size.1]);
+    let cancel = button(&ui, "Cancel");
+    let open = button(&ui, "Open");
+    inside(cancel, card);
+    inside(open, card);
+    assert!(cancel[0] + cancel[2] <= open[0]);
+}
