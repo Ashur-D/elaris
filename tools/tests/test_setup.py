@@ -66,6 +66,13 @@ class SetupTests(unittest.TestCase):
             ladybird = self.root / "vendor" / "ladybird"
             ladybird.mkdir(parents=True)
             subprocess.run(["git", "init", "-q"], cwd=ladybird, check=True)
+            (ladybird / "README.md").write_text("lb\n")
+            subprocess.run(["git", "add", "README.md"], cwd=ladybird, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"],
+                cwd=ladybird,
+                check=True,
+            )
             self.invoke(["--ui", "--skip-system-deps"])
             self.assertEqual(git("config", "--get", key).stdout.strip(), "true")
 
@@ -260,6 +267,159 @@ class SetupTests(unittest.TestCase):
             self.assertRaises(SystemExit),
         ):
             self.invoke(["--ui", "--skip-system-deps"])
+
+    def test_stub_repair_refuses_config_directory_and_symlinks(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+
+        # Case 1: `config` inside modules/vendor/ladybird is a directory containing a file.
+        mod_dir = self.root / ".git" / "modules" / "vendor" / "ladybird"
+        config_dir = mod_dir / "config"
+        config_dir.mkdir(parents=True)
+        sentinel = config_dir / "keep.txt"
+        sentinel.write_text("do not delete\n")
+        ladybird = self.root / "vendor" / "ladybird"
+        ladybird.mkdir(parents=True)
+        (ladybird / ".git").write_text(f"gitdir: {mod_dir}\n")
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+        self.assertTrue(sentinel.exists())
+        self.assertTrue((ladybird / ".git").exists())
+
+        # Case 2: modules/vendor/ladybird is a symlink to an outside directory.
+        sentinel.unlink()
+        config_dir.rmdir()
+        mod_dir.rmdir()
+        outside = self.root / "outside-dir"
+        outside.mkdir()
+        outside_file = outside / "config"
+        outside_file.write_text("outside\n")
+        mod_dir.symlink_to(outside)
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+        self.assertTrue(outside_file.exists())
+
+        # Case 3: dangling symlink at vendor/ladybird/.git.
+        (ladybird / ".git").unlink()
+        (ladybird / ".git").symlink_to(self.root / "does-not-exist")
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+        self.assertTrue((ladybird / ".git").is_symlink())
+
+    def test_failed_unsets_and_marker_warning(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+        subprocess.run(["git", "config", "--local", "submodule.recurse", "true"], cwd=self.root, env=env, check=True)
+        with patch.dict(os.environ, env, clear=True), patch.object(project, "dependencies"):
+            self.invoke(["--ui", "--skip-system-deps"])
+
+        real_run = subprocess.run
+
+        # Failing --unset submodule.recurse must exit non-zero and keep the marker intact.
+        def fail_unset_recurse(cmd, *args, **kwargs):
+            if cmd == ["git", "config", "--worktree", "--unset", "submodule.recurse"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "locked")
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            patch.object(project, "run"),
+            patch.object(project, "prepare_ladybird_paths"),
+            patch.object(project.subprocess, "run", side_effect=fail_unset_recurse),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--skip-system-deps"])
+        self.assertEqual(
+            subprocess.run(
+                ["git", "config", "--worktree", "--get", "elaris.submoduleRecurseManaged"],
+                cwd=self.root, env=env, capture_output=True, text=True, check=True,
+            ).stdout.strip(),
+            "true",
+        )
+
+        # Failing --unset marker calls ui.warning() without raising AttributeError.
+        def fail_unset_marker(cmd, *args, **kwargs):
+            if cmd == ["git", "config", "--worktree", "--unset", "elaris.submoduleRecurseManaged"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "locked")
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            patch.object(project, "run"),
+            patch.object(project, "prepare_ladybird_paths"),
+            patch.object(project.subprocess, "run", side_effect=fail_unset_marker),
+            patch.object(project.ui, "warning") as warn,
+        ):
+            self.invoke(["--skip-system-deps"])
+        warn.assert_called_once()
+
+    def test_later_include_overriding_false_and_bad_boolean_fail(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+        subprocess.run(["git", "config", "--local", "extensions.worktreeConfig", "true"], cwd=self.root, env=env, check=True)
+        override = self.root / "override.gitconfig"
+        override.write_text("[submodule]\n\trecurse = true\n")
+        wt_cfg = self.root / ".git" / "config.worktree"
+        wt_cfg.write_text(f"[submodule]\n\trecurse = false\n[include]\n\tpath = {override}\n")
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            self.assertRaises(SystemExit) as exc,
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+        self.assertIn("override.gitconfig", str(exc.exception))
+
+        # Bad boolean value fails instead of being treated as unset.
+        wt_cfg.write_text("[submodule]\n\trecurse = notabool\n")
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+
+    def test_setup_run_repairs_broken_stub_before_engine_lookup(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+        mod_dir = self.root / ".git" / "modules" / "vendor" / "ladybird"
+        mod_dir.mkdir(parents=True)
+        (mod_dir / "config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        ladybird = self.root / "vendor" / "ladybird"
+        ladybird.mkdir(parents=True)
+        (ladybird / ".git").write_text(f"gitdir: {mod_dir}\n")
+
+        order = []
+
+        def fake_engine(_args):
+            order.append(("engine", (ladybird / ".git").exists()))
+            return (Path("/tmp/fake"), False)
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            patch.object(project, "_development_engine", side_effect=fake_engine),
+            patch.object(project, "launch"),
+        ):
+            self.invoke(["--run", "--skip-system-deps"])
+
+        self.assertEqual(order, [("engine", False)])
 
     def test_ui_worktree_git_operations_survive_submodule_pin_changes(self):
         env = {
