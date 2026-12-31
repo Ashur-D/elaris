@@ -422,8 +422,8 @@ the corresponding C++ interfaces.
 Ladybird now packs small tiles into shared surfaces and preserves the newest pending frame size during a resize.
 
 `./elaris engine build` applies the [native dependencies patch](patches/native-dependencies.patch)
-to temporary copies of Ladybird's build scripts, manifests and ports. It updates FreeType,
-HarfBuzz, libdwarf, libvpx, D-Bus on Linux and Sparkle on macOS. Running `Meta/ladybird.py deps`
+to temporary copies of Ladybird's build scripts, manifests and ports. It updates dav1d,
+FreeType, HarfBuzz, libdwarf, libvpx, D-Bus on Linux and Sparkle on macOS. Running `Meta/ladybird.py deps`
 directly would install the upstream versions instead. Elaris's own macOS updater uses the
 separately pinned [Sparkle SDK](../packaging/macos/sparkle.py).
 
