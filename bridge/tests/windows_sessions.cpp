@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <random>
+#include <string>
 #include <windows.h>
 
 #include "ladybird_sessions.h"
@@ -170,8 +172,8 @@ static bool reassigned_drive(fs::path const& root) {
         abandoned = old.path();
     }
     auto journal = abandoned / "destinations";
-    auto write = [&](DWORD serial) {
-        if (!(std::ofstream(journal, std::ios::binary) << serial << '\t'))
+    auto append = [&](DWORD serial) {
+        if (!(std::ofstream(journal, std::ios::binary | std::ios::app) << serial << '\t'))
             return false;
         return record(abandoned, downloads);
     };
@@ -179,15 +181,40 @@ static bool reassigned_drive(fs::path const& root) {
         downloads / (L"." + abandoned.filename().native() + L".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download");
     // A replacement volume must not consume the record, even when the destination is missing.
     auto partial = abandoned / "partial";
-    if (!(std::ofstream(partial) << "private") || !write(info.dwVolumeSerialNumber ^ 1))
+    if (!(std::ofstream(partial) << "private") || !append(info.dwVolumeSerialNumber ^ 1))
         return false;
     if (Elaris::PrivateDownloads::recover(root) || fs::exists(partial) || !fs::exists(journal) ||
         !fs::create_directory(downloads) || !(std::ofstream(staged) << "private"))
         return false;
     if (Elaris::PrivateDownloads::recover(root) || !fs::exists(journal) || !fs::exists(staged))
         return false;
-    return write(info.dwVolumeSerialNumber) && Elaris::PrivateDownloads::recover(root) && !fs::exists(staged) &&
-           !fs::exists(abandoned) && fs::remove(downloads);
+
+    // Both volumes used the same path in this generation. Only the second is present.
+    auto records = [&] {
+        std::ifstream input(journal, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    auto first = records();
+    if (!append(info.dwVolumeSerialNumber))
+        return false;
+    auto both = records();
+    // Deny journal replacement without preventing recovery from reading it.
+    auto lock = CreateFileW(journal.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (lock == INVALID_HANDLE_VALUE)
+        return false;
+    bool preserved = !Elaris::PrivateDownloads::recover(root) && !fs::exists(staged) && records() == both;
+    CloseHandle(lock);
+    if (!preserved || !(std::ofstream(abandoned / "pending.tmp") << "interrupted"))
+        return false;
+    if (Elaris::PrivateDownloads::recover(root) || records() != first || !(std::ofstream(staged) << "private"))
+        return false;
+    if (Elaris::PrivateDownloads::recover(root) || !fs::exists(staged))
+        return false;
+    // Simulate the first volume returning by changing only its same-width serial in the retained row.
+    if (!(std::fstream(journal, std::ios::binary | std::ios::in | std::ios::out) << info.dwVolumeSerialNumber))
+        return false;
+    return Elaris::PrivateDownloads::recover(root) && !fs::exists(staged) && !fs::exists(abandoned) &&
+           fs::remove(downloads);
 }
 
 static bool offline_drive(fs::path const& root) {

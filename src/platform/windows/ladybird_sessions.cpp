@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ladybird_sessions.h"
 
+#include <cstring>
 #include <random>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -235,14 +237,52 @@ static bool reclaim_directory(std::string_view encoded, std::wstring_view prefix
     return ok && !error;
 }
 
+// Only the original journal is authoritative until the flushed replacement is renamed over it.
+static void save_pending(fs::path const& path, Handle& journal, std::string_view pending) {
+    auto temporary = path.parent_path() / L"pending.tmp";
+    // A previous recovery may have stopped mid-write.
+    bool missing = false;
+    if (auto stale = open_entry(temporary, DELETE, false, &missing)) {
+        if (!mark_for_deletion(stale.get()))
+            return;
+    } else if (!missing)
+        return;
+
+    auto file = CreateFileW(temporary.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
+                            FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    Handle replacement(file);
+    DWORD written{};
+    if (!WriteFile(file, pending.data(), static_cast<DWORD>(pending.size()), &written, nullptr) ||
+        written != pending.size() || !FlushFileBuffers(file)) {
+        mark_for_deletion(file);
+        return;
+    }
+
+    // Rename by handle so the replacement stays pinned until publication.
+    auto bytes = path.native().size() * sizeof(wchar_t);
+    std::vector<char> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    rename->ReplaceIfExists = TRUE;
+    rename->FileNameLength = static_cast<DWORD>(bytes);
+    std::memcpy(rename->FileName, path.c_str(), bytes);
+    journal.reset();
+    if (!SetFileInformationByHandle(file, FileRenameInfo, rename, static_cast<DWORD>(buffer.size())))
+        mark_for_deletion(file);
+}
+
 static bool reclaim_staged(fs::path const& generation_path) {
     bool missing = false;
-    auto journal = open_entry(generation_path / L"destinations", GENERIC_READ, false, &missing);
+    auto path = generation_path / L"destinations";
+    auto journal = open_entry(path, GENERIC_READ, false, &missing);
     if (!journal)
         return missing;
     std::string text(64 * 1024, '\0');
     DWORD size{};
-    if (!ReadFile(journal.get(), text.data(), static_cast<DWORD>(text.size()), &size, nullptr) || size == text.size())
+    LARGE_INTEGER length{};
+    if (!ReadFile(journal.get(), text.data(), static_cast<DWORD>(text.size()), &size, nullptr) || size == text.size() ||
+        !GetFileSizeEx(journal.get(), &length) || length.QuadPart != size)
         return false;
     text.resize(size);
     // An empty removable drive must not prompt for media during recovery.
@@ -255,17 +295,20 @@ static bool reclaim_staged(fs::path const& generation_path) {
     if (!SetThreadErrorMode(restore.mode | SEM_FAILCRITICALERRORS, nullptr))
         return false;
     auto prefix = L"." + generation_path.filename().native() + L".";
-    bool ok = true;
+    std::string pending;
     std::string_view remaining(text);
     while (!remaining.empty()) {
         auto end = remaining.find('\n');
         if (end == remaining.npos)
             return false;
         if (!reclaim_directory(remaining.substr(0, end), prefix))
-            ok = false;
+            pending.append(remaining.substr(0, end + 1));
         remaining.remove_prefix(end + 1);
     }
-    return ok;
+    // Two removable volumes can share a drive letter but never be available together.
+    if (!pending.empty() && pending.size() != text.size())
+        save_pending(path, journal, pending);
+    return pending.empty();
 }
 
 bool PrivateDownloads::remove(fs::path const& root) {
