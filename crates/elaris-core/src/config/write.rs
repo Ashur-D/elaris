@@ -664,15 +664,6 @@ fn set_setting(document: &mut DocumentMut, change: &SettingsChange) -> Result<()
         SettingsChange::GlassStyle(value) => {
             ("appearance", "glass_style", value.config_key().to_owned())
         }
-        SettingsChange::AccentColor(value) => {
-            let key = match value {
-                crate::appearance::AccentColor::Blue if !cfg!(target_os = "linux") => {
-                    super::TINTED_BLUE
-                }
-                _ => value.config_key(),
-            };
-            ("appearance", "accent", key.to_owned())
-        }
         SettingsChange::TintOpacity(value) => ("appearance", "tint_opacity", value.to_string()),
         SettingsChange::GrainEnabled(value) => ("appearance", "grain_enabled", value.to_string()),
         SettingsChange::Grain(value) => ("appearance", "grain", value.to_string()),

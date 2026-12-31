@@ -1407,7 +1407,6 @@ pub enum SettingsChange {
     GlassEnabled(bool),
     GlassStyle(GlassStyle),
     TintOpacity(u8),
-    AccentColor(AccentColor),
     GrainEnabled(bool),
     Grain(u8),
     ReduceMotion(bool),

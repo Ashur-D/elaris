@@ -1611,7 +1611,6 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     for change in [
         SettingsChange::PageZoom(125),
         SettingsChange::TintOpacity(35),
-        SettingsChange::AccentColor(crate::appearance::AccentColor::Purple),
         SettingsChange::SearchEngine("brave".to_owned()),
         SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
             "/tmp/elaris-downloads",
@@ -1626,10 +1625,6 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     let loaded = load_or_create(&path).expect("reload changed config");
     assert_eq!(loaded.settings.page_zoom, 125);
     assert_eq!(loaded.settings.tint_opacity, 35);
-    assert_eq!(
-        loaded.settings.accent_color,
-        crate::appearance::AccentColor::Purple
-    );
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,
@@ -1777,7 +1772,7 @@ fn only_linux_treats_legacy_blue_as_an_explicit_accent() {
 }
 
 #[test]
-fn choosing_blue_survives_reload_until_reset() {
+fn configured_tinted_blue_is_explicit_until_reset() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     fs::write(&path, "[appearance]\naccent = \"blue\"\n").unwrap();
@@ -1785,11 +1780,13 @@ fn choosing_blue_survives_reload_until_reset() {
     assert!(legacy.issues.is_empty());
     assert_eq!(legacy.settings.accent_chosen, cfg!(target_os = "linux"));
 
-    let blue = crate::appearance::AccentColor::Blue;
-    write_change(&path, &SettingsChange::AccentColor(blue)).unwrap();
+    fs::write(&path, "[appearance]\naccent = \"tinted-blue\"\n").unwrap();
     let loaded = load_or_create(&path).unwrap();
     assert!(loaded.issues.is_empty());
-    assert_eq!(loaded.settings.accent_color, blue);
+    assert_eq!(
+        loaded.settings.accent_color,
+        crate::appearance::AccentColor::Blue
+    );
     assert!(loaded.settings.accent_chosen);
     reset_settings(&path, ResetScope::All).unwrap();
     assert!(!load_or_create(&path).unwrap().settings.accent_chosen);
