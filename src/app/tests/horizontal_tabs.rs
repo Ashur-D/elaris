@@ -975,6 +975,25 @@ fn check_horizontal_drag_return(destination: Option<u64>) {
     assert!((shown(&window, tabs[1]).unwrap()[2] - middle[2]).abs() < 0.5);
 }
 
+#[test]
+fn releasing_a_horizontal_tab_just_past_the_right_window_edge_keeps_its_place() {
+    let width = 960.0;
+    let (mut window, tabs) = titled_window(&["Same width"; 3], width);
+    let [x, y] = center(rect(&window, &horizontal_tabs::key(tabs[1])));
+    window.pointer_move(x, y);
+    window.pointer_down(x, y);
+    window.frame(0.0);
+    window.pointer_move(width + 1.0, y);
+    window.frame(1.0 / 60.0);
+    assert!(window.state.tab_drag.is_dragging());
+
+    window.pointer_up(width + 1.0, y);
+    settle(&mut window);
+    assert!(!window.state.tab_drag.is_dragging());
+    let order: Vec<_> = window.state.browser.tabs().iter().map(Tab::id).collect();
+    assert_eq!(order, tabs);
+}
+
 fn tab_widths(window: &Runtime<AppState>) -> Vec<f32> {
     let tabs = window.state.browser.tabs();
     tabs.iter()

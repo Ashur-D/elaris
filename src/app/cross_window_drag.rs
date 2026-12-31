@@ -102,6 +102,8 @@ pub(crate) fn destination(state: &AppState, drag: &Drag) -> Destination {
         Destination::Window(id, point)
     } else if let Some(target) = super::detach::detach_target(state, drag) {
         Destination::Desktop(target)
+    } else if state.horizontal_tabs() && !state.browser.contains_window_point(drag.window_point()) {
+        Destination::Cancel
     } else {
         Destination::Local
     }
