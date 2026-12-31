@@ -70,17 +70,11 @@ pub(in crate::ui) fn zoom_hud(
         } else {
             0.0
         };
-        let (top, right) =
-            if viewport::floating_toolbar(state) && super::shown(state) && !state.is_mini() {
-                (
-                    top.max(state.page_inset() + theme::COMPACT_TOOLBAR_HEIGHT),
-                    right_gap.max(
-                        viewport::header_right_gap(state) + super::compact_controls_width(state),
-                    ),
-                )
-            } else {
-                (top, right_gap)
-            };
+        let right = if viewport::floating_toolbar(state) && super::shown(state) {
+            right_gap.max(viewport::header_right_gap(state) + super::compact_controls_width(state))
+        } else {
+            right_gap
+        };
         (top + inset + offset, inset + right)
     };
     // Keep the trigger below the popover's dismissal layer.
