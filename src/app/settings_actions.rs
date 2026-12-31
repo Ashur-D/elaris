@@ -871,8 +871,9 @@ impl super::AppState {
     }
 
     pub(crate) fn remove_space_accent(&mut self) {
-        self.browser
-            .set_space_color(self.browser.active_space(), None);
+        if self.has_removable_accent() {
+            self.browser.clear_space_accent(self.browser.active_space());
+        }
     }
 
     pub(crate) fn settings_tab(&mut self) -> TabId {

@@ -1014,6 +1014,36 @@ fn space_themes_are_session_changes_not_shared_profile_settings() {
 }
 
 #[test]
+fn removing_a_space_accent_keeps_its_grain_in_both_windows() {
+    let profile = crate::profiles::ProfileShared::detached();
+    let mut settings = Settings::default();
+    settings.set_accent_color(AccentColor::Orange);
+    profile.publish_settings(&settings);
+    let mut one = AppState::new_in(&profile, None);
+    set_accent(&mut one, AccentColor::Green);
+    let grain = Some(elaris_session::spaces::SpaceTheme {
+        noise_only: true,
+        noise: 37,
+        glass: false,
+        ..Default::default()
+    });
+    one.set_space_theme(grain);
+    one.persist_session_if_changed();
+
+    let mut two = AppState::new_in(&profile, None);
+    assert!(two.has_removable_accent());
+    two.remove_space_accent();
+    two.persist_session_if_changed();
+    one.sync_space_catalog();
+
+    for window in [&one, &two] {
+        assert_eq!(window.accent(), Accent::Named(AccentColor::Orange));
+        assert_eq!(window.space_theme(), grain);
+        assert!(!window.has_removable_accent());
+    }
+}
+
+#[test]
 fn an_accent_a_space_cannot_use_falls_back_to_the_profiles() {
     let mut desk = Desk::new();
     desk.state.settings.set_accent_color(AccentColor::Orange);
