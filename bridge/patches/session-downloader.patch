@@ -8,13 +8,21 @@
      FileDownloader();
 +    FileDownloader(BrowsingSession&, DownloadStore&);
 +    enum class SessionOperation { Close, Clear };
-+    bool blocks_session_operation(SessionOperation) const;
++    bool blocks_session_operation(SessionOperation);
 +    bool has_active_download_path(LexicalPath const&) const;
 +    void set_private_temporary_directory(ByteString directory) { m_private_temporary_directory = move(directory); }
      ~FileDownloader();
 
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -211,6 +217,9 @@
+@@ -185,6 +191,7 @@
+     // What the browser has for a download that Rust runs.
+     struct Transfer {
+         IsPrivate is_private { IsPrivate::No };
++        bool record_saved { false };
+         // Empty for a download that belongs to no private window.
+         Optional<WeakPtr<BrowsingSession>> private_session;
+         // A transfer can outlive its private windows. Keep the original network context for redirects and ranges.
+@@ -211,6 +218,9 @@
      HashMap<u64, NonnullRefPtr<Requests::Request>> m_requests;
      HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
      Vector<FileDownloaderObserver&> m_observers;
@@ -77,18 +85,42 @@
                              .request_context = move(request_context),
                              .on_response_finished = {},
                              .response_timing = {},
-@@ -428,6 +444,39 @@
+@@ -323,10 +339,13 @@
+     case Tag::SaveRecord: {
+         // NB: Only a download that can make requests of its own is recorded.
+         auto const& record = action.save_record._0;
+-        m_download_store->save_download(record, m_transfers.get(record.id)->request_context->save());
++        auto& transfer = m_transfers.get(record.id).value();
++        transfer.record_saved = m_download_store->save_download(record, transfer.request_context->save());
+         break;
+     }
+     case Tag::RemoveRecord:
++        if (auto transfer = m_transfers.get(action.remove_record._0); transfer.has_value())
++            transfer->record_saved = false;
+         m_download_store->remove_download(action.remove_record._0);
+         break;
+     }
+@@ -428,6 +447,48 @@
      }
  }
 
-+bool FileDownloader::blocks_session_operation(SessionOperation operation) const
++bool FileDownloader::blocks_session_operation(SessionOperation operation)
 +{
 +    if (!m_pending_downloads.is_empty())
 +        return true;
 +    for (auto const& download : downloads()) {
-+        if (operation == SessionOperation::Close && download.status == DownloadStatus::Paused && download.can_resume_after_quit())
++        if (!status_is_active(download.status))
 +            continue;
-+        if (status_is_active(download.status))
++        if (operation == SessionOperation::Clear || download.status != DownloadStatus::Paused || !download.can_resume_after_quit())
++            return true;
++        auto transfer = m_transfers.get(download.id);
++        if (!transfer.has_value())
++            return true;
++        if (transfer->record_saved)
++            continue;
++        // Rust dispatches SaveRecord before returning. Pausing an already paused transfer does nothing.
++        FFI::webview_downloads_command(m_rust, FFI::DownloadCommand::SaveRecord, download.id);
++        if (!transfer->record_saved)
 +            return true;
 +    }
 +    return false;
@@ -117,7 +149,7 @@
  bool FileDownloader::has_detached_downloads() const
  {
      return FFI::webview_downloads_has_detached(m_rust)
-@@ -478,7 +518,7 @@
+@@ -478,7 +539,7 @@
      auto session = transfer.private_session.has_value() ? transfer.private_session->strong_ref() : nullptr;
      auto session_has_ended = transfer.private_session.has_value() && !session;
      if (!transfer.request_session && !session_has_ended)
@@ -126,7 +158,7 @@
      transfer.request_context->start_over();
      FFI::webview_downloads_retry(m_rust, id, session_has_ended);
  }
-@@ -523,6 +563,11 @@
+@@ -523,6 +582,11 @@
  }
 
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
@@ -138,15 +170,17 @@
  {
      m_download_store = &download_store;
      HashMap<u64, DownloadRequestContext> request_contexts;
-@@ -538,7 +583,7 @@
+@@ -538,8 +604,9 @@
          if (!download(id).has_value())
              continue;
          auto& transfer = m_transfers.ensure(id);
 -        transfer.request_session = make<UIRequestSession>(IsPrivate::No);
 +        transfer.request_session = make<UIRequestSession>(IsPrivate::No, m_owner.ptr());
          transfer.request_context = move(request_context);
++        transfer.record_saved = true;
      }
  }
+
 --- a/Libraries/LibWebView/UIRequestSession.h
 +++ b/Libraries/LibWebView/UIRequestSession.h
 @@ -27,12 +27,12 @@
@@ -166,3 +200,40 @@
          } else {
              m_standalone_session = BrowsingSession::create(IsPrivate::Yes);
              m_session = m_standalone_session->make_weak_ptr();
+--- a/Libraries/LibWebView/DownloadStore.h
++++ b/Libraries/LibWebView/DownloadStore.h
+@@ -37,7 +37,7 @@
+
+     ~DownloadStore();
+
+-    void save_download(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&, UnixDateTime updated_at = UnixDateTime::now());
++    bool save_download(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&, UnixDateTime updated_at = UnixDateTime::now());
+     void remove_download(i64 id);
+     // The callback must not use the store.
+     void for_each_resumable_download(Function<void(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&)> const&);
+--- a/Libraries/LibWebView/DownloadStore.cpp
++++ b/Libraries/LibWebView/DownloadStore.cpp
+@@ -218,12 +218,12 @@
+
+ DownloadStore::~DownloadStore() = default;
+
+-void DownloadStore::save_download(FFI::DownloadRecord const& download, DownloadRequestContext::Saved const& request_context, UnixDateTime updated_at)
++bool DownloadStore::save_download(FFI::DownloadRecord const& download, DownloadRequestContext::Saved const& request_context, UnixDateTime updated_at)
+ {
+     if (!m_database)
+-        return;
++        return false;
+     if (download.id < 0 || download.total_size < 0)
+-        return;
++        return false;
+
+     auto text = [](FFI::FfiBytes bytes) { return MUST(String::from_utf8(string_view(bytes))); };
+     auto site = [](Optional<Utf16String> const& site) { return site.has_value() ? site->to_utf8() : String {}; };
+@@ -268,6 +268,7 @@
+             static_cast<i64>(to_underlying(download.retry_credentials)));
+     });
+     warn_of_store_write_failure("download"sv, s_has_warned_of_write_failure, result);
++    return !result.is_error();
+ }
+
+ void DownloadStore::remove_download(i64 id)

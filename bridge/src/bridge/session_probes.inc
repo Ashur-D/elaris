@@ -124,6 +124,21 @@ extern "C" int32_t elaris_ladybird_test_crash_in_session_write(ElarisLadybird* b
     ::_exit(exit_code);
 }
 
+// Fail the second upsert so the transaction must also roll back the download row.
+extern "C" int32_t elaris_ladybird_test_block_download_writes(ElarisLadybird* bridge, uint64_t id, bool block) {
+    if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))
+        return fail("unknown session");
+    auto path = session_data_root(bridge, id) / "Ladybird.db";
+    auto sql = block ? "CREATE TRIGGER reject_download BEFORE INSERT ON DownloadRequestContexts "
+                       "BEGIN SELECT RAISE(ABORT, 'blocked download write'); END"
+                     : "DROP TRIGGER reject_download";
+    sqlite3* db{};
+    bool ok = sqlite3_open_v2(path.string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK &&
+              sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_close(db);
+    return ok ? succeed() : fail("cannot change the download write probe");
+}
+
 // Whether the session's database opens, passes SQLite's integrity check and shows nothing of an interrupted write.
 extern "C" int32_t elaris_ladybird_test_session_database_intact(ElarisLadybird* bridge, uint64_t id) {
     if (!bridge || !on_owner_thread(bridge) || !bridge->sessions.contains(id))

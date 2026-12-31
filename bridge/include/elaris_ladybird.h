@@ -533,8 +533,9 @@ int32_t elaris_ladybird_open_session_with_cookies(ElarisLadybird*, char const* d
                                                   int32_t restore_session_cookies, uint64_t* id);
 /* Creates a view in a native session, with the host's view_id on every event it raises. */
 int32_t elaris_ladybird_session_view(ElarisLadybird*, uint64_t id, uint64_t view_id, ElarisLadybirdView** out_view);
-/* Closes a session once no view or running transfer uses it. Paused transfers that can resume after restart
- * stay in the session store. Returns 1 while helpers are stopping. Pump and call again. */
+/* Closes a session once no view or running transfer uses it. A paused transfer must be saved
+ * in the session store. A failed save returns an error and leaves the session open for another close attempt.
+ * Returns 1 while helpers are stopping. Pump and call again. */
 int32_t elaris_ladybird_close_session(ElarisLadybird*, uint64_t id);
 /* What a session does with prompts, by JSON: the permissions it blocks, a site's decision, force dark, autoplay and
  * content blocking. A session blocks every prompt until its profile's policy arrives. The permissions of session 0 are
