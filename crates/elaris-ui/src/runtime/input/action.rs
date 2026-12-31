@@ -702,7 +702,8 @@ impl RuntimeCore {
             Action::Ime(ev) => self.run_ime(app, ev, one),
             Action::FinishIme { reset_ime } => self.finish_ime(app, one, reset_ime),
             Action::Paste(content, target) => {
-                if target.is_some_and(|target| target != self.paste_target()) { return false; }
+                let field = self.paste_target();
+                if target.is_some_and(|target| target != field) { return false; }
                 let hook = self.focused_input().and_then(|i| i.paste.clone());
                 let own_pills = content.has_own_pills();
                 let into_field = |mut state: crate::states::States<'_>, access: &crate::el::EditFn, tx: &mut Tx| {
@@ -716,7 +717,8 @@ impl RuntimeCore {
                     if !content.has_plain() { return EditOutcome::default(); }
                     edit.paste(content.text())
                 };
-                if !self.focused_input_read_only() && self.with_focused_state(app, into_field, one) {
+                if field.is_some() {
+                    if !self.with_focused_state(app, into_field, one) { return false; }
                     log_event!(self, "paste field");
                     true
                 } else if let Some(f) = self.app_paste_handler() && (f.call)(app.states(), &content, one) {

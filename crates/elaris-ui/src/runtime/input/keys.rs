@@ -252,17 +252,19 @@ impl RuntimeCore {
     /// editor-handled edit does.
     pub(in crate::runtime) fn run_input_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
         if self.focused_input_disabled() { return false; }
-        let Some((f, access)) = self.focused_input().and_then(|input| Some((input.key.clone()?, input.access.clone()))) else {
-            return false;
+        let Some(input) = self.focused_input() else { return false };
+        let Some(f) = &input.key else { return false };
+        let mut state = app.states();
+        let edit: &crate::TextEdit = if let Some(access) = &input.access {
+            let Some(edit) = access(state.reborrow()) else { return false };
+            edit
+        } else {
+            &input.edit
         };
-        let before = (!self.edit.caret_follow && self.edit.caret_follow_check.is_none()).then(|| {
-            let path = self.kbd.focus.owned()?;
-            Some(match access {
-                Some(access) => selection::caret::CaretFollowCheck::new(path, access(app.states())?),
-                None => selection::caret::CaretFollowCheck::new(path, &self.focused_input()?.edit),
-            })
-        }).flatten();
-        if !Tx::took(f(app.states(), ev, one), one) {
+        let before = if !self.edit.caret_follow && self.edit.caret_follow_check.is_none() {
+            self.kbd.focus.owned().map(|path| selection::caret::CaretFollowCheck::new(path, edit))
+        } else { None };
+        if !Tx::took(f(state, ev, one), one) {
             return false;
         }
         if !one.live_only && let Some(check) = before {

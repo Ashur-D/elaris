@@ -728,14 +728,17 @@ fn ime_composition_shields_key_layer_and_memo_root_keeps_handlers() {
     assert_eq!(rt.state.up_hits, 1, "key_layer_up attached to memo root must run");
 }
 
-#[test]
-fn try_on_edit_ignores_events_after_backing_state_disappears() {
-    struct State {
-        edit: Option<TextEdit>,
-    }
+#[derive(Default)]
+struct TransientField {
+    edit: Option<TextEdit>,
+    keys: u32,
+    window_pastes: u32,
+}
 
-    fn view(state: &State, _cx: &mut Cx<State>) -> El {
-        let mut root = col().w(300.0).h(120.0);
+fn focused_transient_field() -> Runtime<TransientField> {
+    fn view(state: &TransientField, _cx: &mut Cx<TransientField>) -> El {
+        let mut root = col().w(300.0).h(120.0)
+            .on_paste(|s: &mut TransientField, _, _| s.window_pastes += 1);
         if let Some(edit) = &state.edit {
             root = root.child(
                 text_input(edit, style())
@@ -743,16 +746,18 @@ fn try_on_edit_ignores_events_after_backing_state_disappears() {
                     .single_line()
                     .w(240.0)
                     .h(32.0)
-                    .try_on_edit(|s: &mut State| s.edit.as_mut()),
+                    .try_on_edit(|s: &mut TransientField| s.edit.as_mut())
+                    .on_input_key(|s: &mut TransientField, _, _| {
+                        s.keys += 1;
+                        false
+                    }),
             );
         }
         root
     }
 
     let mut rt = Runtime::new(
-        State {
-            edit: Some(TextEdit::new("hi")),
-        },
+        TransientField { edit: Some(TextEdit::new("hi")), ..Default::default() },
         view,
         (300.0, 120.0),
         Env::default(),
@@ -761,6 +766,37 @@ fn try_on_edit_ignores_events_after_backing_state_disappears() {
     rt.update(|_, tx| tx.focus("transient", true));
     rt.frame(0.0);
     assert_eq!(focused_key(&rt).as_deref(), Some("transient"));
+    rt
+}
+
+#[test]
+fn try_on_edit_skips_key_handler_after_backing_state_disappears() {
+    for caret_follow in [false, true] {
+        let mut rt = focused_transient_field();
+        press(&mut rt, Key::Text("a".into()));
+        assert_eq!(rt.state.keys, 1);
+        assert!(rt.state.edit.as_ref().unwrap().text.contains('a'));
+
+        rt.state.edit = None;
+        rt.edit.caret_follow = caret_follow;
+        press(&mut rt, Key::Text("b".into()));
+        assert_eq!(rt.state.keys, 1, "stale key reached the field with caret_follow={caret_follow}");
+    }
+}
+
+#[test]
+fn paste_reply_for_removed_field_does_not_reach_window() {
+    let mut rt = focused_transient_field();
+    let target = rt.paste_target().expect("focused field accepts paste");
+    rt.state.edit = None;
+    rt.paste_result(Some(target), crate::ClipboardContent::new("late"));
+    rt.frame(0.0);
+    assert_eq!(rt.state.window_pastes, 0);
+}
+
+#[test]
+fn try_on_edit_ignores_events_after_backing_state_disappears() {
+    let mut rt = focused_transient_field();
 
     // Clear the backing TextEdit without rebuilding the mounted frame.
     rt.state.edit = None;
