@@ -444,6 +444,8 @@ struct Restarts {
     count: u64,
     windows: HashSet<u64>,
     waiting: HashSet<u64>,
+    // Restored windows can still be waiting to connect when a restart takes its snapshot.
+    restoring: bool,
 }
 
 impl Restarts {
@@ -694,6 +696,14 @@ impl Engine {
         self.updates.restarts().windows.insert(id);
     }
 
+    pub(crate) fn set_restoring_windows(&self, restoring: bool) {
+        let mut restarts = self.updates.restarts();
+        restarts.restoring = restoring;
+        if !restoring {
+            self.check_windows_ready(restarts);
+        }
+    }
+
     /// A window can close before noticing a restart. Its close counts for the current
     /// generation, but a report to a previous engine never does.
     pub(crate) fn finish_window_restart(&self, id: u64, closing: bool) {
@@ -703,7 +713,13 @@ impl Engine {
         } else if restarts.count != self.generation() {
             return;
         }
-        if !restarts.waiting.remove(&id) || !restarts.waiting.is_empty() {
+        if restarts.waiting.remove(&id) {
+            self.check_windows_ready(restarts);
+        }
+    }
+
+    fn check_windows_ready(&self, restarts: std::sync::MutexGuard<'_, Restarts>) {
+        if restarts.restoring || !restarts.waiting.is_empty() {
             return;
         }
         let sent = self.queue_current(Command::ExtensionWindowsReady);

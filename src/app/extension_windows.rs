@@ -6,7 +6,7 @@ use crate::tab::{Tab, TabId, TabSection};
 use elaris::ladybird::{WindowAction, WindowReport, WindowRequest};
 use elaris_core::context::{ContainerId, ContextKey, ProfileId};
 use elaris_ui::Tx;
-use std::cell::{Cell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -40,17 +40,15 @@ fn routable(request: &WindowRequest) -> bool {
 
 /// Each window restored at launch holds a share until its reports are queued or it closes.
 /// Keep a router for the last window even if it closes before connecting to the engine.
-#[derive(Default)]
 pub(super) struct Startup {
-    router: Cell<Option<Engine>>,
+    router: OnceCell<Engine>,
+    restore_on_ready: bool,
 }
 
 impl Drop for Startup {
     fn drop(&mut self) {
-        if let Some(engine) = self.router.get_mut()
-            && engine.generation() == 0
-        {
-            engine.send(Command::ExtensionWindowsReady);
+        if let Some(engine) = self.router.get() {
+            engine.set_restoring_windows(false);
         }
     }
 }
@@ -61,6 +59,7 @@ impl Drop for Startup {
 #[derive(Default)]
 pub(super) struct Window {
     pub(super) startup: Option<Rc<Startup>>,
+    restart_pending: bool,
     /// [`AppState::extension_router`] as of the last poll, which still says that the window is
     /// gone after its own handle is.
     engine: Option<Engine>,
@@ -76,7 +75,13 @@ pub(super) struct Window {
 impl Window {
     pub(super) fn new(at_startup: bool) -> Self {
         Self {
-            startup: at_startup.then(Default::default),
+            startup: at_startup.then(|| {
+                Rc::new(Startup {
+                    router: OnceCell::new(),
+                    restore_on_ready: elaris_ui::tooling::headless_run()
+                        .is_none_or(|run| run.runs_on_ready()),
+                })
+            }),
             ..Self::default()
         }
     }
@@ -253,33 +258,52 @@ impl AppState {
         }
     }
 
-    fn finish_extension_startup(&mut self, restarted: bool) {
-        if restarted && let Some(router) = self.extension_router() {
-            router.finish_window_restart(self.window_id, false);
+    fn finish_extension_startup(&mut self, containers: &[Container]) {
+        let window = &self.extension_window;
+        if !window.restart_pending && window.startup.is_none() {
+            return;
         }
-        if let Some(startup) = self.extension_window.startup.take()
-            && let Some(router) = self.extension_router()
+        // Frame zero can poll before on_ready creates the other restored windows.
+        if !self.restored_windows.is_empty()
+            && window.startup.as_ref().is_some_and(|s| s.restore_on_ready)
         {
-            startup.router.set(Some(router));
+            return;
+        }
+        if containers.iter().any(|container| {
+            self.startup_waits_for_shields(
+                container.map_or(ProfileId::DEFAULT, ContextKey::profile),
+            )
+        }) {
+            return;
+        }
+        self.finish_extension_window(false);
+    }
+
+    fn finish_extension_window(&mut self, closing: bool) {
+        let startup = self.extension_window.startup.take();
+        let router = self.extension_router();
+        #[cfg(feature = "ladybird-bridge")]
+        let router = router.or_else(|| self.shields.starting.as_ref().map(Engine::application));
+        if let Some(router) = router {
+            if let Some(startup) = &startup {
+                startup.router.get_or_init(|| {
+                    router.set_restoring_windows(true);
+                    router.clone()
+                });
+            }
+            if std::mem::take(&mut self.extension_window.restart_pending) || closing {
+                router.finish_window_restart(self.window_id, closing);
+            }
         }
     }
 
     pub(super) fn close_extension_window(&mut self) {
         self.end_extension_requests();
-        if let Some(router) = self.extension_router() {
-            router.finish_window_restart(self.window_id, true);
-        }
-        #[cfg(feature = "ladybird-bridge")]
-        if let Some(engine) = &self.shields.starting {
-            engine
-                .application()
-                .finish_window_restart(self.window_id, true);
-        }
+        self.finish_extension_window(true);
     }
 
     fn end_extension_requests(&mut self) {
         self.report_window(true, None);
-        self.finish_extension_startup(false);
         if let Some(id) = self.extension_window.removing.take() {
             self.answer_window(id, Ok(None));
         }
@@ -333,7 +357,7 @@ impl AppState {
         }
         if self.extension_window.engine.is_some() {
             self.end_extension_requests();
-            self.extension_window = Window::default();
+            self.extension_window.engine = None;
         }
     }
 
@@ -342,14 +366,18 @@ impl AppState {
             return false;
         }
         if restarted {
-            self.extension_window = Window::default();
+            self.extension_window = Window {
+                startup: self.extension_window.startup.take(),
+                restart_pending: true,
+                ..Window::default()
+            };
         }
         let containers = self.extension_containers();
         let Some(engine) = self.extension_router().filter(|_| !containers.is_empty()) else {
-            if self.browser.engine_ready() || self.browser.engine_error().is_some() {
-                self.finish_extension_startup(restarted);
-            }
             self.leave_extension_windows();
+            if self.browser.engine_ready() || self.browser.engine_error().is_some() {
+                self.finish_extension_startup(&[]);
+            }
             return false;
         };
         self.extension_window.engine = Some(engine.clone());
@@ -365,7 +393,7 @@ impl AppState {
             return false;
         }
         self.report_window(false, None);
-        self.finish_extension_startup(restarted);
+        self.finish_extension_startup(&containers);
         for (id, key) in std::mem::take(&mut self.extension_window.resizing) {
             self.answer_window(id, Ok(key));
         }
@@ -658,30 +686,62 @@ mod tests {
         }
     }
 
+    fn startup_reports(fake: &crate::engine::FakeEngine) -> Vec<Command> {
+        fake.commands
+            .try_iter()
+            .filter(|command| {
+                matches!(
+                    command,
+                    Command::ReportWindow(_) | Command::ExtensionWindowsReady
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn headless_without_on_ready_keeps_saved_windows_without_waiting_for_them() {
+        for failed in [false, true] {
+            let mut first = AppState::new(Some("https://first.example"));
+            first.restored_windows = vec![first.session_snapshot()];
+            Rc::get_mut(first.extension_window.startup.as_mut().unwrap())
+                .unwrap()
+                .restore_on_ready = false;
+            let (engine, fake) = Engine::fake();
+            first.browser.connect(engine);
+            if failed {
+                first.browser.fail("Engine unavailable".into());
+            }
+            first.poll_extension_windows(false, &mut Tx::default());
+            let reports = startup_reports(&fake);
+            if failed {
+                assert_eq!(reports, [Command::ExtensionWindowsReady]);
+            } else {
+                assert!(matches!(
+                    reports.as_slice(),
+                    [Command::ReportWindow(_), Command::ExtensionWindowsReady]
+                ));
+            }
+            assert_eq!(first.restored_windows.len(), 1);
+            first.close_extension_window();
+            super::super::unregister_window(first.window_id);
+        }
+    }
+
     #[test]
     fn startup_waits_for_the_last_restored_window_to_report_or_close() {
         for close in [false, true] {
             let mut first = AppState::new(Some("https://first.example"));
-            let mut second = first
-                .new_window_from_session(first.session_snapshot())
-                .unwrap();
+            first.restored_windows = vec![first.session_snapshot()];
             let (engine, fake) = Engine::fake();
             first.browser.connect(engine.clone());
             let mut tx = Tx::default();
+            first.poll_extension_windows(false, &mut tx);
+            let session = first.take_restored_windows().pop().unwrap();
+            let mut second = first.new_window_from_session(session).unwrap();
             second.poll_extension_windows(false, &mut tx);
             first.poll_extension_windows(false, &mut tx);
             first.poll_extension_windows(false, &mut tx);
-            let reports = || {
-                fake.commands
-                    .try_iter()
-                    .filter(|command| {
-                        matches!(
-                            command,
-                            Command::ReportWindow(_) | Command::ExtensionWindowsReady
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            };
+            let reports = || startup_reports(&fake);
             assert!(
                 matches!(reports().as_slice(), [Command::ReportWindow(window)] if window.key == first.window_id)
             );
@@ -698,6 +758,55 @@ mod tests {
             first.close_extension_window();
             second.close_extension_window();
             assert!(!reports().contains(&Command::ExtensionWindowsReady));
+            super::super::unregister_window(first.window_id);
+            super::super::unregister_window(second.window_id);
+        }
+    }
+
+    #[test]
+    fn restart_during_restore_waits_for_both_the_new_report_and_the_last_launch_share() {
+        for close_first in [false, true] {
+            let mut first = AppState::new(Some("https://first.example"));
+            let mut second = first
+                .new_window_from_session(first.session_snapshot())
+                .unwrap();
+            let (engine, fake) = Engine::fake();
+            first.browser.connect(engine.clone());
+            let mut tx = Tx::default();
+            first.poll_extension_windows(false, &mut tx);
+            assert!(matches!(
+                startup_reports(&fake).as_slice(),
+                [Command::ReportWindow(_)]
+            ));
+            engine.fake_restart();
+            if close_first {
+                // Dropping the last launch share cannot release the new engine.
+                second.close_extension_window();
+                assert!(startup_reports(&fake).is_empty());
+            }
+            assert!(first.browser.poll().engine_restarted);
+            first.poll_extension_windows(true, &mut tx);
+            if !close_first {
+                assert!(matches!(
+                    startup_reports(&fake).as_slice(),
+                    [Command::ReportWindow(_)]
+                ));
+                // Like start_shared, a late connection starts on the current generation.
+                assert!(engine.notice_restart());
+                second.browser.connect(engine);
+                second.poll_extension_windows(false, &mut tx);
+            }
+            let last = if close_first {
+                first.window_id
+            } else {
+                second.window_id
+            };
+            assert!(
+                matches!(startup_reports(&fake).as_slice(), [Command::ReportWindow(r), Command::ExtensionWindowsReady] if r.key == last)
+            );
+            first.close_extension_window();
+            second.close_extension_window();
+            assert!(!startup_reports(&fake).contains(&Command::ExtensionWindowsReady));
             super::super::unregister_window(first.window_id);
             super::super::unregister_window(second.window_id);
         }
