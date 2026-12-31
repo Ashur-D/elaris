@@ -171,6 +171,20 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+pub(super) fn card_placed(state: &mut AppState, tx: &mut Tx) {
+    let guards = &mut state.page_guards;
+    if let Some((_, PromptKind::Permission | PromptKind::ExternalUrl, _, deadline)) =
+        &mut guards.prompt
+    {
+        *deadline = tx.clock() + theme::PERMISSION_PROMPT_ARM_SECONDS;
+        tx.wake_at(*deadline);
+        if std::mem::take(&mut guards.prompt_armed) {
+            return;
+        }
+    }
+    tx.live_only();
+}
+
 /// The prompt the shown tab asks, over the window: a card in the page's corner, or the passkey
 /// sheet of the Peek page, which covers the window as Peek does. A tab's own passkey sheet sits in
 /// its pane instead: see [`passkey_pane`].

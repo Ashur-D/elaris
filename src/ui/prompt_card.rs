@@ -78,10 +78,19 @@ impl<'a> PromptCard<'a> {
     }
 
     pub(super) fn build(self, state: &crate::app::AppState) -> El {
+        // Layout reports arrive a frame later. Remount only the guard so the choices
+        // are disabled before the moved card is drawn, without resetting its scroll.
+        let guard = elaris_ui::memo::layout(self.key).map(|rect| {
+            elaris_ui::el()
+                .key(format!("prompt-placement-{rect:?}"))
+                .absolute(0.0, 0.0)
+                .on_mount(super::permission_prompt::card_placed)
+        });
         self.layout(
             super::viewport::pane_right_gap(state),
             super::window::size(state),
         )
+        .children(guard)
     }
 
     fn layout(self, right_gap: f32, [width, height]: [f32; 2]) -> El {

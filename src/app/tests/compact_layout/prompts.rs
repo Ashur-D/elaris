@@ -432,6 +432,77 @@ fn permission_prompt_keeps_the_requester_and_choices_visible_beside_both_docks()
 }
 
 #[test]
+fn moving_a_live_permission_prompt_restarts_the_delay_until_the_dock_settles() {
+    use crate::engine::Update;
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.sidebar.width = theme::SIDEBAR_MAX_WIDTH;
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.tab_mut(id).unwrap().permission_prompt =
+        Some(std::sync::Arc::new(elaris::engine_api::PermissionPrompt {
+            request_id: 1,
+            origin: "https://one.example".into(),
+            requesting_origin: "https://one.example".into(),
+            key: "camera".into(),
+            os_denied: false,
+        }));
+    let size = (theme::SIDEBAR_MAX_WIDTH + 580.0, 640.0);
+    let mut ui = Runtime::new(state, crate::ui::view, size, Env::default());
+    ui.poll = Some(crate::app::poll);
+    ui.set_system_reduced_motion(true);
+    let armed = |ui: &Runtime<AppState>| {
+        ui.elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "button" && e.label.as_deref() == Some("Always allow") && !e.exiting
+            })
+            .unwrap()
+            .focusable
+    };
+    let delay = theme::PERMISSION_PROMPT_ARM_SECONDS;
+    ui.frame(0.0);
+    assert!(!armed(&ui));
+    ui.frame(delay);
+    assert!(armed(&ui));
+    let original = ui.presented("website-permission").unwrap().0;
+
+    fake.updates
+        .send(Update::ExtensionSidebarOpen(id, 1, "Notes".into()))
+        .unwrap();
+    ui.frame(0.0);
+    let narrow = ui.presented("website-permission").unwrap().0;
+    assert!(narrow[2] < original[2]);
+    assert!(!armed(&ui));
+    let [x, y, w, h] = button(&ui, "Always allow");
+    ui.pointer_down(x + w / 2.0, y + h / 2.0);
+    ui.pointer_up(x + w / 2.0, y + h / 2.0);
+    ui.frame(delay * 0.75);
+    assert!(!fake.commands.try_iter().any(|command| matches!(
+        command,
+        Command::View(_, ViewCommand::ReplyToPermission { .. })
+    )));
+
+    // At the minimum card width, widening the dock only moves the card left.
+    ui.update(|state, _| state.browser.resize_extension_sidebar(340.0));
+    ui.frame(0.0);
+    let shifted = ui.presented("website-permission").unwrap().0;
+    assert!(shifted[0] < narrow[0] && shifted[2] == narrow[2]);
+    ui.frame(delay * 0.5);
+    assert!(!armed(&ui));
+    ui.frame(delay);
+    assert!(armed(&ui));
+
+    ui.update(|state, _| assert!(state.browser.close_extension_sidebar()));
+    ui.frame(0.0);
+    assert_eq!(ui.presented("website-permission").unwrap().0, original);
+    assert!(!armed(&ui));
+    ui.frame(delay);
+    assert!(armed(&ui));
+}
+
+#[test]
 fn external_link_actions_fit_when_the_left_split_is_too_narrow() {
     let mut state = AppState::new(Some("https://one.example/"));
     state.settings.sidebar_side = elaris_core::settings::SidebarSide::Right;
