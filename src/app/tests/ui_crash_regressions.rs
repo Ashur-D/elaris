@@ -77,6 +77,63 @@ fn devtools_picker_pointer_move_survives_closing_devtools_same_frame() {
 }
 
 #[test]
+fn peek_backdrop_shift_drag_survives_closing_split_pane_mid_drag() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    let (engine, _fake) = Engine::fake();
+    state.browser.connect(engine);
+    let first = state.browser.tabs()[0].id();
+    let second = state.browser.open_tab("https://two.example/").unwrap();
+    let third = state.browser.open_tab("https://three.example/").unwrap();
+    state.set_split_view_limit(3);
+    state.activate(first);
+    state.browser.place_split(second, 1);
+    state.browser.split_to_edge(third, false);
+    state.browser.peek = Some(crate::browser::peek::PeekState {
+        extension: None,
+        page: Box::new(crate::tab::Tab::new(
+            crate::tab::TabId::next(),
+            "https://preview.example/".into(),
+        )),
+        source: first,
+        origin: [120.0, 100.0],
+    });
+    let mut runtime = Runtime::new(state, crate::ui::view, (1200.0, 720.0), Env::new(true, 2.0));
+    runtime.poll = Some(crate::app::poll);
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 6);
+
+    let ([rx, ry, rw, rh], _) = runtime
+        .presented(&format!("web-pane-{}", third.raw()))
+        .expect("third split pane rendered");
+    let (sx, sy) = (rx + rw - 16.0, ry + rh - 16.0);
+    runtime.physical_input(PhysicalInput::Modifiers(Mods {
+        shift: true,
+        ..Mods::default()
+    }));
+    runtime.frame(0.016);
+    runtime.pointer_move(sx, sy);
+    runtime.pointer_down(sx, sy);
+    runtime.frame(0.016);
+    // Close the dragged pane before the drag move reaches the stale backdrop.
+    runtime.state.browser.close_tab(third);
+    runtime.pointer_move(sx - 24.0, sy - 12.0);
+    runtime.frame(0.016);
+    runtime.pointer_up(sx - 24.0, sy - 12.0);
+    runtime.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    runtime.frame(0.016);
+    assert_eq!(
+        runtime
+            .state
+            .browser
+            .visible_tabs()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+        [first, second]
+    );
+}
+
+#[test]
 fn page_dialog_input_survives_same_frame_dismissal() {
     let mut state = AppState::new(Some("elaris://about"));
     let id = state.browser.active_tab().unwrap().id();
