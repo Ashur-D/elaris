@@ -661,7 +661,14 @@ pub(crate) mod tests {
         ui.frame(0.016);
         ui.update(|_, tx| tx.focus("setup-Cloud", true));
         ui.frame(0.016);
-        ui.update(|state, _| state.settings.webpage_themes = true);
+        assert!(ui.presented("setup-No colours").is_some());
+        // Change the setting during capture so Enter still reaches the focused swatch.
+        ui.set_on_key_capture(Some(|state, _, tx| {
+            assert_eq!(tx.focused(), Some("setup-Cloud"));
+            state.set_webpage_themes(true);
+            tx.instant();
+            false
+        }));
         ui.key(elaris_ui::KeyEvent {
             key: elaris_ui::Key::Enter,
             mods: elaris_ui::Mods::default(),
@@ -670,9 +677,13 @@ pub(crate) mod tests {
         assert!(ui.presented("setup-Cloud").is_none());
         assert!(ui.presented("setup-No colours").is_none());
         assert!(ui.presented("setup-Right").is_some());
-        ui.update(|state, _| state.settings.webpage_themes = false);
+        ui.update(|state, tx| {
+            state.set_webpage_themes(false);
+            tx.instant();
+        });
         ui.frame(0.016);
         assert!(ui.presented("setup-Cloud").is_some());
+        assert!(ui.presented("setup-No colours").is_some());
         assert_eq!(ui.state.own_space_theme(), saved);
     }
 
