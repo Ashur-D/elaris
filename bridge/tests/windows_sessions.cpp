@@ -31,16 +31,37 @@ static bool exercise(fs::path const& root) {
         return false;
     if (!Elaris::PrivateDownloads::recover(root) || !fs::exists(generation.path() / "part"))
         return false;
+    auto downloads = root / L"Downloads-\u00e9";
+    if (!fs::create_directory(downloads))
+        return false;
+    constexpr auto suffix = L".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download";
+    fs::path staged;
+    fs::path similar;
     fs::path abandoned;
     {
         Elaris::PrivateDownloads old;
         if (!old.create(root))
             return false;
         abandoned = old.path();
-        if (!(std::ofstream(abandoned / "part") << "partial"))
+        auto prefix = L"." + abandoned.filename().native();
+        staged = downloads / (prefix + suffix);
+        similar = downloads / (prefix + L".keep.download");
+        auto encoded = downloads.u8string();
+        std::ofstream journal(abandoned / "destinations", std::ios::binary);
+        journal.write(reinterpret_cast<char const*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
+        if (!(journal << '\n') || !(std::ofstream(abandoned / "part") << "partial") ||
+            !(std::ofstream(similar) << "keep"))
             return false;
     }
-    return Elaris::PrivateDownloads::recover(root) && !fs::exists(abandoned) &&
+    auto other = downloads / (L"." + generation.path().filename().native() + suffix);
+    if (!(std::ofstream(other) << "live"))
+        return false;
+    fs::create_hard_link(other, staged);
+    if (Elaris::PrivateDownloads::recover(root) || !fs::exists(abandoned / "destinations") || !fs::exists(other) ||
+        !fs::remove(staged) || !(std::ofstream(staged) << "private"))
+        return false;
+    return Elaris::PrivateDownloads::recover(root) && !fs::exists(abandoned) && !fs::exists(staged) &&
+           fs::remove(other) && fs::remove(similar) && fs::remove(downloads) &&
            fs::exists(generation.path() / "part") && generation.remove(root);
 }
 
