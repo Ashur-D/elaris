@@ -13,6 +13,19 @@ use crate::ui::theme::{self, Theme};
 
 pub(super) const MIN_WIDTH: f32 = theme::FIND_BUTTON + theme::CLOSE_BUTTON + 2.0 * theme::FIND_GAP;
 
+/// Window-relative left and right insets shared by Find and the zoom HUD.
+pub(super) fn horizontal_insets(window: f32, left: f32, right_gap: f32) -> (f32, f32) {
+    let gap = right_gap.clamp(0.0, (window - theme::FIND_BUTTON).max(0.0));
+    let pane = window - gap - left;
+    let inset = ((pane - MIN_WIDTH) / 2.0).clamp(0.0, theme::FIND_INSET);
+    let right = gap + inset;
+    // A grid cell can be smaller than the editor. Keep its right edge clear of the docks.
+    let left = (left + inset)
+        .min(window - right - theme::FIND_BUTTON)
+        .max(0.0);
+    (left, right)
+}
+
 pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]) -> Option<El> {
     if !state.find_open {
         return None;
@@ -39,15 +52,8 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
     });
 
     let window = super::window::size(state)[0];
-    let gap = crate::ui::viewport::pane_right_gap(state)
-        .clamp(0.0, (window - theme::FIND_BUTTON).max(0.0));
-    let pane = window - gap - page_origin[0];
-    let inset = ((pane - MIN_WIDTH) / 2.0).clamp(0.0, theme::FIND_INSET);
-    let right = gap + inset;
-    // A grid cell can be smaller than the editor. Keep its right edge clear of the docks.
-    let left = (page_origin[0] + inset)
-        .min(window - right - theme::FIND_BUTTON)
-        .max(0.0);
+    let right_gap = crate::ui::viewport::pane_right_gap(state);
+    let (left, right) = horizontal_insets(window, page_origin[0], right_gap);
     let width = window - left - right;
     let compact = width < 240.0;
     let (size, padding, gap) = if compact {

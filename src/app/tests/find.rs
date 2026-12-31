@@ -424,10 +424,16 @@ fn find_bar_clears_docked_devtools_in_normal_and_responsive_modes() {
 
 #[test]
 fn docked_devtools_keep_split_find_and_zoom_inside_the_focused_pane() {
+    check_split_find_and_zoom(1100.0, false);
+    check_split_find_and_zoom(crate::ui::theme::WINDOW_MIN_SIZE.0, true);
+}
+
+fn check_split_find_and_zoom(width: f32, both_docks: bool) {
+    use crate::ui::theme;
     use elaris_ui::{Env, Runtime};
 
     let mut state = AppState::new(Some("https://one.example/"));
-    let (engine, _fake) = crate::engine::Engine::fake();
+    let (engine, fake) = crate::engine::Engine::fake();
     state.browser.connect(engine);
     let first = state.browser.active_tab().unwrap().id();
     let second = state.browser.open_tab("https://two.example/").unwrap();
@@ -436,8 +442,18 @@ fn docked_devtools_keep_split_find_and_zoom_inside_the_focused_pane() {
     state.activate(first);
     state.browser.toggle_devtools(first, false);
     state.browser.devtools_mut(first).unwrap().width = 400.0;
+    if both_docks {
+        state.sidebar.width = theme::SIDEBAR_MAX_WIDTH;
+        fake.updates
+            .send(crate::engine::Update::ExtensionSidebarOpen(
+                first,
+                1,
+                "Notes".into(),
+            ))
+            .unwrap();
+    }
     state.change_page_zoom(first, 10);
-    let mut runtime = Runtime::new(state, crate::ui::view, (1100.0, 640.0), Env::new(true, 2.0));
+    let mut runtime = Runtime::new(state, crate::ui::view, (width, 640.0), Env::new(true, 2.0));
     runtime.poll = Some(crate::app::poll);
     runtime.set_system_reduced_motion(true);
     for _ in 0..4 {
@@ -451,8 +467,12 @@ fn docked_devtools_keep_split_find_and_zoom_inside_the_focused_pane() {
         .presented(&format!("web-pane-{}", first.raw()))
         .expect("focused pane rendered");
     let ([dx, ..], _) = runtime.presented("devtools").expect("devtools rendered");
-    let ([fx, _, fw, _], _) = runtime.presented("find-bar").expect("find bar rendered");
-    let ([zx, _, zw, _], _) = runtime.presented("zoom-hud").expect("zoom hud rendered");
+    let ([fx, fy, fw, fh], _) = runtime.presented("find-bar").expect("find bar rendered");
+    let ([zx, zy, zw, _], _) = runtime.presented("zoom-hud").expect("zoom hud rendered");
+    if both_docks {
+        assert!((fx + fw - (px + pw)).abs() <= 1.0);
+    }
+    assert!((zy - (fy + fh) - theme::FIND_INSET).abs() <= 1.0);
     assert!(
         fx + fw <= dx && fx >= px && fx + fw <= px + pw + 1.0,
         "find bar {fx}..{} strayed from focused pane {px}..{} or into devtools at {dx}",

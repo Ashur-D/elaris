@@ -13,7 +13,7 @@ use crate::ui::components::controls::{icon_button, keyboard_reachable};
 use crate::ui::components::menu::Popover;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
-use crate::ui::{icons, viewport};
+use crate::ui::{find, icons, viewport};
 
 pub(in crate::ui) const MIN_ZOOM: u16 = 30;
 pub(in crate::ui) const MAX_ZOOM: u16 = 500;
@@ -61,28 +61,29 @@ pub(in crate::ui) fn zoom_hud(
     };
     let inset = theme::FIND_INSET;
     let right_gap = viewport::pane_right_gap(state);
-    let (hud_top, hud_right) = if let Some(inline) = inline_compact_position(state, left, right_gap)
-    {
-        inline
+    let inline = inline_compact_position(state, left, right_gap);
+    let (hud_left, hud_top, hud_right) = if let Some((y, right)) = inline {
+        (left + inset, y, right)
     } else {
         let offset = if state.find_open {
             theme::FIND_HEIGHT + inset
         } else {
             0.0
         };
-        let right = if viewport::floating_toolbar(state) && super::shown(state) {
-            right_gap.max(viewport::header_right_gap(state) + super::compact_controls_width(state))
-        } else {
-            right_gap
-        };
-        (top + inset + offset, inset + right)
+        let window = crate::ui::window::size(state)[0];
+        let (left, mut right) = find::horizontal_insets(window, left, right_gap);
+        if viewport::floating_toolbar(state) && super::shown(state) {
+            let controls = viewport::header_right_gap(state) + super::compact_controls_width(state);
+            right = right.max(controls + inset);
+        }
+        (left, top + inset + offset, right)
     };
     // Keep the trigger below the popover's dismissal layer.
     overlays.insert(
         index,
         row()
             .key("zoom-position")
-            .pin(Some(left + inset), Some(hud_top), Some(hud_right), None)
+            .pin(Some(hud_left), Some(hud_top), Some(hud_right), None)
             .h(theme::COMPACT_PILL_HEIGHT)
             .justify_end()
             .center_y()
