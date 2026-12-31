@@ -727,3 +727,54 @@ fn ime_composition_shields_key_layer_and_memo_root_keeps_handlers() {
     assert!(release(&mut rt, Key::Escape));
     assert_eq!(rt.state.up_hits, 1, "key_layer_up attached to memo root must run");
 }
+
+#[test]
+fn try_on_edit_ignores_events_after_backing_state_disappears() {
+    struct State {
+        edit: Option<TextEdit>,
+    }
+
+    fn view(state: &State, _cx: &mut Cx<State>) -> El {
+        let mut root = col().w(300.0).h(120.0);
+        if let Some(edit) = &state.edit {
+            root = root.child(
+                text_input(edit, style())
+                    .key("transient")
+                    .single_line()
+                    .w(240.0)
+                    .h(32.0)
+                    .try_on_edit(|s: &mut State| s.edit.as_mut()),
+            );
+        }
+        root
+    }
+
+    let mut rt = Runtime::new(
+        State {
+            edit: Some(TextEdit::new("hi")),
+        },
+        view,
+        (300.0, 120.0),
+        Env::default(),
+    );
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.focus("transient", true));
+    rt.frame(0.0);
+    assert_eq!(focused_key(&rt).as_deref(), Some("transient"));
+
+    // Clear the backing TextEdit without rebuilding the mounted frame.
+    rt.state.edit = None;
+    rt.key(KeyEvent {
+        key: Key::Text("x".into()),
+        mods: Mods::default(),
+    });
+    rt.key(KeyEvent {
+        key: Key::Backspace,
+        mods: Mods::default(),
+    });
+    rt.pointer_move(40.0, 16.0);
+    rt.pointer_down(40.0, 16.0);
+    rt.pointer_up(40.0, 16.0);
+    rt.frame(0.0);
+    assert!(rt.state.edit.is_none());
+}
