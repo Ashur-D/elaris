@@ -973,6 +973,7 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     int32_t bounds[] = {20, 30, 900, 700};
     if (!check(elaris_ladybird_report_window(bridge, 0, 101, tabs, 1, 0, 0, bounds, 0, 0, 1, 0, 0, 0), "owner window"))
         return false;
+    elaris_ladybird_extension_windows_ready(bridge);
     ElarisLadybirdView* popup{};
     if (!check(elaris_ladybird_extension(tab, ELARIS_EXTENSION_CLICK, events.serial), "click extension") ||
         !events.popup ||

@@ -107,7 +107,10 @@ extern "C" void elaris_ladybird_watch_extension_windows(ElarisLadybird* bridge) 
     if (!bridge || !on_owner_thread(bridge) || !bridge->callback || !s_application || s_application->host != bridge)
         return;
     s_application->reports_extension_windows = true;
-    s_application->awaiting_first_window_report = true;
+    // A window that never connects must not strand background requests.
+    s_application->extension_startup_timer =
+        Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [] { WebView::ExtensionTabs::ui_did_start(); });
+    s_application->extension_startup_timer->start();
     WebView::ExtensionTabs::set_ui_window_request_handler([bridge](WebView::WindowRequest const& request, auto done) {
         AK::JsonObject data;
         auto window = request.window_key;
@@ -245,12 +248,17 @@ extern "C" int32_t elaris_ladybird_report_window(ElarisLadybird* bridge, uint64_
     }
     if (!WebView::ExtensionTabs::window_did_report(report))
         return fail("extension window report rejected");
-    // Ladybird queues background tab requests until the UI has reported its startup window.
-    if (!closing && s_application->awaiting_first_window_report) {
-        s_application->awaiting_first_window_report = false;
+    return 0;
+}
+
+extern "C" void elaris_ladybird_extension_windows_ready(ElarisLadybird* bridge) {
+    if (!bridge || !on_owner_thread(bridge) || !s_application || s_application->host != bridge)
+        return;
+    auto& timer = s_application->extension_startup_timer;
+    if (timer && timer->is_active()) {
+        timer->stop();
         WebView::ExtensionTabs::ui_did_start();
     }
-    return 0;
 }
 
 extern "C" void elaris_ladybird_window_request_done(ElarisLadybird* bridge, uint64_t request, char const* error,

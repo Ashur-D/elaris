@@ -469,6 +469,8 @@ void elaris_ladybird_set_dev_options(uint32_t options);
 void elaris_ladybird_set_browser_shortcuts(const char* shortcuts);
 void elaris_ladybird_watch_extension_bindings(ElarisLadybird* bridge);
 void elaris_ladybird_watch_extension_windows(ElarisLadybird*);
+/* Release queued extension queries after all startup windows have reported or closed. */
+void elaris_ladybird_extension_windows_ready(ElarisLadybird*);
 /* What the extensions of a session see of a window. `session` is 0 for the default and the private session. Tabs of any
  * other session are reported as 0 or left out. */
 int32_t elaris_ladybird_report_window(ElarisLadybird*, uint64_t session, uint64_t key, uint64_t const* tabs,
