@@ -910,6 +910,48 @@ fn menus_and_panels_share_a_colour_that_stays_tinted_at_every_strength() {
 }
 
 #[test]
+fn only_a_chosen_accent_tints_menus_panels_and_settings() {
+    let surfaces = |theme: &Theme| {
+        [
+            theme.internal_page,
+            theme.settings_surface,
+            theme.settings_panel,
+            theme.overlay_panel,
+            theme.overlay_glass,
+            theme.overlay_header,
+        ]
+    };
+    let chroma = |color: Color| {
+        let [_, a, b, _] = color.to_oklab();
+        a.hypot(b)
+    };
+    let mut state = crate::app::AppState::new(None);
+    for dark in [false, true] {
+        state.settings = Settings::default();
+        let neutral = for_window(&state, dark);
+        #[cfg(target_os = "linux")]
+        {
+            state.settings.desktop_accent = Some([200, 40, 120]);
+            assert_eq!(surfaces(&for_window(&state, dark)), surfaces(&neutral));
+        }
+        for accent in AccentColor::ALL {
+            state.settings.set_accent_color(accent);
+            let theme = for_window(&state, dark);
+            assert_eq!(theme.window, neutral.window, "{accent:?}");
+            if accent == AccentColor::Gray {
+                assert_eq!(surfaces(&theme), surfaces(&neutral));
+                continue;
+            }
+            let minimum = if dark { 0.02 } else { 0.004 };
+            for (surface, plain) in surfaces(&theme).into_iter().zip(surfaces(&neutral)) {
+                assert!(chroma(surface) > minimum, "{accent:?}, dark {dark}");
+                assert_eq!(surface.a, plain.a);
+            }
+        }
+    }
+}
+
+#[test]
 fn panel_content_stays_readable_in_every_space_theme() {
     let _guard = SystemPrefsGuard;
     follow_compositor_blur(true);

@@ -31,7 +31,8 @@ colour field to remove it and restore the previous accent and effects.
 
 Choosing **Accent colour** replaces the mix. With several Spaces, it changes only the
 Space on screen. A Space without its own colour uses the default accent for Spaces
-that share its history. With one Space, the setting changes that default. **Reset…**
+that share its history. With one Space, the setting changes that default. An accent you pick
+also gives menus, panels and Settings a light tint; Grey keeps them neutral. **Reset…**
 clears the colours of Spaces that share the current Space's history in this window.
 
 ## Glass on macOS
