@@ -57,6 +57,76 @@ fn active_find_controls_fit_beside_wide_devtools() {
     }
 }
 
+#[cfg(feature = "ladybird-bridge")]
+#[test]
+fn find_accepts_typing_and_escape_with_both_panels_docked() {
+    use crate::ui::{FIND_INPUT, theme};
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    for (width, split, responsive) in [
+        (1088.0, false, false),
+        (800.0, true, true),
+        (theme::WINDOW_MIN_SIZE.0, false, true),
+    ] {
+        let mut state = AppState::new(Some("https://one.example/"));
+        let (engine, fake) = crate::engine::Engine::fake();
+        state.browser.connect(engine);
+        let id = state.browser.active_tab().unwrap().id();
+        if split {
+            let second = state.browser.open_tab("https://two.example/").unwrap();
+            state.activate(id);
+            state.place_split_tab(second, 1);
+            state.activate(id);
+        }
+        state.browser.toggle_devtools(id, false);
+        state.browser.devtools_mut(id).unwrap().responsive.enabled = responsive;
+        fake.updates
+            .send(crate::engine::Update::ExtensionSidebarOpen(
+                id,
+                1,
+                "Notes".into(),
+            ))
+            .unwrap();
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (width, 640.0), Env::new(false, 2.0));
+        runtime.poll = Some(crate::app::poll);
+        runtime.set_system_reduced_motion(true);
+        settle(&mut runtime);
+        let pane = format!("web-pane-{}", id.raw());
+        let before = runtime.presented(&pane).unwrap().0;
+        runtime.update(|state, tx| state.open_find(tx));
+        settle(&mut runtime);
+
+        let [px, _, pw, _] = before;
+        assert_eq!(runtime.presented(&pane).unwrap().0, before);
+        let [x, _, w, _] = runtime.presented("find-bar").unwrap().0;
+        assert!(x >= px - 0.5 && x + w <= px + pw + 0.5);
+        for key in ["devtools", "extension-sidebar"] {
+            assert!(x + w <= runtime.presented(key).unwrap().0[0]);
+        }
+        assert_eq!(runtime.presented_focus_key(), Some(FIND_INPUT));
+        let [ix, _, iw, ih] = runtime.presented(FIND_INPUT).unwrap().0;
+        let [cx, _, cw, ch] = runtime.presented("find-close-button").unwrap().0;
+        assert!(iw >= theme::FIND_BUTTON && ih > 0.0);
+        assert!(cw >= theme::CLOSE_BUTTON && ch > 0.0);
+        assert!(ix >= x && ix + iw <= cx && cx + cw <= x + w);
+
+        runtime.key(KeyEvent {
+            key: Key::Text("match".into()),
+            mods: Default::default(),
+        });
+        settle(&mut runtime);
+        assert_eq!(runtime.state.find_input.text, "match");
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Default::default(),
+        });
+        settle(&mut runtime);
+        assert!(!runtime.state.find_open);
+        assert_eq!(runtime.presented(&pane).unwrap().0, before);
+    }
+}
+
 #[test]
 fn find_bar_tracks_a_narrow_page_and_fades_in_place_on_close() {
     use elaris_ui::{Env, Runtime};

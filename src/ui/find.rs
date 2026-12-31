@@ -11,6 +11,8 @@ use crate::ui::components::frosted::Frosted;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 
+pub(super) const MIN_WIDTH: f32 = theme::FIND_BUTTON + theme::CLOSE_BUTTON + 2.0 * theme::FIND_GAP;
+
 pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]) -> Option<El> {
     if !state.find_open {
         return None;
@@ -36,12 +38,22 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
                 .is_some_and(|result| result.total_match_count == Some(0))
     });
 
-    let left = page_origin[0] + theme::FIND_INSET;
-    let right = theme::FIND_INSET + crate::ui::viewport::pane_right_gap(state);
-    let width = super::window::size(state)[0] - left - right;
+    let window = super::window::size(state)[0];
+    let gap = crate::ui::viewport::pane_right_gap(state)
+        .clamp(0.0, (window - theme::FIND_BUTTON).max(0.0));
+    let pane = window - gap - page_origin[0];
+    let inset = ((pane - MIN_WIDTH) / 2.0).clamp(0.0, theme::FIND_INSET);
+    let right = gap + inset;
+    // A grid cell can be smaller than the editor. Keep its right edge clear of the docks.
+    let left = (page_origin[0] + inset)
+        .min(window - right - theme::FIND_BUTTON)
+        .max(0.0);
+    let width = window - left - right;
     let compact = width < 240.0;
     let (size, padding, gap) = if compact {
-        (theme::CLOSE_BUTTON, theme::FIND_GAP, 0.0)
+        let padding =
+            ((width - theme::CLOSE_BUTTON - theme::FIND_BUTTON) / 2.0).clamp(0.0, theme::FIND_GAP);
+        (theme::CLOSE_BUTTON, padding, 0.0)
     } else {
         (theme::FIND_BUTTON, theme::FIND_PADDING, theme::FIND_GAP)
     };

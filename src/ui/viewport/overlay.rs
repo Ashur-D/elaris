@@ -115,6 +115,7 @@ pub(crate) fn pane_right_gap(state: &AppState) -> f32 {
             let [width, height] = [state.split_rect[2], state.split_rect[3]];
             let [x, _, pane, _] =
                 split.pane_rect([0.0, 0.0, width, height], state.browser.focused_side());
-            width - x - pane
+            // In a dense grid the dividers alone can exceed the page width.
+            (width - x - pane).max(0.0)
         })
 }
