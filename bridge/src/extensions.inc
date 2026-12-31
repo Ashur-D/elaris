@@ -107,6 +107,7 @@ extern "C" void elaris_ladybird_watch_extension_windows(ElarisLadybird* bridge) 
     if (!bridge || !on_owner_thread(bridge) || !bridge->callback || !s_application || s_application->host != bridge)
         return;
     s_application->reports_extension_windows = true;
+    s_application->awaiting_first_window_report = true;
     WebView::ExtensionTabs::set_ui_window_request_handler([bridge](WebView::WindowRequest const& request, auto done) {
         AK::JsonObject data;
         auto window = request.window_key;
@@ -208,8 +209,9 @@ extern "C" int32_t elaris_ladybird_report_window(ElarisLadybird* bridge, uint64_
                                                  uint64_t const* tabs, size_t count, size_t pinned, int32_t current,
                                                  int32_t const bounds[4], uint8_t state, uint8_t popup, uint8_t focused,
                                                  uint8_t closing, uint8_t is_private, uint64_t moved) {
-    if (!bridge || !on_owner_thread(bridge) || !key || (count && !tabs) || !bounds ||
-        state > to_underlying(WebView::WindowState::Fullscreen) || count > WebView::WindowReport::max_view_count)
+    if (!bridge || !on_owner_thread(bridge) || !s_application || s_application->host != bridge || !key ||
+        (count && !tabs) || !bounds || state > to_underlying(WebView::WindowState::Fullscreen) ||
+        count > WebView::WindowReport::max_view_count)
         return fail("invalid extension window report");
     WebView::WindowReport report;
     report.realm = session;
@@ -241,7 +243,14 @@ extern "C" int32_t elaris_ladybird_report_window(ElarisLadybird* bridge, uint64_
         if (tabs[i] == moved)
             report.moved_view_id = view.view_id();
     }
-    return WebView::ExtensionTabs::window_did_report(report) ? 0 : fail("extension window report rejected");
+    if (!WebView::ExtensionTabs::window_did_report(report))
+        return fail("extension window report rejected");
+    // Ladybird queues background tab requests until the UI has reported its startup window.
+    if (!closing && s_application->awaiting_first_window_report) {
+        s_application->awaiting_first_window_report = false;
+        WebView::ExtensionTabs::ui_did_start();
+    }
+    return 0;
 }
 
 extern "C" void elaris_ladybird_window_request_done(ElarisLadybird* bridge, uint64_t request, char const* error,

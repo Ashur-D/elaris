@@ -1,16 +1,9 @@
 document.querySelector("button").addEventListener("click", async () => {
-    const copy = navigator.clipboard.writeText("fixture-\u03c0");
-    if (location.hash === "#picker") {
-        try {
-            await copy;
-            parent.postMessage("sending login", "*");
-            await browser.runtime.sendMessage("choose-login");
-        } catch (error) {
-            parent.postMessage(String(error), "*");
-        }
+    await navigator.clipboard.writeText("fixture-\u03c0");
+    if (window !== window.top) {
+        await browser.runtime.sendMessage("choose-login");
         return;
     }
-    await copy;
     document.body.style.height = "240px";
     document.title = "Expanded";
     try {
