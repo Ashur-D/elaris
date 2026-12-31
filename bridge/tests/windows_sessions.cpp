@@ -151,6 +151,45 @@ static bool independent_recovery(fs::path const& root) {
     return Elaris::PrivateDownloads::recover(root) && !fs::exists(first) && fs::remove(downloads);
 }
 
+static bool reassigned_drive(fs::path const& root) {
+    auto volume = CreateFileW(root.root_path().c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (volume == INVALID_HANDLE_VALUE)
+        return false;
+    BY_HANDLE_FILE_INFORMATION info{};
+    bool identified = GetFileInformationByHandle(volume, &info);
+    CloseHandle(volume);
+    if (!identified)
+        return false;
+    auto downloads = root / "replacement";
+    fs::path abandoned;
+    {
+        Elaris::PrivateDownloads old;
+        if (!old.create(root))
+            return false;
+        abandoned = old.path();
+    }
+    auto journal = abandoned / "destinations";
+    auto write = [&](DWORD serial) {
+        if (!(std::ofstream(journal, std::ios::binary) << serial << '\t'))
+            return false;
+        return record(abandoned, downloads);
+    };
+    auto staged =
+        downloads / (L"." + abandoned.filename().native() + L".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download");
+    // A replacement volume must not consume the record, even when the destination is missing.
+    auto partial = abandoned / "partial";
+    if (!(std::ofstream(partial) << "private") || !write(info.dwVolumeSerialNumber ^ 1))
+        return false;
+    if (Elaris::PrivateDownloads::recover(root) || fs::exists(partial) || !fs::exists(journal) ||
+        !fs::create_directory(downloads) || !(std::ofstream(staged) << "private"))
+        return false;
+    if (Elaris::PrivateDownloads::recover(root) || !fs::exists(journal) || !fs::exists(staged))
+        return false;
+    return write(info.dwVolumeSerialNumber) && Elaris::PrivateDownloads::recover(root) && !fs::exists(staged) &&
+           !fs::exists(abandoned) && fs::remove(downloads);
+}
+
 static bool offline_drive(fs::path const& root) {
     auto drives = GetLogicalDrives();
     if (!drives)
@@ -187,5 +226,7 @@ int main() {
         return 4;
     if (!pending_cleanup(root))
         return 5;
+    if (!reassigned_drive(root))
+        return 6;
     return fs::remove(root / "Identity-one") && fs::remove(root) ? 0 : 1;
 }

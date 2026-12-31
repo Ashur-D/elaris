@@ -319,7 +319,7 @@
      let mut handles = Vec::new();
      let mut path = root.to_owned();
      for name in subdirectories(root, destination)? {
-@@ -215,20 +210,157 @@
+@@ -215,20 +210,168 @@
          {
              return Err(error);
          }
@@ -406,7 +406,7 @@
 +        return Err(Error::other("Cannot record download directory"));
 +    }
 +    #[cfg(windows)]
-+    let (physical, _pins) = private_staging_directory(root)?;
++    let (physical, pins) = private_staging_directory(root)?;
 +    #[cfg(windows)]
 +    let root = physical.as_path();
 +    let staged = temporary_path(root, Path::new(&format!(".{name}")), download.id, Format::Original)?;
@@ -428,7 +428,18 @@
 +        format!("{}:{}\t", info.dev(), info.ino()).into_bytes()
 +    };
 +    #[cfg(windows)]
-+    let mut directory = Vec::new();
++    let mut directory = {
++        use std::os::windows::io::AsRawHandle;
++        use windows::Win32::Foundation::HANDLE;
++        use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
++
++        let folder = pins.last().ok_or_else(|| Error::other("Missing download directory"))?;
++        let mut info = BY_HANDLE_FILE_INFORMATION::default();
++        // SAFETY: The pinned directory owns this handle, and info is writable for the call.
++        unsafe { GetFileInformationByHandle(HANDLE(folder.as_raw_handle()), &mut info) }
++            .map_err(Error::other)?;
++        format!("{}\t", info.dwVolumeSerialNumber).into_bytes()
++    };
 +    directory.extend_from_slice(root.as_os_str().as_encoded_bytes());
 +    let mut journal = open(&generation.join("destinations"), MustBeNew::No)?;
 +    directory.push(b'\n');
@@ -487,7 +498,7 @@
  /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
  /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
  /// fails with `AlreadyExists` if there is a file that it may not replace.
-@@ -237,7 +369,15 @@
+@@ -237,7 +380,15 @@
      destination: &Path,
      move_file: impl Fn(&Path, &Path) -> Result<()>,
  ) -> Result<PathBuf> {
@@ -561,7 +572,7 @@
              is_private: false,
              private_session: None,
              total_size: None,
-@@ -1093,3 +1120,198 @@
+@@ -1093,3 +1120,206 @@
          );
      }
  }
@@ -683,8 +694,16 @@
 +
 +    let journal = std::fs::read(generation.join("destinations")).unwrap();
 +    assert!(!generation.join("cleanup.pending").exists());
++    // Both Windows destinations are on the same volume, including the one accessed via a junction.
++    #[cfg(windows)]
++    let serial = std::str::from_utf8(journal.split(|&b| b == b'\t').next().unwrap())
++        .unwrap()
++        .parse::<u32>()
++        .unwrap();
 +    let mut expected = Vec::new();
 +    for path in [child, parent] {
++        #[cfg(windows)]
++        expected.extend_from_slice(format!("{serial}\t").as_bytes());
 +        #[cfg(unix)]
 +        {
 +            use std::os::unix::fs::MetadataExt;

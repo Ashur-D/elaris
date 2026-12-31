@@ -180,6 +180,14 @@ static bool staged_copy(std::wstring_view name, std::wstring_view prefix) {
 }
 
 static bool reclaim_directory(std::string_view encoded, std::wstring_view prefix) {
+    // Older journals contain just a drive path. New records bind it to the original volume.
+    std::string_view serial;
+    if (auto tab = encoded.find('\t'); tab != encoded.npos) {
+        if (!tab)
+            return false;
+        serial = encoded.substr(0, tab);
+        encoded.remove_prefix(tab + 1);
+    }
     if (encoded.empty() || encoded.find('\0') != encoded.npos)
         return false;
     auto length = static_cast<int>(encoded.size());
@@ -197,16 +205,22 @@ static bool reclaim_directory(std::string_view encoded, std::wstring_view prefix
     auto kind = GetDriveTypeW(root.c_str());
     if (kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE && kind != DRIVE_RAMDISK)
         return false;
+    auto same_volume = [&](HANDLE handle) {
+        BY_HANDLE_FILE_INFORMATION info{};
+        return GetFileInformationByHandle(handle, &info) &&
+               (serial.empty() || serial == std::to_string(info.dwVolumeSerialNumber));
+    };
     auto volume = open_entry(root, 0, true);
-    if (!volume)
+    if (!volume || !same_volume(volume.get()))
         return false;
     bool missing = false;
     std::vector<Handle> ancestors;
     if (!pin_directory(directory, false, ancestors, &missing)) {
         // ERROR_PATH_NOT_FOUND can also mean the drive went offline.
-        BY_HANDLE_FILE_INFORMATION info{};
-        return missing && GetFileInformationByHandle(volume.get(), &info);
+        return missing && same_volume(volume.get());
     }
+    if (!ancestors.empty() && !same_volume(ancestors.back().get()))
+        return false;
 
     bool ok = true;
     std::error_code error;
@@ -301,9 +315,13 @@ bool PrivateDownloads::recover(fs::path const& root) {
                 ok = false;
             continue;
         }
-        // Keep this generation's journal for retry without blocking unrelated generations.
-        if (!reclaim_staged(leftover.path()) || !leftover.remove_directory())
+        // An offline drive delays the journal, never cleanup of local private files.
+        if (!reclaim_staged(leftover.path())) {
+            inspect(leftover.path(), true, false, true);
             ok = false;
+        } else if (!leftover.remove_directory()) {
+            ok = false;
+        }
     }
     return ok && !error;
 }
