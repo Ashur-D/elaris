@@ -268,7 +268,11 @@ impl SearchEngineRef {
 
 /// Shortens an engine's name to follow the verb "Search", so "Brave Search" gives "Search Brave".
 pub fn name_after_search(name: &str) -> &str {
-    name.strip_suffix(" Search").unwrap_or(name)
+    name.strip_suffix("Search")
+        .filter(|prefix| prefix.ends_with(char::is_whitespace))
+        .map(str::trim_end)
+        .filter(|prefix| !prefix.is_empty())
+        .unwrap_or(name)
 }
 
 /// Builds a URL for a search without sending the query until it is submitted.
@@ -387,6 +391,13 @@ mod tests {
         ] {
             assert_eq!(name_after_search(engine.label(&custom)), expected);
         }
+
+        assert_eq!(name_after_search("Kagi\u{a0}Search"), "Kagi");
+        assert_eq!(name_after_search("Kagi   Search"), "Kagi");
+        assert_eq!(name_after_search("My  Engine \t\u{a0}Search"), "My  Engine");
+        assert_eq!(name_after_search("OpenSearch"), "OpenSearch");
+        assert_eq!(name_after_search("Kagi search"), "Kagi search");
+        assert_eq!(name_after_search("  Search"), "  Search");
     }
 
     #[test]
