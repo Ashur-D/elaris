@@ -51,6 +51,11 @@ class AdoptRuneTests(unittest.TestCase):
         for path in ("www/app/b.ts", "site/index.html", "examples/todo/main.rs", "research/x.md"):
             self.assertEqual(map_path(path), "")
 
+    def test_removed_components_are_dropped(self):
+        for path in ("crates/rune-mermaid/src/lib.rs", "crates/rune-kit/src/markdown/style.rs", "crates/rune-kit/src/diff/mod.rs"):
+            self.assertEqual(map_path(path), "")
+        self.assertEqual(map_path("crates/rune-kit/src/syntax.rs"), "crates/elaris-ui-kit/src/syntax.rs")
+
     def test_identifiers_are_renamed_but_data_names_are_kept(self):
         self.assertEqual(rewrite_text("use rune_core::X; rune::go(); rune-kit"), "use elaris_ui_core::X; elaris_ui::go(); elaris-ui-kit")
         self.assertEqual(rewrite_text("RUNE_ENV rune_compositor"), "RUNE_ENV rune_compositor")

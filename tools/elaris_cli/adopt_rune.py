@@ -9,7 +9,7 @@ from . import ui
 from .common import ROOT
 
 RUNE_URL = "https://github.com/anomalyco/rune.git"
-CRATES = "core|edit|gpu|highlights|image|kit|media|mermaid|motion|spell|staging|taffy|text"
+CRATES = "core|edit|gpu|highlights|image|kit|media|motion|spell|staging|taffy|text"
 # Upstream paths Elaris UI carries, with the prefix they were imported under.
 PATH_RULES: Tuple[Tuple[str, str], ...] = (
     ("crates/rune-theme-opencode/", "crates/elaris-ui-theme-opencode/"),
@@ -21,6 +21,24 @@ PATH_RULES: Tuple[Tuple[str, str], ...] = (
     ("crates/procwatch/", "crates/procwatch/"),
     ("vendor/", "vendor/"),
     ("scripts/", "scripts/"),
+)
+# Imported once and since removed because Elaris does not use them. Upstream changes to them are dropped.
+REMOVED = (
+    "crates/elaris-ui-mermaid/",
+    "crates/elaris-ui-kit/assets/math/",
+    "crates/elaris-ui-kit/build.rs",
+    "crates/elaris-ui-kit/src/chart/",
+    "crates/elaris-ui-kit/src/diff/",
+    "crates/elaris-ui-kit/src/line_selection.rs",
+    "crates/elaris-ui-kit/src/markdown",
+    "crates/elaris-ui-kit/src/math",
+    "crates/elaris-ui-kit/src/mermaid",
+    "crates/elaris-ui-kit/src/notes",
+    "crates/elaris-ui-kit/tests/golden/",
+    "crates/elaris-ui-kit/tests/integration/diff",
+    "crates/elaris-ui-kit/tests/markdown",
+    "crates/elaris-ui-kit/tests/mermaid",
+    "crates/elaris-ui-kit/tests/a11y/docs.rs",
 )
 # Lower-case identifiers only: `RUNE_*` variables, `rune_compositor` and similar names stay as they were imported.
 TEXT_RULES: Tuple[Tuple["re.Pattern[str]", str], ...] = (
@@ -35,7 +53,8 @@ def map_path(path: str) -> str:
     """The Elaris path of an upstream path, or "" when Elaris UI does not carry it."""
     for old, new in PATH_RULES:
         if path.startswith(old):
-            return new + path[len(old) :]
+            mapped = new + path[len(old) :]
+            return "" if mapped.startswith(REMOVED) else mapped
     return ""
 
 

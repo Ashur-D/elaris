@@ -738,7 +738,7 @@ UNFORMATTED = ("elaris-ui",)
 # Debug builds paint what a frame would copy from the last one and compare the two. This fails the test that drew a
 # difference, which is otherwise only printed.
 STRICT_PAINT = ("--config", 'env.RUNE_PAINT_KEEP_STRICT="1"')
-UI_FEATURES = "elaris-ui/test-gpu-counters,elaris-ui-gpu/test-gpu-counters,elaris-ui-kit/markdown,elaris-ui-kit/mermaid"
+UI_FEATURES = "elaris-ui/test-gpu-counters,elaris-ui-gpu/test-gpu-counters"
 
 
 def workspace_members() -> tuple:

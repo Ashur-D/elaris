@@ -14,13 +14,7 @@
   "crates/elaris-ui-gpu/src/pick.rs": {
     "dead_code": 1
   },
-  "crates/elaris-ui-kit/examples/markdown_large_bench/fixture.rs": {
-    "dead_code": 1
-  },
   "crates/elaris-ui-kit/tests/labels.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui-kit/tests/markdown/main.rs": {
     "dead_code": 1
   },
   "crates/elaris-ui-media/src/audio/linux/alsa.rs": {
@@ -41,18 +35,6 @@
   "crates/elaris-ui-media/src/video/mod.rs": {
     "dead_code": 1
   },
-  "crates/elaris-ui-mermaid/src/graph/block.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui-mermaid/src/graph/class.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui-mermaid/src/graph/er.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui-mermaid/src/sequence/mod.rs": {
-    "dead_code": 1
-  },
   "crates/elaris-ui-text/src/fonts/fallback.rs": {
     "dead_code": 1
   },
@@ -64,10 +46,6 @@
   },
   "crates/elaris-ui-theme-opencode/src/icons.rs": {
     "dead_code": 1
-  },
-  "crates/elaris-ui/examples/hud_probe/mod.rs": {
-    "dead_code": 1,
-    "deprecated": 1
   },
   "crates/elaris-ui/src/a11y/mod.rs": {
     "dead_code": 1
