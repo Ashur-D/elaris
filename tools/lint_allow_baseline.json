@@ -47,6 +47,10 @@
   "crates/elaris-ui-theme-opencode/src/icons.rs": {
     "dead_code": 1
   },
+  "crates/elaris-ui/examples/hud_probe/mod.rs": {
+    "dead_code": 1,
+    "deprecated": 1
+  },
   "crates/elaris-ui/src/a11y/mod.rs": {
     "dead_code": 1
   },
