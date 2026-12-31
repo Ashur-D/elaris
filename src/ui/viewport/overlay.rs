@@ -89,7 +89,8 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     }
 }
 
-/// Distance from the window's right edge to the focused pane, including any docked sidebar.
+/// Distance from the window's right edge to the focused pane, including any docked sidebar or
+/// right-hand side panels.
 pub(crate) fn pane_right_gap(state: &AppState) -> f32 {
     if state.browser.fullscreen_tab().is_some() {
         return 0.0;
@@ -99,7 +100,10 @@ pub(crate) fn pane_right_gap(state: &AppState) -> f32 {
     } else {
         state.page_inset()
     };
+    let panels =
+        crate::ui::devtools::panel_width(state) + crate::ui::extension_sidebar::panel_width(state);
     margin
+        + panels
         + state.browser.displayed_split().map_or(0.0, |split| {
             let [width, height] = [state.split_rect[2], state.split_rect[3]];
             let [x, _, pane, _] =

@@ -17,7 +17,7 @@ pub(in crate::ui) use picker::{highlight, picker};
 
 use crate::app::AppState;
 use crate::browser::devtools::{Panel, State};
-use crate::tab::TabId;
+use crate::tab::{Tab, TabId};
 use crate::ui::components::controls::keyboard_reachable;
 use crate::ui::components::rule::hairline;
 use crate::ui::theme::Theme;
@@ -139,15 +139,10 @@ fn switch(state: &mut AppState, id: TabId, index: usize) {
     }
 }
 
-pub(super) fn view(
-    state: &AppState,
-    cx: &mut Cx<AppState>,
-    theme: &Theme,
-    overlays: &mut Vec<El>,
-) -> Option<El> {
-    let tab = state.browser.active_tab()?;
-    let t = tab.devtools.as_deref()?;
-    let id = tab.id();
+fn width(state: &AppState, tab: &Tab) -> (f32, f32) {
+    let Some(tools) = tab.devtools.as_deref() else {
+        return (0.0, 304.0);
+    };
     let sidebar = if state.horizontal_tabs() || state.sidebar.collapsed {
         0.0
     } else {
@@ -159,7 +154,26 @@ pub(super) fn view(
         limit = limit.min(available - 320.0 - 2.0 * state.page_inset());
     }
     let limit = limit.max(304.0);
-    let width = t.width.clamp(304.0, limit);
+    (tools.width.clamp(304.0, limit), limit)
+}
+
+pub(in crate::ui) fn panel_width(state: &AppState) -> f32 {
+    state
+        .browser
+        .active_tab()
+        .map_or(0.0, |tab| width(state, tab).0)
+}
+
+pub(super) fn view(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    theme: &Theme,
+    overlays: &mut Vec<El>,
+) -> Option<El> {
+    let tab = state.browser.active_tab()?;
+    let t = tab.devtools.as_deref()?;
+    let id = tab.id();
+    let (width, limit) = width(state, tab);
     let handle = el()
         .key("devtools-resize")
         .absolute(-5.0, 0.0)

@@ -11,17 +11,28 @@ use crate::ui::{icons, peek, viewport};
 
 pub(super) const PAGE: &str = "extension-sidebar-page";
 
-pub(super) fn view(state: &AppState, theme: &Theme) -> Option<El> {
-    let panel = state.browser.shown_sidebar()?;
-    let id = panel.page.id();
+fn width_limit(state: &AppState) -> f32 {
     let available = super::window::size(state)[0]
         - if state.horizontal_tabs() || state.sidebar.collapsed {
             0.0
         } else {
             state.sidebar.width
         };
-    let limit = (available * 0.6).max(180.0);
-    let width = panel.width.clamp(180.0, limit);
+    (available * 0.6).max(180.0)
+}
+
+pub(in crate::ui) fn panel_width(state: &AppState) -> f32 {
+    let Some(panel) = state.browser.shown_sidebar() else {
+        return 0.0;
+    };
+    panel.width.clamp(180.0, width_limit(state))
+}
+
+pub(super) fn view(state: &AppState, theme: &Theme) -> Option<El> {
+    let panel = state.browser.shown_sidebar()?;
+    let id = panel.page.id();
+    let limit = width_limit(state);
+    let width = panel_width(state);
     let content = peek::page_input(id, PAGE)
         .label(panel.name.clone())
         .on_screen_layout_tx(move |state: &mut AppState, rect, tx| {

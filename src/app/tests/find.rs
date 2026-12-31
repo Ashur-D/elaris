@@ -258,3 +258,173 @@ fn find_shortcuts_buttons_and_escape_keep_input_focus_and_route_to_the_active_ta
         Command::View(id, ViewCommand::FindEnd) if id == tab
     )));
 }
+
+#[test]
+fn find_bar_clears_docked_devtools_in_normal_and_responsive_modes() {
+    use elaris_ui::{Env, Runtime};
+
+    for dark in [true, false] {
+        for responsive in [false, true] {
+            let mut state = AppState::new(Some("https://example.com/"));
+            let (engine, _fake) = crate::engine::Engine::fake();
+            state.browser.connect(engine);
+            let id = state.browser.active_tab().unwrap().id();
+            state.browser.toggle_devtools(id, false);
+            let tools = state.browser.devtools_mut(id).unwrap();
+            tools.width = 800.0;
+            tools.responsive.enabled = responsive;
+            let mut runtime =
+                Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::new(dark, 2.0));
+            runtime.poll = Some(crate::app::poll);
+            runtime.set_system_reduced_motion(true);
+            for _ in 0..4 {
+                runtime.frame(0.016);
+            }
+            runtime.update(|state, tx| state.open_find(tx));
+            for _ in 0..6 {
+                runtime.frame(0.016);
+            }
+            let ([dx, ..], _) = runtime.presented("devtools").expect("devtools rendered");
+            let ([fx, _, fw, _], _) = runtime.presented("find-bar").expect("find bar rendered");
+            let gap = dx - (fx + fw);
+            let expected = crate::ui::theme::FIND_INSET + runtime.state.page_inset();
+            let theme = if dark { "dark" } else { "light" };
+            assert!(
+                gap >= 0.0 && (gap - expected).abs() <= 1.0,
+                "find bar gap {gap} to devtools in responsive={responsive} {theme}, expected {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn docked_devtools_keep_split_find_and_zoom_inside_the_focused_pane() {
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("https://two.example/").unwrap();
+    state.activate(first);
+    state.place_split_tab(second, 1);
+    state.activate(first);
+    state.browser.toggle_devtools(first, false);
+    state.browser.devtools_mut(first).unwrap().width = 400.0;
+    state.change_page_zoom(first, 10);
+    let mut runtime = Runtime::new(state, crate::ui::view, (1100.0, 640.0), Env::new(true, 2.0));
+    runtime.poll = Some(crate::app::poll);
+    runtime.set_system_reduced_motion(true);
+    for _ in 0..4 {
+        runtime.frame(0.016);
+    }
+    runtime.update(|state, tx| state.open_find(tx));
+    for _ in 0..8 {
+        runtime.frame(0.016);
+    }
+    let ([px, _, pw, _], _) = runtime
+        .presented(&format!("web-pane-{}", first.raw()))
+        .expect("focused pane rendered");
+    let ([dx, ..], _) = runtime.presented("devtools").expect("devtools rendered");
+    let ([fx, _, fw, _], _) = runtime.presented("find-bar").expect("find bar rendered");
+    let ([zx, _, zw, _], _) = runtime.presented("zoom-hud").expect("zoom hud rendered");
+    assert!(
+        fx + fw <= dx && fx >= px && fx + fw <= px + pw + 1.0,
+        "find bar {fx}..{} strayed from focused pane {px}..{} or into devtools at {dx}",
+        fx + fw,
+        px + pw
+    );
+    assert!(
+        (zx + zw - (fx + fw)).abs() <= 1.0 && zx >= px && zx + zw <= px + pw + 1.0,
+        "zoom hud {zx}..{} did not follow find bar and focused pane {px}..{}",
+        zx + zw,
+        px + pw
+    );
+}
+
+#[test]
+fn permission_prompt_clears_docked_devtools() {
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    state.browser.devtools_mut(id).unwrap().width = 800.0;
+    state.browser.tab_mut(id).unwrap().permission_prompt =
+        Some(std::sync::Arc::new(elaris::engine_api::PermissionPrompt {
+            request_id: 1,
+            origin: "https://one.example".into(),
+            requesting_origin: "https://one.example".into(),
+            key: "camera".into(),
+            os_denied: false,
+        }));
+    let mut runtime = Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::new(true, 2.0));
+    runtime.poll = Some(crate::app::poll);
+    runtime.set_system_reduced_motion(true);
+    for _ in 0..4 {
+        runtime.frame(0.016);
+    }
+    let ([dx, ..], _) = runtime.presented("devtools").expect("devtools rendered");
+    let ([cx, _, cw, _], _) = runtime
+        .presented("website-permission")
+        .expect("permission prompt rendered");
+    assert!(
+        cx + cw <= dx + 0.5,
+        "permission prompt right edge ({}) overlapped devtools at {dx}",
+        cx + cw
+    );
+}
+
+#[test]
+fn docked_extension_sidebar_keeps_find_bar_and_permission_prompt_out() {
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("https://one.example/"));
+    let (engine, fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    fake.updates
+        .send(crate::engine::Update::ExtensionSidebarOpen(
+            id,
+            1,
+            "Notes".into(),
+        ))
+        .unwrap();
+    state.browser.tab_mut(id).unwrap().permission_prompt =
+        Some(std::sync::Arc::new(elaris::engine_api::PermissionPrompt {
+            request_id: 1,
+            origin: "https://one.example".into(),
+            requesting_origin: "https://one.example".into(),
+            key: "camera".into(),
+            os_denied: false,
+        }));
+    let mut runtime = Runtime::new(state, crate::ui::view, (1000.0, 640.0), Env::new(true, 2.0));
+    runtime.poll = Some(crate::app::poll);
+    runtime.set_system_reduced_motion(true);
+    for _ in 0..4 {
+        runtime.frame(0.016);
+    }
+    runtime.update(|state, tx| state.open_find(tx));
+    for _ in 0..8 {
+        runtime.frame(0.016);
+    }
+    let ([sx, ..], _) = runtime
+        .presented("extension-sidebar")
+        .expect("extension sidebar rendered");
+    let ([cx, _, cw, _], _) = runtime
+        .presented("website-permission")
+        .expect("permission prompt rendered");
+    let ([fx, _, fw, _], _) = runtime.presented("find-bar").expect("find bar rendered");
+    assert!(
+        cx + cw <= sx + 0.5,
+        "permission prompt right edge ({}) overlapped extension sidebar at {sx}",
+        cx + cw
+    );
+    assert!(
+        fx + fw <= sx + 0.5,
+        "find bar right edge ({}) overlapped extension sidebar at {sx}",
+        fx + fw
+    );
+}
