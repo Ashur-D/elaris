@@ -880,7 +880,7 @@ fn space_theme(hue: u16, saturation: u8, intensity: u8, dark: bool) -> Theme {
 }
 
 #[test]
-fn menus_and_panels_share_a_colour_tinted_as_strongly_as_the_space() {
+fn menus_and_panels_share_a_colour_that_stays_tinted_at_every_strength() {
     let chroma = |color: Color| {
         let [_, a, b, _] = color.to_oklab();
         a.hypot(b)
@@ -896,7 +896,11 @@ fn menus_and_panels_share_a_colour_tinted_as_strongly_as_the_space() {
             let [faint, medium, strong] =
                 [0, 50, 100].map(|strength| space_theme(hue, 100, strength, dark).overlay_panel);
             let case = format!("hue {hue}, dark {dark}");
-            assert!(chroma(plain.overlay_panel) < chroma(medium), "{case}");
+            let grey = space_theme(hue, 0, 0, dark).overlay_panel;
+            assert!(chroma(plain.overlay_panel) < chroma(faint), "{case}");
+            let strong_grey = space_theme(hue, 0, 100, dark).overlay_panel;
+            assert_eq!(grey, strong_grey, "{case}");
+            assert!(chroma(grey) * 1.8 < chroma(faint), "{case}");
             assert!(chroma(faint) < chroma(medium), "{case}");
             assert!(chroma(medium) < chroma(strong), "{case}");
             let shift = (faint.to_oklab()[0] - strong.to_oklab()[0]).abs();

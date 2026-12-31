@@ -22,7 +22,7 @@ Each Space remembers its mix after a restart, even when Spaces share settings.
 The wave controls how strong and how opaque the tint is. At zero the desktop shows clearly
 through the window. Moving right adds colour and covers more of the desktop and, on macOS,
 blends in more frosted material. On Linux the compositor sets the blur radius. The round dial
-controls noise only.
+controls noise only. Menus, panels and Settings keep at least half of the first colour's full tint.
 
 While a Space has a mix, **Settings → Appearance → Window effects** edits that Space alone.
 **Transparency** there is the wave in reverse: 30% transparency is 70% tint. Turning **Glass**
