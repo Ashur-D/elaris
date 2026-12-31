@@ -60,8 +60,7 @@ pub(super) fn view(id: TabId, t: &State, theme: &Theme) -> El {
         tabs = tabs.child(
             col()
                 .child(
-                    button(title, theme, active)
-                        .on_press(move |s: &mut AppState| tools(s, id).detail = i),
+                    button(title, theme, active).on_press(update_tools(id, move |t| t.detail = i)),
                 )
                 .child(el().h(2.0).w_full().radius(1.0).fill(if active {
                     theme.syntax()[0]

@@ -19,6 +19,7 @@ use crate::app::AppState;
 use crate::browser::devtools::{Panel, State};
 use crate::tab::{Tab, TabId};
 use crate::ui::components::controls::keyboard_reachable;
+use crate::ui::components::menu::Menu;
 use crate::ui::components::rule::hairline;
 use crate::ui::theme::Theme;
 use crate::ui::{icons, viewport};
@@ -51,8 +52,12 @@ impl Rows {
     }
 }
 
-fn tools(state: &mut AppState, id: TabId) -> &mut State {
-    state.browser.devtools_mut(id).expect("mounted inspector")
+fn update_tools(id: TabId, action: impl Fn(&mut State) + 'static) -> impl Fn(&mut AppState) {
+    move |s| {
+        if let Some(t) = s.browser.devtools_mut(id) {
+            action(t);
+        }
+    }
 }
 
 fn inspector(state: &AppState, id: TabId) -> &State {
@@ -96,6 +101,21 @@ fn button(label: &str, theme: &Theme, active: bool) -> El {
         } else {
             theme.text_muted
         }))
+}
+
+fn dropdown(id: TabId, key: &'static str, trigger: El, state: &AppState) -> Menu {
+    Menu::new(key)
+        .trigger(trigger.on_press(move |s: &mut AppState| {
+            if s.browser.devtools_mut(id).is_some() {
+                s.open_keyed_dropdown(key);
+            }
+        }))
+        .open(state.open_dropdown == Some(key))
+        .on_close(move |s| {
+            if s.browser.devtools_mut(id).is_some() {
+                s.open_dropdown = None;
+            }
+        })
 }
 
 fn filter(id: TabId, state: &State, theme: &Theme, label: &'static str) -> El {
@@ -198,6 +218,9 @@ pub(super) fn view(
         .cursor(Cursor::ResizeColumn)
         .label("Resize developer tools")
         .on_drag(move |s: &mut AppState, drag, tx| {
+            let Some(t) = s.browser.devtools_mut(id) else {
+                return;
+            };
             tx.instant();
             match drag.phase {
                 Phase::Down => drag.data = width,
@@ -207,9 +230,7 @@ pub(super) fn view(
                     } else {
                         drag.data - drag.dx
                     };
-                    if limit > MIN_WIDTH
-                        && let Some(t) = s.browser.devtools_mut(id)
-                    {
+                    if limit > MIN_WIDTH {
                         t.width = target.clamp(MIN_WIDTH, limit);
                     }
                 }
