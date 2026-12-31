@@ -50,7 +50,7 @@ pub(crate) fn dock(
     room: f32,
     cx: Option<&mut elaris_ui::Cx<AppState>>,
 ) -> Option<El> {
-    if !state.has_spaces() {
+    if !state.shows_spaces() {
         return None;
     }
     let spaces = state.browser.spaces();
@@ -317,7 +317,7 @@ pub(super) fn heading(
     };
     use crate::ui::icons;
     use elaris_ui::{text, tok::type_};
-    if !state.has_spaces() || !state.settings.show_space_name {
+    if !state.shows_spaces() || !state.settings.show_space_name {
         return None;
     }
     let space = state.browser.spaces().get(id)?;
@@ -391,13 +391,11 @@ pub(super) fn heading(
         )
         .separator()
         .item(
-            MenuItem::new("Delete Space…")
-                .disabled(state.browser.spaces().len() == 1)
-                .on_select_tx(move |state: &mut AppState, tx| {
-                    state.spaces_ui.menu_open = false;
-                    state.open_space_editor(Some(id), tx);
-                    state.ask_delete_space(tx);
-                }),
+            MenuItem::new("Delete Space…").on_select_tx(move |state: &mut AppState, tx| {
+                state.spaces_ui.menu_open = false;
+                state.open_space_editor(Some(id), tx);
+                state.ask_delete_space(tx);
+            }),
         );
     Some(heading.child(menu.build(state, theme, layer)))
 }
