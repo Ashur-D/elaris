@@ -74,7 +74,9 @@ pub(in crate::ui) fn zoom_hud(
             if viewport::floating_toolbar(state) && super::shown(state) && !state.is_mini() {
                 (
                     top.max(state.page_inset() + theme::COMPACT_TOOLBAR_HEIGHT),
-                    right_gap + super::compact_controls_width(state),
+                    right_gap.max(
+                        viewport::header_right_gap(state) + super::compact_controls_width(state),
+                    ),
                 )
             } else {
                 (top, right_gap)
@@ -101,6 +103,7 @@ fn inline_compact_position(state: &AppState, left: f32, right_gap: f32) -> Optio
         || state.find_open
         || state.browser.fullscreen_tab().is_some()
         || state.browser.displayed_split().is_some()
+        || right_gap > viewport::header_right_gap(state)
     {
         return None;
     }

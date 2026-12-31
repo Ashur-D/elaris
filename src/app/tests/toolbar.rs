@@ -2163,6 +2163,33 @@ fn hovering_the_pill_scales_it_up_instead_of_snapping() {
 }
 
 #[test]
+fn docked_devtools_keep_zoom_below_the_compact_address_bar() {
+    use elaris_core::settings::CompactToolbarStyle::{Docked, Floating};
+
+    for style in [Docked, Floating] {
+        let mut state = AppState::new(Some("https://example.org"));
+        state.set_address_bar(elaris_core::settings::AddressBarPosition::CompactToolbar);
+        state.set_compact_toolbar_style(style);
+        let id = state.browser.active_tab().unwrap().id();
+        state.browser.toggle_devtools(id, false);
+        state.browser.devtools_mut(id).unwrap().width = 464.0;
+        let mut window = Runtime::new(state, crate::ui::view, (1440.0, 900.0), Env::default());
+        settle(&mut window);
+        window.update(|state, tx| {
+            state.change_page_zoom(id, 10);
+            crate::app::poll(state, 1.0, tx);
+        });
+        settle(&mut window);
+        let [_, y, _, h] = window.presented("toolbar-address-bar").unwrap().0;
+        let [x, top, w, _] = window.presented("zoom-hud").unwrap().0;
+        let [tools, ..] = window.presented("devtools").unwrap().0;
+        let gap = window.state.page_inset() + crate::ui::theme::FIND_INSET;
+        assert!(top >= y + h);
+        assert!((tools - (x + w) - gap).abs() <= 1.0);
+    }
+}
+
+#[test]
 fn zoom_hud_survives_a_shrunk_compact_toolbar() {
     let mut window = floating_runtime();
     scroll(
