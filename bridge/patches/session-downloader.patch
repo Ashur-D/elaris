@@ -1,6 +1,6 @@
 --- a/Libraries/LibWebView/FileDownloader.h
 +++ b/Libraries/LibWebView/FileDownloader.h
-@@ -96,7 +96,13 @@
+@@ -96,7 +96,14 @@
          Optional<AK::Duration> estimated_time_remaining() const;
      };
 
@@ -9,12 +9,13 @@
 +    FileDownloader(BrowsingSession&, DownloadStore&);
 +    enum class SessionOperation { Close, Clear };
 +    bool blocks_session_operation(SessionOperation);
++    bool save_paused_downloads();
 +    bool has_active_download_path(LexicalPath const&) const;
 +    void set_private_temporary_directory(ByteString directory) { m_private_temporary_directory = move(directory); }
      ~FileDownloader();
 
      // Whether the user chose to replace a file at the destination. A download never replaces any other file.
-@@ -185,6 +191,7 @@
+@@ -185,6 +192,7 @@
      // What the browser has for a download that Rust runs.
      struct Transfer {
          IsPrivate is_private { IsPrivate::No };
@@ -22,11 +23,12 @@
          // Empty for a download that belongs to no private window.
          Optional<WeakPtr<BrowsingSession>> private_session;
          // A transfer can outlive its private windows. Keep the original network context for redirects and ranges.
-@@ -211,6 +218,9 @@
+@@ -211,6 +219,10 @@
      HashMap<u64, NonnullRefPtr<Requests::Request>> m_requests;
      HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
      Vector<FileDownloaderObserver&> m_observers;
 +    void attach_store(DownloadStore&);
++    bool ensure_download_saved(u64);
 +    WeakPtr<BrowsingSession> m_owner;
 +    ByteString m_private_temporary_directory;
      DownloadStore* m_download_store { nullptr };
@@ -100,7 +102,7 @@
          m_download_store->remove_download(action.remove_record._0);
          break;
      }
-@@ -428,6 +447,48 @@
+@@ -428,6 +447,62 @@
      }
  }
 
@@ -113,17 +115,31 @@
 +            continue;
 +        if (operation == SessionOperation::Clear || download.status != DownloadStatus::Paused || !download.can_resume_after_quit())
 +            return true;
-+        auto transfer = m_transfers.get(download.id);
-+        if (!transfer.has_value())
-+            return true;
-+        if (transfer->record_saved)
-+            continue;
-+        // Rust dispatches SaveRecord before returning. Pausing an already paused transfer does nothing.
-+        FFI::webview_downloads_command(m_rust, FFI::DownloadCommand::SaveRecord, download.id);
-+        if (!transfer->record_saved)
++        if (!ensure_download_saved(download.id))
 +            return true;
 +    }
 +    return false;
++}
++
++bool FileDownloader::save_paused_downloads()
++{
++    bool saved = true;
++    for (auto const& download : downloads()) {
++        if (download.status == DownloadStatus::Paused && download.can_resume_after_quit() && !ensure_download_saved(download.id))
++            saved = false;
++    }
++    return saved;
++}
++
++bool FileDownloader::ensure_download_saved(u64 id)
++{
++    auto transfer = m_transfers.get(id);
++    if (!transfer.has_value())
++        return false;
++    // Rust dispatches SaveRecord before returning. Pausing an already paused transfer does nothing.
++    if (!transfer->record_saved)
++        FFI::webview_downloads_command(m_rust, FFI::DownloadCommand::SaveRecord, id);
++    return transfer->record_saved;
 +}
 +
 +bool FileDownloader::has_active_download_path(LexicalPath const& path) const
@@ -149,7 +165,7 @@
  bool FileDownloader::has_detached_downloads() const
  {
      return FFI::webview_downloads_has_detached(m_rust)
-@@ -478,7 +539,7 @@
+@@ -478,7 +553,7 @@
      auto session = transfer.private_session.has_value() ? transfer.private_session->strong_ref() : nullptr;
      auto session_has_ended = transfer.private_session.has_value() && !session;
      if (!transfer.request_session && !session_has_ended)
@@ -158,7 +174,7 @@
      transfer.request_context->start_over();
      FFI::webview_downloads_retry(m_rust, id, session_has_ended);
  }
-@@ -523,6 +582,11 @@
+@@ -523,6 +596,11 @@
  }
 
  void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
@@ -170,7 +186,7 @@
  {
      m_download_store = &download_store;
      HashMap<u64, DownloadRequestContext> request_contexts;
-@@ -538,8 +604,9 @@
+@@ -538,8 +618,9 @@
          if (!download(id).has_value())
              continue;
          auto& transfer = m_transfers.ensure(id);

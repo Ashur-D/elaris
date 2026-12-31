@@ -719,6 +719,21 @@ int main(int argc, char** argv) {
         passed = false;
     }
 
+    // Keep the first pause unwritable through destruction. The second must still be saved without an explicit close.
+    uint64_t session{}, blocked{}, recovered{};
+    auto pause_session_download = [&](char const* name, uint64_t& id) {
+        auto& transfers = events.session_downloads[session];
+        return check(elaris_ladybird_session_start_download_to(bridge, session, fixture.url("/resumable").c_str(),
+                                                               (root / name).c_str(), &id),
+                     "start session transfer") &&
+               pump_until(bridge, [&] { return transfers[id].can_resume && transfers[id].bytes > 0; }) &&
+               check(elaris_ladybird_pause_session_download(bridge, session, id, 1), "pause session transfer") &&
+               pump_until(bridge, [&] { return transfers[id].status == ELARIS_LADYBIRD_DOWNLOAD_PAUSED; });
+    };
+    passed = passed && check(elaris_ladybird_test_open_session(bridge, 1, &session), "open shutdown session") &&
+             check(elaris_ladybird_test_block_download_writes(bridge, session, true), "block both saves") &&
+             pause_session_download("blocked.bin", blocked) && pause_session_download("recovered.bin", recovered);
+
     uint64_t destroy_id{};
     if (passed)
         passed = start(bridge, fixture.url("/slow"), "destroy.bin", destroy_id) && pump_until(bridge, [&] {
@@ -727,10 +742,17 @@ int main(int argc, char** argv) {
                             it->second.bytes > 0;
                  });
 
+    passed =
+        passed && check(elaris_ladybird_test_block_download_writes(bridge, session, false), "unblock saves") &&
+        check(elaris_ladybird_test_block_download_writes(bridge, session, true, blocked), "keep first save blocked");
     if (passed) {
         auto final_path = std::filesystem::path(events.downloads[destroy_id].destination);
         elaris_ladybird_destroy(bridge);
         bridge = nullptr;
+        if (!elaris_ladybird_test_only_saved_download((profile / "data/Identity-1/Ladybird.db").c_str(), recovered)) {
+            std::cerr << "shutdown did not save only the recovered download and its request context\n";
+            passed = false;
+        }
         if (!finished(events, destroy_id, ELARIS_LADYBIRD_DOWNLOAD_CANCELLED) || std::filesystem::exists(final_path) ||
             has_temporary_download(downloads_dir)) {
             std::cerr << "destroying the bridge did not safely cancel the active download\n";
