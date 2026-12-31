@@ -71,6 +71,29 @@ class AdoptRuneTests(unittest.TestCase):
         self.assertTrue(result.endswith("-- \n2.43.0\n\n"))
         self.assertTrue(result.startswith("From abc"))
 
+    def test_mixed_patch_skips_removed_examples_and_tests_only(self):
+        def section(path: str) -> str:
+            return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"
+
+        removed = (
+            "crates/rune/examples/slow_click.json",
+            "crates/rune/examples/cpu_vs_software_gpu_bench/main.rs",
+            "crates/rune-kit/examples/markdown_math.rs",
+            "crates/rune-kit/examples/layout_text_cost/probe.rs",
+            "crates/rune-kit/tests/rest_memory.rs",
+            "crates/rune-kit/tests/a11y/golden/charts.json",
+        )
+        kept = (
+            "crates/rune-core/src/color.rs",
+            "crates/rune/examples/hud_probe/mod.rs",
+            "crates/rune-kit/examples/table.rs",
+            "crates/rune-kit/examples/diffusion.rs",
+            "crates/rune-kit/tests/a11y/golden/table.json",
+        )
+        patch = "".join(section(path) for path in removed + kept)
+        expected = "".join(section(path.replace("crates/rune", "crates/elaris-ui")) for path in kept)
+        self.assertEqual(rewrite_patch(patch), expected)
+
     def test_patch_without_carried_files_is_empty(self):
         self.assertEqual(rewrite_patch("Subject: x\n\ndiff --git a/www/a b/www/a\n--- a/www/a\n+++ b/www/a\n"), "")
 
