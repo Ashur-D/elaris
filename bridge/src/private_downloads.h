@@ -4,7 +4,9 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -151,32 +153,57 @@ class PrivateDownloads {
         return uuid[14] == '4' && std::string_view("89ab").find(uuid[19]) != uuid.npos;
     }
 
+    struct Destination {
+        std::string_view record;
+        std::string_view path;
+        std::string_view name;
+        uint64_t device{}, inode{};
+        bool recorded{};
+    };
+
     // Records are device:inode<TAB>staged basename<TAB>absolute path. Older records omit
     // the basename or both fields. Tabs in the path are part of the path.
-    static bool reclaim_directory(std::string const& record, std::string const& prefix) {
+    static Destination parse_destination(std::string_view record) {
+        Destination destination{};
+        destination.record = record;
         auto slash = record.find('/');
         if (slash == record.npos || record.find('\0') != record.npos || (slash && record[slash - 1] != '\t'))
-            return false;
-        auto header = std::string_view(record).substr(0, slash ? slash - 1 : 0);
-        auto tab = header.find('\t');
-        bool recorded = slash != 0;
-        uint64_t device{}, inode{};
-        if (recorded) {
+            return destination;
+        if (slash) {
+            auto header = record.substr(0, slash - 1);
+            auto tab = header.find('\t');
             auto identity = header.substr(0, tab);
             auto colon = identity.find(':');
-            if (colon == identity.npos || !parse_number(identity.substr(0, colon), device) ||
-                !parse_number(identity.substr(colon + 1), inode))
-                return false;
+            if (colon == identity.npos || !parse_number(identity.substr(0, colon), destination.device) ||
+                !parse_number(identity.substr(colon + 1), destination.inode))
+                return destination;
+            if (tab != header.npos) {
+                destination.name = header.substr(tab + 1);
+                if (destination.name.empty())
+                    return destination;
+            }
+            destination.recorded = true;
         }
-        int fd = ::open(record.c_str() + slash, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        destination.path = record.substr(slash);
+        return destination;
+    }
+
+    static bool reclaim_directory(Destination const& destination, std::string const& prefix, bool ambiguous) {
+        int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+#ifdef __linux__
+        // Removing a known name needs search and write permission, not a directory listing.
+        if (!destination.name.empty())
+            flags = O_PATH | O_DIRECTORY | O_CLOEXEC;
+#endif
+        int fd = ::open(std::string(destination.path).c_str(), flags);
         struct stat info{};
         if (fd < 0 || ::fstat(fd, &info)) {
             if (fd >= 0)
                 ::close(fd);
             return false;
         }
-        bool same_inode = recorded && inode == info.st_ino;
-        bool same = same_inode && device == static_cast<uint64_t>(info.st_dev);
+        bool same_inode = destination.recorded && destination.inode == info.st_ino;
+        bool same = same_inode && destination.device == static_cast<uint64_t>(info.st_dev);
         auto remove = [&](std::string const& name, bool allow_missing) {
             struct stat st{};
             if (::fstatat(fd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW))
@@ -184,18 +211,17 @@ class PrivateDownloads {
             return S_ISREG(st.st_mode) && st.st_dev == info.st_dev && st.st_nlink == 1 && st.st_uid == ::geteuid() &&
                    !::unlinkat(fd, name.c_str(), 0);
         };
-        if (tab != header.npos) {
+        if (!destination.name.empty()) {
             // Remounts can change device numbers and synthetic inodes. Only the exact random
             // basename is evidence of this copy if the directory identity changed.
-            std::string name(header.substr(tab + 1));
-            bool ok = staged_copy(name, prefix) && remove(name, same);
+            bool ok = staged_copy(destination.name, prefix) && remove(std::string(destination.name), same);
             ::close(fd);
             return ok;
         }
 
         // Older records lack a basename. A changed device needs both the original inode
         // and a staged file carrying this generation's random token.
-        DIR* dir = !recorded || same_inode ? ::fdopendir(fd) : nullptr;
+        DIR* dir = !destination.recorded || same || (same_inode && !ambiguous) ? ::fdopendir(fd) : nullptr;
         if (!dir) {
             ::close(fd);
             return false;
@@ -248,20 +274,29 @@ class PrivateDownloads {
             return false;
         text.resize(static_cast<size_t>(length));
         auto prefix = "." + token + ".";
-        std::string pending;
+        std::vector<Destination> destinations;
+        std::map<std::pair<std::string_view, uint64_t>, std::set<uint64_t>> devices;
         size_t start = 0;
         while (start < text.size()) {
             auto end = text.find('\n', start);
-            if (end == std::string::npos) {
-                pending.append(text, start);
+            if (end == std::string::npos)
                 break;
-            }
-            if (!reclaim_directory(text.substr(start, end - start), prefix))
-                pending.append(text, start, end + 1 - start);
+            auto destination = parse_destination(std::string_view(text).substr(start, end - start));
+            if (destination.recorded)
+                devices[{destination.path, destination.inode}].insert(destination.device);
+            destinations.push_back(destination);
             start = end + 1;
         }
+        // A generation token cannot distinguish two devices sharing a mountpoint and inode.
+        std::string pending;
+        for (auto const& destination : destinations) {
+            bool ambiguous = destination.recorded && devices.at({destination.path, destination.inode}).size() > 1;
+            if (destination.path.empty() || !reclaim_directory(destination, prefix, ambiguous))
+                pending.append(destination.record).push_back('\n');
+        }
+        pending.append(text, start);
         // Two volumes at the same mountpoint may never be available together.
-        if (!pending.empty() && pending.size() != text.size())
+        if (pending.size() != text.size())
             save_pending(generation, pending);
         return pending.empty();
     }
