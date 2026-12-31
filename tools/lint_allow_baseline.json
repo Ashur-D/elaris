@@ -1,7 +1,4 @@
 {
-  "crates/elaris-ui-core/src/task/web.rs": {
-    "deprecated": 1
-  },
   "crates/elaris-ui-gpu/src/metal/encode.rs": {
     "dead_code": 1
   },
@@ -81,9 +78,6 @@
   "crates/elaris-ui/src/platform/display_link.rs": {
     "deprecated": 1
   },
-  "crates/elaris-ui/src/platform/gl_links.rs": {
-    "dead_code": 1
-  },
   "crates/elaris-ui/src/platform/idle_inhibit.rs": {
     "dead_code": 1
   },
@@ -109,15 +103,6 @@
     "dead_code": 6
   },
   "crates/elaris-ui/src/platform/wayland/primary_selection/machine.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui/src/platform/web_math.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui/src/platform/web_math/gpu_recovery.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui/src/platform/web_math/islands.rs": {
     "dead_code": 1
   },
   "crates/elaris-ui/src/platform/win32/dark_mode.rs": {
@@ -165,9 +150,6 @@
   "crates/elaris-ui/src/runtime/input/api.rs": {
     "dead_code": 1
   },
-  "crates/elaris-ui/src/runtime/input/pointer_lock.rs": {
-    "dead_code": 1
-  },
   "crates/elaris-ui/src/runtime/input/popup.rs": {
     "dead_code": 1
   },
@@ -181,9 +163,6 @@
     "dead_code": 1
   },
   "crates/elaris-ui/src/runtime/visible.rs": {
-    "dead_code": 1
-  },
-  "crates/elaris-ui/src/tooling/interaction.rs": {
     "dead_code": 1
   },
   "crates/elaris-ui/src/tooling/interaction/export.rs": {
