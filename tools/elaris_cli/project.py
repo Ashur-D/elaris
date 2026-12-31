@@ -415,7 +415,13 @@ def _repair_broken_ladybird_stub(worktree_git_dir: Path) -> None:
             config_file = candidate
     _disable_submodule_updates(repairing=True)
     if config_file is not None:
-        config_file.unlink()
+        try:
+            prefix = time.strftime("ladybird-%Y%m%d-%H%M%S-")
+            backup_dir = Path(tempfile.mkdtemp(dir=modules_vendor, prefix=prefix, suffix=".bak"))
+            backup = config_file.rename(backup_dir / "config")
+        except OSError as error:
+            raise SystemExit(f"elaris: could not back up {config_file}: {error}") from error
+        ui.info(f"Saved the Ladybird submodule config to {backup}")
     if expected_raw.exists():
         expected_raw.rmdir()
     git_file.unlink()

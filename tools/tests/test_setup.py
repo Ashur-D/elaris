@@ -268,7 +268,11 @@ class SetupTests(unittest.TestCase):
 
         mod_dir = self.root / ".git" / "modules" / "vendor" / "ladybird"
         mod_dir.mkdir(parents=True)
-        (mod_dir / "config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        settings = (
+            b"[core]\r\n\trepositoryformatversion = 0\r\n"
+            b'[remote "custom"]\r\n\turl = https://example.invalid/ladybird.git\r\n'
+        )
+        (mod_dir / "config").write_bytes(settings)
         ladybird = self.root / "vendor" / "ladybird"
         ladybird.mkdir(parents=True)
         (ladybird / ".git").write_text(f"gitdir: {mod_dir}\n")
@@ -293,6 +297,9 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(git(self.root, "config", "--get", "submodule.recurse").stdout.strip(), "false")
         self.assertFalse((ladybird / ".git").exists())
         self.assertFalse(mod_dir.exists())
+        backups = list(mod_dir.parent.glob("ladybird-*.bak/config"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), settings)
 
     def test_broken_ladybird_stub_with_extra_files_is_not_deleted(self):
         git(self.root, "init", "-q")
