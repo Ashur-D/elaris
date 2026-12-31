@@ -250,6 +250,47 @@ fn only_elements_subscribes_to_dom_changes() {
 }
 
 #[test]
+fn network_keeps_request_names_visible_when_the_dock_narrows() {
+    let mut state = AppState::new(Some("example.com"));
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    let t = tools(&mut state, id);
+    t.receive(1, Event::Reset);
+    let request = r#"{"kind":"network","phase":"start","id":1,"url":"/main.js","method":"GET","initiator":"fetch","headers":[]}"#;
+    t.receive(1, serde_json::from_str(request).unwrap());
+    let view = |s: &AppState, cx: &mut Cx<AppState>| {
+        let id = s.browser.active_tab().unwrap().id();
+        let theme = crate::ui::theme::for_window(s, false);
+        col().w_full().h_full().child(network::view(
+            id,
+            inspector(s, id),
+            &theme,
+            cx.window_size().0,
+        ))
+    };
+    let mut ui = Runtime::new(state, view, (298.0, 400.0), Env::default());
+    ui.set_system_reduced_motion(true);
+    for width in [298.0, 116.0, 298.0] {
+        ui.set_viewport((width, 400.0), 1.0);
+        for _ in 0..5 {
+            ui.frame(0.016);
+        }
+        let elements = ui.elements();
+        let cell = |value: &str| {
+            elements
+                .iter()
+                .find(|e| !e.exiting && e.text.as_deref() == Some(value))
+        };
+        for value in ["Name", "main.js"] {
+            assert!(cell(value).unwrap().rect[2] >= 90.0, "{value} at {width}");
+        }
+        for value in ["Method", "GET", "Status", "Pending", "Time", "—"] {
+            assert_eq!(cell(value).is_some(), width == 298.0, "{value} at {width}");
+        }
+    }
+}
+
+#[test]
 fn network_follows_navigation_filters_and_ignores_cleared_transfers() {
     let mut state = AppState::new(Some("example.com"));
     let (engine, fake) = Engine::fake();
