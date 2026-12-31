@@ -1611,7 +1611,6 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     for change in [
         SettingsChange::PageZoom(125),
         SettingsChange::TintOpacity(35),
-        SettingsChange::AccentColor(crate::appearance::AccentColor::Purple),
         SettingsChange::SearchEngine("brave".to_owned()),
         SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
             "/tmp/elaris-downloads",
@@ -1626,10 +1625,6 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     let loaded = load_or_create(&path).expect("reload changed config");
     assert_eq!(loaded.settings.page_zoom, 125);
     assert_eq!(loaded.settings.tint_opacity, 35);
-    assert_eq!(
-        loaded.settings.accent_color,
-        crate::appearance::AccentColor::Purple
-    );
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,

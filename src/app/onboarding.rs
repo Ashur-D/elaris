@@ -586,6 +586,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn setup_colours_the_first_space_inside_its_panel() {
+        let mut state = crate::app::AppState::new(None);
+        state.setup = Some(setup_at(Step::Look));
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::new(false, 1.),
+        );
+        ui.set_system_reduced_motion(true);
+        ui.frame(1.);
+        let aurora = ui.presented("setup-Aurora").unwrap().0;
+        let right = ui.presented("setup-Right").unwrap().0;
+        assert!(aurora[0] + aurora[2] <= right[0] + right[2] + 4.5);
+        let mut choose = |name: &str| {
+            let key = format!("setup-{name}");
+            ui.update(|_, tx| tx.focus(&key, true));
+            ui.frame(0.016);
+            ui.key(elaris_ui::KeyEvent {
+                key: elaris_ui::Key::Enter,
+                mods: elaris_ui::Mods::default(),
+            });
+            ui.frame(0.016);
+            ui.state.own_space_theme()
+        };
+        let peach = choose("Peach").unwrap();
+        assert_eq!((peach.count, peach.colors[0].hue), (2, 343));
+        assert_eq!(choose("Cloud").unwrap().count, 1);
+        assert_eq!(choose("No colours"), None);
+    }
+
+    #[test]
     fn alpha_profile_migrates_in_place_and_gets_setup_once() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::for_profile_root(dir.path());

@@ -401,33 +401,53 @@ fn preferences(state: &AppState, cx: &mut Cx<AppState>) -> El {
     )
 }
 
-fn accent_swatches(state: &AppState) -> El {
-    use elaris_core::appearance::AccentColor;
-    let mut swatches = row().role("radiogroup").label("Accent colour").gap(10.);
-    for accent in AccentColor::ALL {
-        let selected = state.accent() == elaris_core::appearance::Accent::Named(accent);
-        let swatch = theme::accent_color(accent);
-        swatches = swatches.child(
-            control(accent.label(), move |s, tx| {
-                if !s.reduced_motion() {
-                    tx.animated();
-                    tx.motion(theme::SIDEBAR_TOGGLE);
-                }
-                s.set_accent_color(accent)
-            })
-            .role("radio")
-            .checked(selected)
-            .size(36., 36.)
-            .radius(18.)
-            .border(if selected { 2. } else { 0. }, swatch)
-            .hover_fill(WHITE.alpha(0.6))
-            .child(
-                el().size(26., 26.)
-                    .radius(13.)
-                    .fill(swatch)
-                    .scale(if selected { 0.82 } else { 1. }),
-            ),
-        );
+/// The colour sets Customize offers, and none, for the first space.
+fn space_colours(state: &AppState) -> El {
+    use crate::ui::customize::{Change, Mixer, PRESETS, preset, swatch};
+    use elaris_session::spaces::ThemeMode;
+
+    let theme = theme::for_window(state, false);
+    let current = state.own_space_theme();
+    let none = el()
+        .size(22., 22.)
+        .radius(11.)
+        .border(1.5, ink().alpha(0.35));
+    let choice = |name, selected, dot: El, action: Box<dyn Fn(&mut AppState)>| {
+        control(name, move |s, tx| {
+            if !s.reduced_motion() {
+                tx.animated();
+                tx.motion(theme::SIDEBAR_TOGGLE);
+            }
+            action(s);
+        })
+        .role("radio")
+        .checked(selected)
+        .help(name)
+        .size(32., 32.)
+        .radius(16.)
+        .border(if selected { 2. } else { 0. }, accent())
+        .hover_fill(WHITE.alpha(0.6))
+        .child(dot.scale(if selected { 0.82 } else { 1. }))
+    };
+    let mut swatches = row().role("radiogroup").label("Space colours").gap(2.);
+    swatches = swatches.child(choice(
+        "No colours",
+        current.is_none(),
+        none,
+        Box::new(|s| s.set_space_theme(None)),
+    ));
+    for (index, name) in PRESETS.into_iter().enumerate() {
+        let colours = preset(index, ThemeMode::Auto);
+        swatches = swatches.child(choice(
+            name,
+            current.is_some_and(|mix| mix.colors == colours.colors && mix.count == colours.count),
+            swatch(colours, 22., &theme),
+            Box::new(move |s| {
+                let mut mixer = Mixer::new(s.own_space_theme());
+                mixer.apply(Change::Preset(index), &s.settings);
+                s.set_space_theme(mixer.theme);
+            }),
+        ));
     }
     swatches
 }
@@ -469,11 +489,11 @@ fn look(state: &AppState) -> El {
         .child(panel(
             col()
                 .children(detail)
-                .child(look_row("Accent colour", accent_swatches(state))),
+                .child(look_row("Space colours", space_colours(state))),
         ));
     page(
         "Make Elaris yours",
-        "Choose a tab layout and an accent colour.",
+        "Choose a tab layout and colours.",
         choices,
         Step::Welcome,
         primary("Continue", Some(Step::Preferences)),

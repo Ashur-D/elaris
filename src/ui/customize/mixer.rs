@@ -6,11 +6,11 @@ use std::hash::{BuildHasher, RandomState};
 
 use crate::ui::theme::{CUSTOMIZE_FIELD, CUSTOMIZE_RADII};
 
-pub(super) const PRESETS: [&str; 7] = [
+pub(crate) const PRESETS: [&str; 7] = [
     "Cloud", "Peach", "Sherbet", "Spring", "Pool", "Sorbet", "Aurora",
 ];
 
-pub(super) fn preset(index: usize, mode: ThemeMode) -> SpaceTheme {
+pub(crate) fn preset(index: usize, mode: ThemeMode) -> SpaceTheme {
     let (start, end, intensity) = match index {
         0 => ((217, 22), (269, 38), 30),
         1 => ((343, 69), (24, 74), 64),

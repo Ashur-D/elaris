@@ -8,7 +8,7 @@ without restarting. Settings reports invalid entries and skips them. The rest of
 site permissions, custom search engines and custom filters.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
-The window follows the system light or dark appearance by default. Adjust the accent colour, glass and transparency in Settings → Appearance.
+The window follows the system light or dark appearance by default. Adjust Space colours, glass and transparency in Settings → Appearance.
 
 ## Space themes
 
@@ -29,10 +29,10 @@ While a Space has a mix, **Settings → Appearance → Window effects** edits th
 off makes the Space's background solid, and moving the wave turns it back on. Right-click the
 colour field to remove it and restore the previous accent and effects.
 
-Choosing **Accent colour** replaces the mix. With several Spaces, it changes only the
-Space on screen. A Space without its own colour uses the default accent for Spaces
-that share its history. With one Space, the setting changes that default. **Reset…**
-clears the colours of Spaces that share the current Space's history in this window.
+**Settings → Appearance → Space colours** opens the same mixer. A Space without colours uses
+the `accent` from `config.toml`, or an accent it was given in an older version until you choose
+**Remove Accent**. **Reset…** clears the colours of Spaces that share the current Space's
+history in this window.
 
 ## Glass on macOS
 
@@ -103,7 +103,7 @@ which groups you share.
 
 A Space with its own search engine keeps it even when Search is shared. Spaces set
 to **Default** use the shared engine. Sharing preferences never combines containers,
-history, bookmarks, downloads, site permissions, or website data. Accent colours,
+history, bookmarks, downloads, site permissions, or website data. Space colours,
 per-site exceptions, link rules, page zoom, Shields, **Clear data on quit**, Memory
 Saver exceptions, and the archive interval also stay separate.
 

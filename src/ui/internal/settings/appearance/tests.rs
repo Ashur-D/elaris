@@ -145,21 +145,38 @@ fn glass_controls_and_search_follow_compositor_support_without_losing_settings()
 }
 
 #[test]
-fn appearance_keeps_accent_and_glass_without_window_colours_or_themes() {
+fn appearance_offers_space_colours_and_glass_without_an_accent_or_themes() {
     for width in [720., 1280.] {
         let mut ui = appearance(width, false);
         ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
         ui.frame(0.016);
         assert!(ui.find("setting-glass").is_some());
-        assert!(ui.find("setting-accent-colour").is_some());
+        assert!(ui.find("setting-space-colours").is_some());
         if width > 1000. {
-            click(&mut ui, "accent-colour-pink");
-            assert_eq!(
-                ui.state.settings.accent_color,
-                elaris_core::appearance::AccentColor::Pink
-            );
+            let space = ui.state.browser.active_space();
+            assert!(ui.find("space-accent-remove").is_none());
+            // An accent picked before this row can still be removed.
+            ui.update(|state, _| state.browser.set_space_color(space, Some("pink".into())));
+            // The Space's own colours, or the page's, are drawn instead of it.
+            ui.update(|state, _| state.set_space_theme(Some(SpaceTheme::default())));
+            ui.frame(0.016);
+            assert!(ui.find("space-accent-remove").is_none());
+            ui.update(|state, _| {
+                state.set_space_theme(None);
+                state.settings.webpage_themes = true;
+            });
+            ui.frame(0.016);
+            assert!(ui.find("space-accent-remove").is_none());
+            ui.update(|state, _| state.settings.webpage_themes = false);
+            ui.frame(0.016);
+            click(&mut ui, "space-accent-remove");
+            assert_eq!(ui.state.browser.spaces().get(space).unwrap().color, None);
+            assert!(ui.state.customize.is_none());
+            click(&mut ui, "space-colours-customize");
+            assert!(ui.state.customize.is_some());
         }
         for key in [
+            "setting-accent-colour",
             "setting-theme",
             "setting-theme-file",
             "setting-window-colour",

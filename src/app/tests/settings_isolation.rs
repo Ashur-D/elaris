@@ -874,6 +874,14 @@ fn drawn(state: &AppState) -> [elaris_ui::Color; 2] {
     [theme.accent, theme.focus]
 }
 
+/// An accent saved before Customize replaced the choice.
+fn set_accent(state: &mut AppState, accent: AccentColor) {
+    let space = state.browser.active_space();
+    state
+        .browser
+        .set_space_color(space, Some(accent.config_key().into()));
+}
+
 #[test]
 fn spaces_of_one_profile_have_their_own_accents() {
     let mut desk = Desk::new();
@@ -883,11 +891,11 @@ fn spaces_of_one_profile_have_their_own_accents() {
         .create_space("Reading", None, None, ProfileId::DEFAULT)
         .unwrap();
     let plain = desk.state.accent();
-    desk.state.set_accent_color(AccentColor::Green);
+    set_accent(&mut desk.state, AccentColor::Green);
     let green = drawn(&desk.state);
     desk.show(reading);
     assert_eq!(desk.state.accent(), plain, "an uncoloured space keeps it");
-    desk.state.set_accent_color(AccentColor::Pink);
+    set_accent(&mut desk.state, AccentColor::Pink);
     assert_eq!(desk.state.accent(), Accent::Named(AccentColor::Pink));
     assert_ne!(drawn(&desk.state), green);
     assert_eq!(
@@ -1000,7 +1008,7 @@ fn space_themes_are_session_changes_not_shared_profile_settings() {
     assert_eq!(desk.state.space_theme(), None);
     desk.show(desk.office);
     assert_eq!(desk.state.space_theme(), theme);
-    desk.state.set_accent_color(AccentColor::Pink);
+    set_accent(&mut desk.state, AccentColor::Pink);
     assert_eq!(desk.state.space_theme(), None);
     assert_eq!(desk.state.accent(), Accent::Named(AccentColor::Pink));
 }
@@ -1017,27 +1025,11 @@ fn an_accent_a_space_cannot_use_falls_back_to_the_profiles() {
 }
 
 #[test]
-fn the_only_space_sets_the_profiles_accent() {
-    let mut desk = Desk::new();
-    desk.state.set_accent_color(AccentColor::Green);
-    desk.state.browser.delete_space(desk.office).unwrap();
-    assert_eq!(desk.state.accent(), Accent::Named(AccentColor::Green));
-
-    desk.state.set_accent_color(AccentColor::Purple);
-    assert_eq!(desk.state.accent(), Accent::Named(AccentColor::Purple));
-    assert_eq!(
-        desk.settings(ProfileId::DEFAULT).accent_color,
-        AccentColor::Purple
-    );
-    assert_eq!(desk.state.browser.spaces().all()[0].color, None);
-}
-
-#[test]
 fn resetting_settings_uncolours_the_profiles_spaces_only() {
     let mut desk = Desk::new();
-    desk.state.set_accent_color(AccentColor::Green);
+    set_accent(&mut desk.state, AccentColor::Green);
     desk.show(desk.office);
-    desk.state.set_accent_color(AccentColor::Pink);
+    set_accent(&mut desk.state, AccentColor::Pink);
     desk.show(desk.personal);
     desk.state.reset_settings();
     finish_config_load(&mut desk.state);

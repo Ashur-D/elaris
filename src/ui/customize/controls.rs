@@ -26,7 +26,7 @@ fn shadow(blur: f32) -> Shadow {
     }
 }
 
-fn swatch(mix: SpaceTheme, size: f32, theme: &Theme) -> El {
+pub(crate) fn swatch(mix: SpaceTheme, size: f32, theme: &Theme) -> El {
     let [first, mid, last] = mix.colors.map(theme::mix_color);
     let chip = el()
         .size(size, size)

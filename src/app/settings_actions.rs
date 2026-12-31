@@ -865,19 +865,14 @@ impl super::AppState {
         settings
     }
 
-    /// Colours the space on screen. A window's only space takes the profile's accent instead, so
-    /// new windows and spaces start with it too.
-    pub(crate) fn set_accent_color(&mut self, accent_color: AccentColor) {
-        let space = self.browser.active_space();
-        if self.has_spaces() && self.browser.spaces().len() > 1 {
-            let color = accent_color.config_key().to_owned();
-            self.browser.set_space_color(space, Some(color));
-            return;
-        }
-        self.browser.set_space_color(space, None);
-        if self.settings.set_accent_color(accent_color) {
-            self.save_setting(SettingsChange::AccentColor(accent_color));
-        }
+    /// Whether the space keeps an accent and no colours of its own, picked before Customize set both.
+    pub(crate) fn has_removable_accent(&self) -> bool {
+        self.color_mix().is_none() && self.space_accent().is_some()
+    }
+
+    pub(crate) fn remove_space_accent(&mut self) {
+        self.browser
+            .set_space_color(self.browser.active_space(), None);
     }
 
     pub(crate) fn settings_tab(&mut self) -> TabId {
