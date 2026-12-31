@@ -287,40 +287,12 @@ zeno = { workspace = true }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility"] }
 
 [[example]]
-name = "upload_bench"
-required-features = ["test-gpu-counters"]
-
-[[example]]
 name = "frame_matrix"
 required-features = ["frame-profile"]
 
 [[example]]
 name = "metal_dispatch"
 required-features = ["metal-backend"]
-
-[[example]]
-name = "tree_swap"
-required-features = ["frame-profile"]
-
-[[example]]
-name = "cache_pan_zoom"
-required-features = ["frame-profile"]
-
-[[example]]
-name = "pinch_bench"
-required-features = ["frame-profile"]
-
-[[example]]
-name = "long_note"
-required-features = ["frame-profile"]
-
-[[example]]
-name = "taffy_adapter_bench"
-required-features = ["frame-profile"]
-
-[[example]]
-name = "scroll_commits"
-required-features = ["frame-profile"]
 
 [[test]]
 name = "integration"
