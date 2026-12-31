@@ -29,6 +29,14 @@ static bool deferred_private_cleanup(std::filesystem::path const& root) {
         !fs::exists(journal) || !fs::remove(staged) || !fs::remove(destination))
         return false;
     fs::rename(offline, destination);
+    // Simulate a remount with a different device number. An inode alone can collide on another drive.
+    auto remounted = static_cast<uint64_t>(info.st_dev) ^ 1;
+    if (!(std::ofstream(journal) << remounted << ':' << info.st_ino << '\t' << destination.string() << '\n'))
+        return false;
+    fs::rename(staged, offline);
+    if (Elaris::PrivateDownloads::recover(generations) || !fs::exists(journal))
+        return false;
+    fs::rename(offline, staged);
     return Elaris::PrivateDownloads::recover(generations) && !fs::exists(staged) && !fs::exists(directory) &&
            next.remove(generations) && fs::remove(generations) && fs::remove(destination);
 }

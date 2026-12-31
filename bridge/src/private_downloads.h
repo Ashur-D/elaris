@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <charconv>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -149,14 +150,23 @@ class PrivateDownloads {
             auto directory = text.substr(start, end - start);
             start = end + 1;
             // Older journals contain just the absolute path, which may itself include tabs.
-            std::string identity;
-            if (!directory.starts_with('/')) {
+            bool recorded = !directory.starts_with('/');
+            uint64_t device{}, inode{};
+            if (recorded) {
                 auto tab = directory.find('\t');
-                if (!tab || tab == directory.npos) {
+                auto colon = directory.find(':');
+                if (tab == directory.npos || colon >= tab) {
                     ok = false;
                     continue;
                 }
-                identity = directory.substr(0, tab);
+                auto* begin = directory.data();
+                auto dev = std::from_chars(begin, begin + colon, device);
+                auto ino = std::from_chars(begin + colon + 1, begin + tab, inode);
+                if (dev.ec != std::errc{} || dev.ptr != begin + colon || ino.ec != std::errc{} ||
+                    ino.ptr != begin + tab) {
+                    ok = false;
+                    continue;
+                }
                 directory.erase(0, tab + 1);
             }
             if (!directory.starts_with('/') || directory.find('\0') != directory.npos) {
@@ -165,9 +175,7 @@ class PrivateDownloads {
             }
             int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
             struct stat info{};
-            if (fd < 0 || ::fstat(fd, &info) ||
-                (!identity.empty() &&
-                 identity != std::to_string(static_cast<uint64_t>(info.st_dev)) + ":" + std::to_string(info.st_ino))) {
+            if (fd < 0 || ::fstat(fd, &info) || (recorded && inode != info.st_ino)) {
                 if (fd >= 0)
                     ::close(fd);
                 ok = false;
@@ -186,7 +194,10 @@ class PrivateDownloads {
                 if (name.starts_with(prefix) && name.ends_with(".download"))
                     names.emplace_back(name);
             }
-            if (errno)
+            // Device numbers can change on remount. If only the inode matches, require this generation's
+            // random token too. An empty directory on a replacement drive must not consume the journal.
+            bool changed_device = recorded && device != static_cast<uint64_t>(info.st_dev);
+            if (errno || (changed_device && names.empty()))
                 ok = false;
             for (auto const& name : names) {
                 struct stat st{};
