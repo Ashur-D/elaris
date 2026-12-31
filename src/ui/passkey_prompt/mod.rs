@@ -346,14 +346,13 @@ impl<'a> Step<'a> {
                     // Typing is not a click a page could time under the pointer, so the field
                     // takes the keyboard as soon as the step shows.
                     .disabled(self.passkey.answered)
-                    .on_edit(move |state: &mut AppState| {
-                        let passkey =
-                            passkey_mut(state, id).expect("a shown PIN field belongs to its step");
-                        if again {
+                    .try_on_edit(move |state: &mut AppState| {
+                        let passkey = passkey_mut(state, id)?;
+                        Some(if again {
                             &mut passkey.pin_again
                         } else {
                             &mut passkey.pin
-                        }
+                        })
                     })
                     .on_submit(move |state: &mut AppState, tx: &mut Tx| submit_pin(state, tx, id))
                     .build(self.kit);

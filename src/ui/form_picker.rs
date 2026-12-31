@@ -300,19 +300,13 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
         },
         _ => return,
     };
-    let input = widgets::editor(
+    let input = widgets::try_editor(
         theme,
         &active.input,
         "page-picker-value",
         title,
         placeholder,
-        |state| {
-            &mut state
-                .form_picker
-                .as_mut()
-                .expect("picker input is mounted only for an active picker")
-                .input
-        },
+        |state| state.form_picker.as_mut().map(|p| &mut p.input),
     )
     .autofocus();
     let mut body = col()

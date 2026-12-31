@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::passkey_shots::{deliver, runtime as passkey_runtime, step};
+use super::*;
+use crate::app::BookmarkEditorOrigin;
+use crate::engine::{Engine, TabUpdate};
+use elaris::engine_api::FormPicker;
+use elaris_core::bookmarks::BookmarkId;
+use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime, Tx};
+
+fn settle_frames(runtime: &mut Runtime<AppState>, count: usize) {
+    for _ in 0..count {
+        runtime.frame(0.016);
+    }
+}
+
+fn type_letter(runtime: &mut Runtime<AppState>) {
+    runtime.key(KeyEvent {
+        key: Key::Text("a".into()),
+        mods: Mods::default(),
+    });
+    runtime.frame(0.016);
+}
+
+#[test]
+fn page_dialog_input_survives_same_frame_dismissal() {
+    let mut state = AppState::new(Some("elaris://about"));
+    let id = state.browser.active_tab().unwrap().id();
+    state
+        .browser
+        .page_mut(id)
+        .unwrap()
+        .update(TabUpdate::PageDialog(Some(
+            elaris::engine_api::PageDialog {
+                request_id: 1,
+                kind: elaris::engine_api::PageDialogKind::Prompt,
+                message: "Name?".into(),
+                default_text: "old".into(),
+            },
+        )));
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 600.0), Env::new(true, 2.0));
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 4);
+    runtime.state.browser.page_mut(id).unwrap().page_dialog = None;
+    runtime.key(KeyEvent {
+        key: Key::Text("a".into()),
+        mods: Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert!(
+        runtime
+            .state
+            .browser
+            .page_mut(id)
+            .unwrap()
+            .page_dialog
+            .is_none()
+    );
+}
+
+#[test]
+fn authentication_dialog_input_survives_same_frame_dismissal() {
+    let mut state = AppState::new(Some("elaris://about"));
+    let id = state.browser.active_tab().unwrap().id();
+    state
+        .browser
+        .page_mut(id)
+        .unwrap()
+        .update(TabUpdate::Authentication(Some(
+            elaris::engine_api::AuthenticationRequest {
+                request_id: 1,
+                origin: "https://accounts.example.com".into(),
+                cross_site: false,
+            },
+        )));
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 600.0), Env::new(true, 2.0));
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 4);
+    let username = format!("authentication-{}-1-username", id.raw());
+    runtime.update(|_, tx| tx.focus(username.clone(), false));
+    runtime.frame(0.016);
+    assert_eq!(runtime.presented_focus_key().unwrap(), "input");
+    runtime.state.browser.page_mut(id).unwrap().authentication = None;
+    runtime.key(KeyEvent {
+        key: Key::Text("a".into()),
+        mods: Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert!(
+        runtime
+            .state
+            .browser
+            .page_mut(id)
+            .unwrap()
+            .authentication
+            .is_none()
+    );
+}
+
+#[test]
+fn passkey_pin_input_survives_same_frame_dismissal() {
+    let (mut runtime, tab) = passkey_runtime(false);
+    deliver(
+        &mut runtime,
+        tab,
+        0.0,
+        Some(Some(step(
+            1,
+            r#""step":"pin","reason":"security_key_required","shortest":4"#,
+        ))),
+    );
+    settle_frames(&mut runtime, 4);
+    runtime.state.browser.page_mut(tab).unwrap().passkey = None;
+    runtime.key(KeyEvent {
+        key: Key::Text("1".into()),
+        mods: Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert!(
+        runtime
+            .state
+            .browser
+            .page_mut(tab)
+            .unwrap()
+            .passkey
+            .is_none()
+    );
+}
+
+#[test]
+fn form_picker_input_survives_same_frame_dismissal() {
+    let mut state = AppState::new(Some("elaris://about"));
+    let (engine, _fake) = Engine::fake();
+    state.browser.connect(engine);
+    let tab = state.browser.active_tab().unwrap().id();
+    let mut polled = crate::browser::Polled::default();
+    polled.form_pickers.push((
+        tab,
+        Some((
+            1,
+            FormPicker::Color {
+                value: "#112233".into(),
+            },
+        )),
+    ));
+    crate::ui::form_picker::poll(&mut state, &mut polled, &mut Tx::default());
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 600.0), Env::new(true, 2.0));
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 4);
+    runtime.state.form_picker = None;
+    runtime.key(KeyEvent {
+        key: Key::Text("f".into()),
+        mods: Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert!(runtime.state.form_picker.is_none());
+}
+
+#[test]
+fn space_editor_input_survives_same_frame_dismissal() {
+    let state = AppState::new(Some("elaris://about"));
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 600.0), Env::new(true, 2.0));
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 4);
+    runtime.update(|state, tx| state.open_space_editor(None, tx));
+    settle_frames(&mut runtime, 4);
+    runtime.state.spaces_ui.editor = None;
+    runtime.key(KeyEvent {
+        key: Key::Text("w".into()),
+        mods: Mods::default(),
+    });
+    runtime.frame(0.016);
+    assert!(runtime.state.spaces_ui.editor.is_none());
+}
+
+#[test]
+fn container_editor_input_survives_same_frame_dismissal() {
+    let mut state = AppState::new(Some("elaris://about"));
+    state.container_editor = Some(crate::app::containers::ContainerEditor {
+        profile: elaris_core::context::ProfileId::DEFAULT,
+        id: None,
+        icon: None,
+        url: None,
+        name: elaris_ui::TextEdit::default(),
+        color: elaris_core::appearance::AccentColor::Blue,
+    });
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 600.0), Env::new(true, 2.0));
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 4);
+    assert_eq!(runtime.presented_focus_key().unwrap(), "container-name");
+    runtime.state.container_editor = None;
+    type_letter(&mut runtime);
+}
+
+#[test]
+fn bookmark_editor_input_survives_same_frame_dismissal() {
+    let state = AppState::new(Some("elaris://bookmarks"));
+    let id = state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "Saved", "https://example.com/", 1)
+        .unwrap();
+    let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 600.0), Env::new(true, 2.0));
+    runtime.set_system_reduced_motion(true);
+    settle_frames(&mut runtime, 4);
+    for field in ["bookmark-editor-title", "bookmark-editor-url"] {
+        runtime.state.edit_bookmark(id, BookmarkEditorOrigin::Page);
+        settle_frames(&mut runtime, 4);
+        runtime.update(|_, tx| tx.focus(field, true));
+        runtime.frame(0.016);
+        assert_eq!(runtime.presented_focus_key().unwrap(), field);
+        runtime.state.bookmarks.editor = None;
+        type_letter(&mut runtime);
+    }
+}
