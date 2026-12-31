@@ -157,6 +157,13 @@ impl AppState {
         self.has_spaces() && self.browser.spaces().len() > 1
     }
 
+    pub(super) fn close_hidden_space_menus(&mut self) {
+        if !self.shows_spaces() {
+            self.spaces_ui.menu_open = false;
+            self.open_dropdown.take_if(|key| *key == "toolbar-spaces");
+        }
+    }
+
     /// Puts `id` on screen and gives the page focus, arriving from the side it lies on.
     pub(crate) fn switch_space(&mut self, id: SpaceId, tx: &mut Tx) {
         self.switch_space_from(id, tx);

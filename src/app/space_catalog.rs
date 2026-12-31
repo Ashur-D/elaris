@@ -381,12 +381,7 @@ impl AppState {
                 self.browser.delete_space(id);
             }
         }
-        if !self.shows_spaces() {
-            self.spaces_ui.menu_open = false;
-            if self.open_dropdown == Some("toolbar-spaces") {
-                self.open_dropdown = None;
-            }
-        }
+        self.close_hidden_space_menus();
         if self
             .browser
             .spaces()
