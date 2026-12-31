@@ -105,7 +105,7 @@ The `--ladybird` build uses the pinned sources with the bridge patches. The laun
 
 ### Updating an existing checkout
 
-In a Git clone, `./elaris setup` sets `submodule.recurse=true` locally unless you already configured it. This keeps initialized submodules such as Ladybird at the pinned revision on pulls and branch switches. UI-only setup leaves Ladybird uninitialized. To opt out, run `git config --local submodule.recurse false`.
+In a Git clone, `./elaris setup` uses worktree-scoped Git config (`extensions.worktreeConfig`) so submodule recursion is configured per worktree rather than across all linked worktrees. Full-engine setup sets `submodule.recurse=true` for that worktree unless you already configured it, keeping initialized submodules such as Ladybird at the pinned revision on pulls and branch switches. UI-only setup leaves Ladybird uninitialized and sets `submodule.recurse=false` for that worktree (even if the main checkout has `submodule.recurse=true`), preventing branch switches or pulls across Ladybird pin updates from failing or populating `vendor/ladybird`. To override per worktree, run `git config --worktree submodule.recurse false` (or `true`).
 
 If you set up before this change or disabled automatic updates, sync Ladybird explicitly after pulling. A stale checkout can cause bridge compilation errors.
 

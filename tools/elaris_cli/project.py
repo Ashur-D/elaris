@@ -237,14 +237,57 @@ def _development_engine(args: argparse.Namespace) -> tuple[Path | None, bool]:
     return runtime, False
 
 
-def _configure_submodule_updates() -> None:
+def _enable_worktree_config() -> bool:
+    version = subprocess.run(
+        ["git", "config", "--local", "--get", "core.repositoryformatversion"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if version.returncode != 0 or version.stdout.strip() == "0":
+        if subprocess.run(
+            ["git", "config", "--local", "core.repositoryformatversion", "1"],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode != 0:
+            return False
+    return subprocess.run(
+        ["git", "config", "--local", "extensions.worktreeConfig", "true"],
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
     if not (ROOT / ".git").exists() or not shutil.which("git"):
         return
+    if not _enable_worktree_config():
+        return
     key = "submodule.recurse"
-    result = subprocess.run(["git", "config", "--get", key], cwd=ROOT, stdout=subprocess.DEVNULL)
-    if result.returncode == 1:
-        if subprocess.run(["git", "config", "--local", key, "true"], cwd=ROOT).returncode == 0:
-            ui.info("Enabled automatic submodule updates in this checkout.")
+    worktree_set = subprocess.run(
+        ["git", "config", "--worktree", "--get", key],
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if worktree_set.returncode == 0:
+        return
+    ladybird_initialized = initialize_submodules or (ROOT / "vendor" / "ladybird" / ".git").exists()
+    if not ladybird_initialized:
+        if subprocess.run(["git", "config", "--worktree", key, "false"], cwd=ROOT).returncode == 0:
+            ui.info("Disabled automatic submodule updates in this UI-only worktree.")
+        return
+    effective = subprocess.run(
+        ["git", "config", "--get", key],
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if effective.returncode == 1:
+        if subprocess.run(["git", "config", "--worktree", key, "true"], cwd=ROOT).returncode == 0:
+            ui.info("Enabled automatic submodule updates in this worktree.")
 
 
 def setup(args: argparse.Namespace) -> None:
@@ -262,13 +305,14 @@ def setup(args: argparse.Namespace) -> None:
             dependencies.install_system_dependencies()
         dependencies.verify_system_dependencies()
     dependencies.install_rust_toolchain()
-    if not args.ui and not runtime and not local:
+    initialize_submodules = not args.ui and not runtime and not local
+    if initialize_submodules:
         run("git", "submodule", "update", "--init", "--recursive")
         prepare_ladybird_paths()
         dependencies.verify_ladybird_compiler()
         dependencies.install_ladybird_toolchain()
 
-    _configure_submodule_updates()
+    _configure_submodule_updates(initialize_submodules=initialize_submodules)
     ui.success("UI setup is complete" if args.ui else "Browser setup is complete")
     if args.ui:
         ui.muted("The UI-only build does not load web pages.")
