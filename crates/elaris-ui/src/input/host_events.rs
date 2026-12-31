@@ -85,6 +85,7 @@ pub(crate) fn drop_touch_promoted_mouse(rt: &mut RuntimeCore, switch_on_pen: boo
 }
 
 /// Builds a `ModifiersState` from individual shift/ctrl/alt/meta flags.
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 pub(crate) fn modifiers_from_flags(shift: bool, ctrl: bool, alt: bool, meta: bool) -> ModifiersState {
     let mut state = ModifiersState::empty();
     if shift { state |= ModifiersState::SHIFT; }
