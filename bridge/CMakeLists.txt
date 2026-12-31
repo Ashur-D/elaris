@@ -55,7 +55,7 @@ list(APPEND webview_sources Libraries/RustPanic.rs Libraries/RustDemangle.rs
     Meta/static-fly-string-sources.txt Libraries/LibWeb/Namespace.h Libraries/LibWeb/idl_files.cmake)
 elaris_stage_ladybird("${ELARIS_RUST_DIR}"
     "Cargo.lock;Cargo.toml;Meta/CMake/rust_crate.cmake;Meta/CMake/licenses.cmake;${compositor_sources};${webview_sources}"
-    rust-dependencies ctrl-wheel-compositor peek-compositor extension-copies-rust passkey-dismissal private-session-blocks-rust wheel-scroll-rust peek-input active-download-path accessibility-rust)
+    rust-dependencies ctrl-wheel-compositor peek-compositor extension-copies-rust passkey-dismissal private-session-blocks-rust wheel-scroll-rust peek-input session-downloads-rust active-download-path accessibility-rust)
 file(GLOB rust_peers RELATIVE "${CMAKE_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/Libraries/*" "${CMAKE_SOURCE_DIR}/Libraries/LibWeb/*"
     "${CMAKE_SOURCE_DIR}/Services/*" "${CMAKE_SOURCE_DIR}/Meta/*")

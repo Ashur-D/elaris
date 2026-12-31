@@ -64,7 +64,7 @@
 +        if (m_private_temporary_directory.is_empty())
 +            download.failure = ffi_bytes("Private download directory unavailable"sv);
 +        else
-+            download.temporary_directory = ffi_bytes(m_private_temporary_directory);
++            download.private_directory = ffi_bytes(m_private_temporary_directory);
 +    }
      auto id = FFI::webview_downloads_add(m_rust, &download);
      m_transfers.set(id, {
