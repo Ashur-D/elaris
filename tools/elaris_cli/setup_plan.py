@@ -52,6 +52,9 @@ def show(args: argparse.Namespace) -> None:
     ui.info(f"Ensure rustup and Rust ({toolchains}) with rustfmt and Clippy.")
     if args.ui:
         ui.info("Disable automatic submodule updates in this worktree if submodules are uninitialized.")
+    elif args.run:
+        ui.info("Use a prebuilt Ladybird runtime if available, otherwise update the pinned Ladybird submodule and prepare its toolchain.")
+        ui.info("Configure automatic submodule updates for this worktree based on whether Ladybird is initialized.")
     else:
         ui.info("Update the pinned Ladybird submodule, check its compiler and prepare its Rust toolchain.")
         ui.info("Enable automatic submodule updates in this worktree if submodule.recurse is unset.")

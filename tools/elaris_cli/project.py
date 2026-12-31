@@ -258,19 +258,134 @@ def _git_config_bool(*args: str) -> bool | None:
     return None
 
 
-def _enable_worktree_config() -> bool:
+def _enable_worktree_config() -> str:
     if _git_config_bool("--local", "--get", "extensions.worktreeConfig") is True:
-        return True
+        return "enabled"
     if _git_config_bool("--local", "--get", "core.bare") is True:
-        return False
+        return "skipped"
     if _git_config_get("--local", "--get", "core.worktree") is not None:
-        return False
-    return subprocess.run(
+        return "skipped"
+    result = subprocess.run(
         ["git", "config", "--local", "extensions.worktreeConfig", "true"],
         cwd=ROOT,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ).returncode == 0
+        capture_output=True,
+        text=True,
+    )
+    return "enabled" if result.returncode == 0 else "failed"
+
+
+def _ladybird_is_initialized() -> bool:
+    ladybird_dir = ROOT / "vendor" / "ladybird"
+    if not (ladybird_dir / ".git").exists():
+        return False
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=ladybird_dir,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return False
+    return Path(result.stdout.strip()).resolve() == ladybird_dir.resolve()
+
+
+def _worktree_git_dir() -> Path | None:
+    result = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return None
+    git_dir = Path(result.stdout.strip())
+    return git_dir.resolve() if git_dir.is_absolute() else (ROOT / git_dir).resolve()
+
+
+def _repair_broken_ladybird_stub() -> None:
+    ladybird_dir = ROOT / "vendor" / "ladybird"
+    git_file = ladybird_dir / ".git"
+    if not git_file.exists() or _ladybird_is_initialized():
+        return
+    if not git_file.is_file():
+        raise SystemExit(
+            f"elaris: {ladybird_dir} has an incomplete .git directory. "
+            "Remove it manually after saving any local files, then rerun ./elaris setup."
+        )
+    entries = list(ladybird_dir.iterdir())
+    if entries != [git_file]:
+        raise SystemExit(
+            f"elaris: {ladybird_dir} has a broken .git stub alongside other files. "
+            "Inspect and clean up vendor/ladybird manually, then rerun ./elaris setup."
+        )
+    first_line = git_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    raw_target = first_line[0].removeprefix("gitdir:").strip() if first_line and first_line[0].startswith("gitdir:") else ""
+    worktree_git_dir = _worktree_git_dir()
+    if not raw_target or worktree_git_dir is None:
+        raise SystemExit(
+            f"elaris: {git_file} is a broken gitdir stub. Remove it manually, then rerun ./elaris setup."
+        )
+    target = Path(raw_target)
+    resolved_target = target.resolve() if target.is_absolute() else (ladybird_dir / target).resolve()
+    expected_target = (worktree_git_dir / "modules" / "vendor" / "ladybird").resolve()
+    if resolved_target != expected_target:
+        raise SystemExit(
+            f"elaris: {git_file} points to an unexpected gitdir ({resolved_target}). "
+            "Clean it up manually, then rerun ./elaris setup."
+        )
+    if resolved_target.exists():
+        target_entries = list(resolved_target.iterdir())
+        if target_entries and target_entries != [resolved_target / "config"]:
+            raise SystemExit(
+                f"elaris: {resolved_target} is an incomplete submodule gitdir with extra files. "
+                "Inspect and remove it manually, then rerun ./elaris setup."
+            )
+    _disable_submodule_updates()
+    git_file.unlink()
+    if resolved_target.exists():
+        shutil.rmtree(resolved_target)
+    ui.info("Removed broken vendor/ladybird submodule stub.")
+
+
+def _disable_submodule_updates() -> None:
+    key = "submodule.recurse"
+    marker = "elaris.submoduleRecurseManaged"
+    worktree_config_enabled = _git_config_bool("--local", "--get", "extensions.worktreeConfig") is True
+    if worktree_config_enabled and _git_config_bool("--includes", "--worktree", "--get", key) is False:
+        return
+    if _git_config_bool("--get", key) is not True:
+        return
+    state = _enable_worktree_config()
+    if state == "skipped":
+        return
+    if state != "enabled":
+        raise SystemExit(
+            "elaris: failed to enable extensions.worktreeConfig in .git/config. "
+            "Check file permissions or a stale .git/config.lock and rerun ./elaris setup."
+        )
+    write = subprocess.run(
+        ["git", "config", "--worktree", key, "false"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if write.returncode != 0:
+        raise SystemExit(
+            "elaris: failed to set submodule.recurse=false in this worktree's config.worktree. "
+            "Check for a stale config.worktree.lock and rerun ./elaris setup."
+        )
+    marker_write = subprocess.run(
+        ["git", "config", "--worktree", marker, "true"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if marker_write.returncode != 0:
+        ui.warn(
+            "Could not record the setup marker in config.worktree; "
+            "a later full setup will not re-enable submodule.recurse automatically."
+        )
+    ui.info("Disabled automatic submodule updates in this worktree while Ladybird is uninitialized.")
 
 
 def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
@@ -278,29 +393,25 @@ def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
         return
     key = "submodule.recurse"
     marker = "elaris.submoduleRecurseManaged"
-    ladybird_initialized = initialize_submodules or (ROOT / "vendor" / "ladybird" / ".git").exists()
+    ladybird_initialized = initialize_submodules or _ladybird_is_initialized()
     worktree_config_enabled = _git_config_bool("--local", "--get", "extensions.worktreeConfig") is True
 
     if not ladybird_initialized:
-        if worktree_config_enabled and _git_config_bool("--worktree", "--get", key) is not None:
-            return
-        if _git_config_bool("--get", key) is not True:
-            return
-        if not _enable_worktree_config():
-            return
-        if subprocess.run(["git", "config", "--worktree", key, "false"], cwd=ROOT).returncode == 0:
-            subprocess.run(
-                ["git", "config", "--worktree", marker, "true"],
-                cwd=ROOT,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            ui.info("Disabled automatic submodule updates in this worktree while Ladybird is uninitialized.")
+        _disable_submodule_updates()
         return
 
     if worktree_config_enabled:
-        worktree_val = _git_config_bool("--worktree", "--get", key)
+        worktree_val = _git_config_bool("--includes", "--worktree", "--get", key)
         if worktree_val is not None:
+            if worktree_val is True:
+                if _git_config_bool("--worktree", "--get", marker) is True:
+                    subprocess.run(
+                        ["git", "config", "--worktree", "--unset", marker],
+                        cwd=ROOT,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                return
             if worktree_val is False and _git_config_bool("--worktree", "--get", marker) is True:
                 subprocess.run(
                     ["git", "config", "--worktree", "--unset", marker],
@@ -318,16 +429,23 @@ def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
                 if effective is None:
                     if subprocess.run(["git", "config", "--worktree", key, "true"], cwd=ROOT).returncode == 0:
                         ui.info("Enabled automatic submodule updates in this worktree.")
+                    else:
+                        ui.warn("Could not enable submodule.recurse in this worktree's config.worktree.")
                 elif effective is True:
                     ui.info("Enabled automatic submodule updates in this worktree.")
             return
 
     if _git_config_bool("--get", key) is not None:
         return
-    if not _enable_worktree_config():
+    state = _enable_worktree_config()
+    if state != "enabled":
+        if state == "failed":
+            ui.warn("Could not enable extensions.worktreeConfig to set submodule.recurse=true.")
         return
     if subprocess.run(["git", "config", "--worktree", key, "true"], cwd=ROOT).returncode == 0:
         ui.info("Enabled automatic submodule updates in this worktree.")
+    else:
+        ui.warn("Could not enable submodule.recurse in this worktree's config.worktree.")
 
 
 def setup(args: argparse.Namespace) -> None:
@@ -345,6 +463,8 @@ def setup(args: argparse.Namespace) -> None:
             dependencies.install_system_dependencies()
         dependencies.verify_system_dependencies()
     dependencies.install_rust_toolchain()
+    if (ROOT / ".git").exists() and shutil.which("git"):
+        _repair_broken_ladybird_stub()
     initialize_submodules = not args.ui and not runtime and not local
     if initialize_submodules:
         run("git", "submodule", "update", "--init", "--recursive")

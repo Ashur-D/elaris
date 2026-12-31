@@ -63,7 +63,9 @@ class SetupTests(unittest.TestCase):
             git("config", "--worktree", "--unset", key)
             self.invoke(["--ui", "--skip-system-deps"])
             self.assertEqual(git("config", "--get", key).stdout.strip(), "false")
-            (self.root / "vendor" / "ladybird" / ".git").mkdir(parents=True)
+            ladybird = self.root / "vendor" / "ladybird"
+            ladybird.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=ladybird, check=True)
             self.invoke(["--ui", "--skip-system-deps"])
             self.assertEqual(git("config", "--get", key).stdout.strip(), "true")
 
@@ -122,6 +124,142 @@ class SetupTests(unittest.TestCase):
             "extensions.worktreeconfig",
             git(bare, "config", "--local", "--list", "--name-only").stdout,
         )
+
+    def test_full_setup_in_main_followed_by_linked_ui_worktree_overrides_copied_true(self):
+        env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": str(self.root / "global"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "0",
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+
+        def git(cwd, *args):
+            return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True)
+
+        sub_origin = self.root / "ladybird-origin"
+        sub_origin.mkdir()
+        git(sub_origin, "init", "-q", "-b", "main")
+        (sub_origin / "rev.txt").write_text("v1\n")
+        git(sub_origin, "add", "rev.txt")
+        git(sub_origin, "commit", "-q", "-m", "v1")
+
+        main_repo = self.root / "elaris-main"
+        main_repo.mkdir()
+        git(main_repo, "init", "-q", "-b", "main")
+        git(main_repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub_origin), "vendor/ladybird")
+        git(main_repo, "commit", "-q", "-m", "add submodule v1")
+
+        # Full setup in main writes worktree-scoped submodule.recurse=true.
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "ROOT", main_repo),
+            patch.object(project, "dependencies"),
+            patch.object(project, "run"),
+            patch.object(project, "prepare_ladybird_paths"),
+        ):
+            self.invoke(["--skip-system-deps"])
+        self.assertEqual(git(main_repo, "config", "--worktree", "submodule.recurse").stdout.strip(), "true")
+
+        # git worktree add copies config.worktree (with submodule.recurse=true) to the new worktree.
+        worktree = self.root / "elaris-ui-wt"
+        git(main_repo, "worktree", "add", "-q", "--no-checkout", "-b", "ui-branch", str(worktree), "main")
+        git(worktree, "-c", "submodule.recurse=false", "checkout", "-q", "HEAD", "--", ".")
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "ROOT", worktree),
+            patch.object(project, "dependencies"),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+        self.assertEqual(git(worktree, "config", "--get", "submodule.recurse").stdout.strip(), "false")
+
+        # Bump Ladybird pin on main and verify checkout + status succeed in the UI worktree.
+        (sub_origin / "rev.txt").write_text("v2\n")
+        git(sub_origin, "add", "rev.txt")
+        git(sub_origin, "commit", "-q", "-m", "v2")
+        git(main_repo / "vendor" / "ladybird", "pull", "-q", "origin", "main")
+        git(main_repo, "add", "vendor/ladybird")
+        git(main_repo, "commit", "-q", "-m", "bump to v2")
+        v2_sha = git(main_repo, "rev-parse", "main").stdout.strip()
+        git(worktree, "checkout", "-q", v2_sha)
+        git(worktree, "status", "--short")
+
+        # Later full setup in the same worktree restores submodule.recurse=true.
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "ROOT", worktree),
+            patch.object(project, "dependencies"),
+            patch.object(project, "run"),
+            patch.object(project, "prepare_ladybird_paths"),
+        ):
+            self.invoke(["--skip-system-deps"])
+        self.assertEqual(git(worktree, "config", "--get", "submodule.recurse").stdout.strip(), "true")
+
+    def test_config_only_broken_ladybird_stub_is_repaired(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+        subprocess.run(["git", "config", "--local", "submodule.recurse", "true"], cwd=self.root, env=env, check=True)
+
+        mod_dir = self.root / ".git" / "modules" / "vendor" / "ladybird"
+        mod_dir.mkdir(parents=True)
+        (mod_dir / "config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        ladybird = self.root / "vendor" / "ladybird"
+        ladybird.mkdir(parents=True)
+        (ladybird / ".git").write_text(f"gitdir: {mod_dir}\n")
+
+        with patch.dict(os.environ, env, clear=True), patch.object(project, "dependencies"):
+            self.invoke(["--ui", "--skip-system-deps"])
+
+        self.assertFalse((ladybird / ".git").exists())
+        self.assertFalse(mod_dir.exists())
+
+    def test_broken_ladybird_stub_with_extra_files_is_not_deleted(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+
+        mod_dir = self.root / ".git" / "modules" / "vendor" / "ladybird"
+        mod_dir.mkdir(parents=True)
+        (mod_dir / "config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        ladybird = self.root / "vendor" / "ladybird"
+        ladybird.mkdir(parents=True)
+        (ladybird / ".git").write_text(f"gitdir: {mod_dir}\n")
+        extra = ladybird / "keep.txt"
+        extra.write_text("user file\n")
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
+
+        self.assertTrue((ladybird / ".git").exists())
+        self.assertTrue(extra.exists())
+        self.assertTrue(mod_dir.exists())
+
+    def test_failed_submodule_recurse_false_write_exits_nonzero(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "global"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0"}
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+        subprocess.run(["git", "config", "--local", "submodule.recurse", "true"], cwd=self.root, env=env, check=True)
+
+        real_run = subprocess.run
+
+        def fail_worktree_false(cmd, *args, **kwargs):
+            if cmd == ["git", "config", "--worktree", "submodule.recurse", "false"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "locked")
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(project, "dependencies"),
+            patch.object(project.subprocess, "run", side_effect=fail_worktree_false),
+            self.assertRaises(SystemExit),
+        ):
+            self.invoke(["--ui", "--skip-system-deps"])
 
     def test_ui_worktree_git_operations_survive_submodule_pin_changes(self):
         env = {
