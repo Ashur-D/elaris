@@ -2,6 +2,61 @@
 
 use super::*;
 
+#[cfg(feature = "ladybird-bridge")]
+#[test]
+fn active_find_controls_fit_beside_wide_devtools() {
+    use crate::ui::{FIND_INPUT, theme};
+    use elaris_ui::{Env, Key, KeyEvent, Runtime};
+
+    let mut state = AppState::new(Some("https://example.com/"));
+    let (engine, _fake) = crate::engine::Engine::fake();
+    state.browser.connect(engine);
+    let id = state.browser.active_tab().unwrap().id();
+    state.browser.toggle_devtools(id, false);
+    state.browser.devtools_mut(id).unwrap().width = 800.0;
+    let mut runtime = Runtime::new(state, crate::ui::view, (800.0, 640.0), Env::new(false, 2.0));
+    runtime.set_system_reduced_motion(true);
+    runtime.frame(0.0);
+    runtime.update(|state, tx| state.open_find(tx));
+    settle(&mut runtime);
+    runtime.key(KeyEvent {
+        key: Key::Text("match".into()),
+        mods: Default::default(),
+    });
+    settle(&mut runtime);
+    assert_eq!(runtime.state.find_input.text, "match");
+
+    let elements = runtime.elements();
+    let get = |key: &str| {
+        elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("missing {key}"))
+    };
+    let [left, top, width, height] = get("find-bar").rect;
+    let gap = get("devtools").rect[0] - left - width;
+    assert!(width < 120.0, "expected a narrow bar, got {width}");
+    assert!((gap - theme::FIND_INSET - runtime.state.page_inset()).abs() <= 1.0);
+    assert!((left - runtime.state.sidebar.width - theme::FIND_INSET).abs() <= 1.0);
+    assert!(get(FIND_INPUT).focused);
+    assert!(get(FIND_INPUT).visible[2] >= theme::FIND_BUTTON);
+    let count = get("find-result-count");
+    assert_eq!(count.label.as_deref(), Some("Searching…"));
+    let mut end = left;
+    for key in [
+        FIND_INPUT,
+        "find-previous-button",
+        "find-next-button",
+        "find-close-button",
+    ] {
+        let [x, y, w, h] = get(key).rect;
+        assert!(w >= theme::CLOSE_BUTTON && h > 0.0, "{key} collapsed");
+        assert!(x >= end - 0.5 && x + w <= left + width + 0.5, "{key}");
+        assert!(y >= top - 0.5 && y + h <= top + height + 0.5, "{key}");
+        end = x + w;
+    }
+}
+
 #[test]
 fn find_bar_tracks_a_narrow_page_and_fades_in_place_on_close() {
     use elaris_ui::{Env, Runtime};

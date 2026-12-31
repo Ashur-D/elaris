@@ -36,13 +36,24 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
                 .is_some_and(|result| result.total_match_count == Some(0))
     });
 
+    let left = page_origin[0] + theme::FIND_INSET;
+    let right = theme::FIND_INSET + crate::ui::viewport::pane_right_gap(state);
+    let width = super::window::size(state)[0] - left - right;
+    let compact = width < 240.0;
+    let (size, padding, gap) = if compact {
+        (theme::CLOSE_BUTTON, theme::FIND_GAP, 0.0)
+    } else {
+        (theme::FIND_BUTTON, theme::FIND_PADDING, theme::FIND_GAP)
+    };
+    let room = width - 2.0 * padding;
     let mut bar = block_pointer(row())
         .key("find-bar")
         .w_full()
+        .min_w(0.0)
         .max_w(theme::FIND_WIDTH)
         .h(theme::FIND_HEIGHT)
-        .px(theme::FIND_PADDING)
-        .gap(theme::FIND_GAP)
+        .px(padding)
+        .gap(gap)
         .center_y()
         .radius(theme::FIND_RADIUS)
         .continuous_corners()
@@ -68,11 +79,11 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
         } else {
             theme::FIND_MOTION
         })
-        .child(
+        .children((!compact).then(|| {
             el().size(theme::FIND_BUTTON, theme::FIND_BUTTON)
                 .center()
-                .child(icon(&crate::ui::icons::SEARCH, theme::FIND_ICON).color(theme.text_muted)),
-        );
+                .child(icon(&crate::ui::icons::SEARCH, theme::FIND_ICON).color(theme.text_muted))
+        }));
 
     if let Some(message) = unavailable {
         bar = bar.child(
@@ -90,7 +101,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
             .key(crate::ui::FIND_INPUT)
             .single_line()
             .grow(1.0)
-            .min_w(0.0)
+            .min_w(room.clamp(0.0, theme::FIND_BUTTON))
             .color(theme::FIND_INK)
             .caret(theme::FIND_INK, theme.selection)
             .placeholder("Search this page", theme::find_secondary_ink())
@@ -104,11 +115,17 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
             .on_input_key(find_input_key);
         bar = bar
             .child(field)
-            .child(counter(tab.map(|tab| &tab.find), theme))
+            .child(counter(tab.map(|tab| &tab.find), theme, width >= 160.0));
+    }
+
+    // In the narrowest splits, Enter, Shift+Enter and Escape still work in the field.
+    if unavailable.is_none() && room >= 3.0 * size + theme::FIND_BUTTON {
+        bar = bar
             .child(button(
                 "find-previous-button",
                 "Previous match",
                 &crate::ui::icons::CHEVRON_UP,
+                size,
                 theme,
                 no_matches,
                 |state, tx| {
@@ -122,6 +139,7 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
                 "find-next-button",
                 "Next match",
                 &crate::ui::icons::CHEVRON_DOWN,
+                size,
                 theme,
                 no_matches,
                 |state, tx| {
@@ -133,24 +151,27 @@ pub(crate) fn view(state: &AppState, reduced_motion: bool, page_origin: [f32; 2]
             ));
     }
 
-    bar = bar
-        .child(divider(theme::FIND_CLOSE_RULE, theme))
-        .child(button(
-            "find-close-button",
-            "Close find",
-            &crate::ui::icons::CLOSE,
-            theme,
-            false,
-            |state, tx| state.close_find(tx),
-        ));
+    if room >= size + theme::FIND_BUTTON {
+        bar = bar
+            .children((!compact).then(|| divider(theme::FIND_CLOSE_RULE, theme)))
+            .child(button(
+                "find-close-button",
+                "Close find",
+                &crate::ui::icons::CLOSE,
+                size,
+                theme,
+                false,
+                |state, tx| state.close_find(tx),
+            ));
+    }
 
     Some(
         row()
             .key("find-position")
             .pin(
-                Some(page_origin[0] + theme::FIND_INSET),
+                Some(left),
                 Some(page_origin[1] + theme::FIND_INSET),
-                Some(theme::FIND_INSET + crate::ui::viewport::pane_right_gap(state)),
+                Some(right),
                 None,
             )
             .h(theme::FIND_HEIGHT)
@@ -169,6 +190,7 @@ fn button(
     key: &'static str,
     label: &'static str,
     glyph: &'static elaris_ui::Icon,
+    size: f32,
     theme: &Theme,
     disabled: bool,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
@@ -177,7 +199,7 @@ fn button(
         key,
         label,
         glyph,
-        theme::FIND_BUTTON,
+        size,
         theme::FIND_ICON,
         theme,
     )
@@ -217,32 +239,40 @@ fn divider(height: f32, theme: &Theme) -> El {
         .fill(theme.overlay_border)
 }
 
-fn counter(find: Option<&FindState>, theme: &Theme) -> El {
+fn counter(find: Option<&FindState>, theme: &Theme, visible: bool) -> El {
     let label = find.map(result_label).unwrap_or_default();
+    let count = row()
+        .key("find-result-count")
+        .live_region(elaris_ui::LiveRegion::Polite)
+        .label(if label.is_empty() {
+            "Search results".to_owned()
+        } else {
+            label.replace('/', " of ")
+        });
+    if !visible {
+        return count;
+    }
     let value = |s: &str| {
         text(s.to_owned())
             .font(theme::FIND_COUNT_TEXT)
             .single_line()
+            .shrink()
             .truncate()
     };
-    let count = row()
+    let count = count
         .center_y()
         .px(theme::FIND_GAP)
         .gap(theme::FIND_COUNT_GAP)
-        .key("find-result-count")
-        .live_region(elaris_ui::LiveRegion::Polite);
+        .shrink();
     if let Some((current, total)) = label.split_once('/') {
         count
-            .label(format!("{current} of {total}"))
             .child(value(current).color(theme::FIND_INK))
             .child(divider(theme::FIND_COUNT_RULE, theme))
             .child(value(total).color(theme::find_secondary_ink()))
     } else if label.is_empty() {
-        count.label("Search results")
-    } else {
         count
-            .child(value(&label).color(theme::find_secondary_ink()))
-            .label(label)
+    } else {
+        count.child(value(&label).color(theme::find_secondary_ink()))
     }
 }
 
