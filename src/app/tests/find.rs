@@ -406,6 +406,18 @@ fn docked_extension_sidebar_keeps_find_bar_and_permission_prompt_out() {
     for _ in 0..4 {
         runtime.frame(0.016);
     }
+    let allow_focusable = |runtime: &Runtime<AppState>| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "button" && e.label.as_deref() == Some("Always allow") && !e.exiting
+            })
+            .expect("permission choice rendered")
+            .focusable
+    };
+    runtime.frame(crate::ui::theme::PERMISSION_PROMPT_ARM_SECONDS);
+    assert!(allow_focusable(&runtime));
     runtime.update(|state, tx| state.open_find(tx));
     for _ in 0..8 {
         runtime.frame(0.016);
@@ -413,10 +425,10 @@ fn docked_extension_sidebar_keeps_find_bar_and_permission_prompt_out() {
     let ([sx, ..], _) = runtime
         .presented("extension-sidebar")
         .expect("extension sidebar rendered");
-    let ([cx, _, cw, _], _) = runtime
+    let ([cx, cy, cw, ch], _) = runtime
         .presented("website-permission")
         .expect("permission prompt rendered");
-    let ([fx, _, fw, _], _) = runtime.presented("find-bar").expect("find bar rendered");
+    let ([fx, fy, fw, fh], _) = runtime.presented("find-bar").expect("find bar rendered");
     assert!(
         cx + cw <= sx + 0.5,
         "permission prompt right edge ({}) overlapped extension sidebar at {sx}",
@@ -427,4 +439,13 @@ fn docked_extension_sidebar_keeps_find_bar_and_permission_prompt_out() {
         "find bar right edge ({}) overlapped extension sidebar at {sx}",
         fx + fw
     );
+    assert!(
+        cy >= fy + fh && ch > 0.0 && cy + ch <= 640.0,
+        "permission prompt {cy}..{} must fit below Find ending at {}",
+        cy + ch,
+        fy + fh
+    );
+    assert!(!allow_focusable(&runtime));
+    runtime.frame(crate::ui::theme::PERMISSION_PROMPT_ARM_SECONDS);
+    assert!(allow_focusable(&runtime));
 }

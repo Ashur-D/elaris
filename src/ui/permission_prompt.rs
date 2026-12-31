@@ -33,6 +33,7 @@ pub(crate) struct Guards {
     /// The visible prompt and the clock time it accepts answers.
     prompt: Option<(TabId, PromptKind, u64, f64)>,
     prompt_armed: bool,
+    below_find: bool,
     #[cfg(elaris_ui = "macos")]
     native: bool,
     /// The fullscreen tab whose entry has been announced.
@@ -146,10 +147,23 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         changed |= native != state.page_guards.native;
         state.page_guards.native = native;
     }
-    if let Some((_, _, _, deadline)) = state.page_guards.prompt
-        && !state.page_guards.prompt_armed
-    {
-        tx.wake_at(deadline);
+    let below_find = state.find_open
+        && state.browser.peek.is_none()
+        && (state.is_mini() || state.tab_switcher.is_none());
+    let guards = &mut state.page_guards;
+    #[cfg(elaris_ui = "macos")]
+    let below_find = below_find && !guards.native;
+    if let Some((_, kind, _, deadline)) = &mut guards.prompt {
+        // Moving a live choice under the pointer needs the same delay as showing a new one.
+        if *kind != PromptKind::Passkey && guards.below_find != below_find {
+            guards.below_find = below_find;
+            guards.prompt_armed = false;
+            *deadline = clock + theme::PERMISSION_PROMPT_ARM_SECONDS;
+            changed = true;
+        }
+        if !guards.prompt_armed {
+            tx.wake_at(*deadline);
+        }
     }
     changed
 }
@@ -184,7 +198,10 @@ pub(crate) fn passkey_pane(state: &AppState, tab: &Tab, theme: &Theme, pane: &st
     passkey_prompt::view(state, tab, theme, [0.0, 0.0], Some(pane))
 }
 
-fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<El> {
+fn card(state: &AppState, tab: &Tab, theme: &Theme, mut origin: [f32; 2]) -> Option<El> {
+    if state.page_guards.below_find {
+        origin[1] += theme::FIND_HEIGHT + theme::FIND_INSET;
+    }
     let Some(prompt) = tab.permission_prompt.as_ref() else {
         return external_url(state, tab, theme, origin);
     };
@@ -255,7 +272,16 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<
             .build(&kit);
         actions = actions.child(col().w_full().child(visiting));
     }
-    let actions = actions.child(col().w_full().child(block));
+    actions = actions.child(col().w_full().child(block));
+    // Below Find, a mini window or a short split can have less room than the buttons alone.
+    if state.page_guards.below_find
+        && (state.is_mini() || state.browser.displayed_split().is_some())
+    {
+        actions = actions
+            .shrink()
+            .min_h(theme::ACTION_HEIGHT)
+            .scroll(elaris_ui::ScrollSpec::default());
+    }
     Some(
         PromptCard::new("website-permission", "Website permission", theme, origin)
             .right_gap(crate::ui::viewport::pane_right_gap(state))
