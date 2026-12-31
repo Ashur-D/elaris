@@ -228,8 +228,10 @@ static bool prompted_link(ElarisLadybird* bridge, ElarisLadybirdView* view, Even
                           std::string const& expected, std::filesystem::path const& saved_path) {
     auto before = events.downloads.size();
     events.download_prompts.erase(98);
-    if (!click_link(view) || !pump_until(bridge, [&] { return events.download_prompts.contains(98); }))
+    if (!click_link(view) || !pump_until(bridge, [&] { return events.download_prompts.contains(98); })) {
+        std::cerr << "no Save prompt for " << name << '\n';
         return false;
+    }
     auto [request, suggested] = events.download_prompts.at(98);
     if (!request || suggested != name || events.downloads.size() != before) {
         std::cerr << "unexpected Save prompt or download started before approval: " << suggested << '\n';
@@ -694,7 +696,7 @@ int main(int argc, char** argv) {
             std::cerr << "a paused and resumed download did not finish whole: " << size << " bytes\n";
             passed = false;
         }
-    } else {
+    } else if (ranged_id) {
         auto const& ranged = events.downloads[ranged_id];
         std::cerr << "a resumable download did not pause and resume: status " << ranged.status << ", can resume "
                   << ranged.can_resume << ", " << ranged.bytes << " bytes, error '" << ranged.error << "'\n";
