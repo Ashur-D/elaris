@@ -601,7 +601,17 @@ impl Browser {
 
     /// Move the remaining tabs, folders and splits together. The last Space stays.
     pub(crate) fn delete_space(&mut self, id: SpaceId) -> Option<SpaceId> {
+        self.delete_space_after_moves(id, false)
+    }
+
+    /// Stranded favourites reopen in the successor before the remaining tabs move.
+    pub(crate) fn delete_space_after_moves(
+        &mut self,
+        id: SpaceId,
+        moved_favourites: bool,
+    ) -> Option<SpaceId> {
         let target = self.space_successor(id)?;
+        let mut select_tab = self.active_space == id || moved_favourites;
         if self.active_space == id {
             self.focus_space(target);
         }
@@ -614,11 +624,14 @@ impl Browser {
         for (into, from) in arriving.iter_mut().zip(leaving) {
             into.extend(from);
         }
+        let profile = self.space_profile(target);
         for tab in &mut self.tabs {
             if tab.space() == id {
+                select_tab |= tab.section() != TabSection::Favourite;
                 tab.set_space(target);
             }
             if tab.favourite_space() == Some(id) {
+                select_tab |= self.separate_favourites && tab.profile() == profile;
                 tab.set_favourite_space(Some(target));
             }
         }
@@ -628,7 +641,8 @@ impl Browser {
             .remove(&id)
             .and_then(|memory| memory.last_tab);
         self.visited_spaces.retain(|space| *space != id);
-        if self.active_space == target
+        if select_tab
+            && self.active_space == target
             && self.active_tab().is_none()
             && let Some(tab) = last_tab
                 .filter(|id| self.tab(*id).is_some_and(|tab| self.shows(tab)))
