@@ -880,7 +880,7 @@ fn space_theme(hue: u16, saturation: u8, intensity: u8, dark: bool) -> Theme {
 }
 
 #[test]
-fn menus_and_panels_share_a_colour_tinted_as_strongly_as_the_space() {
+fn menus_and_panels_share_a_colour_that_stays_tinted_at_every_strength() {
     let chroma = |color: Color| {
         let [_, a, b, _] = color.to_oklab();
         a.hypot(b)
@@ -896,11 +896,57 @@ fn menus_and_panels_share_a_colour_tinted_as_strongly_as_the_space() {
             let [faint, medium, strong] =
                 [0, 50, 100].map(|strength| space_theme(hue, 100, strength, dark).overlay_panel);
             let case = format!("hue {hue}, dark {dark}");
-            assert!(chroma(plain.overlay_panel) < chroma(medium), "{case}");
+            let grey = space_theme(hue, 0, 0, dark).overlay_panel;
+            assert!(chroma(plain.overlay_panel) < chroma(faint), "{case}");
+            let strong_grey = space_theme(hue, 0, 100, dark).overlay_panel;
+            assert_eq!(grey, strong_grey, "{case}");
+            assert!(chroma(grey) * 1.8 < chroma(faint), "{case}");
             assert!(chroma(faint) < chroma(medium), "{case}");
             assert!(chroma(medium) < chroma(strong), "{case}");
             let shift = (faint.to_oklab()[0] - strong.to_oklab()[0]).abs();
             assert!(shift < 0.06, "{case}: lightness moved {shift}");
+        }
+    }
+}
+
+#[test]
+fn only_a_chosen_accent_tints_menus_panels_and_settings() {
+    let surfaces = |theme: &Theme| {
+        [
+            theme.internal_page,
+            theme.settings_surface,
+            theme.settings_panel,
+            theme.overlay_panel,
+            theme.overlay_glass,
+            theme.overlay_header,
+        ]
+    };
+    let chroma = |color: Color| {
+        let [_, a, b, _] = color.to_oklab();
+        a.hypot(b)
+    };
+    let mut state = crate::app::AppState::new(None);
+    for dark in [false, true] {
+        state.settings = Settings::default();
+        let neutral = for_window(&state, dark);
+        #[cfg(target_os = "linux")]
+        {
+            state.settings.desktop_accent = Some([200, 40, 120]);
+            assert_eq!(surfaces(&for_window(&state, dark)), surfaces(&neutral));
+        }
+        for accent in AccentColor::ALL {
+            state.settings.set_accent_color(accent);
+            let theme = for_window(&state, dark);
+            assert_eq!(theme.window, neutral.window, "{accent:?}");
+            if accent == AccentColor::Gray {
+                assert_eq!(surfaces(&theme), surfaces(&neutral));
+                continue;
+            }
+            let minimum = if dark { 0.02 } else { 0.004 };
+            for (surface, plain) in surfaces(&theme).into_iter().zip(surfaces(&neutral)) {
+                assert!(chroma(surface) > minimum, "{accent:?}, dark {dark}");
+                assert_eq!(surface.a, plain.a);
+            }
         }
     }
 }
@@ -1160,6 +1206,146 @@ fn dark_glass_drag_titles_stay_readable_over_white() {
                 let ratio = contrast(ink, background);
                 assert!(ratio >= 4.5, "{ink:?} on {background:?}: {ratio}");
             }
+        }
+    }
+}
+
+fn swipe_themes(intensity: u8) -> [Theme; 2] {
+    [ThemeMode::Dark, ThemeMode::Light].map(|mode| {
+        for_mix(
+            &Settings::default(),
+            SpaceTheme {
+                mode,
+                intensity,
+                glass: false,
+                ..Default::default()
+            },
+            false,
+        )
+    })
+}
+
+#[test]
+fn swipe_ink_stays_legible_between_opposite_space_modes() {
+    let _guard = SystemPrefsGuard;
+    for increased in [false, true] {
+        follow_system_contrast(increased);
+        let [dark, light] = swipe_themes(0);
+        for step in 1..20 {
+            let blended = mix::blend(dark.clone(), light.clone(), step as f32 / 20.0);
+            for stop in blended.wash.unwrap().colors {
+                for ink in [blended.text, blended.text_muted] {
+                    let ratio = contrast(ink, stop);
+                    assert!(
+                        ratio >= 4.5,
+                        "step={step} increased={increased} ratio={ratio}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn floating_sidebar_glass_follows_the_space_colour_during_a_swipe() {
+    let theme = |hue| {
+        for_mix(
+            &Settings::default(),
+            SpaceTheme {
+                count: 1,
+                colors: [ThemePoint {
+                    hue,
+                    saturation: 100,
+                }; 3],
+                intensity: 100,
+                ..Default::default()
+            },
+            true,
+        )
+    };
+    let start = theme(20);
+    let end = theme(240);
+    let middle = mix::blend(start.clone(), end.clone(), 0.5);
+    for endpoint in [start, end] {
+        assert_ne!(middle.overlay_panel, endpoint.overlay_panel);
+        assert_ne!(middle.overlay_glass, endpoint.overlay_glass);
+    }
+}
+
+#[test]
+fn swipe_controls_keep_readable_ink_when_the_gradient_crosses_mid_grey() {
+    let _guard = SystemPrefsGuard;
+    for increased in [false, true] {
+        follow_system_contrast(increased);
+        let [dark, light] = swipe_themes(68);
+        for (start, end) in [(&dark, &light), (&light, &dark)] {
+            for step in 1..100 {
+                let t = mix::blend(start.clone(), end.clone(), step as f32 / 100.0);
+                for ink in [t.text, t.text_muted] {
+                    for surface in [
+                        t.internal_page,
+                        paint(t.tab_active, t.window),
+                        paint(t.address_field, t.window),
+                    ] {
+                        let ratio = contrast(ink, surface);
+                        assert!(
+                            ratio >= 4.5,
+                            "step {step}, {} on {}: {ratio}",
+                            ink.hex(),
+                            surface.hex()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn floating_sidebar_surfaces_blend_across_the_ink_switch() {
+    use elaris_ui::Animatable;
+    let [dark, light] = swipe_themes(0);
+    for (start, end) in [(&dark, &light), (&light, &dark)] {
+        for progress in [0.45, 0.5, 0.55] {
+            let t = mix::blend(start.clone(), end.clone(), progress);
+            assert_eq!(
+                t.overlay_panel,
+                start.overlay_panel.lerp(end.overlay_panel, progress)
+            );
+            assert_eq!(
+                t.overlay_glass,
+                start.overlay_glass.lerp(end.overlay_glass, progress)
+            );
+        }
+    }
+}
+
+#[test]
+fn swipe_to_transparent_glass_keeps_panel_labels_readable() {
+    use elaris_ui::Animatable;
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    let [dark, _] = swipe_themes(0);
+    let light = for_mix(
+        &Settings::default(),
+        SpaceTheme {
+            mode: ThemeMode::Light,
+            intensity: 0,
+            glass: true,
+            ..Default::default()
+        },
+        false,
+    );
+    for (start, end, progress) in [(&dark, &light, 0.75), (&light, &dark, 0.25)] {
+        let t = mix::blend(start.clone(), end.clone(), progress);
+        let release = start.overlay_glass.lerp(end.overlay_glass, progress);
+        assert_eq!(
+            t.overlay_glass, release,
+            "the tint jumps when the spring is caught"
+        );
+        for ink in [t.text, t.text_muted] {
+            let ratio = contrast(ink, t.overlay_panel);
+            assert!(ratio >= 4.5, "progress {progress}: {ratio}");
         }
     }
 }

@@ -6,16 +6,18 @@
 #[cfg(test)]
 mod tests;
 
-use elaris_core::appearance::{Accent, AccentColor};
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{Drag, El, Key, Phase, col, el, row, text, text_input};
 
 use crate::app::AppState;
 use crate::platform::haptics::{self, Haptic};
+use crate::ui::components::controls::settings_button;
 use crate::ui::components::menu::Dropdown;
+use crate::ui::customize::{PRESETS, selected_preset, swatch};
 use crate::ui::internal::PageContext;
-use crate::ui::theme::{self, Theme};
-use elaris_core::settings::PageStyle;
+use crate::ui::theme;
+use elaris_core::appearance::Accent;
+use elaris_core::settings::{PageStyle, UI_SCALES};
 
 use super::entry::Entry;
 use super::row::{preference, setting, toggle};
@@ -39,12 +41,19 @@ const FORCE_DARK: Entry = Entry::new(
     "Darken sites that don’t have their own dark theme.",
 )
 .keywords(&["night", "dark", "theme", "invert"]);
-const ACCENT: Entry = Entry::new(
-    "accent-colour",
-    "Accent colour",
-    "Each space can use its own colour for buttons and switches.",
+const SPACE_COLOURS: Entry = Entry::new(
+    "space-colours",
+    "Space colours",
+    "Choose colours for this Space’s window, menus and buttons.",
 )
-.keywords(&["color", "highlight", "blue"]);
+.keywords(&[
+    "color",
+    "accent",
+    "blue",
+    "highlight",
+    "customize",
+    "gradient",
+]);
 const SPACE_THEME: Entry = Entry::new(
     "space-theme",
     "Remove space theme",
@@ -87,6 +96,12 @@ const GRAIN_INTENSITY: Entry = Entry::new(
 )
 .keywords(&["noise", "strength"])
 .when(grain_intensity_shown);
+const UI_SCALE: Entry = Entry::new(
+    "ui-scale",
+    "UI scale",
+    "Resize tabs, menus and controls without changing website zoom.",
+)
+.keywords(&["interface", "size", "scaling", "accessibility", "density"]);
 const FONT: Entry = Entry::new(
     "font",
     "Interface font",
@@ -100,55 +115,52 @@ const REDUCE_MOTION: Entry = Entry::new(
 )
 .keywords(&["animation", "transitions", "accessibility"]);
 
-const ACCENT_SWATCH_SIZE: f32 = (theme::PAGE_CONTROL_WIDTH
-    - ACCENT_GAP * (AccentColor::ALL.len() - 1) as f32)
-    / AccentColor::ALL.len() as f32;
-const ACCENT_DOT_SIZE: f32 = 20.0;
-const ACCENT_GAP: f32 = space::S1;
+const COLOURS_DOT: f32 = 22.0;
 
-fn accent_color_control(selected: Accent, theme: &Theme) -> El {
-    let mut choices = row()
-        .key("accent-colour-options")
-        .role("radiogroup")
-        .label(ACCENT.title)
-        .focus_group()
-        .w(theme::PAGE_CONTROL_WIDTH)
-        .gap(ACCENT_GAP)
-        .center_y();
-
-    for (index, accent) in AccentColor::ALL.into_iter().enumerate() {
-        let is_selected = theme.wash.is_none() && selected == Accent::Named(accent);
-        let mut choice = el()
-            .key(format!("accent-colour-{}", accent.config_key()))
-            .role("radio")
-            .label(accent.label())
-            .help(accent.label())
-            .focusable(true)
-            .focus_selected(is_selected)
-            .checked(is_selected)
-            .position_in_set(index + 1, AccentColor::ALL.len())
-            .size(ACCENT_SWATCH_SIZE, ACCENT_SWATCH_SIZE)
-            .radius(ACCENT_SWATCH_SIZE / 2.0)
-            .center()
-            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-            .hover(theme.hover)
-            .press(theme.press)
-            .on_press(move |state: &mut AppState| state.set_accent_color(accent))
-            .child(
-                el().key("swatch")
-                    .size(ACCENT_DOT_SIZE, ACCENT_DOT_SIZE)
-                    .radius(ACCENT_DOT_SIZE / 2.0)
-                    .fill(theme::accent_color(accent))
-                    .a11y_hidden(),
-            );
-        if is_selected {
-            choice = choice.border(2.0, theme.accent);
+/// The space's own colours, or the accent it uses without them, beside the way to change them.
+fn space_colours(cx: &PageContext) -> El {
+    let state = cx.state;
+    let (colours, description) = match state.color_mix() {
+        Some(mix) => {
+            let description = match selected_preset(mix) {
+                Some(index) => format!("This Space uses the {} preset.", PRESETS[index]),
+                None => "This Space uses a custom mix.".into(),
+            };
+            (swatch(mix, COLOURS_DOT, cx.theme), description)
         }
-        choices = choices.child(choice);
-    }
-
-    choices
+        None => {
+            let accent = state.accent();
+            let description = match accent {
+                Accent::Named(color) => format!("This Space uses the {} accent.", color.label()),
+                Accent::Desktop(_) => "This Space uses the desktop accent.".into(),
+            };
+            let dot = el()
+                .size(COLOURS_DOT, COLOURS_DOT)
+                .radius(COLOURS_DOT / 2.0)
+                .fill(theme::accent_of(accent));
+            (dot, description)
+        }
+    };
+    let remove = state.has_removable_accent().then(|| {
+        settings_button("Remove Accent")
+            .on_press(AppState::remove_space_accent)
+            .build(&cx.kit)
+            .key("space-accent-remove")
+    });
+    row()
+        .gap(space::S2)
+        .center_y()
+        .child(colours.key("space-colours-swatch").a11y_hidden())
+        .children(remove)
+        .child(
+            settings_button("Customize…")
+                .on_press(AppState::open_customize)
+                .build(&cx.kit)
+                .description(description)
+                .key("space-colours-customize"),
+        )
 }
+
 fn glass_on(state: &AppState) -> bool {
     theme::glass_supported() && state.glass_owner().glass(state)
 }
@@ -169,7 +181,8 @@ fn grain_intensity_shown(state: &AppState) -> bool {
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
-    &ACCENT,
+    &SPACE_COLOURS,
+    &UI_SCALE,
     &FONT,
     &REDUCE_MOTION,
     &SPACE_THEME,
@@ -304,7 +317,7 @@ fn material(cx: &mut PageContext) -> El {
         ));
     }
     if let Some(mix) = state.own_space_theme() {
-        let reset = crate::ui::components::controls::settings_button("Remove Space Theme")
+        let reset = settings_button("Remove Space Theme")
             .on_press(|s: &mut AppState| s.set_space_theme(None))
             .build(&cx.kit);
         super::captioned_section(
@@ -368,6 +381,11 @@ fn interface(cx: &mut PageContext) -> El {
     } else {
         vec![state.settings.font.clone()]
     };
+    let scale = Dropdown::setting(UI_SCALE.id, UI_SCALE.title)
+        .options(UI_SCALES.into_iter().map(|n| (n, format!("{n}%"))))
+        .current(state.settings.ui_scale)
+        .on_choose(AppState::set_ui_scale)
+        .build(state, cx.theme, cx.overlays);
     let font = Dropdown::setting(AppState::FONT_PICKER, FONT.title)
         .options(families.into_iter().map(|family| (family.clone(), family)))
         .current(state.settings.font.clone())
@@ -380,14 +398,11 @@ fn interface(cx: &mut PageContext) -> El {
         .build(state, cx.theme, cx.overlays);
     section(
         "Interface",
-        "Colour, font and motion",
+        "Colour, size, font and motion",
         cx.theme,
         [
-            setting(
-                cx,
-                &ACCENT,
-                accent_color_control(cx.state.accent(), cx.theme),
-            ),
+            setting(cx, &SPACE_COLOURS, space_colours(cx)),
+            setting(cx, &UI_SCALE, scale),
             setting(cx, &FONT, font),
             preference(
                 cx,

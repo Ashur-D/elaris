@@ -856,6 +856,8 @@ impl Default for ContentBlocking {
 /// The bundled interface font.
 pub const DEFAULT_FONT: &str = "Inter";
 
+pub const UI_SCALES: [u16; 11] = [75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125];
+
 /// Categories offered by manual and on-quit browsing-data cleanup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BrowsingDataKind {
@@ -971,8 +973,8 @@ pub struct Settings {
     /// Whether every pane of a split shows its title; otherwise only the focused pane does.
     pub split_all_titles: bool,
     pub accent_color: AccentColor,
-    #[cfg(target_os = "linux")]
-    pub follow_desktop_accent: bool,
+    /// Whether the user picked the accent, rather than keeping the default or the desktop's.
+    pub accent_chosen: bool,
     #[cfg(target_os = "linux")]
     pub desktop_accent: Option<[u8; 3]>,
     pub search_engine: SearchEngine,
@@ -994,6 +996,8 @@ pub struct Settings {
     pub grain_enabled: bool,
     /// How strong the still noise is, 0 through 100.
     pub grain: u8,
+    /// Interface size as a percentage of the desktop scale, independent of page zoom.
+    pub ui_scale: u16,
     pub reduce_motion: bool,
     /// Extensions pinned to the toolbar, in order.
     pub pinned_extensions: crate::pinned_extensions::PinnedExtensions,
@@ -1062,8 +1066,7 @@ impl Default for Settings {
             split_view_limit: 2,
             split_all_titles: true,
             accent_color: AccentColor::Blue,
-            #[cfg(target_os = "linux")]
-            follow_desktop_accent: true,
+            accent_chosen: false,
             #[cfg(target_os = "linux")]
             desktop_accent: None,
             search_engine: SearchEngine::Google,
@@ -1078,6 +1081,7 @@ impl Default for Settings {
             tint_opacity: 20,
             grain_enabled: false,
             grain: 40,
+            ui_scale: 100,
             reduce_motion: false,
             pinned_extensions: Default::default(),
             extension_access: Default::default(),
@@ -1105,12 +1109,12 @@ impl Settings {
     }
 
     pub fn set_accent_color(&mut self, accent_color: AccentColor) -> bool {
-        let changed = self.accent_color != accent_color;
+        let changed = self.accent_color != accent_color || !self.accent_chosen;
         #[cfg(target_os = "linux")]
-        let changed = {
+        {
             self.desktop_accent = None;
-            std::mem::take(&mut self.follow_desktop_accent) || changed
-        };
+        }
+        self.accent_chosen = true;
         self.accent_color = accent_color;
         changed
     }
@@ -1408,9 +1412,9 @@ pub enum SettingsChange {
     GlassEnabled(bool),
     GlassStyle(GlassStyle),
     TintOpacity(u8),
-    AccentColor(AccentColor),
     GrainEnabled(bool),
     Grain(u8),
+    UiScale(u16),
     ReduceMotion(bool),
     PinnedExtensions(crate::pinned_extensions::PinnedExtensions),
     ExtensionAccess(crate::extension_access::ExtensionAccess),

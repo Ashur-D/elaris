@@ -145,21 +145,77 @@ fn glass_controls_and_search_follow_compositor_support_without_losing_settings()
 }
 
 #[test]
-fn appearance_keeps_accent_and_glass_without_window_colours_or_themes() {
+fn customize_describes_the_colours_shown_in_settings() {
+    use super::super::{CATEGORIES, search::search};
+    use crate::ui::customize::preset;
+    use elaris_session::spaces::ThemeMode;
+
+    let mut ui = appearance(1280., false);
+    let hits = search("blue", &ui.state, CATEGORIES);
+    assert!(hits.iter().any(|hit| hit.target == "setting-space-colours"));
+    let check = |ui: &mut Runtime<AppState>, expected: &str| {
+        ui.frame(0.016);
+        let tree = ui.accessibility_tree();
+        let (_, button) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some("space-colours-customize"))
+            .unwrap();
+        assert!(button.description().unwrap().contains(expected));
+    };
+    #[cfg(target_os = "linux")]
+    {
+        ui.update(|state, _| state.settings.desktop_accent = Some([12, 34, 56]));
+        check(&mut ui, "desktop accent");
+    }
+    let space = ui.state.browser.active_space();
+    ui.update(|state, _| {
+        state.browser.set_space_color(space, Some("pink".into()));
+        state.set_space_theme(themed(30, true));
+    });
+    check(&mut ui, "Pink accent");
+    let mut mix = preset(0, ThemeMode::Auto);
+    mix.colors[1].hue = 101;
+    ui.update(|state, _| state.set_space_theme(Some(mix)));
+    check(&mut ui, "Cloud");
+    mix.count = 2;
+    ui.update(|state, _| state.set_space_theme(Some(mix)));
+    check(&mut ui, "custom mix");
+}
+
+#[test]
+fn appearance_offers_space_colours_and_glass_without_an_accent_or_themes() {
     for width in [720., 1280.] {
         let mut ui = appearance(width, false);
         ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
         ui.frame(0.016);
         assert!(ui.find("setting-glass").is_some());
-        assert!(ui.find("setting-accent-colour").is_some());
+        assert!(ui.find("setting-space-colours").is_some());
         if width > 1000. {
-            click(&mut ui, "accent-colour-pink");
-            assert_eq!(
-                ui.state.settings.accent_color,
-                elaris_core::appearance::AccentColor::Pink
-            );
+            let space = ui.state.browser.active_space();
+            assert!(ui.find("space-accent-remove").is_none());
+            // An accent picked before this row can still be removed.
+            ui.update(|state, _| state.browser.set_space_color(space, Some("pink".into())));
+            // The Space's own colours, or the page's, are drawn instead of it.
+            ui.update(|state, _| state.set_space_theme(Some(SpaceTheme::default())));
+            ui.frame(0.016);
+            assert!(ui.find("space-accent-remove").is_none());
+            ui.update(|state, _| {
+                state.set_space_theme(None);
+                state.settings.webpage_themes = true;
+            });
+            ui.frame(0.016);
+            assert!(ui.find("space-accent-remove").is_none());
+            ui.update(|state, _| state.settings.webpage_themes = false);
+            ui.frame(0.016);
+            click(&mut ui, "space-accent-remove");
+            assert_eq!(ui.state.browser.spaces().get(space).unwrap().color, None);
+            assert!(ui.state.customize.is_none());
+            click(&mut ui, "space-colours-customize");
+            assert!(ui.state.customize.is_some());
         }
         for key in [
+            "setting-accent-colour",
             "setting-theme",
             "setting-theme-file",
             "setting-window-colour",
@@ -651,5 +707,63 @@ fn the_space_theme_button_sits_level_with_its_heading_and_caption() {
         } else {
             assert!(y > heading[1] + heading[3] + 12.0, "under the caption");
         }
+    }
+}
+
+#[test]
+fn ui_scale_resizes_the_interface_and_resets_on_a_fractional_display() {
+    let shared = crate::profiles::ProfileShared::detached();
+    let state = AppState::new_in(&shared, Some("elaris://settings/appearance"));
+    let mut other = AppState::new_in(&shared, Some("https://example.com"));
+    let mut ui = Runtime::new(
+        state,
+        crate::ui::view,
+        (1536.0, 864.0),
+        Env::new(false, 1.25),
+    );
+    ui.set_system_reduced_motion(true);
+    for _ in 0..5 {
+        ui.frame(0.016);
+    }
+    let sidebar = |ui: &Runtime<AppState>| rect(ui, "sidebar")[2] * ui.input_scale();
+    let original = sidebar(&ui);
+    for percent in [85, 125, 100] {
+        click(&mut ui, "ui-scale-field");
+        let label = format!("{percent}%");
+        let option = ui
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.label.as_deref() == Some(&label))
+            .unwrap();
+        click_rect(&mut ui, option.rect);
+        assert_eq!(ui.state.settings.ui_scale, percent);
+        assert_eq!(ui.window_scale(), 1.25);
+        assert_eq!(ui.state.browser.display_scale(), 1.25);
+        assert!((sidebar(&ui) - original * f32::from(percent) / 100.0).abs() < 1.0);
+        assert!(other.sync_shared_settings());
+        assert_eq!(other.settings.ui_scale, percent);
+        assert_eq!(other.settings.page_zoom, 100);
+    }
+}
+
+#[test]
+fn ui_scale_can_be_reset_at_the_minimum_window_size_in_both_tab_layouts() {
+    for layout in elaris_core::settings::TabLayout::ALL {
+        let mut ui = appearance(1280.0, false);
+        ui.set_viewport(crate::ui::theme::WINDOW_MIN_SIZE, 1.0);
+        ui.update(|state, _| {
+            state.set_tab_layout(layout);
+            state.set_ui_scale(125);
+        });
+        for _ in 0..5 {
+            ui.frame(0.016);
+        }
+        ui.update(|_, tx| tx.scroll_into_view("ui-scale-field"));
+        for _ in 0..5 {
+            ui.frame(0.016);
+        }
+        click(&mut ui, "ui-scale-field");
+        click(&mut ui, "ui-scale-item5");
+        assert_eq!(ui.state.settings.ui_scale, 100, "{layout:?}");
     }
 }

@@ -67,6 +67,20 @@ fn retired_keys_leave_horizontal_layout_preferences_intact() {
 }
 
 #[test]
+fn invalid_ui_scale_keeps_desktop_size_and_page_zoom() {
+    for invalid in ["-1", "0", "81", "130", "65621", "'85%'"] {
+        let config = parse(&format!(
+            "[appearance]\nui_scale = {invalid}\n[pages]\nzoom = 120"
+        ))
+        .unwrap();
+        assert_eq!(config.settings.ui_scale, 100);
+        assert_eq!(config.settings.page_zoom, 120);
+        assert_eq!(config.issues.len(), 1);
+        assert!(config.issues[0].contains("ui_scale"));
+    }
+}
+
+#[test]
 fn address_bar_defaults_and_round_trips() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-address-bar-{}-{}",
@@ -81,6 +95,14 @@ fn address_bar_defaults_and_round_trips() {
         write_change(&path, &SettingsChange::AddressBar(position)).unwrap();
         let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
         assert_eq!(settings.address_bar, position);
+    }
+    assert_eq!(defaults.ui_scale, 100);
+    for percent in crate::settings::UI_SCALES {
+        write_change(&path, &SettingsChange::UiScale(percent)).unwrap();
+        let config = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(config.issues.is_empty(), "{:?}", config.issues);
+        assert_eq!(config.settings.ui_scale, percent);
+        assert_eq!(config.settings.page_zoom, 100);
     }
     assert_eq!(defaults.font, "Inter");
     for font in ["IBM Plex Sans, sans-serif", "Inter"] {
@@ -1611,7 +1633,6 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     for change in [
         SettingsChange::PageZoom(125),
         SettingsChange::TintOpacity(35),
-        SettingsChange::AccentColor(crate::appearance::AccentColor::Purple),
         SettingsChange::SearchEngine("brave".to_owned()),
         SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
             "/tmp/elaris-downloads",
@@ -1626,10 +1647,6 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     let loaded = load_or_create(&path).expect("reload changed config");
     assert_eq!(loaded.settings.page_zoom, 125);
     assert_eq!(loaded.settings.tint_opacity, 35);
-    assert_eq!(
-        loaded.settings.accent_color,
-        crate::appearance::AccentColor::Purple
-    );
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,
@@ -1762,6 +1779,42 @@ fn glass_style_and_grain_default_round_trip_and_reject_bad_values() {
 }
 
 #[test]
+fn only_linux_treats_legacy_blue_as_an_explicit_accent() {
+    for (value, linux, chosen) in [
+        ("blue", false, false),
+        ("blue", true, true),
+        ("tinted-blue", false, true),
+        ("tinted-blue", true, true),
+    ] {
+        let mut settings = Settings::default();
+        load::load_accent(&mut settings, value, linux).unwrap();
+        assert_eq!(settings.accent_chosen, chosen);
+        assert_eq!(settings.accent_color, crate::appearance::AccentColor::Blue);
+    }
+}
+
+#[test]
+fn configured_tinted_blue_is_explicit_until_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "[appearance]\naccent = \"blue\"\n").unwrap();
+    let legacy = load_or_create(&path).unwrap();
+    assert!(legacy.issues.is_empty());
+    assert_eq!(legacy.settings.accent_chosen, cfg!(target_os = "linux"));
+
+    fs::write(&path, "[appearance]\naccent = \"tinted-blue\"\n").unwrap();
+    let loaded = load_or_create(&path).unwrap();
+    assert!(loaded.issues.is_empty());
+    assert_eq!(
+        loaded.settings.accent_color,
+        crate::appearance::AccentColor::Blue
+    );
+    assert!(loaded.settings.accent_chosen);
+    reset_settings(&path, ResetScope::All).unwrap();
+    assert!(!load_or_create(&path).unwrap().settings.accent_chosen);
+}
+
+#[test]
 fn legacy_colours_and_theme_files_do_not_override_glass() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
@@ -1774,6 +1827,7 @@ fn legacy_colours_and_theme_files_do_not_override_glass() {
     assert!(loaded.issues.is_empty());
     assert!(loaded.settings.glass_enabled);
     assert_eq!(loaded.settings.tint_opacity, 37);
+    assert!(loaded.settings.accent_chosen);
     assert_eq!(
         loaded.settings.accent_color,
         crate::appearance::AccentColor::Pink

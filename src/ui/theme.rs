@@ -419,6 +419,29 @@ impl Theme {
         kit
     }
 
+    /// Colours menus, panels and Settings about as strongly as a space's own colours do at their
+    /// lowest strength. A grey accent leaves them neutral.
+    fn tint_surfaces(&mut self, accent: Accent) {
+        let [_, a, b, _] = accent_of(accent).to_oklab();
+        let accent_chroma = a.hypot(b);
+        if accent_chroma < 0.03 {
+            return;
+        }
+        let scale = if self.dark { 0.024 } else { 0.006 } / accent_chroma;
+        for surface in [
+            &mut self.internal_page,
+            &mut self.settings_surface,
+            &mut self.settings_panel,
+            &mut self.overlay_panel,
+            &mut self.overlay_glass,
+            &mut self.overlay_header,
+        ] {
+            // Nearer white, a colour has no room for the tint.
+            let lightness = surface.to_oklab()[0].min(0.985);
+            *surface = Color::from_oklab([lightness, a * scale, b * scale, surface.a]);
+        }
+    }
+
     pub(crate) fn dialog_well(&self) -> Color {
         self.overlay_panel
             .mix(self.text, if self.dark { 0.012 } else { 0.075 })
@@ -476,19 +499,50 @@ pub(crate) fn palette(dark: bool, glass_enabled: bool, tint_opacity: u8) -> Them
 
 /// The palette of `state`'s window, with the accent of the space it shows.
 pub(crate) fn for_window(state: &crate::app::AppState, system_dark: bool) -> Theme {
-    match state.color_mix() {
+    let current = match state.color_mix() {
         Some(mix) => for_mix(&state.settings, mix, system_dark),
-        None => over_wallpaper(&state.settings, state.accent(), system_dark),
-    }
+        None => over_wallpaper(
+            &state.settings,
+            state.accent(),
+            state.accent_chosen(),
+            system_dark,
+        ),
+    };
+    super::sidebar::spaces::preview(state).fold(current, |current, (space, progress)| {
+        let target = state.space_appearance(space.id, |look| {
+            match space.theme.filter(|mix| !mix.noise_only) {
+                Some(mix) => for_mix(look, mix, system_dark),
+                None => {
+                    let chosen = space
+                        .color
+                        .as_deref()
+                        .and_then(AccentColor::from_config_key);
+                    let accent = chosen.map_or_else(|| look.accent(), Accent::Named);
+                    over_wallpaper(
+                        look,
+                        accent,
+                        chosen.is_some() || look.accent_chosen,
+                        system_dark,
+                    )
+                }
+            }
+        });
+        mix::blend(current, target, progress)
+    })
 }
 
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
-    over_wallpaper(settings, settings.accent(), system_dark)
+    over_wallpaper(
+        settings,
+        settings.accent(),
+        settings.accent_chosen,
+        system_dark,
+    )
 }
 
 /// [`with_accent`] for surfaces with the wallpaper behind them.
-fn over_wallpaper(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
-    let mut theme = with_accent(settings, accent, system_dark);
+fn over_wallpaper(settings: &Settings, accent: Accent, chosen: bool, system_dark: bool) -> Theme {
+    let mut theme = with_accent(settings, accent, chosen, system_dark);
     if theme.dark && glass(settings) && !INCREASED_CONTRAST.get() {
         let [field, selected, tab] = GLASS_LIFTS;
         theme.address_field = Color::WHITE.alpha(field);
@@ -498,7 +552,7 @@ fn over_wallpaper(settings: &Settings, accent: Accent, system_dark: bool) -> The
     theme
 }
 
-fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme {
+fn with_accent(settings: &Settings, accent: Accent, chosen: bool, system_dark: bool) -> Theme {
     let mut theme = tinted(
         system_dark,
         panel_alpha(settings, system_dark),
@@ -506,6 +560,9 @@ fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme 
         accent,
     );
     theme.font_stretch = font::stretch(&settings.font);
+    if chosen {
+        theme.tint_surfaces(accent);
+    }
     if !glass(settings) {
         theme.window = theme.window.alpha(1.0);
     }
@@ -519,7 +576,7 @@ fn with_accent(settings: &Settings, accent: Accent, system_dark: bool) -> Theme 
 /// Glass over a web page can have the opposite contrast to the browser window.
 pub(crate) fn toolbar_theme(state: &crate::app::AppState, background: Color) -> Theme {
     let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
-    with_accent(&state.settings, state.accent(), dark)
+    with_accent(&state.settings, state.accent(), state.accent_chosen(), dark)
 }
 /// Whether native glass or a compositor blur protocol is available.
 pub(crate) fn glass_supported() -> bool {
@@ -536,13 +593,27 @@ pub(crate) fn window_glass(state: &crate::app::AppState) -> bool {
 
 /// The compositor request is made before the view records this frame's blur support.
 pub(crate) fn window_glass_requested(state: &crate::app::AppState) -> bool {
-    if cfg!(target_os = "windows") && INCREASED_CONTRAST.get() {
+    space_glass_requested(state)
+        || (state.spaces_ui.glass_until.is_some() && !state.reduced_motion() && allows_glass())
+}
+
+fn allows_glass() -> bool {
+    !(REDUCED_TRANSPARENCY.get() || cfg!(target_os = "windows") && INCREASED_CONTRAST.get())
+}
+
+pub(crate) fn space_glass_requested(state: &crate::app::AppState) -> bool {
+    if !allows_glass() {
         return false;
     }
-    match state.color_mix() {
-        Some(mix) => mix::glass_requested(mix),
-        None => state.settings.glass_enabled && !REDUCED_TRANSPARENCY.get(),
-    }
+    let requested = |look: &Settings, mix: Option<elaris_session::spaces::SpaceTheme>| {
+        mix.map_or(look.glass_enabled, |mix| mix.glass)
+    };
+    requested(&state.settings, state.color_mix())
+        || super::sidebar::spaces::preview(state).any(|(space, _)| {
+            state.space_appearance(space.id, |look| {
+                requested(look, space.theme.filter(|mix| !mix.noise_only))
+            })
+        })
 }
 
 pub(super) fn window_panel_glass(state: &crate::app::AppState) -> bool {
@@ -859,6 +930,11 @@ fn accent_values(accent: AccentColor) -> (f32, f32, f32) {
     }
 }
 pub(super) fn ink_on(color: Color, surfaces: &[Color], minimum: f32) -> Color {
+    let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
+    adjust_ink(color, surfaces, minimum, darken)
+}
+
+fn adjust_ink(color: Color, surfaces: &[Color], minimum: f32, darken: bool) -> Color {
     if surfaces
         .iter()
         .all(|&surface| contrast(color, surface) >= minimum)
@@ -867,7 +943,6 @@ pub(super) fn ink_on(color: Color, surfaces: &[Color], minimum: f32) -> Color {
     }
     let [start, a, b, _] = color.to_oklab();
     let (chroma, hue) = (a.hypot(b), b.atan2(a).to_degrees());
-    let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
     let mut lightness = start;
     loop {
         let ink = oklch(lightness, chroma, hue);

@@ -234,12 +234,6 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-fn space_gradient(state: &AppState) -> Option<elaris_session::spaces::SpaceTheme> {
-    state
-        .own_space_theme()
-        .filter(|mix| !mix.noise_only && mix.count > 1)
-}
-
 /// Match the window-sized paint separately so the docking spring moves only its clip.
 fn space_backdrop(state: &AppState, theme: &Theme, scale: f32, inset: f32, top: f32) -> Option<El> {
     if state.settings.webpage_themes || !super::window::has_space_tint(state) {
@@ -247,14 +241,10 @@ fn space_backdrop(state: &AppState, theme: &Theme, scale: f32, inset: f32, top: 
     }
     let [width, height] = super::window::size(state);
     let right = state.sidebar_on_right();
-    let space = state.browser.active_space().raw();
-    let noise = space_gradient(state).map_or(0, |mix| mix.noise);
-    let grain = super::components::grain::layer(true, noise, scale)
-        .key("sidebar-grain")
-        .animate_paint_on(space);
+    let grain = super::window::space_grain(state, scale, false).key("sidebar-grain");
+    let tint = super::window::space_tint(state, theme, "sidebar-tint");
     Some(
-        super::window::space_tint(state, theme, "sidebar-tint")
-            .animate_paint_on(space)
+        super::window::space_paint(state, tint)
             .pin(
                 (!right).then_some(-inset),
                 Some(-top),
@@ -453,12 +443,19 @@ pub(crate) fn peek(
         inset,
         if show_peek_header { inset } else { top },
     );
-    let glass_tint = native_peek_glass && space_gradient(state).is_none();
-    let peek_color = theme.window.alpha(if glass_tint {
-        theme::SIDEBAR_PEEK_TINT_ALPHA
+    let glass_tint = if native_peek_glass {
+        super::window::space_effect(state, |_, mix| {
+            f32::from(
+                state.settings.webpage_themes
+                    || mix.is_none_or(|mix| mix.noise_only || mix.count == 1),
+            )
+        })
     } else {
-        1.0
-    });
+        0.0
+    };
+    let peek_color = theme
+        .window
+        .alpha(1.0 - glass_tint * (1.0 - theme::SIDEBAR_PEEK_TINT_ALPHA));
     let mut panel = col()
         .key("sidebar-peek")
         .on_layout_tx(|state: &mut AppState, rect, tx| {
@@ -492,9 +489,11 @@ pub(crate) fn peek(
     if state.settings.webpage_themes {
         panel = state.webpage_tint.peek(panel, peek_color, reduced_motion);
     }
-    let fixed = super::window::backdrop_layer("sidebar-peek-backdrop")
-        .opacity(if glass_tint { 0.0 } else { 1.0 })
-        .children(backdrop);
+    let fixed = super::window::space_paint(
+        state,
+        super::window::backdrop_layer("sidebar-peek-backdrop").opacity(1.0 - glass_tint),
+    )
+    .children(backdrop);
     panel = panel.child(sliding(fixed, -slide));
     if show_peek_header && !header::peek_row_empty(state) {
         // The native controls move in with the panel, so their placeholders start at its edge.
@@ -503,18 +502,21 @@ pub(crate) fn peek(
     } else {
         panel = panel.pt(theme::SIDEBAR_PAGE_PADDING);
     }
-    if glass_tint {
+    if native_peek_glass {
         panel = panel.child(
-            el().key("sidebar-peek-glass-tint")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .fill(
-                    theme
-                        .overlay_panel
-                        .alpha(theme::SIDEBAR_PEEK_GLASS_TINT_ALPHA),
-                )
-                .a11y_hidden(),
+            super::window::space_paint(
+                state,
+                el().key("sidebar-peek-glass-tint").opacity(glass_tint),
+            )
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(
+                theme
+                    .overlay_glass
+                    .alpha(theme::SIDEBAR_PEEK_GLASS_TINT_ALPHA),
+            )
+            .a11y_hidden(),
         );
     }
     if native_peek_glass {
@@ -916,7 +918,8 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(tabs::view(state, theme, reduced_motion, overlays))
+    let body = body
+        .child(tabs::view(state, theme, reduced_motion, overlays))
         .children(super::downloads::strip(state, theme, reduced_motion))
         .children(super::updates::indicator(
             theme,
@@ -924,26 +927,38 @@ fn body(
             &state.update_outline_trim,
         ))
         .children(super::feedback::trigger(state, theme))
-        .children(player::view(state, cx, theme))
-        .child(
-            elaris_ui::row()
-                .key("sidebar-bottom-controls")
-                .w_full()
-                .px(theme::ICON_BUTTON_INSET)
-                .py(theme::SIDEBAR_FOOT_PADDING)
-                .center_y()
-                .children(
-                    super::toolbar::area_with_glass(
-                        state,
-                        theme,
-                        ToolbarArea::End,
-                        super::toolbar::Bar::Vertical,
-                        overlays,
-                        native_controls_glass.then_some(cx),
-                    )
-                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
-                ),
-        )
+        .children(player::view(state, cx, theme));
+    let controls = super::toolbar::area_with_glass(
+        state,
+        theme,
+        ToolbarArea::End,
+        super::toolbar::Bar::Vertical,
+        overlays,
+        native_controls_glass.then_some(cx),
+    );
+    let controls = match controls {
+        Some(controls) => super::toolbar::measure(controls, ToolbarArea::End),
+        // A taller tab list would clamp its scroll offset before the sidebar slides out.
+        None if state.sidebar.collapsing && super::toolbar::holds_row(state, ToolbarArea::End) => {
+            el().h(theme::ICON_BUTTON).inert()
+        }
+        // An intentionally empty toolbar keeps its bottom inset.
+        None if state.toolbar().end.is_empty() => {
+            return body.pb(theme::VIEWPORT_INSET
+                + theme::SIDEBAR_GAP
+                + 2.0 * theme::SIDEBAR_FOOT_PADDING);
+        }
+        None => return body,
+    };
+    body.child(
+        row()
+            .key("sidebar-bottom-controls")
+            .w_full()
+            .px(theme::ICON_BUTTON_INSET)
+            .py(theme::SIDEBAR_FOOT_PADDING)
+            .center_y()
+            .child(controls),
+    )
 }
 
 /// The address bar's corners. In the window's own corner, atop the docked sidebar, that one follows

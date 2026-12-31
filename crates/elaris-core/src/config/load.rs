@@ -427,14 +427,10 @@ fn read(document: &DocumentMut) -> ConfigLoad {
             ));
         }
     }
-    if let Some(value) = string_value(document, "appearance", "accent", &mut issues) {
-        if let Some(accent) = AccentColor::from_config_key(&value) {
-            settings.set_accent_color(accent);
-        } else {
-            issues.push(format!(
-                "Invalid value for [appearance].accent: {value:?}; expected blue, purple, pink, orange, green or gray"
-            ));
-        }
+    if let Some(value) = string_value(document, "appearance", "accent", &mut issues)
+        && let Err(issue) = load_accent(&mut settings, &value, cfg!(target_os = "linux"))
+    {
+        issues.push(issue);
     }
     if let Some(value) = bool_value(document, "appearance", "glass", &mut issues) {
         settings.glass_enabled = value;
@@ -465,6 +461,17 @@ fn read(document: &DocumentMut) -> ConfigLoad {
         } else {
             issues.push(format!(
                 "Invalid value for [appearance].grain: {value}; expected 0 through 100"
+            ));
+        }
+    }
+    if let Some(value) = integer_value(document, "appearance", "ui_scale", &mut issues) {
+        if let Ok(percent) = u16::try_from(value)
+            && crate::settings::UI_SCALES.contains(&percent)
+        {
+            settings.ui_scale = percent;
+        } else {
+            issues.push(format!(
+                "Invalid value for [appearance].ui_scale: {value}; expected 75 through 125 in steps of 5"
             ));
         }
     }
@@ -798,6 +805,19 @@ fn read(document: &DocumentMut) -> ConfigLoad {
         issues,
         legacy_default_profile,
     }
+}
+
+pub(super) fn load_accent(settings: &mut Settings, value: &str, linux: bool) -> Result<(), String> {
+    let accent = match value {
+        // Outside Linux, generated files and deliberate Blue picks both used "blue".
+        "blue" if !linux => return Ok(()),
+        super::TINTED_BLUE => AccentColor::Blue,
+        _ => AccentColor::from_config_key(value).ok_or_else(|| format!(
+            "Invalid value for [appearance].accent: {value:?}; expected blue, tinted-blue, purple, pink, orange, green or gray"
+        ))?,
+    };
+    settings.set_accent_color(accent);
+    Ok(())
 }
 
 /// Reads `[search.engines.<key>]` tables, each with a `url` holding `%s` and an optional `name`.

@@ -323,8 +323,8 @@ pub(super) fn page(
         if focused && let Some(tools) = tab.devtools.as_deref() {
             let zoom = tab.responsive().map_or_else(
                 || f32::from(state.browser.page_zoom(tab)) / 100.0,
-                |r| r.local_scale(state.browser.scale()),
-            );
+                |r| r.local_scale(state.browser.display_scale()),
+            ) / state.browser.ui_zoom();
             page = page.children(crate::ui::devtools::highlight(tools, zoom, theme));
             if tools.picking {
                 return crate::ui::devtools::picker(page, tab.id(), side, tools, zoom, theme);
@@ -456,10 +456,17 @@ pub(super) fn page(
     }
     if internal
         && !reading
-        && let Some(mix) = state.space_theme()
+        && (state.space_theme().is_some()
+            || (!state.settings.webpage_themes
+                && state
+                    .browser
+                    .spaces()
+                    .all()
+                    .iter()
+                    .any(|s| s.theme.is_some())))
     {
         page = page.child(
-            crate::ui::components::grain::layer(true, mix.noise, cx.env().scale)
+            crate::ui::window::space_grain(state, cx.env().scale, false)
                 .key(format!("pane-grain-{side}"))
                 .paint_order(-1)
                 .transition(Transition::none()),

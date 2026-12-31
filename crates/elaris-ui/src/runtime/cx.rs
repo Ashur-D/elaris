@@ -72,15 +72,11 @@ pub(crate) enum PrimaryPointer {
     /// Fine/hover-capable primary pointer (mouse, trackpad, pen/stylus).
     #[default]
     Hover,
-    /// Primary pointer cannot hover, but is not coarse touch (web `(hover: none)` without `(pointer: coarse)`).
-    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
-    NoHover,
     /// Coarse touch primary pointer that cannot hover (`Cx::touch_controls` and `Cx::hover_none`).
     Touch,
 }
 
 impl PrimaryPointer {
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     #[inline]
     pub(crate) const fn hover_none(self) -> bool { !matches!(self, Self::Hover) }
 
@@ -123,13 +119,13 @@ pub(crate) struct CxCore {
     pub(super) time_scale: f32,
     /// [`Cx::zoom`], read once the view returns.
     pub(super) zoom: f32,
+    pub(super) window_scale: f32,
     pub(super) window_size: (f32, f32),
     pub(super) window_size_read: std::cell::Cell<bool>,
     pub(super) caret: Option<(String, [f32; 4])>,
     pub(super) caret_read: std::cell::Cell<bool>,
     pub(super) wm_state: crate::WindowManagerState,
     pub(super) wm_state_read: std::cell::Cell<bool>,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) primary_pointer: PrimaryPointer,
     pub(super) primary_pointer_read: std::cell::Cell<bool>,
     pub(super) safe_area: [f32; 4],
@@ -138,13 +134,9 @@ pub(crate) struct CxCore {
     pub(super) layout_reads: std::cell::RefCell<layout_read::LayoutReads>,
 }
 
-/// The host's safe-area insets in points, top/right/bottom/left: the browser's on the web,
-/// zero on native.
+/// The host's safe-area insets in points, top/right/bottom/left: always zero here.
 pub(crate) fn safe_area_insets() -> [f32; 4] {
-    #[cfg(target_arch = "wasm32")]
-    { crate::platform::web::safe_area() }
-    #[cfg(not(target_arch = "wasm32"))]
-    { [0.0; 4] }
+    [0.0; 4]
 }
 
 impl CxCore {
@@ -222,22 +214,12 @@ impl CxCore {
     pub(crate) fn safe_area(&self) -> [f32; 4] { self.safe_area }
     pub(crate) fn keyboard_inset(&self) -> f32 { self.keyboard_inset }
     pub(crate) fn hover_none(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        { crate::platform::web::hover_none() }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.primary_pointer_read.set(true);
-            self.primary_pointer.hover_none()
-        }
+        self.primary_pointer_read.set(true);
+        self.primary_pointer.hover_none()
     }
     pub(crate) fn touch_controls(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        { crate::platform::web::touch_controls() }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.primary_pointer_read.set(true);
-            self.primary_pointer.touch_controls()
-        }
+        self.primary_pointer_read.set(true);
+        self.primary_pointer.touch_controls()
     }
     pub(crate) fn system_contrast(&self) -> Option<crate::SystemContrast> { self.system_contrast }
     pub(crate) fn system_increased_contrast(&self) -> bool { self.system_increased_contrast }
@@ -323,6 +305,9 @@ impl<S> Cx<S> {
 
     #[inline(always)]
     pub fn env(&self) -> Env { self.core.env() }
+    /// Device pixels per window point, independent of [`Self::zoom`].
+    #[inline(always)]
+    pub fn window_scale(&self) -> f32 { self.core.window_scale }
     #[inline(always)]
     pub fn system_dark(&self) -> bool { self.core.system_dark() }
     /// The theme's text colour, as CSS `color` on the page: text, icons and text fields that

@@ -2530,7 +2530,7 @@ fn shields_waits_only_for_the_new_profiles_views() {
     state.browser.connect(engine);
     state.represent_profile(work.raw()).unwrap();
     state.browser.defer_profile_views(work, true);
-    state.browser.note_scale(1.0);
+    state.browser.note_scale(1.0, 1.0);
     state.browser.note_dark(false);
     state.browser.set_viewport([100.0, 50.0]);
     let tab = state
@@ -2634,7 +2634,7 @@ fn check_shields_recovery(deferred: bool) {
     wait();
     assert!(shared.shields.failure().is_some());
     let (engine, fake) = Engine::fake();
-    state.browser.note_scale(1.0);
+    state.browser.note_scale(1.0, 1.0);
     state.browser.note_dark(false);
     state.browser.set_viewport([100.0, 50.0]);
     let add_page = |state: &mut AppState| {
@@ -2675,6 +2675,12 @@ fn check_shields_recovery(deferred: bool) {
             "opened before policy recovery"
         );
     }
+    state.poll_extension_windows(false, &mut Tx::default());
+    assert_eq!(
+        fake.commands.try_iter().last(),
+        Some(Command::ExtensionWindowsReady),
+        "a failed filter load must not block startup"
+    );
     if deferred {
         std::fs::remove_file(path).unwrap();
         crate::app::shields::configure(&services);
@@ -3150,33 +3156,39 @@ fn shields_rejected_during_restart_keeps_views_pending_until_retry() {
     let mut state = AppState::new(Some("https://home.example/"));
     let profile = state.window_profile();
     let (engine, fake) = Engine::fake();
-    state.browser.note_scale(1.0);
+    state.browser.note_scale(1.0, 1.0);
     state.browser.note_dark(false);
     state.browser.set_viewport([100.0, 50.0]);
     state
         .browser
         .connect_with_pending_profiles(engine.clone(), &[profile]);
 
+    let mut tx = Tx::default();
+    state.poll_extension_windows(false, &mut tx);
     // The engine restarted after this frame checked for restarts, before the policy arrived.
     engine.fake_restart();
-    state.poll_shields(&mut Tx::default());
+    state.poll_shields(&mut tx);
     assert!(!state.browser.can_open_views(profile));
-    assert!(
-        !fake
-            .commands
-            .try_iter()
-            .any(|cmd| matches!(cmd, Command::Shields(..) | Command::Open(..)))
-    );
+    let startup = || {
+        fake.commands.try_iter().filter(|cmd| {
+            matches!(
+                cmd,
+                Command::Shields(..) | Command::Open(..) | Command::ExtensionWindowsReady
+            )
+        })
+    };
+    assert_eq!(startup().next(), None);
 
     assert!(state.browser.notice_restart());
-    state.poll_shields(&mut Tx::default());
+    state.poll_extension_windows(true, &mut tx);
+    state.poll_shields(&mut tx);
+    state.poll_extension_windows(false, &mut tx);
     assert!(state.browser.can_open_views(profile));
-    let mut commands = fake
-        .commands
-        .try_iter()
-        .filter(|cmd| matches!(cmd, Command::Shields(..) | Command::Open(..)));
+    let mut commands = startup();
     assert!(matches!(commands.next(), Some(Command::Shields(..))));
     assert!(matches!(commands.next(), Some(Command::Open(..))));
+    assert_eq!(commands.next(), Some(Command::ExtensionWindowsReady));
+    assert_eq!(commands.next(), None);
     crate::app::unregister_window(state.window_id);
 }
 
@@ -3202,11 +3214,17 @@ fn a_restarted_engine_waits_for_shields_writes_discovered_during_replay() {
     assert!(shared.shields.submit(Job::Barrier(done)));
     ready.recv_timeout(Duration::from_secs(10)).unwrap();
     let (engine, fake) = Engine::fake();
-    state.browser.note_scale(1.0);
+    state.browser.note_scale(1.0, 1.0);
     state.browser.note_dark(false);
     state.browser.set_viewport([100.0, 50.0]);
     state.browser.connect(engine.clone());
-    fake.commands.try_iter().for_each(drop);
+    let tab = state.browser.active_tab().unwrap().id();
+    let mut tx = Tx::default();
+    state.poll_extension_windows(false, &mut tx);
+    assert_eq!(
+        fake.commands.try_iter().last(),
+        Some(Command::ExtensionWindowsReady)
+    );
 
     // Hold compilation until the restarted engine has tried to reopen its views.
     let (wait, release) = mpsc::sync_channel(0);
@@ -3219,14 +3237,20 @@ fn a_restarted_engine_waits_for_shields_writes_discovered_during_replay() {
     state.set_up_restarted_engine();
     let polled = state.browser.poll_noticed();
     assert!(polled.engine_restarted);
-    state.poll_content_blocker_results(&polled, &mut Tx::default());
+    state.poll_extension_windows(true, &mut tx);
+    state.poll_content_blocker_results(&polled, &mut tx);
     state.sync_shared_settings();
     assert_eq!(applied.try_recv().unwrap(), Ok(true));
+    let pending: Vec<_> = fake.commands.try_iter().collect();
     assert!(
-        !fake
-            .commands
-            .try_iter()
-            .any(|cmd| matches!(cmd, Command::Open(..)))
+        pending
+            .iter()
+            .any(|cmd| matches!(cmd, Command::ReportWindow(r) if r.tabs == [0]))
+    );
+    assert!(
+        !pending
+            .iter()
+            .any(|cmd| matches!(cmd, Command::Open(..) | Command::ExtensionWindowsReady))
     );
 
     release.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -3235,18 +3259,28 @@ fn a_restarted_engine_waits_for_shields_writes_discovered_during_replay() {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    state.poll_content_blocker_results(&Default::default(), &mut Tx::default());
+    state.poll_extension_windows(false, &mut tx);
+    state.poll_content_blocker_results(&Default::default(), &mut tx);
+    state.poll_extension_windows(false, &mut tx);
     let commands: Vec<_> = fake.commands.try_iter().collect();
     let saved = commands.iter().position(|cmd| matches!(cmd, Command::Shields(_, policy)
         if policy.enabled && policy.filters().unwrap().to_str().unwrap().contains("||saved.example^")))
         .expect("the saved filters reach the engine");
     let first_open = commands
         .iter()
-        .position(|cmd| matches!(cmd, Command::Open(..)))
+        .position(|cmd| matches!(cmd, Command::Open(id, ..) if *id == tab))
         .expect("the page reopens");
+    let report = commands
+        .iter()
+        .position(|cmd| matches!(cmd, Command::ReportWindow(r) if r.tabs == [tab.raw()]))
+        .expect("the report names the reopened page");
+    let finish = commands
+        .iter()
+        .position(|cmd| *cmd == Command::ExtensionWindowsReady)
+        .expect("startup finishes");
     assert!(
-        saved < first_open,
-        "the first view opened before its saved policy"
+        saved < first_open && first_open < report && report < finish,
+        "{commands:?}"
     );
     crate::app::unregister_window(state.window_id);
 }
@@ -3287,7 +3321,7 @@ fn a_restarted_engine_takes_every_profiles_settings_before_its_pages_open() {
         .create_space("Office", None, None, work)
         .unwrap();
 
-    state.browser.note_scale(1.0);
+    state.browser.note_scale(1.0, 1.0);
     state.browser.note_dark(false);
     state.browser.set_viewport([100.0, 50.0]);
     let tab = state.browser.open_tab("https://home.example/").unwrap();
