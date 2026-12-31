@@ -915,7 +915,8 @@ fn body(
                 .truncate(),
         );
     }
-    body.child(tabs::view(state, theme, reduced_motion, overlays))
+    let body = body
+        .child(tabs::view(state, theme, reduced_motion, overlays))
         .children(super::downloads::strip(state, theme, reduced_motion))
         .children(super::updates::indicator(
             theme,
@@ -923,26 +924,31 @@ fn body(
             &state.update_outline_trim,
         ))
         .children(super::feedback::trigger(state, theme))
-        .children(player::view(state, cx, theme))
-        .child(
-            elaris_ui::row()
-                .key("sidebar-bottom-controls")
-                .w_full()
-                .px(theme::ICON_BUTTON_INSET)
-                .py(theme::SIDEBAR_FOOT_PADDING)
-                .center_y()
-                .children(
-                    super::toolbar::area_with_glass(
-                        state,
-                        theme,
-                        ToolbarArea::End,
-                        super::toolbar::Bar::Vertical,
-                        overlays,
-                        native_controls_glass.then_some(cx),
-                    )
-                    .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
-                ),
-        )
+        .children(player::view(state, cx, theme));
+    let Some(controls) = super::toolbar::area_with_glass(
+        state,
+        theme,
+        ToolbarArea::End,
+        super::toolbar::Bar::Vertical,
+        overlays,
+        native_controls_glass.then_some(cx),
+    ) else {
+        // An intentionally empty toolbar keeps its bottom inset.
+        return if state.toolbar().end.is_empty() {
+            body.pb(theme::VIEWPORT_INSET + theme::SIDEBAR_GAP + 2.0 * theme::SIDEBAR_FOOT_PADDING)
+        } else {
+            body
+        };
+    };
+    body.child(
+        row()
+            .key("sidebar-bottom-controls")
+            .w_full()
+            .px(theme::ICON_BUTTON_INSET)
+            .py(theme::SIDEBAR_FOOT_PADDING)
+            .center_y()
+            .child(super::toolbar::measure(controls, ToolbarArea::End)),
+    )
 }
 
 /// The address bar's corners. In the window's own corner, atop the docked sidebar, that one follows

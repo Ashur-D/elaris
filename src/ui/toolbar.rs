@@ -371,7 +371,7 @@ fn visible_items<'a>(
     bar: Bar,
     pins: usize,
 ) -> impl Iterator<Item = (usize, ToolbarItem)> + 'a {
-    items
+    let visible = items
         .iter()
         .copied()
         .enumerate()
@@ -391,7 +391,15 @@ fn visible_items<'a>(
                 _ => 1,
             };
             std::iter::repeat_n((index, item), copies)
-        })
+        });
+    // Once the toolbar takes the other buttons, the hidden dock's spacers have nothing to centre.
+    let empty_footer = bar == Bar::Vertical
+        && area == ToolbarArea::End
+        && state.toolbar_customize.is_none()
+        && state.collapsed_bar()
+        && items.contains(&ToolbarItem::Spaces)
+        && visible.clone().all(|(_, item)| item == ToolbarItem::Spacer);
+    visible.filter(move |_| !empty_footer)
 }
 
 /// A horizontal toolbar also has no spacer at either end or beside another.
@@ -411,7 +419,7 @@ fn shown(state: &AppState, area: ToolbarArea, bar: Bar, pins: usize) -> Vec<(usi
     shown
 }
 
-/// Whether `area` keeps its row in the vertical layout: a spacer alone holds the row open.
+/// Whether `area` keeps its row in the vertical layout, including an explicit spacer-only row.
 pub(in crate::ui) fn holds_row(state: &AppState, area: ToolbarArea) -> bool {
     visible_items(
         state,
