@@ -103,6 +103,19 @@ fn button(label: &str, theme: &Theme, active: bool) -> El {
         }))
 }
 
+pub(crate) fn toggle(state: &mut AppState, id: TabId) {
+    if state
+        .browser
+        .active_tab()
+        .is_some_and(|tab| tab.id() == id && tab.devtools.is_some())
+    {
+        state
+            .open_dropdown
+            .take_if(|key| matches!(*key, toolbar::MENU | responsive::DEVICES | responsive::ZOOM));
+    }
+    state.browser.toggle_devtools(id, false);
+}
+
 fn dropdown(id: TabId, key: &'static str, trigger: El, state: &AppState) -> Menu {
     Menu::new(key)
         .trigger(trigger.on_press(move |s: &mut AppState| {

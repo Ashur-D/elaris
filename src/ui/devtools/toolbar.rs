@@ -6,7 +6,7 @@ use crate::ui::components::menu::MenuItem;
 use elaris_ui_kit::SegmentedControl;
 
 const PANELS: [&str; 4] = ["Elements", "Console", "Sources", "Network"];
-const MENU: &str = "devtools-panels";
+pub(super) const MENU: &str = "devtools-panels";
 const SEGMENT: f32 = 76.0;
 const OVERFLOW: f32 = 30.0;
 const ACTIONS: f32 = 140.0;
@@ -169,7 +169,7 @@ pub(super) fn header(
                 return;
             }
             tx.instant();
-            s.browser.toggle_devtools(id, false);
+            super::toggle(s, id);
             tx.focus(viewport::page_focus_key(&s.browser), false);
         },
     );

@@ -6,8 +6,8 @@ use crate::ui::components::controls::icon_button_style;
 use crate::ui::components::menu::MenuItem;
 use elaris_ui::{InputMode, Key, icon, memo};
 
-const DEVICES: &str = "responsive-devices";
-const ZOOM: &str = "responsive-zoom";
+pub(super) const DEVICES: &str = "responsive-devices";
+pub(super) const ZOOM: &str = "responsive-zoom";
 const STAGE: &str = "responsive-stage";
 const FRAME: &str = "responsive-frame";
 const GUTTER: f32 = 20.0;
