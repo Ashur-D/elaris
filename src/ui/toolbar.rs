@@ -361,21 +361,18 @@ fn shown_elsewhere(state: &AppState, area: ToolbarArea, bar: Bar, item: ToolbarI
     }
 }
 
-/// The buttons of `items`, laid out in `area`, that the current layout and settings leave visible,
-/// at their original indices. `pins` is the toolbar's [`pin_count`]: a sidebar row draws each pin
-/// as a button of its own.
-fn visible_items<'a>(
+/// Buttons available before a collapsed toolbar takes any of them, at their original indices.
+/// A sidebar row draws each pin as a button of its own.
+fn available_items<'a>(
     state: &'a AppState,
-    area: ToolbarArea,
     items: &'a [ToolbarItem],
     bar: Bar,
     pins: usize,
-) -> impl Iterator<Item = (usize, ToolbarItem)> + 'a {
-    let visible = items
+) -> impl Iterator<Item = (usize, ToolbarItem)> + Clone + 'a {
+    items
         .iter()
         .copied()
         .enumerate()
-        .filter(move |&(_, item)| !shown_elsewhere(state, area, bar, item))
         .filter(move |&(_, item)| match item {
             ToolbarItem::SidebarToggle => !state.horizontal_tabs(),
             ToolbarItem::Spaces => state.shows_spaces(),
@@ -391,7 +388,18 @@ fn visible_items<'a>(
                 _ => 1,
             };
             std::iter::repeat_n((index, item), copies)
-        });
+        })
+}
+
+fn visible_items<'a>(
+    state: &'a AppState,
+    area: ToolbarArea,
+    items: &'a [ToolbarItem],
+    bar: Bar,
+    pins: usize,
+) -> impl Iterator<Item = (usize, ToolbarItem)> + 'a {
+    let visible = available_items(state, items, bar, pins)
+        .filter(move |&(_, item)| !shown_elsewhere(state, area, bar, item));
     // Once the toolbar takes the other buttons, the hidden dock's spacers have nothing to centre.
     let empty_footer = bar == Bar::Vertical
         && area == ToolbarArea::End
@@ -419,12 +427,11 @@ fn shown(state: &AppState, area: ToolbarArea, bar: Bar, pins: usize) -> Vec<(usi
     shown
 }
 
-/// Whether `area` keeps its row in the vertical layout, including an explicit spacer-only row.
+/// Whether `area` holds a row when docked, including an explicit spacer-only row.
 pub(in crate::ui) fn holds_row(state: &AppState, area: ToolbarArea) -> bool {
-    visible_items(
+    available_items(
         state,
-        area,
-        area_items(state, area, Bar::Vertical),
+        state.toolbar().area(area),
         Bar::Vertical,
         pin_count(state),
     )

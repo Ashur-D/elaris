@@ -925,20 +925,27 @@ fn body(
         ))
         .children(super::feedback::trigger(state, theme))
         .children(player::view(state, cx, theme));
-    let Some(controls) = super::toolbar::area_with_glass(
+    let controls = super::toolbar::area_with_glass(
         state,
         theme,
         ToolbarArea::End,
         super::toolbar::Bar::Vertical,
         overlays,
         native_controls_glass.then_some(cx),
-    ) else {
+    );
+    let controls = match controls {
+        Some(controls) => super::toolbar::measure(controls, ToolbarArea::End),
+        // A taller tab list would clamp its scroll offset before the sidebar slides out.
+        None if state.sidebar.collapsing && super::toolbar::holds_row(state, ToolbarArea::End) => {
+            el().h(theme::ICON_BUTTON).inert()
+        }
         // An intentionally empty toolbar keeps its bottom inset.
-        return if state.toolbar().end.is_empty() {
-            body.pb(theme::VIEWPORT_INSET + theme::SIDEBAR_GAP + 2.0 * theme::SIDEBAR_FOOT_PADDING)
-        } else {
-            body
-        };
+        None if state.toolbar().end.is_empty() => {
+            return body.pb(theme::VIEWPORT_INSET
+                + theme::SIDEBAR_GAP
+                + 2.0 * theme::SIDEBAR_FOOT_PADDING);
+        }
+        None => return body,
     };
     body.child(
         row()
@@ -947,7 +954,7 @@ fn body(
             .px(theme::ICON_BUTTON_INSET)
             .py(theme::SIDEBAR_FOOT_PADDING)
             .center_y()
-            .child(super::toolbar::measure(controls, ToolbarArea::End)),
+            .child(controls),
     )
 }
 
