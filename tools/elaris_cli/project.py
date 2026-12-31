@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from . import dependencies, dev_engine, engine, packaging, setup_plan, ui
 from .common import (
@@ -237,6 +239,25 @@ def _development_engine(args: argparse.Namespace) -> tuple[Path | None, bool]:
     return runtime, False
 
 
+@contextmanager
+def _checkout_git_environment() -> Iterator[None]:
+    """Discover each checkout by cwd, including in child processes, while keeping Git config overrides."""
+    keys = (
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_IMPLICIT_WORK_TREE", "GIT_PREFIX", "GIT_NAMESPACE",
+        "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_QUARANTINE_PATH", "GIT_CONFIG", "GIT_CEILING_DIRECTORIES",
+    )
+    saved = {key: os.environ.pop(key) for key in keys if key in os.environ}
+    try:
+        # A source archive inside another checkout must not run submodule update in its parent.
+        ceilings = (str(ROOT.resolve().parent), saved.get("GIT_CEILING_DIRECTORIES"))
+        os.environ["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(filter(None, ceilings))
+        yield
+    finally:
+        os.environ.pop("GIT_CEILING_DIRECTORIES", None)
+        os.environ.update(saved)
+
+
 def _git_config_get(*args: str) -> str | None:
     result = subprocess.run(
         ["git", "config", *args],
@@ -244,7 +265,7 @@ def _git_config_get(*args: str) -> str | None:
         capture_output=True,
         text=True,
     )
-    if result.returncode == 1:
+    if result.returncode == 1 and not result.stderr.strip():
         return None
     if result.returncode != 0:
         detail = result.stderr.strip() or f"exit code {result.returncode}"
@@ -277,10 +298,11 @@ def _enable_worktree_config() -> str:
     return "enabled" if result.returncode == 0 else "failed"
 
 
+@_checkout_git_environment()
 def _ladybird_is_initialized() -> bool:
     ladybird_dir = ROOT / "vendor" / "ladybird"
     git_path = ladybird_dir / ".git"
-    if not git_path.exists() or git_path.is_symlink():
+    if not git_path.exists() or git_path.is_symlink() or not shutil.which("git"):
         return False
     toplevel = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
@@ -301,20 +323,24 @@ def _ladybird_is_initialized() -> bool:
     return head.returncode == 0
 
 
-def _worktree_git_dir() -> Path | None:
+def _prepare_setup_git() -> bool:
+    if not (ROOT / ".git").exists() or not shutil.which("git"):
+        return False
     result = subprocess.run(
-        ["git", "rev-parse", "--git-dir"],
+        ["git", "rev-parse", "--show-toplevel", "--absolute-git-dir"],
         cwd=ROOT,
         capture_output=True,
         text=True,
     )
-    if result.returncode != 0:
-        return None
-    git_dir = Path(result.stdout.strip())
-    return git_dir.resolve() if git_dir.is_absolute() else (ROOT / git_dir).resolve()
+    paths = result.stdout.splitlines()
+    if result.returncode or len(paths) != 2 or Path(paths[0]).resolve() != ROOT.resolve():
+        detail = result.stderr.strip() or f"expected the worktree root to be {ROOT}"
+        raise SystemExit(f"elaris: could not verify the Elaris Git worktree: {detail}")
+    _repair_broken_ladybird_stub(Path(paths[1]).resolve())
+    return True
 
 
-def _repair_broken_ladybird_stub() -> None:
+def _repair_broken_ladybird_stub(worktree_git_dir: Path) -> None:
     vendor_dir = ROOT / "vendor"
     ladybird_dir = vendor_dir / "ladybird"
     git_file = ladybird_dir / ".git"
@@ -345,8 +371,7 @@ def _repair_broken_ladybird_stub() -> None:
             f"elaris: {git_file} is not a single-line gitdir stub. Remove it manually, then rerun ./elaris setup."
         )
     raw_target = lines[0].removeprefix("gitdir:").strip()
-    worktree_git_dir = _worktree_git_dir()
-    if not raw_target or worktree_git_dir is None:
+    if not raw_target:
         raise SystemExit(
             f"elaris: {git_file} is a broken gitdir stub. Remove it manually, then rerun ./elaris setup."
         )
@@ -388,7 +413,7 @@ def _repair_broken_ladybird_stub() -> None:
                     "Inspect and remove it manually, then rerun ./elaris setup."
                 )
             config_file = candidate
-    _disable_submodule_updates()
+    _disable_submodule_updates(repairing=True)
     if config_file is not None:
         config_file.unlink()
     if expected_raw.exists():
@@ -397,36 +422,32 @@ def _repair_broken_ladybird_stub() -> None:
     ui.info("Removed broken vendor/ladybird submodule stub.")
 
 
-def _config_override_origin(key: str) -> str:
-    result = subprocess.run(
-        ["git", "config", "--show-origin", "--get", key],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip() if result.returncode == 0 else key
-
-
-def _disable_submodule_updates() -> None:
+def _disable_submodule_updates(*, repairing: bool = False) -> None:
     key = "submodule.recurse"
     marker = "elaris.submoduleRecurseManaged"
-    worktree_config_enabled = _git_config_bool("--local", "--get", "extensions.worktreeConfig") is True
-    effective_before = _git_config_bool("--get", key)
-    if effective_before is not True:
+    if _git_config_bool("--get", key) is not True:
         return
-    if worktree_config_enabled and _git_config_bool("--worktree", "--get", key) is False:
-        origin = _config_override_origin(key)
-        raise SystemExit(
-            f"elaris: submodule.recurse is still true despite config.worktree setting false ({origin}). "
-            "Update that Git config file so submodule.recurse is false in this worktree, then rerun ./elaris setup."
-        )
     state = _enable_worktree_config()
     if state == "skipped":
+        if repairing:
+            raise SystemExit(
+                "elaris: cannot safely disable submodule.recurse for this checkout. "
+                "Set it to false before repairing the Ladybird stub, then rerun ./elaris setup."
+            )
         return
     if state != "enabled":
         raise SystemExit(
             "elaris: failed to enable extensions.worktreeConfig in .git/config. "
             "Check file permissions or a stale .git/config.lock and rerun ./elaris setup."
+        )
+    # Enabling worktreeConfig can reveal a pre-existing opt-out, including one from an include.
+    if _git_config_bool("--get", key) is not True:
+        return
+    if _git_config_bool("--worktree", "--get", key) is False:
+        origin = _git_config_get("--show-origin", "--get", key) or key
+        raise SystemExit(
+            f"elaris: submodule.recurse is still true despite config.worktree setting false ({origin}). "
+            "Update that Git config file so submodule.recurse is false in this worktree, then rerun ./elaris setup."
         )
     write = subprocess.run(
         ["git", "config", "--worktree", key, "false"],
@@ -451,7 +472,7 @@ def _disable_submodule_updates() -> None:
             "a later full setup will not re-enable submodule.recurse automatically."
         )
     if _git_config_bool("--get", key) is not False:
-        origin = _config_override_origin(key)
+        origin = _git_config_get("--show-origin", "--get", key) or key
         raise SystemExit(
             f"elaris: wrote submodule.recurse=false to config.worktree, but effective value is still overridden ({origin}). "
             "Remove or adjust that override, then rerun ./elaris setup."
@@ -476,8 +497,6 @@ def _unset_worktree_marker(marker: str) -> None:
 
 
 def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
-    if not (ROOT / ".git").exists() or not shutil.which("git"):
-        return
     key = "submodule.recurse"
     marker = "elaris.submoduleRecurseManaged"
     ladybird_initialized = initialize_submodules or _ladybird_is_initialized()
@@ -524,18 +543,20 @@ def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
         if state == "failed":
             ui.warning("Could not enable extensions.worktreeConfig to set submodule.recurse=true.")
         return
+    if _git_config_bool("--get", key) is not None:
+        return
     if subprocess.run(["git", "config", "--worktree", key, "true"], cwd=ROOT).returncode == 0:
         ui.info("Enabled automatic submodule updates in this worktree.")
     else:
         ui.warning("Could not enable submodule.recurse in this worktree's config.worktree.")
 
 
+@_checkout_git_environment()
 def setup(args: argparse.Namespace) -> None:
     if args.dry_run:
         setup_plan.show(args)
         return
-    if (ROOT / ".git").exists() and shutil.which("git"):
-        _repair_broken_ladybird_stub()
+    git_ready = _prepare_setup_git()
     selection = _development_engine(args) if args.run and not args.ui else (None, False)
     runtime, local = selection
     if args.ui or runtime or local:
@@ -547,6 +568,8 @@ def setup(args: argparse.Namespace) -> None:
             dependencies.install_system_dependencies()
         dependencies.verify_system_dependencies()
     dependencies.install_rust_toolchain()
+    if not git_ready:
+        git_ready = _prepare_setup_git()  # System prerequisites may have installed Git.
     initialize_submodules = not args.ui and not runtime and not local
     if initialize_submodules:
         run("git", "submodule", "update", "--init", "--recursive")
@@ -554,7 +577,8 @@ def setup(args: argparse.Namespace) -> None:
         dependencies.verify_ladybird_compiler()
         dependencies.install_ladybird_toolchain()
 
-    _configure_submodule_updates(initialize_submodules=initialize_submodules)
+    if git_ready:
+        _configure_submodule_updates(initialize_submodules=initialize_submodules)
     ui.success("UI setup is complete" if args.ui else "Browser setup is complete")
     if args.ui:
         ui.muted("The UI-only build does not load web pages.")
