@@ -103,7 +103,8 @@ class SetupTests(unittest.TestCase):
 
         bare = self.root / "bare.git"
         git(self.root, "clone", "-q", "--bare", str(seed), str(bare))
-        git(bare, "config", "--local", "submodule.recurse", "true")
+        git(bare, "config", "--local", "core.bare", "1")
+        git(bare, "config", "--local", "submodule.recurse", "1")
 
         worktree = self.root / "bare-wt"
         git(bare, "worktree", "add", "-q", "-b", "wt-branch", str(worktree), "main")

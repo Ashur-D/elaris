@@ -249,10 +249,19 @@ def _git_config_get(*args: str) -> str | None:
     return result.stdout.strip()
 
 
-def _enable_worktree_config() -> bool:
-    if _git_config_get("--local", "--get", "extensions.worktreeConfig") == "true":
+def _git_config_bool(*args: str) -> bool | None:
+    value = _git_config_get("--type=bool", *args)
+    if value == "true":
         return True
-    if _git_config_get("--local", "--get", "core.bare") == "true":
+    if value == "false":
+        return False
+    return None
+
+
+def _enable_worktree_config() -> bool:
+    if _git_config_bool("--local", "--get", "extensions.worktreeConfig") is True:
+        return True
+    if _git_config_bool("--local", "--get", "core.bare") is True:
         return False
     if _git_config_get("--local", "--get", "core.worktree") is not None:
         return False
@@ -270,12 +279,12 @@ def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
     key = "submodule.recurse"
     marker = "elaris.submoduleRecurseManaged"
     ladybird_initialized = initialize_submodules or (ROOT / "vendor" / "ladybird" / ".git").exists()
-    worktree_config_enabled = _git_config_get("--local", "--get", "extensions.worktreeConfig") == "true"
+    worktree_config_enabled = _git_config_bool("--local", "--get", "extensions.worktreeConfig") is True
 
     if not ladybird_initialized:
-        if worktree_config_enabled and _git_config_get("--worktree", "--get", key) is not None:
+        if worktree_config_enabled and _git_config_bool("--worktree", "--get", key) is not None:
             return
-        if _git_config_get("--get", key) != "true":
+        if _git_config_bool("--get", key) is not True:
             return
         if not _enable_worktree_config():
             return
@@ -290,9 +299,9 @@ def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
         return
 
     if worktree_config_enabled:
-        worktree_val = _git_config_get("--worktree", "--get", key)
+        worktree_val = _git_config_bool("--worktree", "--get", key)
         if worktree_val is not None:
-            if worktree_val == "false" and _git_config_get("--worktree", "--get", marker) == "true":
+            if worktree_val is False and _git_config_bool("--worktree", "--get", marker) is True:
                 subprocess.run(
                     ["git", "config", "--worktree", "--unset", marker],
                     cwd=ROOT,
@@ -305,14 +314,15 @@ def _configure_submodule_updates(*, initialize_submodules: bool) -> None:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
-                if _git_config_get("--get", key) is None:
+                effective = _git_config_bool("--get", key)
+                if effective is None:
                     if subprocess.run(["git", "config", "--worktree", key, "true"], cwd=ROOT).returncode == 0:
                         ui.info("Enabled automatic submodule updates in this worktree.")
-                elif _git_config_get("--get", key) == "true":
+                elif effective is True:
                     ui.info("Enabled automatic submodule updates in this worktree.")
             return
 
-    if _git_config_get("--get", key) is not None:
+    if _git_config_bool("--get", key) is not None:
         return
     if not _enable_worktree_config():
         return
