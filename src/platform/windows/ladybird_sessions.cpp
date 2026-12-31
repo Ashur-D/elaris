@@ -99,14 +99,18 @@ static bool pin_directory(fs::path const& path, bool create, std::vector<Handle>
     return true;
 }
 
-bool SessionDirectory::lock_directory(fs::path const& path, bool create) {
+bool SessionDirectory::lock_directory(fs::path const& path, bool create, bool* busy) {
     auto lock = std::make_unique<Lock>();
     if (m_lock || !pin_directory(path, create, lock->ancestors))
         return false;
-    auto file = CreateFileW((path / L".elaris-lock").c_str(), GENERIC_READ | DELETE, 0, nullptr, OPEN_ALWAYS,
+    auto lock_path = path / L".elaris-lock";
+    auto file = CreateFileW(lock_path.c_str(), GENERIC_READ | DELETE, 0, nullptr, OPEN_ALWAYS,
                             FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
+    if (file == INVALID_HANDLE_VALUE) {
+        if (busy)
+            *busy = GetLastError() == ERROR_SHARING_VIOLATION;
         return false;
+    }
     lock->file.reset(file);
     lock->root = path;
     m_lock = std::move(lock);
@@ -155,7 +159,14 @@ static bool staged_copy(std::wstring_view name, std::wstring_view prefix) {
     auto dot = name.find_first_not_of(L"0123456789");
     if (!dot || dot == name.npos || name[dot] != L'.' || name.size() != dot + 1 + 36 + suffix.size())
         return false;
+    constexpr std::wstring_view max_id = L"18446744073709551615";
+    auto id = name.substr(0, dot);
+    if ((id.size() > 1 && id.front() == L'0') || id.size() > max_id.size() ||
+        (id.size() == max_id.size() && id > max_id))
+        return false;
     auto uuid = name.substr(dot + 1, 36);
+    if (uuid[14] != L'4' || std::wstring_view(L"89ab").find(uuid[19]) == uuid.npos)
+        return false;
     for (size_t i = 0; i < uuid.size(); ++i) {
         if (i == 8 || i == 13 || i == 18 || i == 23) {
             if (uuid[i] != L'-')
@@ -175,10 +186,25 @@ static bool reclaim_directory(std::string_view encoded, std::wstring_view prefix
     if (!count)
         return false;
     directory.resize(count);
+    // Match the writer's physical drive paths before touching a journalled destination.
+    if (directory.size() < 3 || directory[1] != L':' || directory[2] != L'\\' ||
+        directory.find_first_of(L":/", 2) != directory.npos ||
+        !((directory[0] >= L'A' && directory[0] <= L'Z') || (directory[0] >= L'a' && directory[0] <= L'z')))
+        return false;
+    auto root = fs::path(directory).root_path();
+    auto kind = GetDriveTypeW(root.c_str());
+    if (kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE && kind != DRIVE_RAMDISK)
+        return false;
+    auto volume = open_entry(root, 0, true);
+    if (!volume)
+        return false;
     bool missing = false;
     std::vector<Handle> ancestors;
-    if (!pin_directory(directory, false, ancestors, &missing))
-        return missing;
+    if (!pin_directory(directory, false, ancestors, &missing)) {
+        // ERROR_PATH_NOT_FOUND can also mean the drive went offline.
+        BY_HANDLE_FILE_INFORMATION info{};
+        return missing && GetFileInformationByHandle(volume.get(), &info);
+    }
 
     bool ok = true;
     std::error_code error;
@@ -203,6 +229,15 @@ static bool reclaim_staged(fs::path const& generation_path) {
     if (!ReadFile(journal.get(), text.data(), static_cast<DWORD>(text.size()), &size, nullptr) || size == text.size())
         return false;
     text.resize(size);
+    // An empty removable drive must not prompt for media during recovery.
+    struct RestoreErrorMode {
+        DWORD mode;
+        ~RestoreErrorMode() {
+            SetThreadErrorMode(mode, nullptr);
+        }
+    } restore{GetThreadErrorMode()};
+    if (!SetThreadErrorMode(restore.mode | SEM_FAILCRITICALERRORS, nullptr))
+        return false;
     auto prefix = L"." + generation_path.filename().native() + L".";
     bool ok = true;
     std::string_view remaining(text);
@@ -243,8 +278,9 @@ bool PrivateDownloads::recover(fs::path const& root) {
         if (!generation(it->path()))
             continue;
         PrivateDownloads leftover;
-        if (!leftover.m_directory.lock_directory(it->path(), false)) {
-            if (GetLastError() != ERROR_SHARING_VIOLATION)
+        bool busy = false;
+        if (!leftover.m_directory.lock_directory(it->path(), false, &busy)) {
+            if (!busy)
                 ok = false;
             continue;
         }

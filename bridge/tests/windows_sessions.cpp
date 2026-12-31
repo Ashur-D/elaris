@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <fstream>
+#include <initializer_list>
 #include <random>
+#include <windows.h>
 
 #include "ladybird_sessions.h"
 
@@ -41,32 +43,46 @@ static bool exercise(fs::path const& root) {
     auto downloads = root / L"Downloads-\u00e9";
     if (!fs::create_directory(downloads))
         return false;
-    constexpr auto suffix = L".42.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download";
-    fs::path staged;
-    fs::path similar;
+    constexpr auto suffix = L".0.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download";
     fs::path abandoned;
     {
         Elaris::PrivateDownloads old;
         if (!old.create(root))
             return false;
         abandoned = old.path();
-        auto prefix = L"." + abandoned.filename().native();
-        staged = downloads / (prefix + suffix);
-        similar = downloads / (prefix + L".keep.download");
-        if (!record(abandoned, downloads) || !(std::ofstream(abandoned / "part") << "partial") ||
-            !(std::ofstream(similar) << "keep"))
+        if (!record(abandoned, downloads) || !(std::ofstream(abandoned / "part") << "partial"))
             return false;
     }
+    // A live lock is skipped, but an unlocked generation that fails inspection must report failure.
+    auto invalid = abandoned / "unexpected";
+    if (!fs::create_directory(invalid) || Elaris::PrivateDownloads::recover(root) ||
+        !fs::exists(abandoned / "destinations") || !fs::remove(invalid))
+        return false;
+    auto prefix = L"." + abandoned.filename().native();
+    auto staged = downloads / (prefix + suffix);
+    auto sibling = downloads / (prefix + L".18446744073709551615.16eeedab-e9ec-4850-ab99-55ce7ba6b8f7.download");
+    auto decoys = {downloads / (prefix + L".keep.download"),
+                   downloads / (prefix + L".042.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download"),
+                   downloads / (prefix + L".18446744073709551616.16eeedab-e9ec-4850-9b99-55ce7ba6b8f7.download"),
+                   downloads / (prefix + L".42.16eeedab-e9ec-5850-9b99-55ce7ba6b8f7.download"),
+                   downloads / (prefix + L".42.16eeedab-e9ec-4850-cb99-55ce7ba6b8f7.download")};
+    for (auto const& decoy : decoys)
+        if (!(std::ofstream(decoy) << "keep"))
+            return false;
     auto other = downloads / (L"." + generation.path().filename().native() + suffix);
-    if (!(std::ofstream(other) << "live"))
+    if (!(std::ofstream(other) << "live") || !(std::ofstream(sibling) << "private"))
         return false;
     fs::create_hard_link(other, staged);
     if (Elaris::PrivateDownloads::recover(root) || !fs::exists(abandoned / "destinations") || !fs::exists(other) ||
-        !fs::remove(staged) || !(std::ofstream(staged) << "private"))
+        fs::exists(sibling) || !fs::remove(staged) || !(std::ofstream(staged) << "private"))
         return false;
-    return Elaris::PrivateDownloads::recover(root) && !fs::exists(abandoned) && !fs::exists(staged) &&
-           fs::remove(other) && fs::remove(similar) && fs::remove(downloads) &&
-           fs::exists(generation.path() / "part") && generation.remove(root);
+    if (!Elaris::PrivateDownloads::recover(root) || fs::exists(abandoned) || fs::exists(staged))
+        return false;
+    for (auto const& decoy : decoys)
+        if (!fs::remove(decoy))
+            return false;
+    return fs::remove(other) && fs::remove(downloads) && fs::exists(generation.path() / "part") &&
+           generation.remove(root);
 }
 
 static bool unavailable_destination(fs::path const& root) {
@@ -106,6 +122,30 @@ static bool independent_recovery(fs::path const& root) {
     return Elaris::PrivateDownloads::recover(root) && !fs::exists(first) && fs::remove(downloads);
 }
 
+static bool offline_drive(fs::path const& root) {
+    auto drives = GetLogicalDrives();
+    if (!drives)
+        return false;
+    for (wchar_t letter = L'Z'; letter >= L'A'; --letter) {
+        if (drives & (1u << (letter - L'A')))
+            continue;
+        auto offline = fs::path(std::wstring(1, letter) + L":\\") / root.filename();
+        fs::path abandoned;
+        {
+            Elaris::PrivateDownloads old;
+            if (!old.create(root) || !record(old.path(), offline))
+                return false;
+            abandoned = old.path();
+        }
+        auto journal = abandoned / "destinations";
+        if (Elaris::PrivateDownloads::recover(root) || !fs::remove(journal))
+            return false;
+        // Stand in for the drive returning with a destination the user has removed.
+        return record(abandoned, root / "gone") && Elaris::PrivateDownloads::recover(root) && !fs::exists(abandoned);
+    }
+    return true; // All drive letters are in use.
+}
+
 int main() {
     auto root = fs::temp_directory_path() / ("elaris-sessions-" + std::to_string(std::random_device{}()));
     if (!fs::create_directory(root) || !exercise(root))
@@ -114,5 +154,7 @@ int main() {
         return 2;
     if (!independent_recovery(root))
         return 3;
+    if (!offline_drive(root))
+        return 4;
     return fs::remove(root / "Identity-one") && fs::remove(root) ? 0 : 1;
 }

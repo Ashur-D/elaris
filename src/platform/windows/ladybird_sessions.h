@@ -22,7 +22,7 @@ class SessionDirectory {
 
   private:
     friend class PrivateDownloads;
-    bool lock_directory(std::filesystem::path const&, bool create);
+    bool lock_directory(std::filesystem::path const&, bool create, bool* busy = nullptr);
     struct Lock;
     std::unique_ptr<Lock> m_lock;
 };
