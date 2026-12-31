@@ -300,6 +300,14 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
         },
         _ => return,
     };
+    let confirm = move |state: &mut AppState| {
+        if let Some(active) = &state.form_picker
+            && valid(active)
+        {
+            let value = active.input.text.trim().as_bytes().to_vec();
+            reply(state, tab, request_id, Some(value));
+        }
+    };
     let input = widgets::try_editor(
         theme,
         &active.input,
@@ -308,6 +316,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
         placeholder,
         |state| state.form_picker.as_mut().map(|p| &mut p.input),
     )
+    .on_submit(move |state: &mut AppState, _| confirm(state))
     .autofocus();
     let mut body = col()
         .w_full()
@@ -329,22 +338,17 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
         }
         _ => {}
     }
-    let confirm = move |state: &mut AppState| {
-        if let Some(active) = &state.form_picker
-            && valid(active)
-        {
-            let value = active.input.text.trim().as_bytes().to_vec();
-            reply(state, tab, request_id, Some(value));
-        }
-    };
-    let clear = (matches!(active.picker, FormPicker::Date { .. }) && !active.input.text.is_empty())
-        .then(|| {
-            Button::new("Clear")
-                .on_press(move |state: &mut AppState| {
-                    reply(state, tab, request_id, Some(Vec::new()));
-                })
-                .build(&kit)
-        });
+    let clear = matches!(
+        &active.picker,
+        FormPicker::Date { value, .. } if !active.input.text.is_empty() || !value.is_empty()
+    )
+    .then(|| {
+        Button::new("Clear")
+            .on_press(move |state: &mut AppState| {
+                reply(state, tab, request_id, Some(Vec::new()));
+            })
+            .build(&kit)
+    });
     let actions = widgets::dialog_actions(
         &kit,
         clear.into_iter().chain([
@@ -353,7 +357,8 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
                 .variant(ButtonVariant::Submit)
                 .disabled(!valid(active))
                 .on_press(confirm)
-                .build(&kit),
+                .build(&kit)
+                .default_button(),
         ]),
     );
     Dialog::new("page-form-picker", title)
