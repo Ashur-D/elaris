@@ -130,7 +130,7 @@ function(elaris_add_ladybird_bridge)
         THEN view-session save-session session-policies-view shields-count ctrl-wheel-view extension-copies-view)
     elaris_patch_ladybird(ctrl-wheel Libraries/LibWebCommon/Page/InputEvent.h)
     # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
-    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
+    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source decoder-restart)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
     elaris_patch_ladybird(wheel-scroll-result
         Libraries/LibWebCommon/Page/EventResult.h
