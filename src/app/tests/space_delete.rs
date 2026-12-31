@@ -323,6 +323,9 @@ fn stranded_favourites_move_with_their_names_and_icons_before_the_space_goes() {
     let inbox = state.browser.tab_mut(favourites[0]).unwrap();
     inbox.set_favicon(Some(icon));
     inbox.pin_current_page();
+    // The selected tab closes, leaving only the two reopened favourites.
+    state.browser.set_separate_favourites(false);
+    state.browser.activate_tab(tab);
     assert_eq!(ask_about_favourites(state, space), 2);
     let message = answer(state, FavouriteFate::Move);
     assert!(
@@ -353,6 +356,7 @@ fn stranded_favourites_move_with_their_names_and_icons_before_the_space_goes() {
             .collect::<Vec<_>>(),
         ["Inbox", "Chat"]
     );
+    assert_eq!(state.browser.active_tab().map(Tab::id), Some(moved[0].id()));
     assert!(moved[0].favicon.is_some());
     let site = state.browser.space_site(to).unwrap();
     for tab in moved {
@@ -790,9 +794,10 @@ fn favourites_do_not_move_to_a_container_the_user_did_not_confirm() {
 #[test]
 fn separate_favourites_move_to_the_space_that_takes_them() {
     let mut desk = Desk::new();
-    let (_, space, _, _) = with_favourites(&mut desk);
+    let (_, space, favourites, _) = with_favourites(&mut desk);
     let state = &mut desk.state;
     state.browser.set_separate_favourites(true);
+    state.browser.activate_tab(favourites[1]);
     let to = state.browser.space_successor(space).unwrap();
     ask_about_favourites(state, space);
     answer(state, FavouriteFate::Move);
@@ -806,10 +811,9 @@ fn separate_favourites_move_to_the_space_that_takes_them() {
         .map(|tab| tab.favourite_space())
         .collect();
     assert_eq!(homes, [Some(to), Some(to)]);
-    assert_eq!(
-        state.browser.active_tab().unwrap().favourite_space(),
-        Some(to)
-    );
+    let active = state.browser.active_tab().unwrap();
+    assert_eq!(active.favourite_space(), Some(to));
+    assert_eq!(active.title, "Chat");
 }
 
 #[test]
@@ -1458,24 +1462,36 @@ fn deleting_active_space_activates_moved_tab_in_empty_neighbour() {
 
 #[test]
 fn deleting_a_background_space_in_another_window_leaves_a_closed_pin_asleep() {
-    for shared_favourite in [false, true] {
+    for (shared_favourite, move_tab) in [(false, false), (true, false), (false, true), (true, true)]
+    {
         let mut desk = Desk::new();
         let state = &mut desk.state;
         let home = state.browser.spaces().first();
         // The deleted Space can remember a favourite already shared with Personal.
-        if shared_favourite {
+        let remembered = shared_favourite.then(|| {
             state.browser.set_separate_favourites(false);
             state
                 .browser
                 .restore_tab_in_section(MAIL, "", true, TabSection::Favourite)
-                .unwrap();
-        }
+                .unwrap()
+        });
         state.browser.focus_space(home);
         let pin = state.browser.active_tab().unwrap().id();
         state
             .browser
             .move_tab_to(pin, TabSection::Pinned, 0)
             .unwrap();
+        let incoming = move_tab.then(|| {
+            let tab = state.browser.open_tab("elaris://history").unwrap();
+            assert!(
+                state
+                    .browser
+                    .move_tabs_to_space(&[tab], desk.space)
+                    .unwrap()
+            );
+            tab
+        });
+        assert_eq!(state.browser.remembered_tab(desk.space), remembered);
         state.close(pin);
         let (engine, _fake) = Engine::fake();
         state.browser.connect(engine);
@@ -1492,9 +1508,12 @@ fn deleting_a_background_space_in_another_window_leaves_a_closed_pin_asleep() {
 
         assert!(!state.browser.spaces().contains(desk.space));
         assert_eq!(state.browser.active_space(), home);
-        assert!(state.browser.active_tab().is_none());
+        assert_eq!(state.browser.active_tab().map(Tab::id), incoming);
         assert!(state.browser.tab(pin).unwrap().asleep);
-        assert!(state.last_saved_session.as_ref().unwrap().blank);
+        assert_eq!(
+            state.last_saved_session.as_ref().unwrap().blank,
+            incoming.is_none()
+        );
         crate::app::unregister_window(other.window_id);
     }
 }

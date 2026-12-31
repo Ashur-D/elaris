@@ -601,20 +601,53 @@ impl Browser {
 
     /// Move the remaining tabs, folders and splits together. The last Space stays.
     pub(crate) fn delete_space(&mut self, id: SpaceId) -> Option<SpaceId> {
-        self.delete_space_after_moves(id, false)
+        self.delete_space_after_moves(id, &[])
+    }
+
+    /// A blank successor may still remember a sleeping pin. Only choose among arrivals,
+    /// preferring the deleted Space's selection, then its pins and regular tabs in sidebar order.
+    fn arriving_tab(&self, from: SpaceId, moved_favourites: &[TabId]) -> Option<TabId> {
+        let last = self
+            .space_memory
+            .get(&from)
+            .and_then(|memory| memory.last_tab);
+        let profile = self.active_profile();
+        let arriving = self.tabs.iter().filter(|tab| match tab.section() {
+            TabSection::Favourite => {
+                self.separate_favourites
+                    && tab.favourite_space() == Some(from)
+                    && tab.profile() == profile
+            }
+            _ => tab.space() == from,
+        });
+        let reopened = moved_favourites
+            .iter()
+            .filter_map(|&id| self.tab(id))
+            .filter(|tab| self.shows(tab));
+        arriving
+            .chain(reopened)
+            .min_by_key(|tab| {
+                let favourite = tab.section() == TabSection::Favourite;
+                (Some(tab.id()) != last, favourite)
+            })
+            .map(Tab::id)
     }
 
     /// Stranded favourites reopen in the successor before the remaining tabs move.
     pub(crate) fn delete_space_after_moves(
         &mut self,
         id: SpaceId,
-        moved_favourites: bool,
+        moved_favourites: &[TabId],
     ) -> Option<SpaceId> {
         let target = self.space_successor(id)?;
-        let mut select_tab = self.active_space == id || moved_favourites;
         if self.active_space == id {
             self.focus_space(target);
         }
+        let incoming = if self.active_space == target && self.active_tab().is_none() {
+            self.arriving_tab(id, moved_favourites)
+        } else {
+            None
+        };
         let leaving = self.parked_roots.remove(&id).unwrap_or_default();
         let arriving = if target == self.active_space {
             &mut self.folder_roots
@@ -624,33 +657,21 @@ impl Browser {
         for (into, from) in arriving.iter_mut().zip(leaving) {
             into.extend(from);
         }
-        let profile = self.space_profile(target);
         for tab in &mut self.tabs {
             if tab.space() == id {
-                select_tab |= tab.section() != TabSection::Favourite;
                 tab.set_space(target);
             }
             if tab.favourite_space() == Some(id) {
-                select_tab |= self.separate_favourites && tab.profile() == profile;
                 tab.set_favourite_space(Some(target));
             }
         }
         self.spaces.remove(id);
-        let last_tab = self
-            .space_memory
-            .remove(&id)
-            .and_then(|memory| memory.last_tab);
+        self.space_memory.remove(&id);
         self.visited_spaces.retain(|space| *space != id);
-        if select_tab
-            && self.active_space == target
-            && self.active_tab().is_none()
-            && let Some(tab) = last_tab
-                .filter(|id| self.tab(*id).is_some_and(|tab| self.shows(tab)))
-                .or_else(|| self.tab_to_show(target))
-        {
+        self.relayout();
+        if let Some(tab) = incoming {
             self.activate_tab(tab);
         }
-        self.relayout();
         self.trim_splits();
         self.bump_tab_membership_revision();
         self.mark_session_changed();
