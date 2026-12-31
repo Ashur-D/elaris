@@ -35,6 +35,10 @@ that share its history. With one Space, the setting changes that default. An acc
 also gives menus, panels and Settings a light tint; Grey keeps them neutral. **Reset…**
 clears the colours of Spaces that share the current Space's history in this window.
 
+In `[appearance]`, use `accent = "tinted-blue"` for blue controls and a light blue tint.
+Older configurations outside Linux used `accent = "blue"` by default, so that value keeps
+menus and panels neutral there. On Linux, `"blue"` is an explicit choice and adds the tint.
+
 ## Glass on macOS
 
 In **Settings → Appearance → Window effects**, turn on Glass and choose **Frosted** for the
