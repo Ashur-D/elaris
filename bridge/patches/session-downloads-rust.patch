@@ -290,7 +290,7 @@
  }
 
  // A download chosen by an extension may name subdirectories of the downloads directory.
-@@ -229,6 +210,68 @@
+@@ -229,6 +210,77 @@
      Ok(handles)
  }
 
@@ -302,7 +302,7 @@
 +    replace: bool,
 +    host: &dyn super::Host,
 +) -> Result<PathBuf> {
-+    use std::io::Write;
++    use std::io::{Read, Write};
 +
 +    let publish = |file: &Path| {
 +        move_in(root, file, &download.destination, |source, target| {
@@ -328,16 +328,25 @@
 +    if !root.is_absolute() || directory.contains(&b'\n') {
 +        return Err(Error::other("Cannot record download directory"));
 +    }
-+    let mut journal = OpenOptions::new()
-+        .create(true)
-+        .append(true)
-+        .open(generation.join("destinations"))?;
++    let mut journal = open(&generation.join("destinations"), MustBeNew::No)?;
 +    directory.push(b'\n');
-+    // The recovery reader rejects a full 64 KiB buffer.
-+    if journal.metadata()?.len() + directory.len() as u64 >= 64 * 1024 {
-+        return Err(Error::other("Private download journal full"));
++    // The recovery reader rejects a full 64 KiB buffer and unterminated records.
++    const LIMIT: usize = 64 * 1024;
++    let mut records = Vec::new();
++    // The generation has a single writer. Reading to EOF leaves the file ready to append.
++    (&journal).take(LIMIT as u64).read_to_end(&mut records)?;
++    if records.len() == LIMIT || (!records.is_empty() && !records.ends_with(b"\n")) {
++        return Err(Error::other("Invalid private download journal"));
 +    }
-+    journal.write_all(&directory)?;
++    if !records.split_inclusive(|&b| b == b'\n').any(|line| line == directory) {
++        if records.len() + directory.len() >= LIMIT {
++            return Err(Error::other("Private download journal full"));
++        }
++        if let Err(error) = journal.write_all(&directory) {
++            journal.set_len(records.len() as u64)?;
++            return Err(error);
++        }
++    }
 +    journal.sync_all()?;
 +
 +    let staged = temporary_path(root, Path::new(&format!(".{name}")), download.id, Format::Original)?;
@@ -359,7 +368,7 @@
  /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
  /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
  /// fails with `AlreadyExists` if there is a file that it may not replace.
-@@ -237,7 +280,15 @@
+@@ -237,7 +289,15 @@
      destination: &Path,
      move_file: impl Fn(&Path, &Path) -> Result<()>,
  ) -> Result<PathBuf> {
@@ -378,7 +387,33 @@
          .transpose()?;
 --- a/Libraries/LibWebView/Rust/src/downloads/tests.rs
 +++ b/Libraries/LibWebView/Rust/src/downloads/tests.rs
-@@ -99,6 +99,7 @@
+@@ -19,6 +19,7 @@
+ struct TestHost {
+     options: Cell<DownloadOptions>,
+     hsts: Cell<bool>,
++    cross_device: Cell<bool>,
+     marked: RefCell<Vec<(PathBuf, bool)>>,
+ }
+
+@@ -32,6 +33,9 @@
+     }
+
+     fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {
++        if self.cross_device.get() && from.parent() != to.parent() {
++            return Err(std::io::ErrorKind::CrossesDevices.into());
++        }
+         if !may_replace && to.exists() {
+             return Err(std::io::ErrorKind::AlreadyExists.into());
+         }
+@@ -86,6 +90,7 @@
+             }),
+             marked: RefCell::default(),
+             hsts: Cell::new(false),
++            cross_device: Cell::new(false),
+         });
+         Self {
+             downloads: Downloads::new(Box::new(host.clone())),
+@@ -99,6 +104,7 @@
              url: url("http://a.test/file"),
              destination: self.directory.join("file.bin"),
              temporary_directory: None,
@@ -386,7 +421,7 @@
              is_private: false,
              private_session: None,
              total_size: None,
-@@ -1093,3 +1094,58 @@
+@@ -1093,3 +1099,85 @@
          );
      }
  }
@@ -410,6 +445,33 @@
 +    );
 +    assert_eq!(std::fs::read(browser.directory.join("file.bin")).unwrap(), b"finished");
 +    assert_eq!(std::fs::read_dir(generation).unwrap().count(), 0);
++}
++
++#[test]
++fn elaris_private_cross_device_saves_record_each_root_once() {
++    let mut browser = Browser::new();
++    browser.host.cross_device.set(true);
++    let generation = browser.directory.join("Private-0123456789abcdef0123456789abcdef");
++    let nested = browser.directory.join("nested");
++    std::fs::create_dir(&generation).unwrap();
++    std::fs::create_dir(&nested).unwrap();
++
++    for (root, name) in [(&nested, "a"), (&browser.directory, "b"), (&nested, "c")] {
++        let mut new = browser.new_download();
++        new.is_private = true;
++        new.private_directory = Some(generation.clone());
++        new.destination = root.join(name);
++        let id = browser.downloads.add(new);
++        browser.downloads.did_receive_data(id, None, b"finished");
++        browser.downloads.finish(id);
++        assert_eq!(browser.get(id).status, DownloadStatus::Completed);
++        assert_eq!(std::fs::read(root.join(name)).unwrap(), b"finished");
++    }
++
++    let journal = std::fs::read(generation.join("destinations")).unwrap();
++    let child = nested.as_os_str().as_encoded_bytes();
++    let parent = browser.directory.as_os_str().as_encoded_bytes();
++    assert_eq!(journal, [child, b"\n", parent, b"\n"].concat());
 +}
 +
 +#[test]
