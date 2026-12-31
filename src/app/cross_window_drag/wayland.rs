@@ -26,7 +26,7 @@ pub(super) fn pointer_release(state: &AppState, drag: &Drag) -> Option<Destinati
     let window = crate::app::native_window(state.window_id)?;
     window.wayland_surface()?;
     let point = drag.window_point();
-    if inside(point, state.browser.window_size()) {
+    if state.browser.contains_window_point(point) {
         return Some(Destination::Local);
     }
     Some(match window.wayland_pointer_drop(only_source()) {
@@ -34,10 +34,6 @@ pub(super) fn pointer_release(state: &AppState, drag: &Drag) -> Option<Destinati
         Some(elaris_ui::WaylandDrop::Outside) => desktop(state, point),
         None => Destination::Cancel,
     })
-}
-
-fn inside([x, y]: [f32; 2], [width, height]: [f32; 2]) -> bool {
-    (0.0..width).contains(&x) && (0.0..height).contains(&y)
 }
 
 fn fits(visual: DragVisual, [w, h]: [f32; 2]) -> bool {
@@ -99,7 +95,7 @@ fn resolve(state: &AppState, surface: u32, point: [f32; 2]) -> Destination {
     });
     match id {
         Some(id) if id == state.window_id => {
-            if inside(point, state.browser.window_size()) {
+            if state.browser.contains_window_point(point) {
                 Destination::Local
             } else {
                 desktop(state, point)
@@ -254,9 +250,14 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         Destination::Cancel => None,
     };
     track(state, card.tab, grouped, hit, false);
+    let local = matches!(destination, Destination::Local);
+    if state.horizontal_tabs() && state.tab_drag.set_outside(!local) {
+        tx.animated();
+        tx.motion(crate::ui::TAB_REORDER_MOTION);
+    }
     // On a return trip, put the same card back in the source before release.
     // Otherwise the compositor removes its icon before the spring has a first frame.
-    let inline = matches!(destination, Destination::Local)
+    let inline = local
         && state
             .tab_drag
             .visual()
@@ -268,7 +269,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }) {
         sync_icon(state);
     }
-    let preview = matches!(destination, Destination::Local)
+    let preview = local
         .then(|| crate::ui::viewport::drop_preview(state, card.tab, grouped, point))
         .flatten();
     if state.split_preview != preview {
