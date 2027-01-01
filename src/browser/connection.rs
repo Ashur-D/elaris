@@ -321,7 +321,7 @@ impl Browser {
         Some(engine)
     }
 
-    /// Lets go of each profile `keep` rejects that no space, tab, peek, page fetch or running
+    /// Lets go of each profile `keep` rejects that no space, tab, peek, sidebar or running
     /// download uses, with its handle and lease. The profiles let go.
     pub(crate) fn retire_unused_profiles(
         &mut self,
@@ -340,7 +340,6 @@ impl Browser {
                     .as_ref()
                     .is_some_and(|peek| peek.page.profile() == profile)
                 || self.sidebar_pages().any(|page| page.profile() == profile)
-                || self.fetches.iter().any(|fetch| fetch.profile() == profile)
                 || self
                     .downloads_of(profile)
                     .visible(false)

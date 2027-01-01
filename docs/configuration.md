@@ -743,6 +743,10 @@ In either layout, press `mod+alt+b` to manage bookmarks. Right-click a link or
 folder and choose **Move to Bookmarks Bar** or **Move to Other Bookmarks**.
 Use **Edit…** to choose a different folder.
 
+Viewing the manager, bar or menu doesn’t load bookmarked pages. When you visit
+a saved address in a regular tab in the same profile, Elaris can fill in a missing
+title or icon. It keeps existing names and icons. Private tabs don’t update them.
+
 Open the Bookmarks page and right-click a blank area for **Edit bookmarks.toml** and
 **Reload bookmarks.toml**. Save in your editor, then reload to apply the changes in every
 window. Restarting Elaris also reads the file.
