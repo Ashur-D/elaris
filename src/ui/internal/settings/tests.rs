@@ -147,6 +147,89 @@ fn compact_categories_have_readable_labels_and_reachable_targets() {
     }
 }
 
+/// The tooltip that the category `key` shows once the pointer has rested on it.
+#[cfg(not(elaris_ui = "macos"))]
+fn category_tooltip(ui: &mut Runtime<AppState>, key: &str) -> Option<String> {
+    let [x, y, w, h] = rect(ui, key).unwrap();
+    ui.pointer_move(x + w / 2.0, y + h / 2.0);
+    for _ in 0..120 {
+        ui.frame(0.016);
+    }
+    ui.help_tooltip().map(|(text, _)| text.to_owned())
+}
+
+/// The side list on its own, for a window too narrow for its longer names.
+#[cfg(not(elaris_ui = "macos"))]
+fn cut_categories(state: &AppState, rune: &mut elaris_ui::Cx<AppState>) -> elaris_ui::El {
+    use crate::ui::theme;
+    let theme = theme::for_window(state, false);
+    let tab = state.browser.active_tab().unwrap();
+    let cx = crate::ui::internal::PageContext {
+        tab: tab.id(),
+        rune,
+        side: 0,
+        state,
+        route: &elaris_session::internal::InternalRoute::parse("elaris://settings").unwrap(),
+        theme: &theme,
+        kit: theme.kit(theme.settings_surface),
+        overlays: &mut Vec::new(),
+        reduced_motion: false,
+        compact: false,
+        width: theme::PAGE_NAV_BREAKPOINT,
+        side_nav: true,
+    };
+    super::nav::nav(CATEGORIES, "settings-general", None, &cx)
+}
+
+#[cfg(not(elaris_ui = "macos"))]
+#[test]
+fn categories_show_a_tooltip_only_while_their_name_is_cut_or_shortened() {
+    let names = |ui: &Runtime<AppState>| {
+        let elements = ui.elements();
+        CATEGORIES
+            .iter()
+            .map(|category| {
+                let key = format!("{}-nav", category.nav.key);
+                let entry = elements.iter().find(|e| e.key.as_deref() == Some(&key));
+                entry.and_then(|e| e.label.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let titles = CATEGORIES
+        .iter()
+        .map(|category| Some(category.nav.title.to_owned()))
+        .collect::<Vec<_>>();
+
+    let mut wide = runtime(settings_state("settings-general"));
+    assert_eq!(names(&wide), titles);
+    for category in CATEGORIES {
+        let key = format!("{}-nav", category.nav.key);
+        assert_eq!(category_tooltip(&mut wide, &key), None, "{key}");
+    }
+
+    let mut cut = Runtime::new(
+        settings_state("settings-general"),
+        cut_categories,
+        (140.0, 860.0),
+        Env::new(false, 1.0),
+    );
+    cut.frame(0.0);
+    assert_eq!(names(&cut), titles);
+    assert_eq!(
+        category_tooltip(&mut cut, "settings-privacy-nav").as_deref(),
+        Some("Privacy & security")
+    );
+    assert_eq!(category_tooltip(&mut cut, "settings-search-nav"), None);
+
+    let mut narrow = runtime_sized(settings_state("settings-general"), (640.0, 860.0));
+    assert_eq!(names(&narrow), titles);
+    assert_eq!(
+        category_tooltip(&mut narrow, "settings-appearance-nav").as_deref(),
+        Some("Appearance")
+    );
+    assert_eq!(category_tooltip(&mut narrow, "settings-search-nav"), None);
+}
+
 #[test]
 fn global_privacy_control_is_searchable_independent_of_shields_and_read_only_in_private() {
     let mut state = settings_state("settings-privacy");
