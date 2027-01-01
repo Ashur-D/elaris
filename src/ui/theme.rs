@@ -457,6 +457,19 @@ impl Theme {
         })
     }
 
+    /// This theme with the window's tint thickened to frost a web page, which may be brighter and
+    /// busier than the desktop the tint is set for. More transparency still gives a thinner tint.
+    pub(crate) fn over_page(&self) -> Theme {
+        let cover =
+            |tint: Color| tint.alpha(SIDEBAR_PEEK_COVER + (1.0 - SIDEBAR_PEEK_COVER) * tint.a);
+        let mut theme = self.clone();
+        theme.window = cover(theme.window);
+        if let Some(wash) = &mut theme.wash {
+            wash.colors = wash.colors.map(cover);
+        }
+        theme
+    }
+
     /// What a menu or panel is filled with in `state`'s window, for an arrow that joins one.
     pub(crate) fn panel_fill(&self, state: &crate::app::AppState) -> Color {
         if menu_panel_glass(state) {
@@ -632,6 +645,13 @@ pub(crate) fn menu_panel_glass(state: &crate::app::AppState) -> bool {
     !INCREASED_CONTRAST.get()
         && window_glass(state)
         && (state.color_mix().is_none() || state.browser.fullscreen_tab().is_none())
+}
+
+/// Whether the floating sidebar frosts the page under it. macOS has its own native glass. With
+/// window glass on, Linux draws pages inside the window instead of on a surface below it, so the
+/// blur has the page to sample.
+pub(crate) fn sidebar_peek_glass(state: &crate::app::AppState) -> bool {
+    cfg!(elaris_ui = "linux") && menu_panel_glass(state)
 }
 
 pub(crate) fn panel_glass(look: &Settings) -> bool {
