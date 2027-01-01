@@ -839,10 +839,24 @@ fn window_tooltips_use_the_menu_colours_of_the_space() {
             let mut ui = elaris_ui::Runtime::new(state, crate::ui::view, (1280.0, 860.0), env);
             let tooltip = tooltip_over(&mut ui, "toggle-sidebar");
             let theme = for_window(&ui.state, dark);
-            assert_eq!(
-                opaque(tooltip[0].fill).hex(),
-                theme.overlay_panel.alpha(1.0).hex()
-            );
+            let fill = opaque(tooltip[0].fill);
+            if dark {
+                for behind in [
+                    theme.overlay_panel,
+                    theme.internal_page,
+                    theme.settings_panel,
+                ] {
+                    let ratio = contrast(fill, behind.alpha(1.0));
+                    assert!(
+                        ratio >= 1.5,
+                        "{} on {}: {ratio:.2}",
+                        fill.hex(),
+                        behind.hex()
+                    );
+                }
+            } else {
+                assert_eq!(fill.hex(), theme.overlay_panel.alpha(1.0).hex());
+            }
             assert_eq!(opaque(tooltip[1].fill).hex(), theme.text.hex());
         }
     }

@@ -87,11 +87,16 @@ impl Theme {
         )
     }
 
-    /// Tooltips on the menu surface, solid because their text is small.
+    /// Tooltips in the menu colours, solid because their text is small. They have no shadow to set
+    /// them apart as menus do, so they are lighter in dark mode and have a firmer edge.
     pub(crate) fn tooltip(&self) -> HelpLook {
-        let fill = self.overlay_panel.alpha(1.0);
-        // Menus also have a shadow to set them apart; a tooltip has only its edge.
-        let edge = self.overlay_border.alpha(self.overlay_border.a.max(0.2));
+        let panel = self.overlay_panel.alpha(1.0);
+        let fill = if self.dark {
+            panel.mix(self.text, 0.07)
+        } else {
+            panel
+        };
+        let edge = self.text.alpha(self.overlay_border.a.max(0.3));
         let keycap = paint(self.text.alpha(0.08), fill);
         HelpLook::system(self.dark)
             .fill(fill)
@@ -99,7 +104,7 @@ impl Theme {
             .ring(1.0, edge)
             .keycaps(
                 keycap,
-                ink_on(self.text_muted, &[keycap], 4.5),
+                ink_on(self.text_muted, &[keycap], 4.6),
                 TextStyle::new(11.0, 500.0).lh(11.0),
                 false,
             )
