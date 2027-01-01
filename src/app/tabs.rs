@@ -61,6 +61,7 @@ pub(super) struct ClosingTabs {
     targets: Vec<TabId>,
     action: CloseAction,
     regular_space: Option<SpaceId>,
+    extension_actions_at_preflight: Option<u64>,
     checking: usize,
     cancelled: bool,
     started: Instant,
@@ -90,6 +91,14 @@ impl ClosingTabs {
     }
 
     fn targets_intact(&self, browser: &Browser) -> bool {
+        if let Some(generation) = self.extension_actions_at_preflight {
+            return generation == Browser::extension_action_generation()
+                && self.targets.iter().all(|&id| {
+                    browser
+                        .tab(id)
+                        .is_some_and(|tab| tab.move_preflight_intact.get())
+                });
+        }
         if let CloseAction::Tabs { keep: Some(id) } = self.action {
             let Some(tab) = browser.tab(id) else {
                 return false;
@@ -760,15 +769,17 @@ impl super::AppState {
     /// Starts asking each target's page whether it may unload. A request is ignored when another
     /// one is already checking or closing one of its tabs, or would lose a tab it closes or keeps.
     pub(super) fn begin_close(&mut self, targets: Vec<TabId>, action: CloseAction) -> bool {
-        self.begin_close_in(targets, action, None)
+        self.begin_close_in(targets, action, None).unwrap_or(false)
     }
 
-    fn begin_close_in(
+    /// None means the request was refused before it started. Otherwise the bool tells the
+    /// host whether to close the window, even when the action finished synchronously.
+    pub(super) fn begin_close_in(
         &mut self,
         targets: Vec<TabId>,
         action: CloseAction,
         regular_space: Option<SpaceId>,
-    ) -> bool {
+    ) -> Option<bool> {
         let (closes, keep) = match action {
             CloseAction::Tabs { keep } => (true, keep),
             CloseAction::Archive
@@ -785,7 +796,7 @@ impl super::AppState {
             targets.iter().any(|&tab| close.blocks(tab, closes))
                 || keep.is_some_and(|tab| close.targets.contains(&tab))
         }) {
-            return false;
+            return None;
         }
         if matches!(
             action,
@@ -802,16 +813,33 @@ impl super::AppState {
                 }
             }
         }
+        let extension_actions_at_preflight = if matches!(action, CloseAction::SpaceProfile { .. }) {
+            // Ladybird may dismiss an existing dialog when asked to check beforeunload.
+            let tabs = targets.iter().map(|&id| self.browser.tab(id));
+            if tabs
+                .clone()
+                .any(|tab| tab.is_none_or(|tab| tab.page_dialog.is_some()))
+            {
+                return None;
+            }
+            for tab in tabs.flatten() {
+                tab.move_preflight_intact.set(true);
+            }
+            Some(Browser::extension_action_generation())
+        } else {
+            None
+        };
         self.cancel_tab_drag();
-        self.advance_close(ClosingTabs {
+        Some(self.advance_close(ClosingTabs {
             targets,
             action,
             regular_space,
+            extension_actions_at_preflight,
             checking: 0,
             cancelled: false,
             started: Instant::now(),
             asked: Instant::now(),
-        })
+        }))
     }
 
     /// Asks the next page, keeping the request while it decides, or carries the request out once
@@ -1136,7 +1164,7 @@ impl super::AppState {
             .filter(|id| !keep.contains(id))
             .collect();
         if !targets.is_empty() || activate.is_some() {
-            self.begin_close_in(
+            let _ = self.begin_close_in(
                 targets,
                 CloseAction::Tabs { keep: activate },
                 Some(self.browser.active_space()),

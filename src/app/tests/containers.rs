@@ -232,6 +232,7 @@ fn failed_container_creation_leaves_no_partial_space_or_storage() {
         } else {
             state.close_space_editor();
             state.edit_container(ProfileId::DEFAULT, None);
+            state.container_editor.as_mut().unwrap().copy_extensions = false;
             state.container_editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("bad\nname");
             state.save_container(&mut tx);
             assert!(state.profile_error.is_some());
@@ -272,6 +273,12 @@ fn a_space_default_applies_to_new_tabs_only_and_survives_a_restart() {
     crate::app::new_tab(&mut state, &mut tx);
     let new = state.browser.active_tab().unwrap();
     assert_eq!(new.container_id(), work);
+    assert!(state.tab_container(new).is_none());
+    assert!(
+        state
+            .tab_container(state.browser.tab(original).unwrap())
+            .is_some()
+    );
     assert_eq!(
         state.browser.tab(original).unwrap().container_id(),
         personal
@@ -350,6 +357,15 @@ fn assigning_a_new_container_reloads_only_on_request() {
     assert!(window.state.open_dropdown.is_none());
     window.update(|_, tx| assert_eq!(tx.focused(), Some("space-icon-flask")));
     assert!(lease.containers().unwrap().is_empty());
+    click(&mut window, "container-copy-extensions");
+    assert!(
+        !window
+            .state
+            .container_editor
+            .as_ref()
+            .unwrap()
+            .copy_extensions
+    );
     click(&mut window, "container-save");
     assert!(window.state.container_editor.is_none());
     assert_eq!(
@@ -473,6 +489,12 @@ fn applying_a_container_reopens_web_tabs_in_place_and_keeps_pin_folders_and_spli
         .collect();
     state.open_space_editor(Some(space), &mut tx);
     state.pick_space_profile(Some(profile));
+    state.pick_space_container(work);
+    state.save_space_editor(&mut tx);
+    state.answer_space_reload(false, &mut tx);
+    assert_eq!(state.browser.space_container(), Some(work));
+    assert!(state.browser.tab(pin).is_some());
+    state.open_space_editor(Some(space), &mut tx);
     state.pick_space_container(work);
     state.save_space_editor(&mut tx);
     state.answer_space_reload(true, &mut tx);
@@ -730,6 +752,7 @@ fn a_new_container_opens_the_address_and_remains_available_as_an_extra() {
     let mut state = AppState::new(Some(MAIL));
     let original = state.browser.active_tab().unwrap().id();
     state.new_container(MAIL);
+    state.container_editor.as_mut().unwrap().copy_extensions = false;
     state.container_editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Old Gmail");
     state.save_container(&mut Tx::default());
     let tab = state.browser.active_tab().unwrap();
@@ -752,6 +775,7 @@ fn container_tabs_keep_their_owner_through_navigation_popups_and_transfer() {
     let (engine, fake) = Engine::fake();
     state.browser.connect(engine.clone());
     state.edit_container(profile, None);
+    state.container_editor.as_mut().unwrap().copy_extensions = false;
     state.container_editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("Office");
     let mut tx = Tx::default();
     state.save_container(&mut tx);
@@ -1575,4 +1599,347 @@ fn pending_space_container_changes_guard_deletion_before_the_next_save() {
     for window in [one, two] {
         crate::app::unregister_window(window.window_id);
     }
+}
+
+#[test]
+fn reselecting_the_container_ignores_an_unrelated_pending_close() {
+    let root = tempfile::tempdir().unwrap();
+    let _host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let mut state = AppState::new(Some(MAIL));
+    let (engine, _fake) = Engine::fake();
+    state.browser.connect(engine);
+    let tab = state.browser.active_tab().unwrap().id();
+    state.browser.open_tab("https://other.example/").unwrap();
+    state.browser.tab_mut(tab).unwrap().engine.pending_load = None;
+    state.close_now(tab);
+    assert!(!state.closing_tabs.is_empty());
+    let mut tx = Tx::default();
+    state.open_space_editor(Some(state.browser.active_space()), &mut tx);
+    state.pick_space_container(ContainerId::DEFAULT);
+    state.save_space_editor(&mut tx);
+    assert!(state.spaces_ui.editor.is_none());
+    assert!(!state.closing_tabs.is_empty());
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn reselecting_the_container_keeps_another_profiles_settings_tab() {
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let work = host.create("Work").unwrap();
+    let mut state = AppState::new(Some(MAIL));
+    state.represent_profile(work.raw()).unwrap();
+    let settings = state
+        .browser
+        .open_tab_as("elaris://settings", work)
+        .unwrap();
+    let web = state.browser.open_tab_as(MAIL, work).unwrap();
+    let mut tx = Tx::default();
+    state.open_space_editor(Some(state.browser.active_space()), &mut tx);
+    state.pick_space_container(ContainerId::DEFAULT);
+    state.save_space_editor(&mut tx);
+    state.answer_space_reload(true, &mut tx);
+    assert!(state.browser.tab(web).is_none());
+    assert_eq!(state.browser.tab(settings).map(|t| t.profile()), Some(work));
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn reselecting_the_container_updates_the_login_of_an_existing_new_tab() {
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let lease = host.services(ProfileId::DEFAULT).unwrap().lease();
+    let work = lease.create_container("Work", "blue").unwrap();
+    let mut state = AppState::new(None);
+    let blank = state.browser.open_tab("elaris://newtab").unwrap();
+    let mut tx = Tx::default();
+    for reload in [false, true] {
+        state.open_space_editor(Some(state.browser.active_space()), &mut tx);
+        state.pick_space_container(work);
+        state.save_space_editor(&mut tx);
+        state.answer_space_reload(reload, &mut tx);
+        assert_eq!(state.browser.space_container(), Some(work));
+        assert_eq!(state.browser.tab(blank).is_some(), !reload);
+    }
+    let tab = state.browser.active_tab().unwrap().id();
+    state.browser.navigate(tab, MAIL).unwrap();
+    assert_eq!(state.browser.tab(tab).unwrap().container_id(), work);
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn reselecting_no_container_keeps_local_and_extension_pages_in_their_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let work = host.create("Work").unwrap();
+    let mut state = AppState::new(Some(MAIL));
+    state.represent_profile(work.raw()).unwrap();
+    let [file, options, pin] = [
+        "file:///document.html",
+        "moz-extension://00000000-0000-4000-8000-000000000001/options.html",
+        "file:///pinned.html",
+    ]
+    .map(|url| state.browser.insert_tab(url.into(), work));
+    state
+        .browser
+        .move_tab_to(pin, TabSection::Pinned, 0)
+        .unwrap();
+    state.browser.navigate(pin, MAIL).unwrap();
+    let web = state.browser.open_tab_as(MAIL, work).unwrap();
+    let mut tx = Tx::default();
+    state.open_space_editor(Some(state.browser.active_space()), &mut tx);
+    state.pick_space_container(ContainerId::DEFAULT);
+    state.save_space_editor(&mut tx);
+    state.answer_space_reload(true, &mut tx);
+    assert!(state.browser.tab(web).is_none());
+    for id in [file, options, pin] {
+        assert_eq!(state.browser.tab(id).map(|t| t.profile()), Some(work));
+    }
+    crate::app::unregister_window(state.window_id);
+}
+
+fn tabs_to_reload(work: ContainerId) -> (AppState, crate::engine::FakeEngine, TabId, TabId) {
+    let mut state = AppState::new(Some(MAIL));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("https://other.example/").unwrap();
+    let space = state.browser.active_space();
+    state.browser.set_space_container(space, Some(work.raw()));
+    state.publish_spaces();
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    for id in [first, second] {
+        state.browser.tab_mut(id).unwrap().engine.pending_load = None;
+    }
+
+    (state, fake, first, second)
+}
+
+fn reselect_container(state: &mut AppState, work: ContainerId) {
+    let mut tx = Tx::default();
+    state.open_space_editor(Some(state.browser.active_space()), &mut tx);
+    state.pick_space_container(work);
+    state.save_space_editor(&mut tx);
+    state.answer_space_reload(true, &mut tx);
+}
+
+fn accept_page_dialog(state: &mut AppState, tab: TabId) {
+    let mut dialog = state
+        .browser
+        .tab_mut(tab)
+        .unwrap()
+        .page_dialog
+        .take()
+        .unwrap();
+    state.page_prompt_answered(tab, false);
+    state.browser.send(
+        tab,
+        ViewCommand::ReplyToDialog {
+            request_id: dialog.request_id,
+            response: Some(std::mem::take(&mut dialog.response.text)),
+        },
+    );
+}
+
+#[test]
+fn reselecting_the_container_preserves_open_page_dialogs() {
+    use super::pinned_tabs::{approve_close, show_leave_prompt};
+    use crate::engine::TabUpdate;
+    use elaris::engine_api::{PageDialog, PageDialogKind};
+
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let lease = host.services(ProfileId::DEFAULT).unwrap().lease();
+    let personal = lease.create_container("Personal", "green").unwrap();
+    let work = lease.create_container("Work", "blue").unwrap();
+    let (mut state, fake, first, second) = tabs_to_reload(personal);
+    let prompt = |state: &mut AppState, tab| {
+        state
+            .browser
+            .tab_mut(tab)
+            .unwrap()
+            .update(TabUpdate::PageDialog(Some(PageDialog {
+                request_id: 7,
+                kind: PageDialogKind::Prompt,
+                message: "Name".into(),
+                default_text: String::new(),
+            })));
+    };
+    prompt(&mut state, second);
+    let tab = state.browser.tab_mut(second).unwrap();
+    let dialog = tab.page_dialog.as_mut().unwrap();
+    dialog.response.replace_text("Draft");
+    let mut tx = Tx::default();
+    let space = state.browser.active_space();
+    state.open_space_editor(Some(space), &mut tx);
+    let editor = state.spaces_ui.editor.as_mut().unwrap();
+    editor.name.replace_text("Office");
+    state.pick_space_icon(Some("folder"));
+    state.pick_space_container(work);
+    state.save_space_editor(&mut tx);
+    state.answer_space_reload(true, &mut tx);
+    let editor = state.spaces_ui.editor.as_ref().unwrap();
+    assert_eq!(
+        editor.error.as_deref(),
+        Some("Could not reload the tabs in this Space.")
+    );
+    assert!(editor.confirm.is_none());
+    assert_eq!(editor.name.text, "Office");
+    assert_eq!(editor.icon.as_deref(), Some("folder"));
+    assert_eq!(editor.container, work);
+    assert_eq!(state.browser.space_container(), Some(personal));
+    assert_ne!(state.browser.spaces().get(space).unwrap().name, "Office");
+    assert!(state.closing_tabs.is_empty());
+
+    state.save_space_editor(&mut tx);
+    assert!(state.spaces_ui.editor.as_ref().unwrap().error.is_none());
+    state.answer_space_reload(false, &mut tx);
+    assert!(state.spaces_ui.editor.is_none());
+    assert_eq!(state.browser.space_container(), Some(work));
+    let saved = state.browser.spaces().get(space).unwrap();
+    assert_eq!(saved.name, "Office");
+    assert_eq!(saved.icon.as_deref(), Some("folder"));
+    let tab = state.browser.tab(second).unwrap();
+    let dialog = tab.page_dialog.as_ref().unwrap();
+    assert_eq!(dialog.response.text, "Draft");
+    assert!(
+        !fake
+            .commands
+            .try_iter()
+            .any(|cmd| matches!(cmd, Command::PreflightClose(_)))
+    );
+    accept_page_dialog(&mut state, second);
+
+    reselect_container(&mut state, work);
+    prompt(&mut state, first);
+    accept_page_dialog(&mut state, first);
+    approve_close(&mut state, &fake, first);
+    assert!(state.closing_tabs.is_empty());
+    assert!(state.browser.tab(first).is_some());
+
+    reselect_container(&mut state, work);
+    approve_close(&mut state, &fake, first);
+    prompt(&mut state, first);
+    approve_close(&mut state, &fake, second);
+    assert!(state.closing_tabs.is_empty());
+    accept_page_dialog(&mut state, first);
+
+    reselect_container(&mut state, work);
+    approve_close(&mut state, &fake, first);
+    show_leave_prompt(&mut state, &fake, second);
+    accept_page_dialog(&mut state, second);
+    approve_close(&mut state, &fake, second);
+    assert_eq!(state.browser.active_tab().unwrap().container_id(), work);
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn reselecting_the_container_cancels_after_another_windows_extension_action() {
+    use super::pinned_tabs::{approve_close, show_leave_prompt};
+    use elaris::ladybird::ExtensionCommand;
+
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let lease = host.services(ProfileId::DEFAULT).unwrap().lease();
+    let work = lease.create_container("Work", "blue").unwrap();
+    let (mut state, fake, first, second) = tabs_to_reload(work);
+    let mut other = crate::browser::Browser::default();
+    let source = other.open_tab(MAIL).unwrap();
+    let (engine, _other_fake) = Engine::fake();
+    other.connect(engine);
+    for action in [
+        ViewCommand::ExtensionShortcut("Alt+Shift+Y".into()),
+        ViewCommand::ExtensionMenuItem(41),
+        ViewCommand::Extension(ExtensionCommand::Click(7)),
+    ] {
+        reselect_container(&mut state, work);
+        approve_close(&mut state, &fake, first);
+        show_leave_prompt(&mut state, &fake, second);
+        other.send(source, action);
+        accept_page_dialog(&mut state, second);
+        approve_close(&mut state, &fake, second);
+        assert!(state.closing_tabs.is_empty());
+        assert!(state.browser.tab(first).is_some());
+        assert!(state.browser.tab(second).is_some());
+    }
+    reselect_container(&mut state, work);
+    approve_close(&mut state, &fake, first);
+    other.send(
+        source,
+        ViewCommand::Extension(ExtensionCommand::Answer(42, true)),
+    );
+    approve_close(&mut state, &fake, second);
+    assert_eq!(state.browser.active_tab().unwrap().container_id(), work);
+    crate::app::unregister_window(state.window_id);
+}
+
+#[test]
+fn reselecting_the_container_keeps_a_page_edited_while_another_prompts() {
+    use super::pinned_tabs::{approve_close, show_leave_prompt};
+    use elaris::engine_api::devtools::{Command as DevTools, Event};
+
+    enum Edit {
+        Key,
+        DevTools,
+        Shortcut,
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let host = crate::profiles::host(Paths::for_profile_root(root.path())).unwrap();
+    let lease = host.services(ProfileId::DEFAULT).unwrap().lease();
+    let work = lease.create_container("Work", "blue").unwrap();
+    let (mut state, fake, first, second) = tabs_to_reload(work);
+    state.browser.toggle_devtools(first, false);
+    state
+        .browser
+        .devtools_mut(first)
+        .unwrap()
+        .receive(9, Event::Reset);
+    for (asking, edited, edit) in [
+        (second, first, Edit::Key),
+        (first, second, Edit::Key),
+        (second, first, Edit::DevTools),
+        (second, first, Edit::Shortcut),
+    ] {
+        reselect_container(&mut state, work);
+        if asking == second {
+            approve_close(&mut state, &fake, first);
+        }
+        show_leave_prompt(&mut state, &fake, asking);
+        state.activate(edited);
+        match edit {
+            Edit::Key => {
+                let key = KeyEvent {
+                    key: Key::Text("x".into()),
+                    mods: Default::default(),
+                };
+                assert!(state.browser.key(&key, true, false, None));
+            }
+            Edit::DevTools => state.browser.inspect(
+                edited,
+                DevTools::Text {
+                    node: 5,
+                    text: "edited".into(),
+                },
+            ),
+            Edit::Shortcut => state
+                .browser
+                .send(edited, ViewCommand::ExtensionShortcut("Alt+Shift+Y".into())),
+        }
+        state.activate(asking);
+        accept_page_dialog(&mut state, asking);
+        approve_close(&mut state, &fake, asking);
+        assert!(state.closing_tabs.is_empty());
+        for id in [first, second] {
+            assert_eq!(
+                state.browser.tab(id).unwrap().container_id(),
+                ContainerId::DEFAULT
+            );
+        }
+    }
+    reselect_container(&mut state, work);
+    approve_close(&mut state, &fake, first);
+    state.browser.inspect(first, DevTools::Inspect { node: 5 });
+    approve_close(&mut state, &fake, second);
+    assert_eq!(state.browser.active_tab().unwrap().container_id(), work);
+    crate::app::unregister_window(state.window_id);
 }

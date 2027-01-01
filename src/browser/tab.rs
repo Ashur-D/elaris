@@ -291,6 +291,8 @@ pub(crate) struct Tab {
     pub(crate) navigated_at: std::time::Instant,
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
+    /// A Space reload can leave this page interactive while another page decides.
+    pub(crate) move_preflight_intact: Cell<bool>,
     pub(crate) favicon: Option<Pixels>,
     pub(crate) colors: WebpageColors,
     pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
@@ -600,6 +602,7 @@ impl Tab {
             last_seen: std::time::Instant::now(),
             permissions_in_use: [false; PermissionKind::ALL.len()],
             awaiting_close: false,
+            move_preflight_intact: Cell::new(false),
             favicon: None,
             colors: WebpageColors::default(),
             extensions: None,
@@ -1097,6 +1100,12 @@ impl Tab {
             TabUpdate::PageCover(covered) => self.page_covered = covered,
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
+                    // The reply takes the dialog out of the tab before sending its command.
+                    if !self.awaiting_close
+                        || request.kind != elaris::engine_api::PageDialogKind::BeforeUnload
+                    {
+                        self.move_preflight_intact.set(false);
+                    }
                     let mut response = elaris_ui::TextEdit::default();
                     response.replace_text(request.default_text);
                     Box::new(PageDialog {

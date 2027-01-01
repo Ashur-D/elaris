@@ -20,7 +20,9 @@ the current Space's profile and container.
 - With Containers enabled, go to **Settings → General → Spaces** and open the
   Space’s actions menu. Choose **Container** to select which logins new tabs use.
   **No Container** uses the profile’s ordinary session. Choose **New Container…**
-  to create a separate session, then select it from the same menu.
+  to create a separate session, then select it from the same menu. Leave **Copy
+  profile extensions** on to start with the profile’s enabled extensions. Each
+  copy has separate data.
 
 [Passkeys](passkeys.md#spaces-and-shared-credential-services) and system credentials
 stay shared. Separate containers do not hide network activity. You can
@@ -32,7 +34,8 @@ choose **Leave them** to keep their current logins or **Reload open tabs** to
 reopen eligible regular and pinned tabs in the new container. Save unfinished
 work first. Reloading loses form contents and Back and Forward history. Staying
 on a page that asks before closing cancels the edit. Favourites keep their
-containers.
+containers. If you chose **Leave them**, select the checked container again
+in the Space’s **Container** menu to reload the remaining tabs later.
 
 ## Use a different container for one tab
 
@@ -54,8 +57,9 @@ choose **Reload as** followed by its name. Save unfinished work first.
 ## Manage Spaces
 
 Open **Settings → General → Spaces** to edit or delete a Space. Under [**Start in**](configuration.md#starting-space),
-choose **Last used** or a Space for startup and new regular windows. To open a
-particular Space once, choose **Open in New Window** from its menu.
+choose **Last used** or a Space. Its profile and container apply at startup and
+in new regular windows. To open a particular Space once, choose
+**Open in New Window** from its menu.
 
 **Containers** lists named containers and each profile's ordinary session.
 Editing an ordinary session changes the profile's name, colour or icon. Editing
