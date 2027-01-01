@@ -96,17 +96,6 @@ pub(crate) fn finish(last: impl FnOnce()) {
     last();
 }
 
-pub(crate) fn wake_window(window: u64) {
-    let notify = WINDOW_WAKERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-        .and_then(|wakers| wakers.get(&window).cloned());
-    if let Some(notify) = notify {
-        notify();
-    }
-}
-
 pub(crate) fn wake_all_windows() {
     wake_for_tab(None);
 }
