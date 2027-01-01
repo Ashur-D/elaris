@@ -11,7 +11,7 @@ use crate::tab::{Tab, TabId, TabSection};
 use crate::ui;
 pub(crate) use elaris_commands::{
     Conflict, Shortcut, chord_keycaps, chord_label, command_list, conflicts, reserved_by,
-    settings_list, title,
+    reserved_chord, settings_list, title,
 };
 
 pub(crate) fn chord_of(event: &KeyEvent, base: Option<char>) -> Option<Chord> {

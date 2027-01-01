@@ -28,7 +28,7 @@ static WORK: Icon = icon(
     r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1"/><rect x="3" y="6" width="18" height="15" rx="4"/><path d="M3 10C5.3 11.5 7.6 12.5 10 13"/><path d="M21 10C18.7 11.5 16.4 12.5 14 13"/><rect x="10" y="11" width="4" height="4" rx="1.5"/></g>"#,
 );
 
-static CODE: Icon = icon(
+pub(crate) static CODE: Icon = icon(
     "folder-code",
     r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8L3 12L7 16"/><path d="M17 8L21 12L17 16"/><path d="M13.5 5L10.5 19"/></g>"#,
 );
@@ -48,7 +48,7 @@ static STAR: Icon = icon(
     r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.16 4.82L14.77 8.01A1 1 0 0 0 15.51 8.55L19.04 9.09A1.3 1.3 0 0 1 19.76 11.3L17.22 13.81A1 1 0 0 0 16.93 14.69L17.52 18.21A1.3 1.3 0 0 1 15.64 19.58L12.46 17.94A1 1 0 0 0 11.54 17.94L8.36 19.58A1.3 1.3 0 0 1 6.48 18.21L7.07 14.69A1 1 0 0 0 6.78 13.81L4.24 11.3A1.3 1.3 0 0 1 4.96 9.09L8.49 8.55A1 1 0 0 0 9.23 8.01L10.84 4.82A1.3 1.3 0 0 1 13.16 4.82Z"/></g>"#,
 );
 
-static HEART: Icon = icon(
+pub(crate) static HEART: Icon = icon(
     "folder-heart",
     r#"<g transform="scale(0.6666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.67A4.5 4.5 0 1 0 5 11.33L10.62 18.29Q12 20 13.38 18.29L19 11.33A4.5 4.5 0 1 0 12 5.67Z"/></g>"#,
 );
