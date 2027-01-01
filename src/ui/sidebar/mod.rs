@@ -479,7 +479,7 @@ pub(crate) fn peek(
     let peek_color = theme
         .window
         .alpha(1.0 - glass_tint * (1.0 - theme::SIDEBAR_PEEK_TINT_ALPHA));
-    let rounded = |layer: El| {
+    let rounded = |layer: El, corners: [f32; 4]| {
         layer
             .corners(corners)
             .continuous_corners()
@@ -513,10 +513,16 @@ pub(crate) fn peek(
         .h_full()
         .matched("sidebar-surface")
         .matched_motion(theme::SIDEBAR_TOGGLE);
-    panel = rounded(panel);
+    panel = rounded(panel, corners);
     let frost = if let Some(tinted) = &tinted {
-        let frost = frost(state, tinted, reduced_motion).child(fixed);
-        Some(shadow(rounded(frost)))
+        // Rounder than its tint, so the blur's antialiased edge can't show past it as a bright rim.
+        let inside = corners.map(|radius| radius + 2.0);
+        let tint = rounded(super::window::backdrop_layer("sidebar-frost-tint"), corners);
+        let frost = frost(state, tinted, reduced_motion)
+            .corners(inside)
+            .continuous_corners()
+            .child(tint.child(fixed));
+        Some(shadow(frost))
     } else {
         // Keep the page covered even when glass blur is enabled.
         panel = shadow(panel.fill(peek_color).liquid_glass(
