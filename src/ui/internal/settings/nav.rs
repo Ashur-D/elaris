@@ -250,7 +250,6 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         .motion(Spring::NONE)
         .role("button")
         .label(item.title)
-        .help(item.title)
         .focusable(true)
         // Drawn inside the row, since the press ripple clips the row at its edges.
         .focus_ring(theme::FOCUS_WIDTH, -theme::FOCUS_WIDTH, theme.focus)
@@ -269,6 +268,9 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
         entry = entry.hover_motion(theme::HOVER_ENTER, theme::HOVER_EXIT);
     }
     if !cx.side_nav {
+        if item.short != item.title {
+            entry = entry.help(item.title);
+        }
         return entry.justify_center().px(space::S1).child(
             text(item.short)
                 .key(format!("{key}-nav-title"))
@@ -308,6 +310,7 @@ fn destination(cx: &PageContext, item: &NavItem, selected: bool) -> El {
                 })
                 .single_line()
                 .truncate()
+                .help_when_truncated(item.title)
                 .a11y_hidden(),
         );
     crate::ui::press_ripple::attach(entry, key, cx.state, theme, radius, cx.reduced_motion)

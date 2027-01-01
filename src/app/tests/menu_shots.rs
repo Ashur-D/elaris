@@ -450,10 +450,10 @@ fn row_hint(runtime: &mut Runtime<AppState>, title: &str) -> Option<String> {
 #[test]
 fn link_rows_show_the_click_that_opens_them() {
     use elaris_core::settings::PeekClick;
-    let [ctrl, shift, alt] = if cfg!(target_os = "macos") {
-        ["⌘Click", "⇧Click", "⌥Click"]
+    let [ctrl, shift, alt, mini] = if cfg!(target_os = "macos") {
+        ["⌘Click", "⇧Click", "⌥Click", "⌥⌘Click"]
     } else {
-        ["Ctrl+Click", "Shift+Click", "Alt+Click"]
+        ["Ctrl+Click", "Shift+Click", "Alt+Click", "Ctrl+Alt+Click"]
     };
     for (setting, window_click, peek_click) in [
         (PeekClick::Shift, None, Some(shift)),
@@ -462,13 +462,17 @@ fn link_rows_show_the_click_that_opens_them() {
     ] {
         let mut runtime = window("menu-link");
         runtime.state.browser.peek_click = setting;
+        let mut media = window("menu-media-link");
+        media.state.browser.peek_click = setting;
         for (title, click) in [
             ("Open Link in New Tab", Some(ctrl)),
             ("Open Link in New Window", window_click),
+            ("Open Link in Mini Window", Some(mini)),
             ("Peek Link", peek_click),
         ] {
             let hint = row_hint(&mut runtime, title);
             assert_eq!(hint.as_deref(), click, "{setting:?}: {title}");
+            assert_eq!(row_hint(&mut media, title), None, "{setting:?}: {title}");
         }
     }
 }
