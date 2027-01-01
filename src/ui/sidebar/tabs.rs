@@ -35,7 +35,7 @@ pub(in crate::ui) use context_menu::open_tab_menu;
 pub(in crate::ui) use drag_handler::{folder_drag_handler, tab_drag_handler};
 pub(in crate::ui) use folder::{folder_glyph, folder_key, name_field};
 pub(in crate::ui) use icon::{
-    Speaker, dim_if_asleep, favourite_split_fill, hint_if_asleep, tab_icon, tile_fill, with_audio,
+    Speaker, dim_if_asleep, favourite_split_fill, hint_if_asleep, row_leading, tab_icon, tile_fill,
 };
 pub(in crate::ui) use overlay::drag_overlay;
 #[cfg(target_os = "macos")]

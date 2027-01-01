@@ -429,6 +429,32 @@ pub(crate) enum ViewCommand {
 }
 
 impl ViewCommand {
+    pub(crate) fn invalidates_move_preflight(&self) -> bool {
+        use elaris::engine_api::MouseKind;
+        use elaris::engine_api::devtools::Command::{Attribute, Evaluate, Text};
+
+        match self {
+            Self::Mouse(event) => {
+                event.buttons != 0
+                    || matches!(
+                        event.kind,
+                        MouseKind::Down | MouseKind::Up | MouseKind::Wheel
+                    )
+            }
+            Self::Key(_)
+            | Self::Edit(_)
+            | Self::DevTools(_, Evaluate { .. } | Text { .. } | Attribute { .. })
+            | Self::Pinch(_)
+            | Self::FileDrag { .. }
+            | Self::AccessibilityAction { .. }
+            | Self::AccessibilitySetValue { .. }
+            | Self::AccessibilitySetText { .. }
+            | Self::AccessibilitySelect { .. }
+            | Self::ReplyToPicker { .. } => true,
+            _ => false,
+        }
+    }
+
     pub(crate) fn invalidates_preview(&self) -> bool {
         matches!(
             self,

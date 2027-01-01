@@ -5,6 +5,8 @@
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, ScrollSpec, Transition, col, row, text};
 
+use crate::app::AppState;
+use crate::tab::TabId;
 use crate::ui::theme::{self, Theme};
 
 /// What a page renderer returns; the frame supplies the title, alignment and scrolling.
@@ -18,6 +20,8 @@ pub(super) struct PageLayout {
     /// Category navigation: a sticky column beside the content, or a row in the toolbar when
     /// the pane is too narrow for both.
     nav: Option<El>,
+    /// What the page shows, for [`resume_scroll`]. Without it the page opens at the top.
+    resume: Option<String>,
     content: El,
 }
 
@@ -28,6 +32,7 @@ impl PageLayout {
             toolbar: None,
             description: None,
             nav: None,
+            resume: None,
             content,
         }
     }
@@ -44,6 +49,12 @@ impl PageLayout {
 
     pub(super) fn nav(mut self, nav: El) -> Self {
         self.nav = Some(nav);
+        self
+    }
+
+    /// Keeps the scroll position across tab switches for as long as the page shows `view`.
+    pub(super) fn resume(mut self, view: String) -> Self {
+        self.resume = Some(view);
         self
     }
 
@@ -93,7 +104,11 @@ impl PageLayout {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(centered(body, inset));
+            .child(centered(body, inset).key(content_key(cx.tab)));
+        let scroll = match &self.resume {
+            Some(view) => resume_scroll(scroll, content_key(cx.tab), view, cx),
+            None => scroll,
+        };
         let detail = col()
             .h_full()
             .min_h(0.0)
@@ -120,6 +135,36 @@ impl PageLayout {
             .child(tree);
         with_sidebar(cx.theme, nav, detail).key("internal-page")
     }
+}
+
+/// Names what scrolls in `tab`'s page. Panes showing the same page share its scroll key, so a
+/// request to scroll one of them names this instead.
+pub(crate) fn content_key(tab: TabId) -> String {
+    format!("internal-page-content-{}", tab.raw())
+}
+
+/// Scrolls `region` back to where the tab left it, if it still shows `view`. `key` names the
+/// region or something in it.
+pub(super) fn resume_scroll(
+    region: El,
+    key: impl Into<String>,
+    view: &str,
+    cx: &super::PageContext,
+) -> El {
+    let Some(tab) = cx.state.browser.tab(cx.tab) else {
+        return region;
+    };
+    let key = key.into();
+    let offset = tab.page_scroll(view);
+    let resume = offset.get();
+    region
+        .on_mount(move |_: &mut AppState, tx| {
+            if resume > 0.0 {
+                tx.scroll_from(key.clone(), resume);
+            }
+            tx.live_only();
+        })
+        .on_scroll_offset(move |pos| offset.set(pos.offset[1]))
 }
 
 pub(super) fn with_sidebar(theme: &Theme, sidebar: El, content: El) -> El {

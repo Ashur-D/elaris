@@ -30,7 +30,7 @@ pub(crate) enum SpaceTarget {
 }
 
 impl SpaceTarget {
-    fn replaces(&self, tab: &Tab) -> bool {
+    fn replaces(&self, tab: &Tab, reselecting: bool) -> bool {
         if let Self::Existing(site) = self
             && site.key() == (tab.profile(), tab.container_id())
         {
@@ -40,7 +40,7 @@ impl SpaceTarget {
             Self::NewProfile => true,
             Self::Existing(site) => site.container.is_none() && site.profile != tab.profile(),
         };
-        (plain && tab.container().is_none())
+        (!reselecting && plain && tab.container().is_none())
             || (opens_in_containers(&tab.url)
                 && tab
                     .pinned_page()
@@ -423,7 +423,7 @@ impl Browser {
         let mut settings = false;
         for &id in favourites {
             let tab = self.tab(id).ok_or("The favourites changed. Try again.")?;
-            if !target.replaces(tab) {
+            if !target.replaces(tab, false) {
                 return Err("Some favourites can’t open in this container.");
             }
             let pin = tab
@@ -810,11 +810,13 @@ impl Browser {
         space: SpaceId,
         target: &SpaceTarget,
     ) -> impl Iterator<Item = (usize, TabId)> {
+        let reselecting = matches!(target, SpaceTarget::Existing(site)
+            if self.space_container_key(space) == Some(site.key()));
         self.tabs
             .iter()
             .enumerate()
             .filter(move |(_, tab)| tab.space() == space && tab.section() != TabSection::Favourite)
-            .filter(move |(_, tab)| target.replaces(tab))
+            .filter(move |(_, tab)| target.replaces(tab, reselecting))
             .map(|(index, tab)| (index, tab.id()))
     }
 
@@ -851,7 +853,7 @@ impl Browser {
         if self.private
             || self.space_container_key(space) != Some(site.key())
             || !self.tab_in_space(tab, space, site.profile)
-            || !SpaceTarget::Existing(site.clone()).replaces(tab)
+            || !SpaceTarget::Existing(site.clone()).replaces(tab, false)
         {
             return None;
         }
