@@ -46,28 +46,31 @@ test("publishes only approved report fields and returns the issue link", async (
 
 test("only suggestions can omit setup, without publishing placeholders or extra fields", async () => {
   const suggestion = { kind: "suggestion", title: "Extension shortcuts", description: "Bind a key to an extension action.", public: true };
+  let ticket;
   const response = await handle(request(suggestion), environment(), async (_, value) => {
-    assert.deepEqual(issueContent(value), {
-      title: "[Feedback] Extension shortcuts", body: `Submitted from Elaris.\n\n    ${suggestion.description}`,
-    });
+    ticket = issueContent(value);
     return expected;
   });
   assert.equal(response.status, 201);
+  assert.deepEqual(ticket, {
+    title: "[Feedback] Extension shortcuts",
+    body: `<p>${suggestion.description}</p>\n\n---\n\nSubmitted from Elaris.`,
+  });
   assert.ok(validate({ ...report, kind: "suggestion" }));
   for (const extra of [{ kind: "bug" }, { public: false }, { os: "linux" }, { version: "0.1.0" }, { author: "someone" }]) {
     assert.equal(validate({ ...suggestion, ...extra }), null);
   }
 });
 
-test("accepts prerelease and stable versions with the same public-issue flow", async () => {
+test("puts the version and OS below the report for prerelease and stable builds", async () => {
   for (const version of ["0.1.0-alpha.7", "0.1.0-beta.1", "0.1.0", "0.1.0-dev.1"]) {
+    let ticket;
     const response = await handle(request({ ...report, version }), environment(), async (_env, value) => {
-      const ticket = issueContent(value);
-      assert.ok(ticket.body.includes(`Elaris: ${version}`));
-      assert.ok(ticket.body.startsWith("Submitted from Elaris."));
+      ticket = issueContent(value);
       return expected;
     });
     assert.equal(response.status, 201);
+    assert.equal(ticket.body, `<p>${report.description}</p>\n\n---\n\nSubmitted from Elaris.\n\nElaris: ${version}\nOS: ${report.os}`);
   }
 });
 
@@ -99,10 +102,26 @@ test("reports only fixed failure reason codes", async () => {
   }
 });
 
-test("keeps report text inert in the GitHub issue", () => {
-  const ticket = issueContent({ ...validate(report), title: "@name", description: "@org/team\n\n# Heading\n```" });
+test("long reports wrap as prose and keep the author's line breaks", () => {
+  const line = "Select a favourite tab, switch to an existing tab and close that tab. ".repeat(4).trim();
+  const ticket = issueContent(validate({ ...report, description: `${line}\r\n\r\n    Expected: return to the favourite.` }));
+  assert.ok(ticket.body.includes(`<p>${line}<br><br>    Expected: return to the favourite.</p>`));
+});
+
+test("keeps mentions, references, markup and HTML inert in the GitHub issue", () => {
+  const description = "@org/team #123 GH-1179 gh-42\n# Heading\n```\n</p><img src=x> &lt;tag&gt;\n![image](https://example.org)";
+  const ticket = issueContent(validate({ ...report, title: "@name", description }));
   assert.equal(ticket.title, "[Bug] ＠name");
-  assert.match(ticket.body, /\n    @org\/team\n    \n    # Heading\n    ```$/);
+  assert.ok(ticket.body.includes("<p><span>@</span>org/team <span>#</span>123 " +
+    "<span>GH-</span>1179 <span>gh-</span>42<br># Heading<br>```<br>" +
+    "&lt;/p&gt;&lt;img src=x&gt; &amp;lt;tag&amp;gt;<br>![image](https://example.org)</p>"));
+});
+
+test("keeps full GitHub issue and pull request URLs as plain text", () => {
+  const repo = "https://github.com/obliqueco/elaris";
+  const description = `${repo}/issues/1179 ${repo}/pull/1210`;
+  const ticket = issueContent(validate({ ...report, description }));
+  assert.ok(ticket.body.includes(`<p>${repo}<span>/issues/</span>1179 ${repo}<span>/pull/</span>1210</p>`));
 });
 
 test("limits each source and the whole repository's daily intake", async () => {
