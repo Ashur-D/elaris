@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_ui::Color;
+use elaris_ui::{Color, HelpLook, TextStyle};
 
 use crate::ui::theme::{self, Theme, ink_on, paint, srgb_over};
 
@@ -85,6 +85,24 @@ impl Theme {
             self.accent.alpha(hover * scale),
             self.accent.alpha(press * scale),
         )
+    }
+
+    /// Tooltips on the menu surface, solid because their text is small.
+    pub(crate) fn tooltip(&self) -> HelpLook {
+        let fill = self.overlay_panel.alpha(1.0);
+        // Menus also have a shadow to set them apart; a tooltip has only its edge.
+        let edge = self.overlay_border.alpha(self.overlay_border.a.max(0.2));
+        let keycap = paint(self.text.alpha(0.08), fill);
+        HelpLook::system(self.dark)
+            .fill(fill)
+            .ink(self.text)
+            .ring(1.0, edge)
+            .keycaps(
+                keycap,
+                ink_on(self.text_muted, &[keycap], 4.5),
+                TextStyle::new(11.0, 500.0).lh(11.0),
+                false,
+            )
     }
 
     /// This theme for a floating panel's content, whose rows and buttons highlight as a menu's do.

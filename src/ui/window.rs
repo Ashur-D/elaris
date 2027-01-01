@@ -42,6 +42,10 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             .webpage_tint
             .present(state, &mut theme, cx.system_dark());
     }
+    // A look of our own would replace the tooltips AppKit draws.
+    if cfg!(not(elaris_ui = "macos")) {
+        cx.help_look(theme.tooltip());
+    }
     if state.settings.reduce_motion {
         cx.reduced_motion(true);
     }

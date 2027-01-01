@@ -303,6 +303,10 @@ fn cases() -> impl Iterator<Item = (&'static str, &'static str, (f32, f32))> {
                 "horizontal-focused",
                 "horizontal-connected",
                 "settings-tab-style",
+                "tooltip-toolbar",
+                "tooltip-toolbar-space",
+                "tooltip-settings",
+                "tooltip-settings-space",
                 "settings-preview-pinned",
                 "settings-preview-empty",
                 "settings-preview-compact",
@@ -721,6 +725,18 @@ fn stage(
         let ([x, y, w, h], _) = runtime.presented(target).unwrap();
         runtime.pointer_move(x + w / 2.0, y + h / 2.0);
         for _ in 0..30 {
+            runtime.frame(0.016);
+        }
+    }
+    if key.starts_with("tooltip-") {
+        let target = if key.starts_with("tooltip-toolbar") {
+            "toggle-sidebar"
+        } else {
+            "settings-appearance-nav"
+        };
+        let ([x, y, w, h], _) = runtime.presented(target).unwrap();
+        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        for _ in 0..120 {
             runtime.frame(0.016);
         }
     }
@@ -2187,6 +2203,19 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         "keyboard-unmatched" => {
             state.show_settings_category("settings-keyboard");
             state.shortcut_filter.text = "zzzz".into();
+        }
+        key if key.starts_with("tooltip-") => {
+            state.show_settings_category("settings-general");
+            if key.ends_with("-space") {
+                state.set_space_theme(Some(elaris_session::spaces::SpaceTheme {
+                    colors: [elaris_session::spaces::ThemePoint {
+                        hue: 150,
+                        saturation: 100,
+                    }; 3],
+                    intensity: 80,
+                    ..Default::default()
+                }));
+            }
         }
         _ => state.show_settings_category(key),
     }
