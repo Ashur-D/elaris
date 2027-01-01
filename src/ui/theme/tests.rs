@@ -789,3 +789,68 @@ fn swipe_to_transparent_glass_keeps_panel_labels_readable() {
         }
     }
 }
+
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn frosted_sidebar_stays_readable_over_any_page() {
+    let _guard = SystemPrefsGuard;
+    follow_compositor_blur(true);
+    let check = |theme: Theme, case: String| {
+        let page = if theme.dark {
+            Color::WHITE
+        } else {
+            Color::BLACK
+        };
+        let frosted = theme.over_page();
+        let stops = frosted.wash.map_or([frosted.window; 3], |wash| wash.colors);
+        for stop in stops {
+            // Elaris blends its own window in sRGB, whatever the compositor does.
+            let panel = srgb_over(stop, page);
+            for (name, ink, background, minimum) in [
+                ("tab name", theme.text_muted, panel, 4.5),
+                ("icon", theme.icon, panel, 3.0),
+                (
+                    "selected tab",
+                    theme.text,
+                    srgb_over(theme.tab_active, panel),
+                    4.5,
+                ),
+                (
+                    "address",
+                    theme.text,
+                    srgb_over(theme.address_field, panel),
+                    4.5,
+                ),
+            ] {
+                let ratio = contrast(ink, background);
+                assert!(ratio >= minimum, "{case}: {name} {ratio:.2} < {minimum}");
+            }
+        }
+    };
+    for dark in [false, true] {
+        for accent in AccentColor::ALL {
+            for tint in [0, 20, 50, 100] {
+                let mut settings = Settings {
+                    glass_enabled: true,
+                    tint_opacity: tint,
+                    ..Settings::default()
+                };
+                settings.set_accent_color(accent);
+                check(
+                    for_settings(&settings, dark),
+                    format!("{accent:?} at {tint}%, dark {dark}"),
+                );
+            }
+        }
+        for hue in (0..360).step_by(15) {
+            for saturation in [0, 50, 100] {
+                for strength in [0, 25, 50, 75, 100] {
+                    check(
+                        space_theme(hue, saturation, strength, dark),
+                        format!("hue {hue}, {saturation}% at {strength}%, dark {dark}"),
+                    );
+                }
+            }
+        }
+    }
+}

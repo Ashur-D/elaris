@@ -910,6 +910,66 @@ fn clicking_a_floating_sidebar_docks_it_without_sliding_it_in_again() {
     });
 }
 
+#[cfg(elaris_ui = "linux")]
+#[test]
+fn a_floating_sidebar_frosts_the_page_only_with_glass_on() {
+    let peeking = |glass, increased_contrast, reduced| {
+        let mut state = collapsed(SidebarSide::Left, false);
+        state.settings.glass_enabled = glass;
+        state.settings.reduce_motion = reduced;
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Blur, true);
+        runtime.set_system_increased_contrast(increased_contrast);
+        runtime.frame(0.0);
+        runtime.pointer_move(2.0, 320.0);
+        settle(&mut runtime);
+        assert!(runtime.state.sidebar.peeking);
+        runtime
+    };
+    let element = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|el| el.key.as_deref() == Some(key))
+    };
+    for (glass, increased_contrast) in [(false, false), (false, true), (true, true)] {
+        let runtime = peeking(glass, increased_contrast, false);
+        assert!(element(&runtime, "sidebar-frost").is_none());
+        assert_eq!(element(&runtime, "sidebar-peek").unwrap().fill.a, 1.0);
+    }
+
+    for reduced in [false, true] {
+        let mut runtime = peeking(true, false, reduced);
+        let frost = element(&runtime, "sidebar-frost").unwrap();
+        let panel = element(&runtime, "sidebar-peek").unwrap();
+        assert_eq!(frost.backdrop_blur, crate::ui::theme::SIDEBAR_PEEK_BLUR);
+        assert_eq!(frost.rect, panel.rect);
+        assert_eq!(panel.fill.a, 0.0, "nothing solid hides the frost");
+
+        let (x, y) = runtime.find("toggle-sidebar").unwrap();
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(1.0 / 60.0);
+        assert!(!runtime.state.sidebar.collapsed);
+        if !reduced {
+            let opacity = |r: &_| element(r, "sidebar-frost").unwrap().opacity;
+            let start = opacity(&runtime);
+            assert!(start > 0.9, "docking starts from the frosted look: {start}");
+            runtime.frame(0.1);
+            let middle = opacity(&runtime);
+            assert!(start > middle && middle > 0.0, "{start} -> {middle}");
+        }
+        settle(&mut runtime);
+        assert!(element(&runtime, "sidebar-frost").is_none());
+    }
+}
+
 #[test]
 fn a_floating_sidebar_takes_no_split_drop() {
     let mut state = AppState::new(Some("one.example"));

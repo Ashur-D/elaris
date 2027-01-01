@@ -12,6 +12,9 @@ pub(crate) const SIDEBAR_PEEK_MOTION: Spring = Spring::new(0.20, 0.0);
 pub(crate) const SIDEBAR_MIN_WIDTH: f32 = HEADER_MIN_WIDTH;
 pub(crate) const SIDEBAR_MAX_WIDTH: f32 = 400.0;
 pub(crate) const SIDEBAR_TOGGLE: Spring = Spring::new(0.25, 0.0);
+/// Docking fades a frosted sidebar's blur late, once the page has slid out from under it.
+pub(crate) const SIDEBAR_FROST_DOCK: elaris_ui::Curve =
+    elaris_ui::Curve::tween(0.4, elaris_ui::Easing::cubic(0.9, 0.0, 0.5, 1.0));
 /// Room for the window controls, the sidebar toggle and the navigation buttons.
 pub(crate) const HEADER_MIN_WIDTH: f32 = 220.0;
 pub(crate) const SETUP_SIZE: (f32, f32) = (WINDOW_MIN_SIZE.0, 470.0);
@@ -582,6 +585,9 @@ pub(crate) const SIDEBAR_PEEK_SHADOW_BLUR: f32 = 18.0;
 pub(crate) const SIDEBAR_PEEK_BLUR: f32 = 48.0;
 pub(crate) const SIDEBAR_PEEK_TINT_ALPHA: f32 = 0.84;
 pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
+/// The least a tint covers the blurred page under a frosted floating sidebar, so its labels stay
+/// readable over a white page in a dark theme and a black one in a light theme.
+pub(crate) const SIDEBAR_PEEK_COVER: f32 = 0.82;
 pub(crate) const TOAST_RISE: f32 = 12.0;
 pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// Critically damped so toasts never overshoot into neighbouring cards.
