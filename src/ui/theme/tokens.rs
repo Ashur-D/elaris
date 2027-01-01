@@ -74,6 +74,18 @@ pub(crate) const HORIZONTAL_STRIP_INSET: f32 = if cfg!(target_os = "windows") {
 };
 pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = ICON_BUTTON_RADIUS;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
+pub(crate) const COMPACT_OMNIBOX_MOTION: Spring = Spring::new(0.29, 0.0);
+pub(crate) const COMPACT_EDITOR_DELAY: f32 = 0.055;
+pub(crate) fn compact_content_swap(reduced: bool) -> Transition {
+    if reduced {
+        return Transition::none();
+    }
+    Transition::blur(TOOLBAR_SWAP_BLUR).springs(SpringPair::new(
+        Spring::new(0.21, 0.0),
+        Spring::new(0.16, 0.0),
+    ))
+}
+pub(crate) const COMPACT_OMNIBOX_WIDTH: f32 = 560.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
 pub(crate) const COMPACT_PILL_WIDTH: f32 = 148.0;
 pub(crate) const COMPACT_PILL_HEIGHT: f32 = 22.0;

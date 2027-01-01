@@ -381,28 +381,17 @@ fn header_content(
             inset
         };
         let floating = crate::ui::viewport::floating_toolbar(state);
-        let field =
-            crate::ui::omnibox::address_bar(state, cx, theme, reduced, f32::INFINITY, overlays)
-                .max_w(crate::ui::viewport::field_width(state));
-        // Expand around the address so it stays under the pointer.
-        let bar = row()
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .px(theme::ROW_PADDING)
-            .pt(inset)
-            .center()
-            .child(field);
-        let bar = if state.bookmarks_bar_visible() {
-            elaris_ui::col()
+        let bar =
+            row()
                 .grow(1.0)
                 .min_w(0.0)
                 .h_full()
-                .child(crate::ui::bookmarks::bar(state, theme, overlays).h(theme::HEADER_HEIGHT))
-                .child(bar.h(theme::COMPACT_TOOLBAR_HEIGHT).pt(0.0))
-        } else {
-            bar
-        };
+                .children(state.bookmarks_bar_visible().then(|| {
+                    crate::ui::bookmarks::bar(state, theme, overlays).h(theme::HEADER_HEIGHT)
+                }))
+                .child(crate::ui::omnibox::compact_bar(
+                    state, cx, theme, reduced, overlays,
+                ));
         // Only the page column gets the taller drag region. The first sidebar tab
         // begins immediately below the standard window controls.
         header = header

@@ -11,5 +11,6 @@ mod results;
 mod tests;
 
 pub(crate) use address_bar::editing;
-pub(in crate::ui) use address_bar::{address_bar, crowded_out};
+pub(in crate::ui) use address_bar::{address_bar, compact_bar, crowded_out};
+pub(in crate::ui) use panel::compact_editor;
 pub(crate) use panel::view;
