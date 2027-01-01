@@ -32,6 +32,10 @@ When the package jobs run, download `Elaris-UI-macOS-ARM64.tar.gz`, `Elaris-UI-L
 
 On fresh runners, a checkout makes even unchanged Rust path dependencies look newer than their compiled libraries. After the registry cache restores, CI restores the UI framework, vendored Rust libraries and the crates that depend on those patches together. It restores original input timestamps only when the file names, modes, contents, compiler and job configuration match. Cargo still checks freshness and builds the browser and test binaries. Only successful pushes to main save this cache; manual runs and retries bypass it.
 
+**Linux cache maintenance** runs separately after a successful first CI attempt on a push to `main`. It warns at 8 GiB of repository cache usage. It lists older Rust caches for checks, browser tests and updater tests only when the job restored the newest matching cache exactly. It keeps separate builds for each architecture, toolchain and archive format, and skips older entries accessed since the job started.
+
+The default is report-only. Review the workflow summary or run `python3 tools/ci_cache_retention.py RUN_ID` with the ID of a successful main CI run and an authenticated GitHub CLI. Set the repository Actions variable `ELARIS_PRUNE_LINUX_CACHES` to `true` to enable automatic cleanup on subsequent runs. The write job rechecks the reported IDs before removal. Unset the variable to return to reporting only.
+
 For PRs where only Rust or the UI framework import script affects the native Windows check, CI can relink against the import library from a successful `main` push. It verifies the producer, archive digest, native inputs and runner image, then compiles the session test from the current checkout. Pushes, new native inputs, missing or invalid artifacts, manual runs and retries build Ladybird from source. The import library cannot run the browser and is never used for releases.
 
 ## Keep pull requests easy to merge
