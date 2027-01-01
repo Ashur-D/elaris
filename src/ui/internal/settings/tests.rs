@@ -360,14 +360,14 @@ fn a_zoom_saved_under_another_default_is_listed_only_while_it_differs() {
     state.browser.tab_mut(id).unwrap().committed_url = "https://example.com/".into();
     state.set_page_zoom(110);
     state.change_page_zoom(id, -10);
-    let zoomed = ("example.com".to_owned(), vec!["Zoom 100%".to_owned()]);
-    assert_eq!(listed(&state), [zoomed.clone()]);
+    let zoomed = [("example.com".to_owned(), vec!["Zoom 100%".to_owned()])];
+    assert_eq!(listed(&state), zoomed);
 
     state.set_page_zoom(100);
     assert_eq!(listed(&state), []);
     // The choice is kept for when the default moves away again.
     state.set_page_zoom(110);
-    assert_eq!(listed(&state), [zoomed]);
+    assert_eq!(listed(&state), zoomed);
 
     state.set_page_zoom(100);
     state.save_permission_choice(
