@@ -87,7 +87,8 @@ or prompts for a native build.
 The repository's `t3.json` sets up new [T3 Code](https://t3.codes) worktrees for interface work, without checking out Ladybird. Once per computer:
 
 1. Run `./elaris setup --ui` in your clone. The T3 Code setup action does not install system packages.
-2. In T3 Code, open **Settings → Projects → Elaris → Actions** and choose **Import scripts**. Until you do, new worktrees are not set up automatically.
+2. In T3 Code, open **Settings → Projects → Elaris → Actions** and select **UI setup** from **Import scripts**. Until you do, new worktrees are not set up automatically.
+3. Open **Import scripts** again and select **Check**.
 
 This adds two actions:
 
