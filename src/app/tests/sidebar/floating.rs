@@ -951,6 +951,13 @@ fn a_floating_sidebar_frosts_the_page_only_with_glass_on() {
         assert_eq!(frost.rect, panel.rect);
         assert_eq!(panel.fill.a, 0.0, "nothing solid hides the frost");
 
+        runtime.update(|state, _| state.settings.webpage_themes = true);
+        settle(&mut runtime);
+        let tint = element(&runtime, "sidebar-frost-tint").unwrap();
+        assert!((crate::ui::theme::SIDEBAR_PEEK_COVER..1.0).contains(&tint.fill.a));
+        runtime.update(|state, _| state.settings.webpage_themes = false);
+        settle(&mut runtime);
+
         let (x, y) = runtime.find("toggle-sidebar").unwrap();
         runtime.pointer_move(x, y);
         runtime.pointer_down(x, y);

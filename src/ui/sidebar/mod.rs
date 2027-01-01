@@ -255,21 +255,34 @@ fn space_backdrop(state: &AppState, theme: &Theme, scale: f32, inset: f32, top: 
     )
 }
 
-/// The blurred page behind a frosted floating sidebar. Its tint goes inside, so docking can fade
-/// both out over the window, which shows the same tint.
-fn frost(state: &AppState, theme: &Theme, reduced_motion: bool) -> El {
-    let layer = super::window::backdrop_layer("sidebar-frost")
+/// The blurred page behind a frosted floating sidebar, under its tint. Docking fades both out
+/// over the window, which shows the same tint.
+fn frost(
+    state: &AppState,
+    theme: &Theme,
+    corners: [f32; 4],
+    tint: Option<El>,
+    reduced_motion: bool,
+) -> El {
+    let mut layer = super::window::backdrop_layer("sidebar-frost-tint")
+        .corners(corners)
+        .continuous_corners()
+        .clip_corners(corners)
+        .children(tint);
+    if state.settings.webpage_themes {
+        layer = state
+            .webpage_tint
+            .peek(layer.fill(theme.window), theme.window, reduced_motion);
+    }
+    super::window::backdrop_layer("sidebar-frost")
+        // Rounder than its tint, so the blur's antialiased edge can't show past it as a bright rim.
+        .corners(corners.map(|radius| radius + 2.0))
+        .continuous_corners()
         .backdrop_blur(theme::SIDEBAR_PEEK_BLUR)
         .matched("sidebar-frost")
         .matched_in_place()
-        .matched_motion(theme::SIDEBAR_FROST_DOCK);
-    if state.settings.webpage_themes {
-        state
-            .webpage_tint
-            .peek(layer.fill(theme.window), theme.window, reduced_motion)
-    } else {
-        layer
-    }
+        .matched_motion(theme::SIDEBAR_FROST_DOCK)
+        .child(layer)
 }
 
 /// The sidebar below the header's room. Collapsing springs its width to zero; its contents
@@ -299,7 +312,7 @@ pub(crate) fn view(
         if state.sidebar.promoting_peek && theme::sidebar_peek_glass(state) {
             let tinted = theme.over_page();
             let tint = space_backdrop(state, &tinted, cx.env().scale, 0.0, top);
-            let frost = frost(state, &tinted, reduced_motion).children(tint);
+            let frost = frost(state, &tinted, [0.0; 4], tint, reduced_motion);
             surface = surface
                 .child(frost.opacity(0.0))
                 .matched("sidebar-surface")
@@ -479,12 +492,6 @@ pub(crate) fn peek(
     let peek_color = theme
         .window
         .alpha(1.0 - glass_tint * (1.0 - theme::SIDEBAR_PEEK_TINT_ALPHA));
-    let rounded = |layer: El, corners: [f32; 4]| {
-        layer
-            .corners(corners)
-            .continuous_corners()
-            .clip_corners(corners)
-    };
     let shadow = |layer: El| {
         layer.shadow(
             theme::SIDEBAR_PEEK_SHADOW_Y,
@@ -511,18 +518,19 @@ pub(crate) fn peek(
         })
         .w_full()
         .h_full()
+        .corners(corners)
+        .continuous_corners()
+        .clip_corners(corners)
         .matched("sidebar-surface")
         .matched_motion(theme::SIDEBAR_TOGGLE);
-    panel = rounded(panel, corners);
     let frost = if let Some(tinted) = &tinted {
-        // Rounder than its tint, so the blur's antialiased edge can't show past it as a bright rim.
-        let inside = corners.map(|radius| radius + 2.0);
-        let tint = rounded(super::window::backdrop_layer("sidebar-frost-tint"), corners);
-        let frost = frost(state, tinted, reduced_motion)
-            .corners(inside)
-            .continuous_corners()
-            .child(tint.child(fixed));
-        Some(shadow(frost))
+        Some(shadow(frost(
+            state,
+            tinted,
+            corners,
+            Some(fixed),
+            reduced_motion,
+        )))
     } else {
         // Keep the page covered even when glass blur is enabled.
         panel = shadow(panel.fill(peek_color).liquid_glass(
