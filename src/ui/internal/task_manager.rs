@@ -27,6 +27,7 @@ const NONE: &str = "—";
 
 pub(super) const ACTIONS: &[PageAction] = &[PageAction {
     label: "End Process",
+    icon: &icons::CLOSE,
     enabled: |state| {
         state
             .task_manager

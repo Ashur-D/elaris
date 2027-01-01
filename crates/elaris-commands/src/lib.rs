@@ -144,6 +144,14 @@ pub fn reserved_by(chord: Chord) -> Option<&'static str> {
         .map(|(_, owner)| *owner)
 }
 
+/// The reserved chord that does `owner`, such as "Copy". Settings can't change these.
+pub fn reserved_chord(owner: &str) -> Option<Chord> {
+    RESERVED
+        .iter()
+        .find(|(_, name)| *name == owner)
+        .map(|(chord, _)| *chord)
+}
+
 pub fn browser_chords() -> Vec<Chord> {
     with_keymap(|keymap| {
         keymap

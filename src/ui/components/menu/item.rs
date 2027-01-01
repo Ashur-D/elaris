@@ -23,12 +23,15 @@ impl Slot {
         let mut slot = Self::None;
         for entry in entries {
             if let Entry::Item(item) = entry {
-                if item.icon.is_some() || item.lead.is_some() {
+                if item.has_glyph() {
                     return Self::Icon;
                 }
                 if style.context && item.checked.is_some() {
                     slot = Self::Check;
                 }
+            }
+            if matches!(entry, Entry::Submenu(nested) if nested.icon.is_some()) {
+                return Self::Icon;
             }
         }
         slot
@@ -99,11 +102,18 @@ impl MenuItem {
 
     /// The keys that do the same, shown at the trailing edge.
     /// Shows the chord that runs `shortcut` now, if it has one.
-    pub(crate) fn shortcut_of(mut self, shortcut: crate::shortcuts::Shortcut) -> Self {
-        self.shortcut = shortcut.hint();
-        self.key_equivalent = shortcut
-            .binding()
-            .and_then(|binding| key_equivalent(binding.chord));
+    pub(crate) fn shortcut_of(self, shortcut: crate::shortcuts::Shortcut) -> Self {
+        self.chord(shortcut.binding().map(|binding| binding.chord))
+    }
+
+    /// Shows the system's own key for an edit `command`, such as "Copy".
+    pub(crate) fn edit_shortcut(self, command: &str) -> Self {
+        self.chord(crate::shortcuts::reserved_chord(command))
+    }
+
+    fn chord(mut self, chord: Option<elaris_core::keybindings::Chord>) -> Self {
+        self.shortcut = chord.map(crate::shortcuts::chord_label);
+        self.key_equivalent = chord.and_then(key_equivalent);
         self
     }
 
@@ -121,6 +131,10 @@ impl MenuItem {
     pub(crate) fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
         self
+    }
+
+    fn has_glyph(&self) -> bool {
+        self.icon.is_some() || self.lead.is_some()
     }
 
     /// Nests the row `levels` steps under the rows above it, as a tree does.
@@ -285,13 +299,19 @@ impl MenuItem {
         if self.leading_check {
             entry = entry.child(tick(self.checked == Some(true)));
         }
+        // A ticked row without an icon of its own shows the tick in the slot.
+        let tick_in_slot = match slot {
+            Slot::None => false,
+            Slot::Check => true,
+            Slot::Icon => !self.has_glyph() && !self.leading_check,
+        };
         if slot != Slot::None {
             let glyph = match (self.lead, self.icon) {
                 (Some(lead), _) => Some(lead),
                 (None, Some(icon_glyph)) => {
                     Some(icon(icon_glyph, theme::MENU_ICON).color(theme.icon))
                 }
-                (None, None) if slot == Slot::Check && self.checked == Some(true) => {
+                (None, None) if tick_in_slot && self.checked == Some(true) => {
                     Some(icon(&crate::ui::icons::CHECK, theme::MENU_ICON).color(theme.text_muted))
                 }
                 (None, None) => None,
@@ -342,7 +362,7 @@ impl MenuItem {
         }
         if let Some(on) = self
             .checked
-            .filter(|_| !self.leading_check && slot != Slot::Check)
+            .filter(|_| !self.leading_check && !tick_in_slot)
         {
             // A growing label measures as no width, so the panel could not widen to it; a spacer
             // pushes the tick to the trailing edge instead.
@@ -401,7 +421,30 @@ fn native_symbol(icon: &'static Icon) -> Option<&'static str> {
         "layers" => "square.3.layers.3d",
         "layout-columns" => "rectangle.split.2x1",
         "sidebar" => "sidebar.left",
-        "extension-pin" => "puzzlepiece.extension",
+        "extension" => "puzzlepiece.extension",
+        "extension-pin" => "pin",
+        "extension-pin-filled" => "pin.fill",
+        "bed" => "bed.double",
+        "chevron-down" => "chevron.down",
+        "chevron-up" => "chevron.up",
+        "cut" => "scissors",
+        "edit" => "pencil",
+        "eye" => "eye",
+        "feedback" => "exclamationmark.bubble",
+        "folder-book" => "book",
+        "folder-code" => "chevron.left.forwardslash.chevron.right",
+        "folder-heart" => "heart",
+        "full-page" => "arrow.up.and.down",
+        "inspect" => "scope",
+        "paste" => "doc.on.clipboard",
+        "picture-in-picture" => "pip",
+        "reload-fresh" => "arrow.triangle.2.circlepath",
+        "return" => "arrow.uturn.backward",
+        "select-all" => "rectangle.dashed",
+        "settings-3" => "gearshape",
+        "sliders" => "slider.horizontal.3",
+        "trash" => "trash",
+        "volume-1" => "speaker.wave.1",
         _ => return None,
     })
 }

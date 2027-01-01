@@ -164,7 +164,7 @@ impl Browser {
 
     /// The click that previews links in `source`. Peek covers a tab, so none does in the extension
     /// sidebar.
-    pub(super) fn peek_click_in(&self, source: TabId) -> PeekClick {
+    pub(crate) fn peek_click_in(&self, source: TabId) -> PeekClick {
         if self
             .extension_sidebar
             .as_ref()

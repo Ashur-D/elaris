@@ -231,6 +231,10 @@ pub(crate) fn row_id<'a>(menu: &'a PopupMenu, title: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 impl QueuedMenu {
+    pub(crate) fn entries(&self) -> Vec<elaris_ui::PopupEntry> {
+        self.menu.entries().to_vec()
+    }
+
     /// Chooses the row titled `title`, in a submenu too, or dismisses the menu without one.
     pub(crate) fn answer(self, state: &mut AppState, title: Option<&str>, tx: &mut Tx) {
         let picked = title.map(|title| {

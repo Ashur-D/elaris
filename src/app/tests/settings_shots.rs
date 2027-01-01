@@ -452,6 +452,7 @@ fn cases() -> impl Iterator<Item = (&'static str, &'static str, (f32, f32))> {
                 "spaces-pull",
                 "spaces-pull-part",
             ])
+            .chain(super::menu_shots::MENUS.map(|(key, _)| key))
             .map(move |key| (key, size_name, size))
     });
     cases.filter(move |(key, ..)| only.as_deref().is_none_or(|only| key.contains(only)))
@@ -650,6 +651,7 @@ fn stage(
             );
         }
     }
+    super::menu_shots::open_submenu(&mut runtime, key);
     if key == "context-menu-split" {
         runtime.frame(0.0);
         crate::ui::components::menu::open_submenu(
@@ -1224,6 +1226,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
         | "spaces-swipe"
         | "spaces-pull"
         | "spaces-pull-part" => "elaris://newtab",
+        key if key.starts_with("menu-") => super::menu_shots::route(key),
         _ => "elaris://settings",
     };
     // Running the whole suite must show the same layout and data as --only. Seeded
@@ -1232,6 +1235,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
     // Glass over an empty offscreen target only greys the window.
     state.settings.glass_enabled = false;
     match key {
+        key if key.starts_with("menu-") => super::menu_shots::seed(&mut state, key),
         "new-tab-default" => state.default_browser_banner = Some(DefaultBrowserBanner::Offer),
         "new-tab-review" => state.default_browser_banner = Some(DefaultBrowserBanner::Review),
         "page-gallery" => state.gallery = crate::ui::internal::Gallery::rune_only(),

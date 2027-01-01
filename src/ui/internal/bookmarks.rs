@@ -28,11 +28,13 @@ use super::{PageAction, PageContext};
 pub(super) const ACTIONS: &[PageAction] = &[
     PageAction {
         label: "Edit bookmarks.toml",
+        icon: &icons::EDIT,
         enabled: AppState::can_edit_bookmark_file,
         run: |state, _| state.open_bookmark_file(),
     },
     PageAction {
         label: "Reload bookmarks.toml",
+        icon: &icons::RELOAD,
         enabled: AppState::can_edit_bookmark_file,
         run: AppState::reload_bookmark_file,
     },
@@ -465,23 +467,34 @@ fn row_menu(
             menu = menu
                 .item(
                     MenuItem::new(format!("Open All in New Tabs ({count})"))
+                        .icon(&icons::OPEN_TAB)
                         .on_select(AppState::open_selected_bookmarks),
                 )
                 .separator();
         }
         return menu
-            .item(MenuItem::new("Move to Folder…").on_select(AppState::choose_bookmark_destination))
-            .item(MenuItem::new("Delete").on_select_tx(AppState::delete_selected_bookmarks))
+            .item(
+                MenuItem::new("Move to Folder…")
+                    .icon(&icons::FOLDER)
+                    .on_select(AppState::choose_bookmark_destination),
+            )
+            .item(
+                MenuItem::new("Delete")
+                    .icon(&icons::TRASH)
+                    .on_select_tx(AppState::delete_selected_bookmarks),
+            )
             .build(state, theme, overlays);
     }
     let close = |state: &mut AppState| state.bookmarks.row_menu = None;
     if bookmark.is_folder() {
-        menu = menu.item(MenuItem::new("Open All in New Tabs").on_select(
-            move |state: &mut AppState| {
-                close(state);
-                state.open_bookmark_folder(id);
-            },
-        ));
+        menu = menu.item(
+            MenuItem::new("Open All in New Tabs")
+                .icon(&icons::OPEN_TAB)
+                .on_select(move |state: &mut AppState| {
+                    close(state);
+                    state.open_bookmark_folder(id);
+                }),
+        );
     } else {
         menu = menu.item(
             MenuItem::new("Open in New Tab")
@@ -501,12 +514,14 @@ fn row_menu(
         }
         // Private windows keep no favourites.
         if !state.browser.private {
-            menu = menu.item(MenuItem::new("Add to Favourites").on_select(
-                move |state: &mut AppState| {
-                    close(state);
-                    state.add_bookmark_to_favourites(id);
-                },
-            ));
+            menu = menu.item(
+                MenuItem::new("Add to Favourites")
+                    .icon(&icons::HEART)
+                    .on_select(move |state: &mut AppState| {
+                        close(state);
+                        state.add_bookmark_to_favourites(id);
+                    }),
+            );
         }
     }
     let (parent, index) = bookmarks.parent(id).unwrap_or((BookmarkId::BAR, 0));
@@ -518,39 +533,47 @@ fn row_menu(
     let count = bookmarks
         .get(parent)
         .map_or(0, |folder| folder.children().len());
-    menu = menu
-        .separator()
-        .item(
-            MenuItem::new("Edit…").on_select(move |state: &mut AppState| {
-                close(state);
-                state.edit_bookmark(id, BookmarkEditorOrigin::Page);
-            }),
-        )
-        .item(MenuItem::new(move_label).on_select(move |state| {
-            close(state);
-            state.move_bookmark(id, destination, usize::MAX);
-        }))
-        .item(MenuItem::new("Move Up").disabled(index == 0).on_select(
-            move |state: &mut AppState| {
-                close(state);
-                state.move_bookmark(id, parent, index.saturating_sub(1));
-            },
-        ))
-        .item(
-            MenuItem::new("Move Down")
-                .disabled(index + 1 >= count)
-                .on_select(move |state: &mut AppState| {
+    menu =
+        menu.separator()
+            .item(MenuItem::new("Edit…").icon(&icons::EDIT).on_select(
+                move |state: &mut AppState| {
                     close(state);
-                    state.move_bookmark(id, parent, index + 1);
-                }),
-        )
-        .separator()
-        .item(MenuItem::new("Delete").icon(&icons::CLOSE).on_select_tx(
-            move |state: &mut AppState, tx| {
-                close(state);
-                state.remove_bookmark_with_toast(id, tx);
-            },
-        ));
+                    state.edit_bookmark(id, BookmarkEditorOrigin::Page);
+                },
+            ))
+            .item(
+                MenuItem::new(move_label)
+                    .icon(&icons::FOLDER)
+                    .on_select(move |state| {
+                        close(state);
+                        state.move_bookmark(id, destination, usize::MAX);
+                    }),
+            )
+            .item(
+                MenuItem::new("Move Up")
+                    .icon(&icons::CHEVRON_UP)
+                    .disabled(index == 0)
+                    .on_select(move |state: &mut AppState| {
+                        close(state);
+                        state.move_bookmark(id, parent, index.saturating_sub(1));
+                    }),
+            )
+            .item(
+                MenuItem::new("Move Down")
+                    .icon(&icons::CHEVRON_DOWN)
+                    .disabled(index + 1 >= count)
+                    .on_select(move |state: &mut AppState| {
+                        close(state);
+                        state.move_bookmark(id, parent, index + 1);
+                    }),
+            )
+            .separator()
+            .item(MenuItem::new("Delete").icon(&icons::TRASH).on_select_tx(
+                move |state: &mut AppState, tx| {
+                    close(state);
+                    state.remove_bookmark_with_toast(id, tx);
+                },
+            ));
     menu.build(state, theme, overlays)
 }
 

@@ -11,6 +11,7 @@ use super::item;
 use crate::engine::ViewCommand;
 use crate::tab::TabId;
 use crate::ui::components::menu::{Menu, MenuItem, Submenu};
+use crate::ui::icons;
 
 /// An item or submenu of an extension, with the items under it.
 enum Node {
@@ -22,21 +23,26 @@ enum Node {
 /// Adds every extension's items to the end of `menu`. `nested` says whether the menu can show a
 /// submenu inside a submenu, as a platform menu can and the window's cannot.
 pub(super) fn add(mut menu: Menu, tab: TabId, extensions: &[ExtensionMenu], nested: bool) -> Menu {
+    let mut first = true;
     for extension in extensions {
         let mut nodes = tree(tab, &extension.items, None);
         if nodes.is_empty() {
             continue;
         }
-        menu = menu.separator();
+        if first {
+            menu = menu.separator();
+            first = false;
+        }
         if nodes.len() > 1 {
-            menu = menu.nested(submenu(extension.name.clone(), nodes, nested, 0));
+            menu = menu
+                .nested(submenu(extension.name.clone(), nodes, nested, 0).icon(&icons::EXTENSION));
             continue;
         }
         match nodes.remove(0) {
             Node::Item(row) => menu = menu.item(*row),
             Node::Separator => {}
             Node::Submenu(title, children) => {
-                menu = menu.nested(submenu(title, children, nested, 0));
+                menu = menu.nested(submenu(title, children, nested, 0).icon(&icons::EXTENSION));
             }
         }
     }
@@ -64,6 +70,7 @@ fn tree(tab: TabId, items: &[ExtensionMenuItem], parent: Option<u64>) -> Vec<Nod
                 ExtensionMenuItemKind::Checkbox | ExtensionMenuItemKind::Radio => {
                     row.checked(entry.checked)
                 }
+                _ if parent.is_none() => row.icon(&icons::EXTENSION),
                 _ => row,
             }))
         })

@@ -445,6 +445,10 @@ custom on every platform. The page header's Back, Forward and Reload
 become rows, group labels become disabled rows and shortcuts become key equivalents.
 Dismissal runs the same `on_close` handler.
 
+In a context menu every row has an icon or none does, and related rows share a group rather than
+sitting alone between dividers. Labels use title case, and "…" marks a row that asks for more
+before it acts. A new icon needs an SF Symbol in `menu/item.rs`; AppKit submenu rows show none.
+
 Rows take a `.animated(..)` icon that plays its motion while hovered, such as copy, plus,
 history, back and forward from `animated_icon.rs`. An item with an icon reserves the same icon
 slot as its siblings, so labels stay aligned. Use `.icon(..)` for a static glyph and `.lead(..)`
