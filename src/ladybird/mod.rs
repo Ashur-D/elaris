@@ -54,6 +54,9 @@ pub struct ExtensionPrompt {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct ExtensionBindings {
+    /// Enabled installed extensions, excluding temporary extensions loaded from folders.
+    /// None until the first snapshot, including during engine restart.
+    pub enabled: Option<Vec<String>>,
     pub normal: Vec<String>,
     pub private: Vec<String>,
     pub new_tab: Option<String>,
@@ -180,6 +183,9 @@ pub struct InstalledExtension {
     pub name: String,
     pub version: String,
     pub enabled: bool,
+    /// The registry would include this installation in the enabled bindings snapshot.
+    #[serde(default)]
+    pub copyable: bool,
     /// Running now, which an enabled extension may not be yet, or any longer if it failed to start.
     pub loaded: bool,
     #[serde(default)]

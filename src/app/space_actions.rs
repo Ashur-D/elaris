@@ -20,6 +20,7 @@ use crate::tab::{Tab, TabSection};
 use crate::ui::theme;
 
 const CANNOT_OPEN: &str = "This profile is unavailable. Choose another Space.";
+const CANNOT_RELOAD: &str = "Could not reload the tabs in this Space.";
 
 /// What the Space editor asks before it acts.
 pub(crate) enum SpaceConfirm {
@@ -56,6 +57,7 @@ pub(crate) struct SpaceEditor {
     shared_profile: ProfileId,
     pub(crate) more_options: bool,
     pub(crate) container: ContainerId,
+    container_picked: bool,
     source: SpaceSource,
     /// The question in place of the fields, if any.
     pub(crate) confirm: Option<SpaceConfirm>,
@@ -385,6 +387,7 @@ impl AppState {
             shared_profile: profile,
             more_options: false,
             container,
+            container_picked: false,
             source: SpaceSource {
                 id: source,
                 profile,
@@ -455,6 +458,7 @@ impl AppState {
     pub(crate) fn pick_space_container(&mut self, id: ContainerId) {
         if let Some(editor) = &mut self.spaces_ui.editor {
             editor.container = id;
+            editor.container_picked = true;
             editor.error = None;
         }
     }
@@ -564,32 +568,39 @@ impl AppState {
                 search_engine: engine,
                 ..space.clone()
             };
-            if unchanged {
+            let tabs: Vec<_> = if unchanged && !editor.container_picked {
+                Vec::new()
+            } else {
+                self.browser
+                    .space_tab_targets(id, &target)
+                    .map(|(_, tab)| tab)
+                    .collect()
+            };
+            if unchanged && tabs.is_empty() {
                 self.apply_space_edit(edit);
             } else {
+                edit.profile = profile.raw();
                 if !self.closing_tabs.is_empty() {
                     return Err("Wait for the pending tab close to finish.".into());
                 }
-                edit.profile = profile.raw();
-                let tabs: Vec<_> = self
-                    .browser
-                    .space_tab_targets(id, &target)
-                    .map(|(_, tab)| tab)
-                    .collect();
                 if !tabs.is_empty() && reload.is_none() {
                     self.dismiss_space_picker();
-                    self.spaces_ui.editor.as_mut().unwrap().confirm = Some(SpaceConfirm::Reload);
+                    let editor = self.spaces_ui.editor.as_mut().unwrap();
+                    editor.error = None;
+                    editor.confirm = Some(SpaceConfirm::Reload);
                     return Ok(());
                 }
                 if reload == Some(true) && !tabs.is_empty() {
-                    self.begin_close(
+                    self.begin_close_in(
                         tabs,
                         CloseAction::SpaceProfile {
                             edit: Box::new(edit),
                             target,
                             source,
                         },
-                    );
+                        None,
+                    )
+                    .ok_or(CANNOT_RELOAD)?;
                 } else {
                     self.commit_space_edit(edit, target, None)?;
                 }
@@ -778,7 +789,7 @@ impl AppState {
         if let Some(approved) = approved {
             let Some(copies) = self.browser.reopen_space_tabs(edit.id, site, approved) else {
                 self.rollback_space_site(target, profile)?;
-                return Err("Could not reload the tabs in this Space.".into());
+                return Err(CANNOT_RELOAD.into());
             };
             self.rebind_reloaded_tabs(&copies);
         } else {

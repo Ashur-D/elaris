@@ -468,3 +468,45 @@ pub(super) fn pick_tab_submenu_item(
     runtime.pointer_up(x, y);
     runtime.frame(0.52);
 }
+
+#[test]
+fn a_speaker_button_sits_evenly_between_the_tab_icon_and_title() {
+    use crate::ui::theme;
+
+    for horizontal in [false, true] {
+        for muted in [false, true] {
+            let mut state = AppState::new(Some("https://home.example/"));
+            let id = state.browser.open_tab("https://music.example/").unwrap();
+            let tab = state.browser.tab_mut(id).unwrap();
+            tab.title = "Morning mix".into();
+            tab.playing_audio = true;
+            tab.muted = muted;
+            if horizontal {
+                state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+            }
+            let mut runtime = elaris_ui::Runtime::new(
+                state,
+                crate::ui::view,
+                (960.0, 640.0),
+                elaris_ui::Env::new(false, 1.0),
+            );
+            runtime.frame(1.0);
+            let (button, _) = runtime.presented(&format!("audio-{}", id.raw())).unwrap();
+            let title = runtime
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    !e.exiting
+                        && e.text.as_deref() == Some("Morning mix")
+                        && (e.rect[1]..e.rect[1] + e.rect[3]).contains(&(button[1] + 10.0))
+                })
+                .unwrap();
+            let gap = title.rect[0] - (button[0] + button[2]);
+            assert!(
+                (gap - theme::AUDIO_GAP).abs() < 0.5,
+                "horizontal {horizontal}, muted {muted}: {gap}"
+            );
+            assert_eq!(button[2], theme::AUDIO_BUTTON);
+        }
+    }
+}

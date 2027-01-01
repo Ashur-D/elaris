@@ -9,6 +9,23 @@ use elaris_core::extension_access::ExtensionAccess;
 use elaris_core::settings::SettingsChange;
 
 impl AppState {
+    pub(in crate::app) fn copy_profile_extensions(
+        &mut self,
+        profile: ProfileId,
+        container: ContainerId,
+        enabled: Vec<String>,
+    ) {
+        self.change_extension_access(|access| {
+            let mut changed = false;
+            for id in enabled {
+                if access.allows(&id, profile, ContainerId::DEFAULT) {
+                    changed |= access.set(&id, profile, container, true);
+                }
+            }
+            changed
+        });
+    }
+
     pub(crate) fn extension_works_in(
         &self,
         extension: &str,

@@ -46,6 +46,7 @@ impl<'a> Container<'a> {
 
 /// The draft shared by New Container and Edit Container.
 pub(crate) struct ContainerEditor {
+    pub(crate) copy_extensions: bool,
     pub(crate) profile: ProfileId,
     pub(crate) id: Option<ContainerId>,
     pub(crate) icon: Option<String>,
@@ -184,6 +185,7 @@ impl AppState {
                 profile,
                 url,
                 id: None,
+                copy_extensions: true,
                 icon: Some("person".into()),
                 name: elaris_ui::TextEdit::default(),
                 color: AccentColor::Blue,
@@ -201,6 +203,7 @@ impl AppState {
         self.container_editor = Some(ContainerEditor {
             profile,
             id: Some(id),
+            copy_extensions: false,
             icon: Some(info.icon.unwrap_or("person").to_owned()),
             name: elaris_ui::TextEdit::new(info.label),
             color: info.color,
@@ -229,6 +232,23 @@ impl AppState {
             self.profile_error = Some("This container is unavailable.".into());
             return;
         };
+        let extensions = if editor.id.is_none() && editor.copy_extensions {
+            let Some(enabled) = self
+                .browser
+                .engine()
+                .filter(|_| self.browser.engine_error().is_none())
+                .and_then(|engine| engine.enabled_extensions())
+            else {
+                self.profile_error = Some(
+                    "Extensions aren’t ready. Try again or turn off Copy profile extensions."
+                        .into(),
+                );
+                return;
+            };
+            Some(enabled)
+        } else {
+            None
+        };
         let name = &editor.name.text;
         let color = editor.color;
         let icon = editor.icon.as_deref();
@@ -246,6 +266,9 @@ impl AppState {
                 let editor = self.container_editor.take().unwrap();
                 self.close_container_editor();
                 self.containers_changed();
+                if let Some(enabled) = extensions {
+                    self.copy_profile_extensions(profile, id, enabled);
+                }
                 if let Some(url) = editor.url {
                     self.open_in_container(profile, id, &url, tx);
                 }
