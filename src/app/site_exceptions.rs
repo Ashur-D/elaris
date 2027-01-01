@@ -36,8 +36,12 @@ pub(crate) fn collect(settings: &Settings, store: &PermissionStore) -> Vec<SiteE
     for (origin, policy) in store.autoplay_entries() {
         note(origin, format!("Autoplay: {}", policy.label()));
     }
+    // A zoom saved under another default can match the current one. It stays saved, so the site
+    // keeps it if the default changes again.
     for (origin, zoom) in &settings.site_zoom {
-        note(origin, format!("Zoom {zoom}%"));
+        if *zoom != settings.page_zoom {
+            note(origin, format!("Zoom {zoom}%"));
+        }
     }
     for (host, choice) in &settings.site_force_dark {
         match choice {

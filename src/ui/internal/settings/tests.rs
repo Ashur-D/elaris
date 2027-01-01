@@ -347,6 +347,44 @@ fn resetting_a_site_clears_its_permissions_zoom_and_dark_mode_only() {
 }
 
 #[test]
+fn a_zoom_saved_under_another_default_is_listed_only_while_it_differs() {
+    let listed = |state: &AppState| -> Vec<_> {
+        state
+            .site_exceptions()
+            .into_iter()
+            .map(|site| (site.host, site.notes))
+            .collect()
+    };
+    let mut state = AppState::new(None);
+    let id = state.browser.open_tab("https://example.com/").unwrap();
+    state.browser.tab_mut(id).unwrap().committed_url = "https://example.com/".into();
+    state.set_page_zoom(110);
+    state.change_page_zoom(id, -10);
+    let zoomed = [("example.com".to_owned(), vec!["Zoom 100%".to_owned()])];
+    assert_eq!(listed(&state), zoomed);
+
+    state.set_page_zoom(100);
+    assert_eq!(listed(&state), []);
+    // The choice is kept for when the default moves away again.
+    state.set_page_zoom(110);
+    assert_eq!(listed(&state), zoomed);
+
+    state.set_page_zoom(100);
+    state.save_permission_choice(
+        "https://example.com".into(),
+        PermissionKind::Camera,
+        PermissionState::Allow,
+    );
+    assert_eq!(
+        listed(&state),
+        [("example.com".to_owned(), vec!["Camera allowed".to_owned()])]
+    );
+    state.reset_site_exceptions("example.com");
+    assert!(listed(&state).is_empty());
+    assert!(state.settings.site_zoom.is_empty());
+}
+
+#[test]
 fn resetting_settings_closes_the_confirmation() {
     let mut state = AppState::new(None);
     state.settings_reset_confirm = true;
