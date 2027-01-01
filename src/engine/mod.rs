@@ -80,11 +80,38 @@ pub(crate) fn unregister_window_waker(window: u64) {
     }
 }
 
+fn process_engine() -> Option<&'static Engine> {
+    let (_, engine) = PROCESS_ENGINE.get()?.as_ref().ok()?;
+    Some(engine)
+}
+
 /// Drops what the engine keeps of a deleted profile's downloads, even while it restarts.
 pub(crate) fn forget_deleted_profile(profile: ProfileId) {
-    if let Some(Ok((_, engine))) = PROCESS_ENGINE.get() {
+    if let Some(engine) = process_engine() {
         engine.forget_profile(profile);
     }
+}
+
+/// A window can approve restart before its next Save As request reaches its page.
+#[cfg(target_os = "linux")]
+pub(crate) fn has_unfinished_downloads(window_engine: Option<&Engine>) -> bool {
+    let Some(engine) = window_engine.or(process_engine()) else {
+        return false;
+    };
+    // Check queued saves first: the engine reports their transfers before releasing them.
+    if Arc::strong_count(&engine.updates.accepted_saves) > 1 {
+        return true;
+    }
+    #[cfg(feature = "ladybird-bridge")]
+    if engine.updates.transfers.active() {
+        return true;
+    }
+    engine
+        .updates
+        .receive()
+        .queue
+        .iter()
+        .any(|update| matches!(update, Update::DownloadPrompt(tab, ..) if tab.is_live()))
 }
 
 /// Waits for the engine to stop and save, for a bounded time, then runs `last`. Call it as the
@@ -491,6 +518,11 @@ impl PendingUpdates {
 }
 
 struct SharedUpdates {
+    /// Held by each accepted Save As, then by its batch until the engine reports download events.
+    #[cfg(target_os = "linux")]
+    accepted_saves: Arc<()>,
+    #[cfg(feature = "ladybird-bridge")]
+    transfers: thread::Transfers,
     tab_memory: tab_memory::TabMemory,
     extension_icons: Mutex<ExtensionIcons>,
     extension_bindings: Mutex<Option<elaris::ladybird::ExtensionBindings>>,
@@ -624,10 +656,7 @@ impl Engine {
     ) -> Result<(), String> {
         #[cfg(feature = "ladybird-bridge")]
         {
-            let (_, engine) = PROCESS_ENGINE
-                .get()
-                .and_then(|engine| engine.as_ref().ok())
-                .ok_or_else(|| "web engine is unavailable".to_owned())?;
+            let engine = process_engine().ok_or_else(|| "web engine is unavailable".to_owned())?;
             let (finished, pending) = std::sync::mpsc::channel();
             engine.application().send(Command::ClearOnQuit(
                 profiles,
@@ -734,6 +763,25 @@ impl Engine {
     /// Caller holds the restart lock through admission and send.
     fn queue_current(&self, command: Command) -> bool {
         self.admit(&command) && self.commands.send(command).is_ok()
+    }
+
+    pub(crate) fn reply_to_download(
+        &self,
+        tab: TabId,
+        request_id: u64,
+        destination: Option<std::path::PathBuf>,
+    ) {
+        self.send(Command::View(
+            tab,
+            ViewCommand::ReplyToDownload {
+                request_id,
+                #[cfg(target_os = "linux")]
+                pending: destination
+                    .as_ref()
+                    .map(|_| Arc::clone(&self.updates.accepted_saves)),
+                destination,
+            },
+        ));
     }
 
     #[cfg(any(test, feature = "ladybird-bridge"))]
@@ -1378,6 +1426,10 @@ impl Engine {
             application: false,
             generation: Arc::default(),
             updates: Arc::new(SharedUpdates {
+                #[cfg(target_os = "linux")]
+                accepted_saves: Default::default(),
+                #[cfg(feature = "ladybird-bridge")]
+                transfers: Default::default(),
                 tab_memory: Default::default(),
                 extension_icons: Mutex::default(),
                 extension_bindings: Mutex::default(),

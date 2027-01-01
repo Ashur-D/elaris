@@ -35,6 +35,8 @@ pub(super) fn poll_idle(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         }
         changed
     };
+    #[cfg(target_os = "linux")]
+    let idle_changed = idle_changed | state.poll_package_update(tx);
     idle_changed
 }
 

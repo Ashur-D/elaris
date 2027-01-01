@@ -403,3 +403,52 @@ fn collect(node: &serde_json::Value, out: &mut Vec<String>) {
         collect(child, out);
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn active_download_blocks_restart_and_preserves_package_update_toast() {
+    let mut state = AppState::new(Some("example.com"));
+    let mut tx = Tx::default();
+    let owner = state.browser.downloads_owner();
+    let list = std::sync::Arc::default();
+    state
+        .browser
+        .share_downloads(owner, std::sync::Arc::clone(&list));
+    let id = DownloadId::next().unwrap();
+    let active = elaris_core::downloads::Update {
+        status: Status::Downloading,
+        ..completed("video.mp4")
+    };
+    list.lock().unwrap().apply(id, active, false);
+
+    use crate::platform::linux::package_update::{Status as PackageStatus, with_test_status};
+    with_test_status(PackageStatus::RestartRequired, || {
+        assert!(state.sync_package_update_toast(false, &mut tx));
+        assert!(!state.update_can_restart(&mut tx));
+    });
+    let messages: Vec<_> = state
+        .toasts
+        .shown
+        .iter()
+        .map(|shown| shown.toast.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "Elaris needs a restart",
+            "Finish active downloads before restarting to update",
+        ]
+    );
+    // Once the temporary warning fades, the persistent update reminder stays visible.
+    assert!(state.toasts.settle(f64::INFINITY));
+    assert_eq!(state.toasts.shown.len(), 1);
+    assert_eq!(
+        state.toasts.shown[0].toast.message,
+        "Elaris needs a restart"
+    );
+
+    list.lock()
+        .unwrap()
+        .apply(id, completed("video.mp4"), false);
+    assert!(state.update_can_restart(&mut tx));
+}

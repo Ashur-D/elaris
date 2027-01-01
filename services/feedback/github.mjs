@@ -31,11 +31,18 @@ async function github(path, token, body) {
 }
 
 export function issueContent(report) {
-  const description = report.description.split(/\r?\n/).map(line => "    " + line).join("\n");
-  const setup = report.version && report.os ? `Elaris: ${report.version}\nOS: ${report.os}\n\n` : "";
+  // A single HTML block keeps Markdown literal. GitHub still auto-links mentions
+  // and issue references inside HTML, so separate their prefixes from the text.
+  const description = report.description
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/[@#](?=\w)|(?:\bGH-|\/(?:issues|pull)\/)(?=\d)/gi, "<span>$&</span>")
+    .replaceAll("\n", "<br>");
+  const setup = report.version && report.os ? `\n\nElaris: ${report.version}\nOS: ${report.os}` : "";
   return {
     title: `[${report.kind === "bug" ? "Bug" : "Feedback"}] ${report.title.replaceAll("@", "＠")}`,
-    body: `Submitted from Elaris.\n\n${setup}${description}`,
+    body: `<p>${description}</p>\n\n---\n\nSubmitted from Elaris.${setup}`,
   };
 }
 

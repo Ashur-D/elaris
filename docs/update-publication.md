@@ -299,7 +299,10 @@ EOF
 sudo dnf install elaris
 ```
 
-APT and DNF control upgrade scheduling. The in-app TUF updater stays AppImage-only.
+APT and DNF control upgrade scheduling. The in-app TUF updater stays AppImage-only; running
+`.deb` and `.rpm` installs perform a best-effort consistency check on disk for package
+replacements and prompt you to restart (closing private windows and following the normal
+startup setting, matching AppImage).
 Flatpak distribution is deferred pending a [Flathub submission](https://docs.flathub.org/docs/for-app-authors/submission).
 
 ## Local validation

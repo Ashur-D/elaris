@@ -18,6 +18,11 @@ use elaris_session::spaces::SpaceId;
 /// crash-looping page can never keep its tab or window open.
 const CLOSE_DECISION_TIMEOUT: Duration = Duration::from_secs(2);
 
+#[cfg(target_os = "linux")]
+pub(super) const FINISH_DOWNLOADS: &str = "Finish active downloads before restarting to update";
+#[cfg(target_os = "linux")]
+pub(super) const STILL_UPDATING: &str = "Elaris is still updating. Try again shortly.";
+
 pub(super) enum CloseAction {
     DeleteSpace(Box<super::space_delete::DeleteSpace>),
     Archive,
@@ -697,14 +702,96 @@ impl super::AppState {
         self.begin_close(targets, CloseAction::Window { quit: false })
     }
 
-    #[cfg(all(target_os = "linux", feature = "linux-updates"))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn update_can_restart(&mut self, tx: &mut Tx) -> bool {
-        if self.browser.any_unfinished_downloads() {
-            self.toasts
-                .show(tx, "Finish active downloads before restarting to update");
+        let blocked = self.any_unfinished_downloads();
+        if blocked {
+            self.refuse_restart(FINISH_DOWNLOADS, tx);
+        }
+        !blocked
+    }
+
+    /// A restart drops every window's pending Save As requests and unfinished transfers.
+    #[cfg(target_os = "linux")]
+    pub(super) fn any_unfinished_downloads(&self) -> bool {
+        self.download_dialog_open
+            || self.browser.choosing_download_path()
+            || self.browser.any_unfinished_downloads()
+            || crate::profiles::opened().is_some_and(|host| host.any_unfinished_downloads())
+            || crate::engine::has_unfinished_downloads(self.browser.engine())
+    }
+
+    /// Says why an update can't restart yet, above the notice that offers it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn refuse_restart(&mut self, reason: &'static str, tx: &mut Tx) {
+        self.sync_package_update_toast(false, tx);
+        self.toasts.show(tx, reason);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn poll_package_update(&mut self, tx: &mut Tx) -> bool {
+        let status = crate::platform::linux::package_update::status();
+        let changed = std::mem::replace(&mut self.package_update_status, status) != status;
+        if changed {
+            tx.animated();
+        }
+        self.sync_package_update_toast(true, tx) | changed
+    }
+
+    /// Shows or removes this window's notice that an updated package needs a restart.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_package_update_toast(&mut self, announce: bool, tx: &mut Tx) -> bool {
+        let want = !self.is_mini()
+            && self.setup.is_none()
+            && crate::platform::linux::package_update::should_show_toast();
+        // Running the card's action removes it without clearing its id.
+        let toasts = &self.toasts.shown;
+        self.package_update_toast
+            .take_if(|id| toasts.iter().all(|shown| shown.id != *id));
+        if want == self.package_update_toast.is_some() {
             return false;
         }
+        if let Some(id) = self.package_update_toast.take() {
+            return self.toasts.dismiss(id);
+        }
+        if self.toasts.shown.len() >= crate::toast::MAX_VISIBLE {
+            return false;
+        }
+        let toast = crate::toast::Toast::new("Elaris needs a restart")
+            .icon(&crate::ui::icons::RELOAD)
+            .detail("Restarting closes private windows")
+            .persistent()
+            .action("Restart", Self::restart_for_package_update);
+        self.package_update_toast = Some(self.toasts.show_with_id(tx, toast));
+        if announce {
+            tx.announce(
+                "Elaris needs a restart. Your installation changed; restart to keep media and pages working. Restarting closes private windows.",
+                elaris_ui::LiveRegion::Polite,
+            );
+        }
         true
+    }
+
+    /// Starts a coordinated restart into the newly installed Linux package binary.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn restart_for_package_update(&mut self, tx: &mut Tx) {
+        use super::quit;
+        use crate::platform::linux::package_update::{RestartCheck, begin_restart};
+
+        if quit::pending() {
+            self.sync_package_update_toast(false, tx);
+            return;
+        }
+        if !self.update_can_restart(tx) {
+            return;
+        }
+        match begin_restart() {
+            RestartCheck::Ready => quit::begin(quit::Action::Restart, Some((self, tx))),
+            RestartCheck::Updating => self.refuse_restart(STILL_UPDATING, tx),
+            RestartCheck::Unavailable => {
+                self.sync_package_update_toast(false, tx);
+            }
+        }
     }
 
     pub(crate) fn confirm_window_close(&mut self, tx: &mut Tx) {

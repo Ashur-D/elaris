@@ -388,26 +388,23 @@ pub(super) fn page_downloads(
     assert!(runtime.views[&tabs[0]].view.has_download_prompt());
     save(runtime, tabs[1], &y, "unprompted-y.bin");
     let chosen = base.join("chosen-private.bin");
-    let reply = |tab, request_id, destination| {
-        Command::View(
-            tab,
-            ViewCommand::ReplyToDownload {
-                request_id,
-                destination,
-            },
-        )
-    };
-    handles[0].send(reply(tabs[0], cancel, None));
+    handles[0].reply_to_download(tabs[0], cancel, None);
     assert!(deliver(runtime, fake).is_empty());
     assert!(!runtime.views[&tabs[0]].view.has_download_prompt());
     let request = ask(runtime, tabs[2], "prompt-private.bin");
     // Neither a stale response nor the wrong view can claim this destination.
-    handles[0].send(reply(tabs[0], cancel, Some(chosen.clone())));
-    handles[0].send(reply(tabs[0], request, Some(chosen.clone())));
+    handles[0].reply_to_download(tabs[0], cancel, Some(chosen.clone()));
+    handles[0].reply_to_download(tabs[0], request, Some(chosen.clone()));
     assert!(deliver(runtime, fake).is_empty());
     assert!(!chosen.exists());
-    private.send(reply(tabs[2], request, Some(chosen.clone())));
+    private.reply_to_download(tabs[2], request, Some(chosen.clone()));
     assert!(deliver(runtime, fake).is_empty());
+    // Restart protection hands off to the transfer list before the next Ladybird wait.
+    assert!(runtime.handle_events().iter().any(|event| matches!(
+        event,
+        Update::Download(_, download, _) if download.announced && download.status.is_active()
+            && download.destination.as_deref() == Some(chosen.as_path())
+    )));
     pump_until(runtime, "chosen private download", || {
         std::fs::read(&chosen).is_ok_and(|saved| saved == b"saved")
     });
@@ -415,7 +412,7 @@ pub(super) fn page_downloads(
     assert!(!moved.join("cancel-x.bin").exists());
     assert!(!moved.join("prompt-private.bin").exists());
     let rejected = ask(runtime, tabs[0], "invalid-x.bin");
-    handles[0].send(reply(tabs[0], rejected, Some(moved.clone())));
+    handles[0].reply_to_download(tabs[0], rejected, Some(moved.clone()));
     assert!(matches!(
         deliver(runtime, fake).as_slice(),
         [Update::DownloadPathRejected(tab)] if *tab == tabs[0]

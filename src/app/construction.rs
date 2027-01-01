@@ -344,6 +344,10 @@ impl AppState {
                 all(target_os = "macos", feature = "sparkle")
             ))]
             update_revision: 0,
+            #[cfg(target_os = "linux")]
+            package_update_status: Default::default(),
+            #[cfg(target_os = "linux")]
+            package_update_toast: None,
             update_outline_trim: elaris_ui::Live::new([0.0, 0.0]),
             window_was_closed: false,
             pending_detach: false,

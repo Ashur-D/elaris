@@ -1,0 +1,60 @@
+name: Rust cache maintenance
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: rust-cache-maintenance
+
+jobs:
+  report:
+    if: >-
+      github.repository == 'obliqueco/elaris' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      candidates: ${{ steps.report.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_cache_retention.py
+          sparse-checkout-cone-mode: false
+      - id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: python3 tools/ci_cache_retention.py "$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  prune:
+    needs: report
+    if: vars.ELARIS_PRUNE_RUST_CACHES != 'false' && needs.report.outputs.candidates != ''
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_cache_retention.py
+          sparse-checkout-cone-mode: false
+      - name: Recheck and remove only reported caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          CANDIDATES: ${{ needs.report.outputs.candidates }}
+        shell: bash
+        run: python3 tools/ci_cache_retention.py "$RUN_ID" --prune "$CANDIDATES" | tee -a "$GITHUB_STEP_SUMMARY"

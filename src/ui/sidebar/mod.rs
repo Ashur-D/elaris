@@ -44,7 +44,6 @@ pub(crate) struct SidebarState {
     toggling: bool,
     tab_navigation: elaris_ui_kit::RovingFocus,
     pub(crate) pending_background_rows: Vec<crate::tab::TabId>,
-    scrub: Option<(crate::tab::TabId, f64)>,
     players: player::Stack,
     reveal: reveal::Reveal,
     pager: spaces::Pager,
@@ -107,7 +106,6 @@ impl Default for SidebarState {
             toggling: false,
             tab_navigation: elaris_ui_kit::RovingFocus::both(),
             pending_background_rows: Vec::new(),
-            scrub: None,
             players: Default::default(),
             reveal: reveal::Reveal::default(),
             pager: spaces::Pager::default(),
@@ -231,12 +229,13 @@ pub(crate) fn flip(state: &mut AppState, tx: &mut Tx) {
 
 /// Match the window-sized paint separately so the docking spring moves only its clip.
 fn space_backdrop(state: &AppState, theme: &Theme, scale: f32, inset: f32, top: f32) -> Option<El> {
-    if state.settings.webpage_themes || !super::window::has_space_tint(state) {
+    let frosted = theme::sidebar_peek_glass(state);
+    if state.settings.webpage_themes || !(frosted || super::window::has_space_tint(state)) {
         return None;
     }
     let [width, height] = super::window::size(state);
     let right = state.sidebar_on_right();
-    let grain = super::window::space_grain(state, scale, false).key("sidebar-grain");
+    let grain = super::window::space_grain(state, scale, frosted).key("sidebar-grain");
     let tint = super::window::space_tint(state, theme, "sidebar-tint");
     Some(
         super::window::space_paint(state, tint)
@@ -252,6 +251,36 @@ fn space_backdrop(state: &AppState, theme: &Theme, scale: f32, inset: f32, top: 
             .matched_motion(theme::SIDEBAR_TOGGLE)
             .child(grain),
     )
+}
+
+/// The blurred page behind a frosted floating sidebar, under its tint. Docking fades both out
+/// over the window, which shows the same tint.
+fn frost(
+    state: &AppState,
+    theme: &Theme,
+    corners: [f32; 4],
+    tint: Option<El>,
+    reduced_motion: bool,
+) -> El {
+    let mut layer = super::window::backdrop_layer("sidebar-frost-tint")
+        .corners(corners)
+        .continuous_corners()
+        .clip_corners(corners)
+        .children(tint);
+    if state.settings.webpage_themes {
+        layer = state
+            .webpage_tint
+            .peek(layer.fill(theme.window), theme.window, reduced_motion);
+    }
+    super::window::backdrop_layer("sidebar-frost")
+        // Rounder than its tint, so the blur's antialiased edge can't show past it as a bright rim.
+        .corners(corners.map(|radius| radius + 2.0))
+        .continuous_corners()
+        .backdrop_blur(theme::SIDEBAR_PEEK_BLUR)
+        .matched("sidebar-frost")
+        .matched_in_place()
+        .matched_motion(theme::SIDEBAR_FROST_DOCK)
+        .child(layer)
 }
 
 /// The sidebar below the header's room. Collapsing springs its width to zero; its contents
@@ -278,7 +307,15 @@ pub(crate) fn view(
             .w_full()
             .grow(1.0)
             .clip_soft(0.0);
-        if state.sidebar.promoting_peek {
+        if state.sidebar.promoting_peek && theme::sidebar_peek_glass(state) {
+            let tinted = theme.over_page();
+            let tint = space_backdrop(state, &tinted, cx.env().scale, 0.0, top);
+            let frost = frost(state, &tinted, [0.0; 4], tint, reduced_motion);
+            surface = surface
+                .child(frost.opacity(0.0))
+                .matched("sidebar-surface")
+                .matched_motion(theme::SIDEBAR_TOGGLE);
+        } else if state.sidebar.promoting_peek {
             // A live fill skips interpolation from the translucent native glass tint.
             surface = surface
                 .live_fill(&elaris_ui::Live::new(theme.window.alpha(1.0)))
@@ -431,9 +468,11 @@ pub(crate) fn peek(
     } else {
         [outer, radius, radius, outer]
     };
+    let frosted = theme::sidebar_peek_glass(state);
+    let tinted = frosted.then(|| theme.over_page());
     let backdrop = space_backdrop(
         state,
-        theme,
+        tinted.as_ref().unwrap_or(theme),
         cx.env().scale,
         inset,
         if show_peek_header { inset } else { top },
@@ -451,6 +490,19 @@ pub(crate) fn peek(
     let peek_color = theme
         .window
         .alpha(1.0 - glass_tint * (1.0 - theme::SIDEBAR_PEEK_TINT_ALPHA));
+    let shadow = |layer: El| {
+        layer.shadow(
+            theme::SIDEBAR_PEEK_SHADOW_Y,
+            theme::SIDEBAR_PEEK_SHADOW_BLUR,
+            theme.overlay_shadow,
+        )
+    };
+    let fixed = super::window::space_paint(
+        state,
+        super::window::backdrop_layer("sidebar-peek-backdrop").opacity(1.0 - glass_tint),
+    )
+    .children(backdrop);
+    let fixed = sliding(fixed, -slide);
     let mut panel = col()
         .key("sidebar-peek")
         .on_layout_tx(|state: &mut AppState, rect, tx| {
@@ -467,29 +519,29 @@ pub(crate) fn peek(
         .corners(corners)
         .continuous_corners()
         .clip_corners(corners)
+        .matched("sidebar-surface")
+        .matched_motion(theme::SIDEBAR_TOGGLE);
+    let frost = if let Some(tinted) = &tinted {
+        Some(shadow(frost(
+            state,
+            tinted,
+            corners,
+            Some(fixed),
+            reduced_motion,
+        )))
+    } else {
         // Keep the page covered even when glass blur is enabled.
-        .fill(peek_color)
-        .liquid_glass(
+        panel = shadow(panel.fill(peek_color).liquid_glass(
             native_peek_glass,
             theme.overlay_glass,
             theme::SIDEBAR_PEEK_BLUR,
-        )
-        .shadow(
-            theme::SIDEBAR_PEEK_SHADOW_Y,
-            theme::SIDEBAR_PEEK_SHADOW_BLUR,
-            theme.overlay_shadow,
-        )
-        .matched("sidebar-surface")
-        .matched_motion(theme::SIDEBAR_TOGGLE);
-    if state.settings.webpage_themes {
-        panel = state.webpage_tint.peek(panel, peek_color, reduced_motion);
-    }
-    let fixed = super::window::space_paint(
-        state,
-        super::window::backdrop_layer("sidebar-peek-backdrop").opacity(1.0 - glass_tint),
-    )
-    .children(backdrop);
-    panel = panel.child(sliding(fixed, -slide));
+        ));
+        if state.settings.webpage_themes {
+            panel = state.webpage_tint.peek(panel, peek_color, reduced_motion);
+        }
+        panel = panel.child(fixed);
+        None
+    };
     if show_peek_header && !header::peek_row_empty(state) {
         // The native controls move in with the panel, so their placeholders start at its edge.
         let controls = (titlebar_inset - peek_controls_inset(state)).max(0.0);
@@ -555,8 +607,13 @@ pub(crate) fn peek(
             }
         });
     }
-    area.child(panel.child(body(state, cx, theme, overlays, reduced_motion, false)))
-        .child(resize::handle(state, inset))
+    let panel = panel.child(body(state, cx, theme, overlays, reduced_motion, false));
+    // Behind the panel rather than on it, so docking can fade the frost under a steady tab list.
+    let panel = match frost {
+        Some(frost) => elaris_ui::el().w_full().h_full().child(frost).child(panel),
+        None => panel,
+    };
+    area.child(panel).child(resize::handle(state, inset))
 }
 
 /// Watches the pointer across the whole window, without putting a hit target above page controls,

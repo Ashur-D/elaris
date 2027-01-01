@@ -89,6 +89,7 @@ pub(super) fn apply_to_view(
         ViewCommand::ReplyToDownload {
             request_id,
             destination,
+            ..
         } => web.reply_to_download(request_id, destination.as_deref()),
         ViewCommand::ReplyToDialog {
             request_id,

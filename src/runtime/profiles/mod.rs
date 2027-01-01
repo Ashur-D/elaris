@@ -279,6 +279,22 @@ impl Profiles {
         self.slots().get(&id).is_some_and(Slot::saving)
     }
 
+    /// Whether any open profile still has a transfer, private or not, whichever window shows it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn any_unfinished_downloads(&self) -> bool {
+        self.slots().values().any(|slot| {
+            let open = match slot {
+                Slot::Resident(services) => Some(Arc::clone(&services.open)),
+                Slot::Loaded { open, .. } => open.upgrade(),
+            };
+            open.is_some_and(|open| {
+                let list = open.shared.downloads();
+                let list = list.lock().unwrap_or_else(PoisonError::into_inner);
+                list.counts(false).active != 0 || list.counts(true).active != 0
+            })
+        })
+    }
+
     fn slots(&self) -> MutexGuard<'_, HashMap<ProfileId, Slot>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }

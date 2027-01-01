@@ -20,6 +20,7 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     #[cfg(target_os = "linux")]
     if !elaris_ui::is_headless() {
         crate::platform::linux::appearance::start();
+        crate::platform::linux::package_update::start();
     }
     #[cfg(all(feature = "update-preview", debug_assertions))]
     crate::ui::updates::start_preview();
@@ -406,6 +407,10 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
     {
         state.refresh_default_browser();
     }
+    #[cfg(target_os = "linux")]
+    if focused {
+        crate::platform::linux::package_update::nudge();
+    }
     #[cfg(target_os = "macos")]
     crate::platform::macos::menu::set_active_window(state.window_id, focused);
     #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -496,6 +501,8 @@ pub(crate) fn shut_down(state: &mut AppState, _: &mut Tx) {
         elaris_core::log::error!("lifecycle", "cannot flush storage on close: {error}");
         #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         super::linux_updates::cancel_install();
+        #[cfg(target_os = "linux")]
+        crate::platform::linux::package_update::storage_failed();
     }
 }
 

@@ -238,6 +238,14 @@ fn card(
                 state.activate(tab);
                 tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false);
             }
+            #[cfg(target_os = "linux")]
+            if state
+                .package_update_toast
+                .take_if(|toast| *toast == id)
+                .is_some()
+            {
+                crate::platform::linux::package_update::dismiss_toast();
+            }
             tx.animated();
         })
         .transition(presence(reduced_motion))
