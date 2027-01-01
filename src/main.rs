@@ -55,6 +55,8 @@ fn main() {
     if let Some(page) = elaris_ui::extra_args().first() {
         elaris_ui::claim_launch_url(page);
     }
+    #[cfg(target_os = "linux")]
+    platform::linux::package_update::capture_installation();
     elaris_ui::fast_exit(finish_shutdown);
     #[cfg(all(target_os = "macos", feature = "sparkle-test-feed", not(test)))]
     if std::env::args_os()
@@ -166,6 +168,8 @@ fn finish_shutdown() {
         elaris_ui::release_instance();
         #[cfg(all(target_os = "linux", feature = "linux-updates"))]
         app::linux_updates::finish();
+        #[cfg(target_os = "linux")]
+        platform::linux::package_update::finish();
     });
 }
 

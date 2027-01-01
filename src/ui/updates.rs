@@ -7,11 +7,24 @@ use elaris_ui::{El, Live, text};
 use elaris_ui_kit::{Button, ButtonVariant, Progress};
 use elaris_updater::{Failure, State};
 
+#[cfg(target_os = "linux")]
+use crate::platform::linux::package_update;
+#[cfg(target_os = "linux")]
+use crate::ui::components::widgets;
 use crate::ui::internal::PageContext;
 use crate::ui::theme::{self, Theme};
 
 pub(crate) fn section(cx: &mut PageContext) -> Vec<El> {
     let state = state();
+    let channel_row = text(format!("Channel: {}", channel()))
+        .font(type_::LABEL)
+        .color(cx.theme.text_muted);
+    #[cfg(target_os = "linux")]
+    if state == State::Unsupported
+        && let Some(row) = package_row(cx)
+    {
+        return vec![row, channel_row];
+    }
     let title = status(&state);
     let mut rows = vec![text(title).font(type_::BODY).color(cx.theme.text).wrap()];
     #[cfg(all(
@@ -109,7 +122,7 @@ pub(crate) fn section(cx: &mut PageContext) -> Vec<El> {
             State::Failed(_) => "Retry Update",
             _ => "Check for Updates",
         };
-        rows.push(action_button(action, ButtonVariant::Neutral, true).build(&cx.kit));
+        rows.push(action_button(action, ButtonVariant::Neutral, Some(PRESS)).build(&cx.kit));
     }
     #[cfg(any(
         all(feature = "update-preview", debug_assertions),
@@ -119,16 +132,66 @@ pub(crate) fn section(cx: &mut PageContext) -> Vec<El> {
     if state != State::Unsupported {
         rows.extend(preferences(cx));
     }
-    rows.push(
-        text(format!("Channel: {}", channel()))
-            .font(type_::LABEL)
-            .color(cx.theme.text_muted),
-    );
+    rows.push(channel_row);
     rows
 }
 
+/// What About says in place of the update status once a package upgrade needs a restart.
+#[cfg(target_os = "linux")]
+fn package_row(cx: &PageContext) -> Option<El> {
+    match package_update::status() {
+        package_update::Status::Idle => None,
+        package_update::Status::RestartRequired => Some(widgets::setting(
+            cx,
+            "Elaris needs a restart",
+            "Your installation changed on disk. Restart to keep media and pages working. Restarting closes private windows.",
+            Button::new("Restart Elaris")
+                .variant(ButtonVariant::Submit)
+                .on_press_tx(crate::app::AppState::restart_for_package_update)
+                .build(&cx.kit),
+        )),
+        package_update::Status::Restarting => Some(
+            text(status(&State::Installing))
+                .font(type_::BODY)
+                .color(cx.theme.text)
+                .wrap(),
+        ),
+    }
+}
+
 pub(crate) fn indicator(theme: &Theme, reduced: bool, trim: &Live<[f32; 2]>) -> Option<El> {
-    indicator_for(&state(), theme, reduced, trim)
+    let state = state();
+    #[cfg(target_os = "linux")]
+    if state == State::Unsupported {
+        return package_indicator(package_update::status(), theme, reduced, trim);
+    }
+    indicator_for(&state, theme, reduced, trim)
+}
+
+#[cfg(target_os = "linux")]
+fn package_indicator(
+    status: package_update::Status,
+    theme: &Theme,
+    reduced: bool,
+    trim: &Live<[f32; 2]>,
+) -> Option<El> {
+    let installing = &State::Installing;
+    match status {
+        package_update::Status::Idle => None,
+        package_update::Status::RestartRequired => {
+            let press: Press = crate::app::AppState::restart_for_package_update;
+            let label = "Restart Elaris";
+            Some(sidebar_button(
+                label,
+                installing,
+                Some(press),
+                theme,
+                reduced,
+                trim,
+            ))
+        }
+        package_update::Status::Restarting => indicator_for(installing, theme, reduced, trim),
+    }
 }
 
 #[cfg(any(
@@ -142,29 +205,38 @@ pub(crate) fn sync_outline(trim: &Live<[f32; 2]>) {
 }
 
 fn indicator_for(state: &State, theme: &Theme, reduced: bool, trim: &Live<[f32; 2]>) -> Option<El> {
-    sidebar_label(state).map(|label| {
-        let enabled = actionable(state);
-        let activity = activity(state);
-        let kit = theme.kit(theme.page);
-        let radius = kit.radius.md;
-        let button = action_button(label, ButtonVariant::Ghost, enabled)
-            .build(&kit)
-            .disabled(!enabled)
-            .key("sidebar-update")
-            .w_full()
-            .fill(theme.accent.alpha(theme::UPDATE_FILL_ALPHA))
-            .radius(radius)
-            .transition(if reduced {
-                elaris_ui::Transition::none()
-            } else {
-                elaris_ui::Transition::opacity().springs(elaris_ui::tok::motion::pair::SNAP)
-            });
-        let button = button.child(update_border(state, radius, theme, reduced));
-        match activity {
-            Some(value) => button.child(progress_outline(value, radius, theme, reduced, trim)),
-            None => button,
-        }
-    })
+    let label = sidebar_label(state)?;
+    let press = actionable(state).then_some(PRESS);
+    Some(sidebar_button(label, state, press, theme, reduced, trim))
+}
+
+fn sidebar_button(
+    label: &str,
+    state: &State,
+    press: Option<Press>,
+    theme: &Theme,
+    reduced: bool,
+    trim: &Live<[f32; 2]>,
+) -> El {
+    let kit = theme.kit(theme.page);
+    let radius = kit.radius.md;
+    let button = action_button(label, ButtonVariant::Ghost, press)
+        .build(&kit)
+        .disabled(press.is_none())
+        .key("sidebar-update")
+        .w_full()
+        .fill(theme.accent.alpha(theme::UPDATE_FILL_ALPHA))
+        .radius(radius)
+        .transition(if reduced {
+            elaris_ui::Transition::none()
+        } else {
+            elaris_ui::Transition::opacity().springs(elaris_ui::tok::motion::pair::SNAP)
+        });
+    let button = button.child(update_border(state, radius, theme, reduced));
+    match activity(state) {
+        Some(value) => button.child(progress_outline(value, radius, theme, reduced, trim)),
+        None => button,
+    }
 }
 
 fn update_border(state: &State, radius: f32, theme: &Theme, reduced: bool) -> El {
@@ -202,15 +274,17 @@ fn update_border(state: &State, radius: f32, theme: &Theme, reduced: bool) -> El
     border
 }
 
-fn action_button(label: &str, variant: ButtonVariant, enabled: bool) -> Button {
+type Press = fn(&mut crate::app::AppState, &mut elaris_ui::Tx);
+const PRESS: Press = |_, _| activate();
+
+fn action_button(label: &str, variant: ButtonVariant, press: Option<Press>) -> Button {
     let button = Button::new(label).variant(variant).label_with({
         let label = label.to_owned();
         move |font, color| text(label).font(font).color(color).truncate()
     });
-    if enabled {
-        button.on_press(|_: &mut crate::app::AppState| activate())
-    } else {
-        button
+    match press {
+        Some(press) => button.on_press_tx(press),
+        None => button,
     }
 }
 
@@ -298,7 +372,7 @@ fn channel() -> &'static str {
 fn status(state: &State) -> &'static str {
     #[cfg(target_os = "linux")]
     if *state == State::Unsupported {
-        match crate::platform::linux::package_manager() {
+        match package_update::package_manager() {
             Some("APT") => return "Update with APT or install a newer .deb package.",
             Some("DNF") => return "Update with DNF or install a newer .rpm package.",
             _ => {}
@@ -583,5 +657,51 @@ mod tests {
             }
             assert!(!runtime.frame(1.0 / 60.0));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn package_sidebar_indicator_switches_between_restart_and_restarting() {
+        use package_update::Status as PackageStatus;
+
+        let theme = crate::ui::theme::for_settings(&Default::default(), false);
+        let trim = Live::new([0.0, 0.0]);
+        assert!(package_indicator(PackageStatus::Idle, &theme, true, &trim).is_none());
+
+        let mut runtime = elaris_ui::Runtime::new(
+            (PackageStatus::RestartRequired, Live::new([0.0, 0.0])),
+            |(status, trim), _| {
+                let theme = crate::ui::theme::for_settings(&Default::default(), false);
+                elaris_ui::col().children(package_indicator(*status, &theme, false, trim))
+            },
+            (220.0, 100.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.frame(0.0);
+        let ready = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("sidebar-update"))
+            .expect("package restart button");
+        assert!(ready.focusable);
+        assert_eq!(ready.label.as_deref(), Some("Restart Elaris"));
+        assert_eq!(ready.fill, theme.accent.alpha(theme::UPDATE_FILL_ALPHA));
+        let border = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("sidebar-update-border"))
+            .expect("package update border");
+        assert_eq!(border.border_color, Some(theme.accent));
+        assert!(border.loop_phase.is_none());
+
+        runtime.update(|(status, _), _| *status = PackageStatus::Restarting);
+        runtime.frame(0.1);
+        let restarting = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("sidebar-update"))
+            .expect("package restarting button");
+        assert!(!restarting.focusable);
+        assert_eq!(restarting.label.as_deref(), Some("Restarting…"));
     }
 }

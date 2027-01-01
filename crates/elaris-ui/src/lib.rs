@@ -342,6 +342,8 @@ pub use open_path::PathAction;
 pub use open_path::PathRequest;
 pub use open_url::OpenUrlError;
 pub use open_url::instance::LaunchArgs;
+#[cfg(target_os = "linux")]
+pub use open_url::instance::{defer_instance_handoffs, retry_instance_handoffs};
 pub use open_url::instance::release_instance;
 pub use open_url::instance::single_instance;
 pub use open_url::instance::url_schemes;

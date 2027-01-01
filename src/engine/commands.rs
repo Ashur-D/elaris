@@ -367,6 +367,8 @@ pub(crate) enum ViewCommand {
     ReplyToDownload {
         request_id: u64,
         destination: Option<std::path::PathBuf>,
+        #[cfg(target_os = "linux")]
+        pending: Option<Arc<()>>,
     },
     ReplyToDialog {
         request_id: u64,

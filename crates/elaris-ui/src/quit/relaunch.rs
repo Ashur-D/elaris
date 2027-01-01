@@ -48,7 +48,7 @@ pub(crate) fn handed_from() -> Option<u32> {
 }
 
 fn start(args: Vec<std::ffi::OsString>, cwd: Option<std::path::PathBuf>, wait_var: &str, token: Option<&str>) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Command;
     let exe = std::env::current_exe()?;
     let pid = std::process::id().to_string();
     #[cfg(target_os = "macos")]
@@ -57,13 +57,8 @@ fn start(args: Vec<std::ffi::OsString>, cwd: Option<std::path::PathBuf>, wait_va
         return if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("open -n exited with {status}"))) };
     }
     let mut cmd = Command::new(&exe);
-    // Only this launch's wait goes to the new process, not one this process was started with.
-    cmd.args(&args).env_remove(AFTER);
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-    cmd.env_remove(HANDED);
-    cmd.env(wait_var, &pid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    if let Some(token) = token { cmd.env("XDG_ACTIVATION_TOKEN", token).env_remove("DESKTOP_STARTUP_ID"); }
-    if let Some(dir) = cwd.or_else(|| std::env::current_dir().ok()) { cmd.current_dir(dir); }
+    configure_launch(&mut cmd, &args, cwd, token);
+    cmd.env(wait_var, &pid);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -77,6 +72,17 @@ fn start(args: Vec<std::ffi::OsString>, cwd: Option<std::path::PathBuf>, wait_va
         cmd.creation_flags(flags);
     }
     cmd.spawn().map(drop)
+}
+
+pub(crate) fn configure_launch(cmd: &mut std::process::Command, args: &[std::ffi::OsString], cwd: Option<std::path::PathBuf>, token: Option<&str>) {
+    use std::process::Stdio;
+    // Only this launch's wait goes to the new process, not one this process was started with.
+    cmd.args(args).env_remove(AFTER);
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    cmd.env_remove(HANDED);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(token) = token { cmd.env("XDG_ACTIVATION_TOKEN", token).env_remove("DESKTOP_STARTUP_ID"); }
+    if let Some(dir) = cwd.or_else(|| std::env::current_dir().ok()) { cmd.current_dir(dir); }
 }
 
 /// Whether this process runs from an app bundle (`<name>.app/Contents/MacOS`), so Launch Services

@@ -975,3 +975,124 @@ fn dismissing_the_omnibox_returns_focus_to_the_page() {
         Some(crate::ui::viewport::page_focus_key(&runtime.state.browser))
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn package_update_toast_announces_politely_and_dismisses_by_keyboard_and_pointer() {
+    use crate::platform::linux::package_update::{Status, with_test_status};
+
+    for horizontal in [false, true] {
+        let mut state = AppState::new(Some("example.com"));
+        if horizontal {
+            state.settings.tab_layout = elaris_core::settings::TabLayout::Horizontal;
+        } else {
+            state.sidebar.collapsed = true;
+        }
+        let mut runtime = scene(state, (1280.0, 800.0));
+        runtime.set_full_keyboard_access(true);
+
+        with_test_status(Status::RestartRequired, || {
+            runtime.update(|state, tx| {
+                assert!(state.sync_package_update_toast(true, tx));
+                // Calling sync again while already displayed is a no-op.
+                assert!(!state.sync_package_update_toast(true, tx));
+            })
+        });
+        runtime.frame(1.0 / 60.0);
+        runtime.settle_all();
+        runtime.frame(2.0 / 60.0);
+
+        assert_named("Linux package update toast", &runtime);
+        let tree = runtime.accessibility_json();
+        let announced = nodes(&tree, "status").into_iter().any(|node| {
+            node["name"].as_str().is_some_and(|name| {
+                name.contains("Elaris needs a restart")
+                    && name.contains("Restarting closes private windows.")
+            }) && has_state(node, "live-polite")
+        });
+        assert!(announced, "expected polite announcement in {tree}");
+
+        let buttons = nodes(&tree, "button");
+        assert!(
+            buttons
+                .iter()
+                .any(|node| node["name"] == "Elaris needs a restart"),
+            "{buttons:?}"
+        );
+        assert!(
+            buttons.iter().any(|node| node["name"] == "Restart"),
+            "{buttons:?}"
+        );
+
+        let toast_id = runtime
+            .state
+            .package_update_toast
+            .expect("tracked package update toast");
+        let toast_key = format!("toast-{toast_id}");
+        if horizontal {
+            // Keyboard dismissal via focus + Return on the toast card.
+            runtime.update(|_, tx| tx.focus(toast_key.clone(), true));
+            runtime.frame(3.0 / 60.0);
+            press(&mut runtime, elaris_ui::Key::Enter, false);
+            runtime.frame(4.0 / 60.0);
+        } else {
+            let card = runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(toast_key.as_str()))
+                .expect("package update toast element");
+            let [x, y, _, height] = card.rect;
+            // Click the left side of the card body (away from the Restart button) to dismiss it.
+            runtime.pointer_down(x + 12.0, y + height / 2.0);
+            runtime.pointer_up(x + 12.0, y + height / 2.0);
+            runtime.frame(3.0 / 60.0);
+        }
+        assert!(runtime.state.package_update_toast.is_none());
+        assert!(runtime.state.toasts.shown.is_empty());
+    }
+
+    let mut mini = AppState::new(Some("example.com"));
+    mini.mini = true;
+    with_test_status(Status::RestartRequired, || {
+        assert!(!mini.sync_package_update_toast(true, &mut elaris_ui::Tx::default()));
+    });
+}
+
+#[cfg(all(
+    target_os = "linux",
+    not(all(feature = "update-preview", debug_assertions))
+))]
+#[test]
+fn package_update_about_and_sidebar_are_accessible_at_standard_and_minimum_sizes() {
+    use crate::platform::linux::package_update::{Status, with_test_status};
+
+    for size in [(1180.0, 760.0), crate::ui::WINDOW_MIN_SIZE] {
+        with_test_status(Status::RestartRequired, || {
+            let runtime = scene(AppState::new(Some("elaris://about")), size);
+            assert_named("Linux package update About", &runtime);
+            let tree = runtime.accessibility_json();
+            let restart_buttons = nodes(&tree, "button")
+                .into_iter()
+                .filter(|node| node["name"] == "Restart Elaris")
+                .count();
+            assert_eq!(restart_buttons, 2, "sidebar + About buttons in {tree}");
+            let serialized = tree.to_string();
+            assert!(
+                serialized.contains("Restarting closes private windows."),
+                "{serialized}"
+            );
+            assert!(!serialized.contains("Download Elaris"), "{serialized}");
+            assert!(
+                !serialized.contains("Automatically check for updates"),
+                "{serialized}"
+            );
+        });
+        with_test_status(Status::Restarting, || {
+            let runtime = scene(AppState::new(Some("elaris://about")), size);
+            assert_named("Linux package update restarting", &runtime);
+            let serialized = runtime.accessibility_json().to_string();
+            assert!(serialized.contains("Restarting…"), "{serialized}");
+            assert!(!serialized.contains("Restart Elaris"), "{serialized}");
+        });
+    }
+}

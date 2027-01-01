@@ -335,7 +335,7 @@ pub(crate) fn request_restart() -> bool {
     let Some(mut shared) = lock() else {
         return false;
     };
-    if !shared.restart || !matches!(shared.service.state(), State::Ready(_)) {
+    if shared.approved || !shared.restart || !matches!(shared.service.state(), State::Ready(_)) {
         return false;
     }
     if shared.restart_revalidated {
@@ -397,7 +397,7 @@ pub(crate) fn approve_restart() -> bool {
     let Some(mut shared) = lock() else {
         return false;
     };
-    if shared.service.install().is_none() {
+    if shared.approved || !matches!(shared.service.state(), State::Ready(_)) {
         return false;
     }
     shared.approved = true;
@@ -413,8 +413,9 @@ pub(crate) fn cancel_install() {
 
 pub(crate) fn finish() {
     let prepared = lock().and_then(|mut shared| {
-        let staged = shared.prepared.take();
-        take_approved(shared.approved, staged)
+        // Keep the staged release Ready until shutdown so a vetoed restart can be retried.
+        let installing = shared.approved && shared.service.install().is_some();
+        take_approved(installing, shared.prepared.take())
     });
     if let Some((installation, prepared)) = prepared {
         match linux::replace_after_shutdown(&installation, prepared) {

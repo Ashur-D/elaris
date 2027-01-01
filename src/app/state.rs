@@ -376,6 +376,10 @@ pub(crate) struct AppState {
         all(target_os = "macos", feature = "sparkle")
     ))]
     pub(super) update_revision: u64,
+    #[cfg(target_os = "linux")]
+    pub(super) package_update_status: crate::platform::linux::package_update::Status,
+    #[cfg(target_os = "linux")]
+    pub(crate) package_update_toast: Option<u64>,
     pub(crate) update_outline_trim: elaris_ui::Live<[f32; 2]>,
     /// Whether this window was closed before the application shut down.
     pub(super) window_was_closed: bool,

@@ -50,7 +50,10 @@ Standalone files do not subscribe you to a repository. Quit the browser and repe
 same install command with the newer file to upgrade. If you've configured the
 [signed package repository](update-publication.md#linux-package-repositories), use
 `sudo apt update && sudo apt install --only-upgrade elaris` or `sudo dnf upgrade elaris`. Automatic scheduling follows
-your system's update settings. The AppImage updater never replaces these installs.
+your system's update settings. The AppImage updater never replaces these installs; if a
+`.deb` or `.rpm` install stays open during a package upgrade, Elaris detects the change
+on disk and prompts you to restart. Restarting closes private windows and follows your
+normal startup setting.
 
 ### MP4 video playback
 

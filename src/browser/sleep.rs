@@ -14,7 +14,7 @@ use crate::tab::{Applied, Tab, TabId, TabSection};
 use elaris_memory_saver::{AwakeReason, Candidate};
 
 impl Tab {
-    fn choosing_download_path(&self) -> bool {
+    pub(super) fn choosing_download_path(&self) -> bool {
         !self.engine.download_prompts.is_empty() || self.engine.download_dialog.strong_count() != 0
     }
 

@@ -106,10 +106,6 @@ fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
                 answer: None,
             },
             ViewCommand::AllowPermissionWhileVisiting { request_id: 1 },
-            ViewCommand::ReplyToDownload {
-                request_id: 1,
-                destination: Some("/tmp/chosen.pdf".into()),
-            },
             ViewCommand::ReplyToDialog {
                 request_id: 1,
                 response: Some("x".into()),
@@ -126,7 +122,13 @@ fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
         .into_iter()
         .map(move |reply| Command::View(tab, reply))
     };
-    let own = replies(a).count();
+    let save =
+        |engine: &Engine, tab| engine.reply_to_download(tab, 1, Some("/tmp/chosen.pdf".into()));
+    let own = replies(a).count() + 1;
+    save(&second, a);
+    save(&first, b);
+    #[cfg(target_os = "linux")]
+    assert!(!has_unfinished_downloads(Some(&first)));
     for command in replies(a) {
         second.send(command);
     }
@@ -139,6 +141,7 @@ fn prompt_replies_stay_with_the_profile_that_owns_the_view() {
         [format!("open {}", a.raw()), format!("open {}", b.raw())]
     );
     // Positive control: the owner's own replies are admitted.
+    save(&first, a);
     for command in replies(a) {
         first.send(command);
     }

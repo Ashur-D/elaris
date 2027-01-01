@@ -172,6 +172,11 @@ impl AppState {
         self.browser
             .share_profile_downloads(id, services.shared().downloads());
         self.represented.insert(id, services);
+        #[cfg(target_os = "linux")]
+        if super::quit::restarting() {
+            // This window may already have approved a restart before it opened this profile.
+            super::quit::cancel();
+        }
         if self.workers_started {
             self.wake_on_storage_results();
         }
