@@ -227,21 +227,16 @@ mod tests {
         let mut ui = Runtime::new(state, fixture_view, (640.0, 640.0), Env::new(true, 2.0));
         ui.set_system_reduced_motion(true);
         ui.frame(0.016);
+        let elements = ui.elements();
+        let mut texts = elements.iter().filter_map(|el| el.text.as_deref());
         assert!(
-            !ui.elements()
-                .iter()
-                .any(|el| el.text.as_deref() == Some("4 / 2 / 7")),
-            "stale layer allocation counts showed while GPU diagnostics were disabled"
+            texts.any(|text| text == "Layer allocations / releases / reuses"),
+            "the layer allocations row is missing"
         );
-        assert!(
-            ui.elements()
-                .iter()
-                .any(|el| el.text.as_deref() == Some("Layer allocations / releases / reuses"))
-                && ui
-                    .elements()
-                    .iter()
-                    .any(|el| el.text.as_deref() == Some("Disabled")),
-            "expected Disabled value for layer allocations row"
+        assert_eq!(
+            texts.next(),
+            Some("Disabled"),
+            "stale layer allocation counts showed while GPU diagnostics were disabled"
         );
     }
 }
