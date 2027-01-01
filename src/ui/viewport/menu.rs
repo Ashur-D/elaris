@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::shortcuts::Shortcut;
 use crate::site_controls::SiteControlAction;
-use crate::ui::components::menu::{Menu, MenuItem, context_menu, native_menus};
+use crate::ui::components::controls::CommandHint;
+use crate::ui::components::menu::{Menu, MenuItem, Submenu, context_menu, native_menus};
 use crate::ui::components::tab_panel::menu_identity;
 use crate::ui::icons;
 use crate::ui::theme;
-use elaris::engine_api::{Edit, MediaAction, PageMenu};
+use elaris::engine_api::{Edit, LinkClick, MediaAction, MediaMenu, PageMenu};
 use elaris_core::settings::PageStyle;
 use elaris_ui::FileDialogOptions;
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Icon, PointerPress, Tx, el, icon, row, text};
+use elaris_ui::{El, Icon, Mods, PointerPress, Tx, el, icon, row, text};
 
 mod extensions;
 
 use crate::{
     app::{AppState, CopySource},
+    browser::peek::link_click,
     engine::ViewCommand,
     tab::{Tab, TabId},
     ui::theme::Theme,
@@ -70,6 +73,11 @@ impl PageMenuState {
     pub(crate) fn show_for_capture(&mut self, tab: TabId, point: PointerPress, menu: PageMenu) {
         self.pending = Some((tab, Opener::Pointer(point, menu.press)));
         assert!(self.receive(tab, menu));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn show_internal_for_capture(&mut self, tab: TabId, point: PointerPress) {
+        self.open_internal(tab, point);
     }
 
     pub(crate) fn open(&self) -> bool {
@@ -262,13 +270,23 @@ pub(crate) fn with_header(
     if native_menus(state) {
         let id = tab.id();
         return menu
-            .item(item(id, "Back", move |s, _| s.browser.go_back(id)).disabled(!back))
+            .item(
+                item(id, "Back", move |s, _| s.browser.go_back(id))
+                    .icon(&icons::BACK)
+                    .shortcut_of(Shortcut::Back)
+                    .disabled(!back),
+            )
             .item(
                 item(id, "Forward", move |s, _| s.browser.go_forward(id))
+                    .icon(&icons::FORWARD)
+                    .shortcut_of(Shortcut::Forward)
                     .disabled(!tab.can_go_forward),
             )
-            .item(item(id, "Reload", move |s, _| s.browser.reload(id)))
-            .separator();
+            .item(
+                item(id, "Reload", move |s, _| s.browser.reload(id))
+                    .icon(&icons::RELOAD)
+                    .shortcut_of(Shortcut::Reload),
+            );
     }
     menu.header(
         menu_identity(KEY, tab, theme),
@@ -279,6 +297,13 @@ pub(crate) fn with_header(
 
 fn navigation(tab: &Tab, theme: &Theme, back: bool) -> El {
     let id = tab.id();
+    // Equal buttons that fit the longest label in the interface font, and share any spare width.
+    let label = ["Back", "Forward", "Reload"]
+        .map(|label| elaris_ui::text::advance(label, type_::BODY))
+        .into_iter()
+        .fold(0.0, f32::max)
+        .ceil();
+    let width = label + theme::MENU_ICON + theme::MENU_ICON_GAP + 2.0 * theme::MENU_NAV_PADDING;
     row()
         .key(format!("{KEY}-navigation"))
         .gap(theme::MENU_NAV_GAP)
@@ -287,21 +312,24 @@ fn navigation(tab: &Tab, theme: &Theme, back: bool) -> El {
             "Back",
             &icons::BACK,
             back,
-            theme,
+            Shortcut::Back,
+            (width, theme),
             act(id, move |s, _| s.browser.go_back(id)),
         ))
         .child(nav_button(
             "Forward",
             &icons::FORWARD,
             tab.can_go_forward,
-            theme,
+            Shortcut::Forward,
+            (width, theme),
             act(id, move |s, _| s.browser.go_forward(id)),
         ))
         .child(nav_button(
             "Reload",
             &icons::RELOAD,
             true,
-            theme,
+            Shortcut::Reload,
+            (width, theme),
             act(id, move |s, _| s.browser.reload(id)),
         ))
 }
@@ -311,7 +339,8 @@ fn nav_button(
     label: &'static str,
     glyph: &'static Icon,
     enabled: bool,
-    theme: &Theme,
+    command: Shortcut,
+    (width, theme): (f32, &Theme),
     press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     let owner = format!("{KEY}-nav-{label}");
@@ -322,7 +351,9 @@ fn nav_button(
         .key(owner.clone())
         .role("button")
         .label(label)
-        .w(theme::MENU_NAV_WIDTH)
+        .command_hint(command)
+        .w(width)
+        .grow(1.0)
         .h(theme::MENU_NAV_HEIGHT)
         .gap(theme::MENU_ICON_GAP)
         .center()
@@ -379,230 +410,70 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         .native(move |s| s.page_menu.answers(id, request))
         .focus_return(super::page_focus_key(&state.browser))
         .on_close(|s: &mut AppState| s.dismiss_page_menu());
+    let edits = selected || info.editable;
     if let Some(media) = info.media {
-        menu = menu.item(
-            item(
-                id,
-                if media.playing { "Pause" } else { "Play" },
-                move |s, _| {
-                    s.browser
-                        .send(id, ViewCommand::MediaAction(MediaAction::TogglePlay))
-                },
-            )
-            .icon(if media.playing {
-                &icons::PAUSE
-            } else {
-                &icons::RESUME
-            }),
-        );
-        menu = menu.item(item(
-            id,
-            if media.muted { "Unmute" } else { "Mute" },
-            move |s, _| {
-                s.browser
-                    .send(id, ViewCommand::MediaAction(MediaAction::ToggleMute))
-            },
-        ));
-        if media.can_enter_picture_in_picture || media.in_picture_in_picture {
-            let label = if media.in_picture_in_picture {
-                "Exit Picture in Picture"
-            } else {
-                "Picture in Picture"
-            };
-            menu = menu.item(item(id, label, move |s, _| {
-                s.browser.send(
-                    id,
-                    ViewCommand::MediaAction(MediaAction::TogglePictureInPicture),
-                )
-            }));
-        }
-        if !info.url.is_empty() || selected || info.editable {
-            menu = menu.separator();
-        }
+        menu = media_items(menu, id, media).separator();
     }
     if !info.url.is_empty() {
-        let label = if info.image {
-            "Open Image in New Tab"
-        } else {
-            "Open Link in New Tab"
-        };
-        let new_tab = item(id, label, move |s, _| {
-            s.browser.send(
-                id,
-                ViewCommand::OpenContext {
-                    request,
-                    new_tab: true,
-                },
-            )
-        });
-        menu = menu.item(if info.image {
-            new_tab.icon(&icons::OPEN_TAB)
-        } else {
-            new_tab
-        });
-        let url = info.url.clone();
-        if !info.image && opens_elsewhere(&url) {
-            let source = CopySource::Link { tab: id, request };
-            menu = link_destinations(menu, state, id, request, &url);
-            menu = menu.separator();
-            menu = crate::ui::profiles::container_menu(state, menu, source, &url);
-            menu = secondary_link_actions(menu, id, request, &url);
-        }
-        // Private windows keep nothing on disk they weren't asked to, and only web addresses
-        // download.
-        let can_save = !state.browser.private && elaris_core::downloads::web(&url);
-        if can_save {
-            let save_url = url.clone();
-            let profile = tab.site();
-            if !info.image && opens_elsewhere(&url) {
-                menu = menu.separator();
-            }
-            menu = menu.item(
-                if info.image {
-                    item(id, "Save Image As…", move |_, tx| {
-                        save_as(
-                            "Save Image As",
-                            save_url.clone(),
-                            profile.clone(),
-                            "image",
-                            tx,
-                        )
-                    })
-                } else {
-                    item(id, "Save Link As…", move |_, tx| {
-                        save_as(
-                            "Save Link As",
-                            save_url.clone(),
-                            profile.clone(),
-                            "download",
-                            tx,
-                        )
-                    })
-                }
-                .icon(&icons::DOWNLOAD),
-            );
-        }
-        if info.copyable_image {
-            if can_save || !info.image {
-                menu = menu.separator();
-            }
-            menu = menu.item(
-                item(id, "Copy Image", move |s, _| {
-                    s.browser.send(id, ViewCommand::CopyContextImage(request))
-                })
-                .icon(&icons::COPY),
-            );
-        }
-        if !info.copyable_image && can_save {
-            menu = menu.separator();
-        }
-        let (label, address) = if info.image {
-            ("Copy Image Address", url.clone())
-        } else {
-            ("Copy Link Address", crate::clean_link::for_copy(&url))
-        };
-        let cleaned = address != url;
-        menu = menu.item(item(id, label, move |_, tx| tx.copy(&address)).icon(&icons::LINK));
-        if cleaned {
-            menu = menu.item(item(id, "Copy Original Link", move |_, tx| tx.copy(&url)));
-        }
+        menu = address_items(menu, state, tab, info);
     } else if page_actions {
         menu = with_header(state, menu, tab, theme, state.browser.can_go_back(tab))
-            .separator()
-            .item(item(id, "Reload Without Cache", move |s, _| {
-                s.browser.reload_bypassing_cache(id)
-            }))
-            .separator()
-            .item(item(id, "Take Screenshot", move |s, _| {
-                s.browser.take_screenshot(id, false)
-            }))
-            .item(item(id, "Screenshot Full Page", move |s, _| {
-                s.browser.take_screenshot(id, true)
-            }))
+            .item(
+                item(id, "Reload Without Cache", move |s, _| {
+                    s.browser.reload_bypassing_cache(id)
+                })
+                .icon(&icons::RELOAD_FRESH)
+                .shortcut_of(Shortcut::ReloadBypassingCache),
+            )
             .separator();
+        menu = bookmark_item(menu, state, tab)
+            .item(
+                item(id, "Take Screenshot", move |s, _| {
+                    s.browser.take_screenshot(id, false)
+                })
+                .icon(&icons::CAMERA),
+            )
+            .item(
+                item(id, "Screenshot Full Page", move |s, _| {
+                    s.browser.take_screenshot(id, true)
+                })
+                .icon(&icons::FULL_PAGE),
+            );
         menu = crate::ui::profiles::container_menu(
             state,
             menu,
             CopySource::Link { tab: id, request },
             &tab.url,
-        );
-        menu = bookmark_item(menu, state, tab).separator();
+        )
+        .separator();
+        menu = translation_items(menu, tab);
         let reader = crate::ui::reader::action(state).filter(|(target, _)| *target == id);
         let label = reader.map_or(SiteControlAction::Reader.label(), |(_, label)| label);
-        menu = menu.item(
-            item(id, label, move |s, tx| crate::ui::reader::toggle(s, id, tx))
-                .icon(&icons::BOOK)
-                .disabled(reader.is_none()),
-        );
-        menu = translation_items(menu, tab);
+        menu = menu
+            .item(
+                item(id, label, move |s, tx| crate::ui::reader::toggle(s, id, tx))
+                    .icon(&icons::BOOK)
+                    .disabled(reader.is_none()),
+            )
+            .nested(page_style(state, id).icon(&icons::PALETTE));
     }
-    if selected {
-        if page_actions {
+    if edits {
+        if page_actions || !info.url.is_empty() {
             menu = menu.separator();
         }
-        // The page copies its own selection: the menu's text has no line breaks or formatting.
-        menu = menu.item(
-            item(id, "Copy", move |s, _| {
-                s.browser.send(id, ViewCommand::Edit(Edit::Copy))
-            })
-            .icon(&icons::COPY),
-        );
-        if let Some(url) = &info.highlight_url {
-            let url = crate::clean_link::for_copy(url);
-            menu = menu.item(
-                item(id, "Copy Link to Highlight", move |s, tx| {
-                    if !s.page_menu.answers(id, request) {
-                        return;
-                    }
-                    tx.copy_then(url.clone(), |s: &mut AppState, copied, tx| {
-                        if copied.is_err() {
-                            s.toasts.show(tx, "Couldn't copy the link");
-                        }
-                    });
-                })
-                .icon(&icons::LINK),
-            );
-        }
-        if let Some((query, quoted)) = search_text(&info.selection) {
-            let engine = state.page_search_label(id);
-            let engine = elaris_core::address::name_after_search(&engine);
-            menu = menu.item(
-                item(
-                    id,
-                    &format!("Search {engine} for \u{201c}{quoted}\u{201d}"),
-                    move |s, _| {
-                        if let Err(error) = s.search_from_page(id, &query) {
-                            s.address_error = Some(error.to_string());
-                        }
-                    },
-                )
-                .icon(&icons::SEARCH),
-            );
-        }
-        if info.editable {
-            menu = menu.item(item(id, "Cut", move |s, _| {
-                s.browser.send(id, ViewCommand::Edit(Edit::Cut))
-            }));
-        }
-    }
-    if info.editable {
-        if selected {
-            menu = menu.separator();
-        }
-        menu = menu.item(item(id, "Paste", move |_, tx| super::paste(id, false, tx)));
+        menu = edit_items(menu, state, id, info, selected);
     }
     if info.url.is_empty() {
-        if info.editable || selected {
-            menu = menu.separator();
-        }
-        menu = menu.item(item(id, "Select All", move |s, _| {
-            s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
-        }));
+        menu = menu.item(
+            item(id, "Select All", move |s, _| {
+                s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
+            })
+            .icon(&icons::SELECT_ALL)
+            .edit_shortcut("Select All"),
+        );
         if state.is_mini() {
-            menu = menu.item(item(id, "Open in Elaris", crate::app::open_in_browser));
-        }
-        if info.media.is_none() {
-            menu = page_style(menu.separator(), state, id);
+            menu = menu
+                .item(item(id, "Open in Elaris", crate::app::open_in_browser).icon(&icons::OPEN));
         }
     }
     menu = extensions::add(menu, id, &info.extensions, native_menus(state));
@@ -611,30 +482,210 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>) {
         menu = menu.separator();
     }
     if page_actions {
-        menu = menu.item(item(id, "View Page Source", move |s, _| {
-            s.browser.view_source(id)
-        }));
+        menu = menu.item(
+            item(id, "View Page Source", move |s, _| {
+                s.browser.view_source(id)
+            })
+            .icon(&icons::CODE)
+            .shortcut_of(Shortcut::ViewSource),
+        );
     }
     if inspect {
-        menu = menu.item(item(id, "Inspect Element", move |s, tx| {
-            tx.instant();
-            s.browser.toggle_devtools(id, true);
-        }));
+        // No shortcut: the Developer Tools key opens the tools without picking this element.
+        menu = menu.item(
+            item(id, "Inspect Element", move |s, tx| {
+                tx.instant();
+                s.browser.toggle_devtools(id, true);
+            })
+            .icon(&icons::INSPECT),
+        );
     }
     menu.build(state, theme, layer);
 }
 
+fn media_items(menu: Menu, id: TabId, media: MediaMenu) -> Menu {
+    let send = move |label, glyph, action| {
+        item(id, label, move |s, _| {
+            s.browser.send(id, ViewCommand::MediaAction(action))
+        })
+        .icon(glyph)
+    };
+    let (play, play_glyph) = if media.playing {
+        ("Pause", &icons::PAUSE)
+    } else {
+        ("Play", &icons::RESUME)
+    };
+    let (mute, mute_glyph) = if media.muted {
+        ("Unmute", &icons::AUTOPLAY)
+    } else {
+        ("Mute", &icons::MUTED)
+    };
+    let menu = menu
+        .item(send(play, play_glyph, MediaAction::TogglePlay))
+        .item(send(mute, mute_glyph, MediaAction::ToggleMute));
+    if !media.can_enter_picture_in_picture && !media.in_picture_in_picture {
+        return menu;
+    }
+    let label = if media.in_picture_in_picture {
+        "Exit Picture in Picture"
+    } else {
+        "Picture in Picture"
+    };
+    menu.item(send(
+        label,
+        &icons::PICTURE_IN_PICTURE,
+        MediaAction::TogglePictureInPicture,
+    ))
+}
+
+/// What the menu offers for the link or picture it opened on: open it, then save or copy it.
+fn address_items(mut menu: Menu, state: &AppState, tab: &Tab, info: &PageMenu) -> Menu {
+    let id = tab.id();
+    let request = info.request;
+    let url = info.url.clone();
+    let label = if info.image {
+        "Open Image in New Tab"
+    } else {
+        "Open Link in New Tab"
+    };
+    let mut open = item(id, label, move |s, _| {
+        s.browser.send(
+            id,
+            ViewCommand::OpenContext {
+                request,
+                new_tab: true,
+            },
+        )
+    })
+    .icon(&icons::OPEN_TAB);
+    if !info.image && opens_elsewhere(&url) {
+        open = open.hint(click_hint("Ctrl", "⌘"));
+    }
+    menu = menu.item(open);
+    if !info.image && opens_elsewhere(&url) {
+        let source = CopySource::Link { tab: id, request };
+        menu = link_destinations(menu, state, id, request, &url).separator();
+        menu = crate::ui::profiles::container_menu(state, menu, source, &url);
+        menu = secondary_link_actions(menu, state, id, request, &url).separator();
+    }
+    // Private windows keep nothing on disk they weren't asked to, and only web addresses
+    // download.
+    if !state.browser.private && elaris_core::downloads::web(&url) {
+        let (label, title, fallback) = if info.image {
+            ("Save Image As…", "Save Image As", "image")
+        } else {
+            ("Save Link As…", "Save Link As", "download")
+        };
+        let save_url = url.clone();
+        let profile = tab.site();
+        menu = menu.item(
+            item(id, label, move |_, tx| {
+                save_as(title, save_url.clone(), profile.clone(), fallback, tx)
+            })
+            .icon(&icons::DOWNLOAD),
+        );
+        if info.image {
+            menu = menu.separator();
+        }
+    }
+    if info.copyable_image {
+        menu = menu.item(
+            item(id, "Copy Image", move |s, _| {
+                s.browser.send(id, ViewCommand::CopyContextImage(request))
+            })
+            .icon(&icons::COPY),
+        );
+    }
+    let (label, address) = if info.image {
+        ("Copy Image Address", url.clone())
+    } else {
+        ("Copy Link Address", crate::clean_link::for_copy(&url))
+    };
+    let cleaned = address != url;
+    menu = menu.item(item(id, label, move |_, tx| tx.copy(&address)).icon(&icons::LINK));
+    if cleaned {
+        menu = menu
+            .item(item(id, "Copy Original Link", move |_, tx| tx.copy(&url)).icon(&icons::LINK));
+    }
+    menu
+}
+
+/// Cut, Copy and Paste, with what else the selected text offers.
+fn edit_items(
+    mut menu: Menu,
+    state: &AppState,
+    id: TabId,
+    info: &PageMenu,
+    selected: bool,
+) -> Menu {
+    let request = info.request;
+    let edit = |label, glyph, action: Edit| {
+        item(id, label, move |s, _| {
+            s.browser.send(id, ViewCommand::Edit(action.clone()))
+        })
+        .icon(glyph)
+        .edit_shortcut(label)
+    };
+    if selected && info.editable {
+        menu = menu.item(edit("Cut", &icons::CUT, Edit::Cut));
+    }
+    if selected {
+        // The page copies its own selection: the menu's text has no line breaks or formatting.
+        menu = menu.item(edit("Copy", &icons::COPY, Edit::Copy));
+    }
+    if info.editable {
+        menu = menu.item(
+            item(id, "Paste", move |_, tx| super::paste(id, false, tx))
+                .icon(&icons::PASTE)
+                .edit_shortcut("Paste"),
+        );
+    }
+    if !selected {
+        return menu;
+    }
+    if let Some(url) = &info.highlight_url {
+        let url = crate::clean_link::for_copy(url);
+        menu = menu.item(
+            item(id, "Copy Link to Highlight", move |s, tx| {
+                if !s.page_menu.answers(id, request) {
+                    return;
+                }
+                tx.copy_then(url.clone(), |s: &mut AppState, copied, tx| {
+                    if copied.is_err() {
+                        s.toasts.show(tx, "Couldn't copy the link");
+                    }
+                });
+            })
+            .icon(&icons::LINK),
+        );
+    }
+    if let Some((query, quoted)) = search_text(&info.selection) {
+        let engine = state.page_search_label(id);
+        let engine = elaris_core::address::name_after_search(&engine);
+        menu = menu.item(
+            item(
+                id,
+                &format!("Search {engine} for \u{201c}{quoted}\u{201d}"),
+                move |s, _| {
+                    if let Err(error) = s.search_from_page(id, &query) {
+                        s.address_error = Some(error.to_string());
+                    }
+                },
+            )
+            .icon(&icons::SEARCH),
+        );
+    }
+    menu
+}
+
 /// "Page Style", the choice Settings offers under Appearance. Connected tabs need pages edge to
 /// edge, so the choices are disabled with them.
-pub(crate) fn page_style(menu: Menu, state: &AppState, id: TabId) -> Menu {
-    menu.submenu(
-        "Page Style",
-        PageStyle::ALL.map(|style| {
-            item(id, style.label(), move |s, _| s.set_page_style(style))
-                .checked(state.page_style() == style)
-                .disabled(state.connected_tabs())
-        }),
-    )
+pub(crate) fn page_style(state: &AppState, id: TabId) -> Submenu {
+    Submenu::new("Page Style").items(PageStyle::ALL.map(|style| {
+        item(id, style.label(), move |s, _| s.set_page_style(style))
+            .checked(state.page_style() == style)
+            .disabled(state.connected_tabs())
+    }))
 }
 
 /// The page's translation choices, as the address field's translate button offers them.
@@ -659,50 +710,89 @@ fn translation_items(mut menu: Menu, tab: &Tab) -> Menu {
 fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url: &str) -> Menu {
     let private = state.browser.private;
     let window_url = url.to_owned();
-    let mut menu = menu.item(item(id, "Open Link in New Window", move |state, tx| {
+    let window = item(id, "Open Link in New Window", move |state, tx| {
         state.open_link_window(id, &window_url, private, tx);
-    }));
+    })
+    .icon(&icons::OPEN);
+    let mut menu = menu.item(with_link_click(window, state, id, LinkClick::Window));
     let split_url = url.to_owned();
-    menu = menu.item(item(id, "Open Link in Split View", move |s, tx| {
-        s.split_context_link(id, split_url.clone(), request);
-        tx.focus(crate::ui::viewport::focus_key(&s.browser), false);
-    }));
+    menu = menu.item(
+        item(id, "Open Link in Split View", move |s, tx| {
+            s.split_context_link(id, split_url.clone(), request);
+            tx.focus(crate::ui::viewport::focus_key(&s.browser), false);
+        })
+        .icon(&icons::SPLIT_VIEW),
+    );
     if !private {
         let private_url = url.to_owned();
-        menu = menu.item(item(
-            id,
-            "Open Link in Incognito Window",
-            move |state, tx| {
+        menu = menu.item(
+            item(id, "Open Link in Incognito Window", move |state, tx| {
                 state.open_link_window(id, &private_url, true, tx);
-            },
-        ));
+            })
+            .icon(&icons::LOCK),
+        );
     }
     menu
 }
 
-fn secondary_link_actions(menu: Menu, id: TabId, request: u64, url: &str) -> Menu {
+/// A click on a link with keys held, as this platform writes it.
+fn click_hint(keys: &str, macos: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("{macos}Click")
+    } else {
+        format!("{keys}+Click")
+    }
+}
+
+/// The click that opens a link of `id` the way `click` does, which a setting can change or turn off.
+fn with_link_click(item: MenuItem, state: &AppState, id: TabId, click: LinkClick) -> MenuItem {
+    let setting = state.browser.peek_click_in(id);
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    let hint = [(shift, "Shift", "⇧"), (alt, "Alt", "⌥")]
+        .into_iter()
+        .find(|(mods, ..)| link_click(setting, *mods) == click);
+    match hint {
+        Some((_, keys, macos)) => item.hint(click_hint(keys, macos)),
+        None => item,
+    }
+}
+
+fn secondary_link_actions(
+    menu: Menu,
+    state: &AppState,
+    id: TabId,
+    request: u64,
+    url: &str,
+) -> Menu {
     let mini_url = url.to_owned();
+    let peek = item(id, "Peek Link", move |s, _| {
+        let point = s.page_menu.point_in_page;
+        s.browser.peek_context_link(id, point, request);
+    })
+    .icon(&icons::EYE);
     menu.item(
         item(id, "Open Link in Mini Window", move |s, _| {
             s.browser.send(id, ViewCommand::PrepareContext(request));
             s.open_prepared_link(id, mini_url.clone(), request, true);
         })
-        .hint(if cfg!(target_os = "macos") {
-            "⌥⌘Click"
-        } else {
-            "Ctrl+Alt+Click"
-        }),
+        .icon(&icons::PICTURE_IN_PICTURE)
+        .hint(click_hint("Ctrl+Alt", "⌥⌘")),
     )
-    .item(item(id, "Peek Link", move |s, _| {
-        let point = s.page_menu.point_in_page;
-        s.browser.peek_context_link(id, point, request);
-    }))
+    .item(with_link_click(peek, state, id, LinkClick::Peek))
 }
 
 /// Bookmarks the page, or removes its bookmark, as the tab menu does.
 fn bookmark_item(menu: Menu, state: &AppState, tab: &Tab) -> Menu {
     let id = tab.id();
     let bookmarked = state.is_bookmarked(tab).then(|| tab.url.clone());
+    let unmarked = bookmarked.is_none();
     let glyph = if bookmarked.is_some() {
         &icons::STAR_FILLED
     } else {
@@ -721,6 +811,8 @@ fn bookmark_item(menu: Menu, state: &AppState, tab: &Tab) -> Menu {
                 None => s.bookmark_tab_with_toast(id, false, tx),
             },
         )
-        .icon(glyph),
+        .icon(glyph)
+        // On a bookmarked page the shortcut edits the bookmark instead.
+        .shortcut_if(unmarked, Shortcut::BookmarkPage),
     )
 }

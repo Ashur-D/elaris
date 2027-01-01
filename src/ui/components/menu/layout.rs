@@ -6,12 +6,21 @@ use elaris_core::settings::{BookmarksBar, LAYOUT_PRESETS};
 use elaris_ui::Tx;
 
 use crate::app::AppState;
+use crate::ui::icons;
 
 use super::{Menu, MenuItem, Submenu};
 
 pub(crate) fn layout_presets(state: &AppState, menu: Menu, close: fn(&mut AppState)) -> Menu {
-    menu.submenu("Browser Layout", presets(state, close))
-        .submenu("Show Bookmarks Bar", bookmarks(state, close))
+    menu.nested(
+        Submenu::new("Browser Layout")
+            .icon(&icons::GRID)
+            .items(presets(state, close)),
+    )
+    .nested(
+        Submenu::new("Show Bookmarks Bar")
+            .icon(&icons::STAR)
+            .items(bookmarks(state, close)),
+    )
 }
 
 pub(crate) fn layout_tools(state: &AppState, tools: Submenu, close: fn(&mut AppState)) -> Submenu {

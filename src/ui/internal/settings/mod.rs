@@ -59,11 +59,13 @@ const SECTION_PREFIX: &str = "settings-section-";
 pub(super) const ACTIONS: &[PageAction] = &[
     PageAction {
         label: "Edit config.toml",
+        icon: &icons::EDIT,
         enabled: |_| true,
         run: |state, _| state.open_config_file(),
     },
     PageAction {
         label: "Reload config.toml",
+        icon: &icons::RELOAD,
         enabled: |_| true,
         run: |state, _| state.reload_configuration(),
     },

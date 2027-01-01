@@ -61,6 +61,7 @@ mod folders;
 mod fullscreen;
 mod history;
 mod memory_saver;
+mod menu_shots;
 mod new_tab_profiles;
 mod omnibox;
 mod omnibox_cache;

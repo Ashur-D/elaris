@@ -653,7 +653,7 @@ pub(crate) const MENU_HEADER_PADDING: f32 = 8.0;
 pub(crate) const MENU_IDENTITY_HEIGHT: f32 =
     MENU_TITLE_LINE + MENU_ADDRESS_LINE + 2.0 * MENU_HEADER_PADDING;
 pub(crate) const MENU_BODY_BOTTOM_GAP: f32 = 2.0;
-pub(crate) const MENU_NAV_WIDTH: f32 = 80.0;
+pub(crate) const MENU_NAV_PADDING: f32 = space::S2;
 pub(crate) const MENU_NAV_HEIGHT: f32 = 26.0;
 pub(crate) const MENU_NAV_GAP: f32 = space::S1;
 pub(crate) const MENU_NAV_RADIUS: f32 = MENU_ITEM_RADIUS - MENU_INSET;

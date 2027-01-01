@@ -29,16 +29,19 @@ const DIALOG_WIDTH: f32 = theme::PAGE_DIALOG_WIDTH;
 pub(super) const ACTIONS: &[PageAction] = &[
     PageAction {
         label: "Refresh",
+        icon: &icons::RELOAD,
         enabled: |state| !state.browser.private && !state.history_page.loading,
         run: |state, _| state.request_history_page(),
     },
     PageAction {
         label: "Clear History…",
+        icon: &icons::TRASH,
         enabled: |state| !state.browser.private && !state.history_page.writing,
         run: |state, _| state.history_page.confirming = Some(HistoryConfirm::Clear),
     },
     PageAction {
         label: "Clear Browsing Data…",
+        icon: &icons::TRASH,
         enabled: |state| !state.browser.private && state.history_page_is_own(),
         run: |state, _| state.open_clear_data(),
     },

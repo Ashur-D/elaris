@@ -150,6 +150,7 @@ impl PageContext<'_> {
 /// A command a page offers in its context menu.
 pub(super) struct PageAction {
     pub(crate) label: &'static str,
+    pub(crate) icon: &'static elaris_ui::Icon,
     /// Whether it can run now; disabled items stay visible so the menu keeps its shape.
     pub(crate) enabled: fn(&AppState) -> bool,
     pub(crate) run: fn(&mut AppState, &mut elaris_ui::Tx),

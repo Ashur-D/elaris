@@ -232,14 +232,6 @@ impl Menu {
         self
     }
 
-    pub(crate) fn submenu(
-        self,
-        title: impl Into<String>,
-        items: impl IntoIterator<Item = MenuItem>,
-    ) -> Self {
-        self.nested(Submenu::new(title).items(items))
-    }
-
     pub(crate) fn nested(mut self, submenu: Submenu) -> Self {
         self.entries.push(Entry::Submenu(Box::new(submenu)));
         self

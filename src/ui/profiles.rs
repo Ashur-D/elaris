@@ -90,7 +90,8 @@ pub(super) fn container_menu(state: &AppState, menu: Menu, source: CopySource, u
         .min(theme::HORIZONTAL_TAB_MAX);
     let item = |name: &str| MenuItem::new(name).label_width(width);
     let new_tab = matches!(source, CopySource::NewTab);
-    let mut choices = Submenu::new(if new_tab { "New Tab in" } else { "Open in" });
+    let mut choices =
+        Submenu::new(if new_tab { "New Tab in" } else { "Open in" }).icon(&super::icons::PERSON);
     let mut listed = false;
     for info in containers.into_iter().filter(|s| Some(s.key()) != current) {
         let label = info.menu_label(profile);
@@ -122,9 +123,11 @@ pub(super) fn container_menu(state: &AppState, menu: Menu, source: CopySource, u
             choices = choices.separator();
         }
         let url = url.to_owned();
-        choices = choices.item(item(NEW).on_select_tx(move |state: &mut AppState, tx| {
-            state.copy_address(source, &url, tx, |state, _| state.new_container(&url));
-        }));
+        choices = choices.item(item(NEW).icon(&super::icons::PLUS).on_select_tx(
+            move |state: &mut AppState, tx| {
+                state.copy_address(source, &url, tx, |state, _| state.new_container(&url));
+            },
+        ));
     }
     if new_tab && state.new_tab_menu_open() {
         menu.inline(choices)

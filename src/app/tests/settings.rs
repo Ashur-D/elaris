@@ -383,10 +383,10 @@ fn internal_pages_open_a_context_menu_with_page_actions() {
             "Edit config.toml",
             "Reload config.toml",
             "Copy Page Address",
+            "Page Style",
             "History",
             "Bookmarks",
             "Task Manager",
-            "Page Style",
         ]
     );
 
