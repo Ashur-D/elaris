@@ -5,12 +5,70 @@ use crate::profiles::ProfileShared;
 use crate::tab::TabSection;
 use elaris_core::bookmarks::BookmarkId;
 use elaris_core::settings::{BookmarksBar, TabLayout};
+use elaris_session::internal::InternalPage;
 use elaris_ui::Tx;
 use std::sync::Arc;
+
+pub(in crate::app) fn visit(state: &mut AppState, url: &str, title: &str) -> crate::tab::TabId {
+    use crate::engine::TabUpdate;
+
+    let id = state.browser.open_tab(url).unwrap();
+    let tab = state.browser.tab_mut(id).unwrap();
+    tab.update(TabUpdate::NavigationCommitted(url.into()));
+    tab.update(TabUpdate::Title(title.into()));
+    tab.update(TabUpdate::Loading(false));
+    id
+}
 
 fn bookmark_on(state: &AppState) -> Option<BookmarkId> {
     let url = state.browser.active_tab()?.url.clone();
     state.bookmarks().find_url(&url).map(|bookmark| bookmark.id)
+}
+
+#[test]
+fn displaying_bookmarks_only_loads_a_page_when_opened() {
+    use crate::engine::{Command, Engine, ViewCommand};
+    use elaris_core::settings::ToolbarItem;
+    use elaris_ui::{Env, Runtime};
+
+    let loads = ["manager", "bar", "menu"].map(|surface| {
+        let page = if surface == "manager" {
+            InternalPage::Bookmarks
+        } else {
+            InternalPage::NewTab
+        };
+        let mut state = AppState::new_in(&ProfileShared::detached(), Some(page.address()));
+        if surface == "bar" {
+            state.set_tab_layout(TabLayout::Horizontal);
+            state.set_bookmarks_bar(BookmarksBar::Always);
+        } else if surface == "menu" {
+            state.settings.toolbar.end.insert(1, ToolbarItem::Bookmarks);
+            state.bookmarks.sidebar_menu = true;
+        }
+        let url = "https://saved.test/";
+        let id = state
+            .bookmarks()
+            .add_link(BookmarkId::BAR, "", url, 1)
+            .unwrap();
+        let (engine, fake) = Engine::fake();
+        state.browser.connect(engine);
+        state.browser.note_dark(false);
+        state.browser.set_viewport([1280.0, 860.0]);
+        let mut window = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::default());
+        window.poll = Some(crate::app::poll);
+        settle(&mut window);
+        let count = || {
+            fake.commands
+                .try_iter()
+                .filter(|command| matches!(command, Command::View(_, ViewCommand::Load(address)) if address == url))
+                .count()
+        };
+        let displayed = count();
+        window.update(|state, tx| state.open_bookmark(id, false, tx));
+        settle(&mut window);
+        (displayed, count())
+    });
+    assert_eq!(loads, [(0, 1); 3]);
 }
 
 #[test]
@@ -55,45 +113,37 @@ fn a_change_in_one_profile_is_not_seen_by_another() {
 }
 
 #[test]
-#[ignore = "UI-only timing probe, run with --nocapture"]
-fn bookmark_details_timings() {
-    let mut state = AppState::new(Some("elaris://bookmarks"));
-    let (engine, _fake) = crate::engine::Engine::fake();
-    state.browser.connect(engine);
-    state
-        .change_bookmarks(|bookmarks| {
-            for i in 0..5_000 {
-                bookmarks.add_link(
-                    BookmarkId::BAR,
-                    "Reading list",
-                    &format!("https://example.com/{i}"),
-                    0,
-                )?;
-            }
-            Ok(())
-        })
+fn bookmark_details_wait_for_the_document_at_the_saved_address() {
+    use crate::engine::TabUpdate;
+
+    let mut state = AppState::new(None);
+    let url = "https://saved.test/";
+    let id = state
+        .bookmarks()
+        .add_link(BookmarkId::BAR, "", url, 1)
         .unwrap();
-    state.bookmarks.page.search.text = "reading example".into();
-    state
-        .bookmarks
-        .page
-        .rows(&state.bookmarks(), state.bookmarks_revision());
-    state.bookmarks.page.visible = 0..10;
-    let mut tx = Tx::default();
-    let polled = crate::browser::Polled::default();
-    state.poll_bookmark_details(&polled, &mut tx);
-    assert!(state.browser.fetching());
-    let mut samples = Vec::new();
-    for _ in 0..101 {
-        let start = std::time::Instant::now();
-        std::hint::black_box(state.poll_bookmark_details(&polled, &mut tx));
-        samples.push(start.elapsed());
-    }
-    samples.sort_unstable();
-    eprintln!(
-        "busy bookmark fetches median {:?} p95 {:?}",
-        samples[50], samples[95]
+    let tab = visit(&mut state, "https://previous.test/", "Previous page");
+    state.browser.restore_favicon(tab, 1, 1, vec![7; 4]);
+    state.browser.navigate(tab, url).unwrap();
+    assert!(!state.poll_bookmark_details(true));
+    assert!(
+        state
+            .bookmark_tab_icon(state.bookmarks().get(id).unwrap())
+            .is_none()
     );
+    let page = state.browser.tab_mut(tab).unwrap();
+    page.update(TabUpdate::Loading(true));
+    page.update(TabUpdate::NavigationCommitted(url.into()));
+    assert!(!state.poll_bookmark_details(true));
+    let page = state.browser.tab_mut(tab).unwrap();
+    page.update(TabUpdate::Title("Saved page".into()));
+    page.update(TabUpdate::Loading(false));
+    state.browser.restore_favicon(tab, 1, 1, vec![9; 4]);
+    assert!(state.poll_bookmark_details(true));
+    let tree = state.bookmarks();
+    let saved = tree.get(id).unwrap();
+    assert_eq!(saved.title, "Saved page");
+    assert_eq!(saved.favicon.as_ref().unwrap().rgba.as_ref(), &[9; 4]);
 }
 
 #[test]
@@ -112,155 +162,12 @@ fn a_tab_of_another_profile_never_fills_in_this_profiles_bookmarks() {
         .create_space("Work", None, None, other)
         .unwrap();
     state.browser.focus_space(work);
-    let tab = state.browser.open_tab("https://docs.rs/").unwrap();
-    state.browser.restore_favicon(tab, 1, 1, vec![9, 9, 9, 9]);
+    let tab = visit(&mut state, "https://docs.rs/", "Other profile");
+    state.browser.restore_favicon(tab, 1, 1, vec![9; 4]);
     state.browser.focus_space(state.browser.spaces().first());
-    let changed = crate::browser::Polled {
-        changed: true,
-        ..Default::default()
-    };
-    state.poll_bookmark_details(&changed, &mut Tx::default());
+    assert!(!state.poll_bookmark_details(true));
+    assert!(state.bookmarks().get(id).unwrap().title.is_empty());
     assert!(state.bookmarks().get(id).unwrap().favicon.is_none());
-}
-
-#[test]
-fn a_bookmark_readdressed_in_another_window_fetches_its_page_again() {
-    let mut shown = AppState::new(Some("https://example.com/"));
-    let (engine, fake) = crate::engine::Engine::fake();
-    shown.browser.connect(engine);
-    shown.bookmarks.sidebar_menu = true;
-    let mut editing = AppState::new(Some("https://example.com/"));
-    editing.bookmarks =
-        crate::app::bookmarks::BookmarksState::with_list(shown.bookmarks.shared_list());
-    let id = shown
-        .bookmarks()
-        .add_link(BookmarkId::BAR, "", "https://docs.rs/", 0)
-        .unwrap();
-    let mut tx = Tx::default();
-    let loads = |fake: &crate::engine::FakeEngine| -> Vec<TabId> {
-        fake.commands
-            .try_iter()
-            .filter_map(|command| match command {
-                crate::engine::Command::View(fetch, crate::engine::ViewCommand::Load(url))
-                    if url == "https://docs.rs/" =>
-                {
-                    Some(fetch)
-                }
-                _ => None,
-            })
-            .collect()
-    };
-    shown.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    let fetch = loads(&fake);
-    assert_eq!(fetch.len(), 1);
-    for update in [
-        crate::engine::TabUpdate::Title("Docs".into()),
-        crate::engine::TabUpdate::Favicon(Some(elaris::engine_api::Favicon {
-            width: 1,
-            height: 1,
-            rgba: vec![1, 2, 3, 4],
-        })),
-    ] {
-        fake.updates
-            .send(crate::engine::Update::Tab(fetch[0], update))
-            .unwrap();
-    }
-    let polled = shown.browser.poll();
-    shown.poll_bookmark_details(&polled, &mut tx);
-    assert!(!shown.bookmarks().get(id).unwrap().missing_details());
-
-    // The other window moves it away and back, which clears what the first fetch found.
-    for url in ["https://crates.io/", "https://docs.rs/"] {
-        editing.edit_bookmark(id, BookmarkEditorOrigin::Page);
-        let editor = editing.bookmarks.editor.as_mut().unwrap();
-        editor.url.replace_text(url.to_owned());
-        editing.save_bookmark_editor();
-    }
-    shown.poll_bookmarks();
-    shown.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(loads(&fake).len(), 1);
-}
-
-fn docs_loads(fake: &crate::engine::FakeEngine) -> usize {
-    fake.commands
-        .try_iter()
-        .filter(|command| {
-            matches!(
-                command,
-                crate::engine::Command::View(_, crate::engine::ViewCommand::Load(url))
-                    if url == "https://docs.rs/"
-            )
-        })
-        .count()
-}
-
-fn window_sharing(list: Option<&AppState>) -> (AppState, crate::engine::FakeEngine) {
-    let mut state = AppState::new(Some("https://example.com/"));
-    if let Some(other) = list {
-        state.bookmarks =
-            crate::app::bookmarks::BookmarksState::with_list(other.bookmarks.shared_list());
-    }
-    let (engine, fake) = crate::engine::Engine::fake();
-    state.browser.connect(engine);
-    state.bookmarks.sidebar_menu = true;
-    (state, fake)
-}
-
-#[test]
-fn a_window_closed_mid_fetch_wakes_another_window_to_fetch_the_page() {
-    let (mut closing, closing_fake) = window_sharing(None);
-    let (mut other, other_fake) = window_sharing(Some(&closing));
-    let woken = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = Arc::clone(&woken);
-    crate::engine::register_window_waker(
-        other.window_id,
-        Arc::new(move || flag.store(true, std::sync::atomic::Ordering::SeqCst)),
-    );
-    closing
-        .bookmarks()
-        .add_link(BookmarkId::BAR, "", "https://docs.rs/", 0)
-        .unwrap();
-    let mut tx = Tx::default();
-    closing.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(docs_loads(&closing_fake), 1);
-    other.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(docs_loads(&other_fake), 0);
-    woken.store(false, std::sync::atomic::Ordering::SeqCst);
-
-    closing.release_bookmark_fetches();
-    closing.browser.close_window_views();
-    crate::engine::unregister_window_waker(other.window_id);
-    assert!(woken.load(std::sync::atomic::Ordering::SeqCst));
-    other.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(docs_loads(&other_fake), 1);
-}
-
-#[test]
-fn a_window_closed_mid_fetch_keeps_a_newer_claim_from_another_window() {
-    let (mut closing, closing_fake) = window_sharing(None);
-    let (mut newer, newer_fake) = window_sharing(Some(&closing));
-    let (mut third, third_fake) = window_sharing(Some(&closing));
-    let id = closing
-        .bookmarks()
-        .add_link(BookmarkId::BAR, "", "https://docs.rs/", 0)
-        .unwrap();
-    let mut tx = Tx::default();
-    closing.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(docs_loads(&closing_fake), 1);
-    // Moving the bookmark away and back clears the claim, so the newer window fetches too.
-    for url in ["https://crates.io/", "https://docs.rs/"] {
-        newer.edit_bookmark(id, BookmarkEditorOrigin::Page);
-        let editor = newer.bookmarks.editor.as_mut().unwrap();
-        editor.url.replace_text(url.to_owned());
-        newer.save_bookmark_editor();
-    }
-    newer.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(docs_loads(&newer_fake), 1);
-
-    closing.release_bookmark_fetches();
-    closing.browser.close_window_views();
-    third.poll_bookmark_details(&crate::browser::Polled::default(), &mut tx);
-    assert_eq!(docs_loads(&third_fake), 0);
 }
 
 #[test]
@@ -271,14 +178,15 @@ fn private_windows_do_not_enrich_shared_bookmarks() {
         .bookmarks()
         .add_link(BookmarkId::BAR, "", "https://example.com/", 0)
         .unwrap();
-    let tab = state.browser.active_tab().unwrap().id();
+    let tab = visit(&mut state, "https://example.com/", "Private page");
     state.browser.restore_favicon(tab, 1, 1, vec![9; 4]);
-    let polled = crate::browser::Polled {
-        changed: true,
-        ..Default::default()
-    };
-
-    assert!(!state.poll_bookmark_details(&polled, &mut Tx::default()));
+    assert!(!state.poll_bookmark_details(true));
+    assert!(
+        state
+            .bookmark_tab_icon(state.bookmarks().get(id).unwrap())
+            .is_none()
+    );
+    assert!(state.bookmarks().get(id).unwrap().title.is_empty());
     assert!(state.bookmarks().get(id).unwrap().favicon.is_none());
 }
 
@@ -332,6 +240,50 @@ fn reload_bookmarks_replaces_the_shared_list_and_invalidates_open_editors() {
     assert!(other.bookmarks.editor.is_none());
     assert!(other.bookmarks().get(id).is_none());
     assert_eq!(other.bookmarks().bar()[0].label(), "From my editor");
+}
+
+#[test]
+fn open_tab_details_fill_duplicate_bookmarks_without_overwriting_names_or_icons() {
+    let mut state = AppState::new(None);
+    let tab = visit(&mut state, "https://example.com/", "From tab");
+    state.browser.restore_favicon(tab, 1, 1, vec![9; 4]);
+    let saved_icon = elaris_core::bookmarks::Favicon::new(1, 1, &[7; 4]).unwrap();
+    let (first, second, unrelated) = {
+        let mut bookmarks = state.bookmarks();
+        let first = bookmarks
+            .add_link(BookmarkId::BAR, "", "https://example.com/", 0)
+            .unwrap();
+        bookmarks.fill_details("https://example.com/", None, Some(&saved_icon));
+        (
+            first,
+            bookmarks
+                .add_link(BookmarkId::OTHER, "Custom", "https://example.com/", 0)
+                .unwrap(),
+            bookmarks
+                .add_link(BookmarkId::OTHER, "", "https://unrelated.example/", 0)
+                .unwrap(),
+        )
+    };
+    assert!(state.poll_bookmark_details(true));
+    let bookmarks = state.bookmarks();
+    assert_eq!(bookmarks.get(first).unwrap().title, "From tab");
+    assert_eq!(bookmarks.get(second).unwrap().title, "Custom");
+    assert_eq!(
+        bookmarks.get(first).unwrap().favicon.as_ref(),
+        Some(&saved_icon)
+    );
+    assert_eq!(
+        bookmarks
+            .get(second)
+            .unwrap()
+            .favicon
+            .as_ref()
+            .unwrap()
+            .rgba
+            .as_ref(),
+        &[9; 4]
+    );
+    assert!(bookmarks.get(unrelated).unwrap().favicon.is_none());
 }
 
 /// An import goes into the bookmarks of the profile on screen when it was asked for; once the
@@ -566,6 +518,13 @@ fn a_bookmark_never_shows_the_icon_of_a_page_of_another_profile() {
     let (mut state, foreign, _work) = with_a_work_tab(&dir);
     state
         .browser
+        .tab_mut(foreign)
+        .unwrap()
+        .update(crate::engine::TabUpdate::NavigationCommitted(
+            "https://work.example/".into(),
+        ));
+    state
+        .browser
         .restore_favicon(foreign, 1, 1, vec![9, 9, 9, 9]);
     let id = state
         .bookmarks()
@@ -574,7 +533,7 @@ fn a_bookmark_never_shows_the_icon_of_a_page_of_another_profile() {
     let bookmark = state.bookmarks().get(id).unwrap().clone();
     assert!(state.bookmark_tab_icon(&bookmark).is_none());
 
-    let own = state.browser.open_tab("https://work.example/").unwrap();
+    let own = visit(&mut state, "https://work.example/", "Home");
     state.browser.restore_favicon(own, 1, 1, vec![1, 2, 3, 255]);
     let shown = state
         .bookmark_tab_icon(&bookmark)
@@ -790,11 +749,7 @@ fn a_page_reopened_in_another_profile_brings_no_title_or_icon_to_its_bookmarks()
             let pinned = tab.pinned_page().map(|page| page.url.as_str());
             assert_eq!(pinned, custom.map(|_| PIN), "{when}");
         }
-        let changed = crate::browser::Polled {
-            changed: true,
-            ..Default::default()
-        };
-        state.poll_bookmark_details(&changed, &mut Tx::default());
+        state.poll_bookmark_details(true);
         for id in bookmarked {
             let bookmarks = state.bookmarks();
             let link = bookmarks.get(id).unwrap();
@@ -871,24 +826,15 @@ fn bookmark_collection_cost() {
             std::fs::read_to_string(storage.bookmarks_path()).unwrap(),
             state.bookmarks().encode_toml()
         );
-        let changed = crate::browser::Polled {
-            changed: true,
-            ..Default::default()
-        };
-        let mut tx = Tx::default();
-        state.poll_bookmark_details(&changed, &mut tx);
+        state.poll_bookmark_details(true);
         let start = Instant::now();
         for _ in 0..100 {
-            std::hint::black_box(state.poll_bookmark_details(&changed, &mut tx));
+            std::hint::black_box(state.poll_bookmark_details(true));
         }
         let polls = start.elapsed();
-        let (engine, _fake) = crate::engine::Engine::fake();
-        state.browser.connect(engine);
-        state.poll_bookmark_details(&changed, &mut tx);
         eprintln!(
-            "{count} links: median edit return {:?}, 100 changed polls {polls:?}, hidden tail loads {}",
-            edits[2],
-            state.browser.fetch_urls().count()
+            "{count} links: median edit return {:?}, 100 changed polls {polls:?}",
+            edits[2]
         );
     }
 }
@@ -919,31 +865,23 @@ fn switching_profiles_while_a_bookmark_is_saving_keeps_the_edit_with_its_owner()
 #[test]
 fn changing_a_link_in_another_window_refreshes_which_tab_details_can_help() {
     let shared = ProfileShared::detached();
-    let mut reading = AppState::new_in(&shared, Some("https://reading.test/"));
+    let mut reading = AppState::new_in(&shared, None);
     let mut editing = AppState::new_in(&shared, None);
-    let tab = reading.browser.active_tab().unwrap().id();
-    let page = reading.browser.tab_mut(tab).unwrap();
-    page.loading = false;
-    page.title = "From tab".into();
-    let changed = crate::browser::Polled {
-        changed: true,
-        ..Default::default()
-    };
-    let mut tx = Tx::default();
+    let tab = visit(&mut reading, "https://reading.test/", "From tab");
     let id = editing
         .change_bookmarks(|tree| tree.add_link(BookmarkId::BAR, "", "https://elsewhere.test/", 1))
         .unwrap();
     reading.poll_bookmarks();
-    assert!(!reading.poll_bookmark_details(&changed, &mut tx));
+    assert!(!reading.poll_bookmark_details(false));
     editing
         .change_bookmarks(|tree| tree.edit(id, "", Some("https://reading.test/")))
         .unwrap();
     reading.poll_bookmarks();
-    assert!(reading.poll_bookmark_details(&changed, &mut tx));
+    assert!(reading.poll_bookmark_details(false));
     assert_eq!(reading.bookmarks().get(id).unwrap().title, "From tab");
-    assert!(!reading.poll_bookmark_details(&changed, &mut tx));
+    assert!(!reading.poll_bookmark_details(false));
     reading.browser.restore_favicon(tab, 1, 1, vec![3; 4]);
-    assert!(reading.poll_bookmark_details(&changed, &mut tx));
+    assert!(reading.poll_bookmark_details(true));
     assert!(!reading.bookmarks().get(id).unwrap().missing_details());
 }
 
@@ -999,7 +937,7 @@ fn stored_bookmarks(state: &mut AppState, dir: &tempfile::TempDir) -> Arc<crate:
 }
 
 #[test]
-fn delayed_bookmark_details_follow_a_profile_switch_with_identical_row_ids() {
+fn bookmark_rows_follow_a_profile_switch_with_identical_ids() {
     use elaris_ui::{Env, Runtime};
 
     let dir = tempfile::tempdir().unwrap();
@@ -1022,7 +960,15 @@ fn delayed_bookmark_details_follow_a_profile_switch_with_identical_row_ids() {
     crate::app::open_bookmarks(&mut state, &mut Tx::default());
     let mut window = Runtime::new(state, crate::ui::view, (1280.0, 860.0), Env::default());
     settle(&mut window);
-    assert!(window.state.bookmarks.page.visible.contains(&0));
+    let row = format!("bookmarks-row-{}", home_id.get());
+    let label = |window: &Runtime<AppState>| {
+        window
+            .elements()
+            .into_iter()
+            .find(|item| item.key.as_deref() == Some(row.as_str()))
+            .and_then(|item| item.label)
+    };
+    assert_eq!(label(&window).as_deref(), Some("Home"));
 
     window.update(|state, tx| {
         state.browser.focus_space(space);
@@ -1031,7 +977,7 @@ fn delayed_bookmark_details_follow_a_profile_switch_with_identical_row_ids() {
     });
     settle(&mut window);
     assert_eq!(window.state.window_profile(), work.id());
-    assert!(window.state.bookmarks.page.visible.contains(&0));
+    assert_eq!(label(&window).as_deref(), Some("Work"));
 }
 
 #[test]
