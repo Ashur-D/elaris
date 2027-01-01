@@ -829,7 +829,6 @@ impl Browser {
         self.hide_window_views(true);
         self.close_all_sidebars();
         self.dismiss_peek();
-        self.cancel_fetches();
         for tab in &self.tabs {
             self.decline_pending_install(tab);
             let id = tab.id();
