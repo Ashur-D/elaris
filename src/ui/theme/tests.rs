@@ -821,7 +821,7 @@ fn opaque([r, g, b, a]: [f32; 4]) -> Color {
 
 #[cfg(not(elaris_ui = "macos"))]
 #[test]
-fn window_tooltips_use_the_menu_colours_of_the_space() {
+fn window_tooltips_take_the_accent_and_stand_apart_from_panels() {
     for dark in [false, true] {
         for mix in [
             None,
@@ -840,22 +840,23 @@ fn window_tooltips_use_the_menu_colours_of_the_space() {
             let tooltip = tooltip_over(&mut ui, "toggle-sidebar");
             let theme = for_window(&ui.state, dark);
             let fill = opaque(tooltip[0].fill);
-            if dark {
-                for behind in [
-                    theme.overlay_panel,
-                    theme.internal_page,
-                    theme.settings_panel,
-                ] {
-                    let ratio = contrast(fill, behind.alpha(1.0));
-                    assert!(
-                        ratio >= 1.5,
-                        "{} on {}: {ratio:.2}",
-                        fill.hex(),
-                        behind.hex()
-                    );
-                }
-            } else {
-                assert_eq!(fill.hex(), theme.overlay_panel.alpha(1.0).hex());
+            let [_, a, b, _] = fill.to_oklab();
+            let [_, accent_a, accent_b, _] = theme.accent.to_oklab();
+            let turn = (b.atan2(a) - accent_b.atan2(accent_a)).cos();
+            assert!(a.hypot(b) > 0.01 && turn > 0.95, "{}", fill.hex());
+            // In light mode the edge sets it apart.
+            for behind in [
+                theme.overlay_panel,
+                theme.internal_page,
+                theme.settings_panel,
+            ] {
+                let ratio = contrast(fill, behind.alpha(1.0));
+                assert!(
+                    !dark || ratio >= 1.5,
+                    "{} on {}: {ratio:.2}",
+                    fill.hex(),
+                    behind.hex()
+                );
             }
             assert_eq!(opaque(tooltip[1].fill).hex(), theme.text.hex());
         }

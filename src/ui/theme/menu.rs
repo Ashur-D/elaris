@@ -87,15 +87,18 @@ impl Theme {
         )
     }
 
-    /// Tooltips in the menu colours, solid because their text is small. They have no shadow to set
-    /// them apart as menus do, so they are lighter in dark mode and have a firmer edge.
+    /// Tooltips, solid because their text is small. They have no shadow to set them apart as menus
+    /// do, so they have a firmer edge and their own shade with a little of the accent's colour.
     pub(crate) fn tooltip(&self) -> HelpLook {
-        let panel = self.overlay_panel.alpha(1.0);
-        let fill = if self.dark {
-            panel.mix(self.text, 0.07)
+        let (lightness, tint) = if self.dark {
+            (0.43, 0.035)
         } else {
-            panel
+            (0.965, 0.018)
         };
+        let [_, a, b, _] = self.accent.to_oklab();
+        // A grey accent stays grey.
+        let scale = tint / a.hypot(b).max(0.1);
+        let fill = Color::from_oklab([lightness, a * scale, b * scale, 1.0]);
         let edge = self.text.alpha(self.overlay_border.a.max(0.3));
         let keycap = paint(self.text.alpha(0.08), fill);
         HelpLook::system(self.dark)
