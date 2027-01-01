@@ -1,5 +1,7 @@
 import argparse
 import contextlib
+import hashlib
+import io
 import os
 import plistlib
 import shutil
@@ -11,7 +13,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.elaris_cli import project, release_app, release_engine as native
+from tools.elaris_cli import project, release_app
+from tools.elaris_cli import release_engine as native
 
 KEY = "release-engine-v1-" + "b" * 64
 PRODUCER = "c" * 40
@@ -261,7 +264,7 @@ class ExactReleaseEngine(unittest.TestCase):
              patch.object(native, "_output", return_value="d" * 40), \
              patch.object(native.sys, "platform", "linux"):
             with self.assertRaisesRegex(ValueError, "not been audited"):
-                native.prepare_key()
+                native.key()
             cold = native.run_key()
             self.populate_native_outputs()
             native.export(cold)
@@ -353,7 +356,8 @@ class ExactReleaseEngine(unittest.TestCase):
         env = dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output))
 
         def run(script, **variables):
-            return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.root, env={**env, **variables})
+            return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.root, env={**env, **variables},
+                                  check=False)
 
         with patch.object(native.sys, "platform", "linux"):
             self.populate_native_outputs()
@@ -605,20 +609,51 @@ class ExactReleaseEngine(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 native.key(artifact=True)
 
-    def test_live_preload_bytes_are_staged_before_the_key_and_replace_previous_data(self):
-        data = b'// input\n{"entries": [{"name": "example.com"}]}'
+    def test_verified_preload_is_staged_before_optional_cache_probes(self) -> None:
+        data = b'// input\n{"entries": [{"name": "example.test"}]}'
+        digest = hashlib.sha256(data).hexdigest()
 
-        def curl(command, **_kwargs):
+        def curl(command: list[str], **_kwargs: object) -> None:
+            self.assertRegex(command[-1], r"/chromium/chromium/[0-9a-f]{40}/net/http/transport_security_state_static\.json$")
             Path(command[command.index("--output") + 1]).write_bytes(data)
 
-        with patch.object(native, "_output", return_value=native.AUDITED_PIN), \
+        with patch.object(native, "HSTS_SHA256", digest), \
              patch.object(native.subprocess, "run", side_effect=curl), \
-             patch.object(native, "key", side_effect=lambda **_: native._hash(native.HSTS_FILE)):
-            first = native.prepare_key()
+             patch.object(native, "key", side_effect=lambda **_: native._hash(native.HSTS_FILE)) as key:
+            self.assertEqual(native.prepare_key(), digest)
+            key.assert_called_once_with(record_host=True, bridge_tests=False)
+            native.HSTS_FILE.unlink()
+            key.side_effect = RuntimeError("probe unavailable")
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(native.prepare_key(bridge_tests=True), "")
+            self.assertIn("probe unavailable", errors.getvalue())
+            key.assert_called_with(record_host=True, bridge_tests=True)
             self.assertEqual(native.HSTS_FILE.read_bytes(), data)
-            data = b'{"entries": []}'
-            self.assertNotEqual(native.prepare_key(), first)
-            self.assertEqual(native.HSTS_FILE.read_bytes(), data)
+
+    def test_preload_failure_stops_release_and_bridge_preparation(self) -> None:
+        def changed_list(command: list[str], **_kwargs: object) -> None:
+            Path(command[command.index("--output") + 1]).write_bytes(b'{"entries": [{"name": "changed.test"}]}')
+
+        previous = native.HSTS_FILE.read_bytes()
+        for bridge in (False, True):
+            for result, message in ((changed_list, "SHA-256"), (subprocess.CalledProcessError(22, "curl"), "curl")):
+                with self.subTest(bridge=bridge, error=message), \
+                     patch.object(native.subprocess, "run", side_effect=result), patch.object(native, "key") as key:
+                    with self.assertRaisesRegex(SystemExit, message):
+                        native.prepare_key(bridge_tests=bridge)
+                    key.assert_not_called()
+                    self.assertEqual(native.HSTS_FILE.read_bytes(), previous)
+                    self.assertEqual(list(native.HSTS_FILE.parent.iterdir()), [native.HSTS_FILE])
+
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_bridge_uses_verified_preload_without_a_cache_key(self) -> None:
+        action = (Path(__file__).resolve().parents[2] / ".github/actions/bridge-runtime/action.yml").read_text()
+        script = textwrap.dedent(action.split("run: |", 1)[1].split("\n    - ", 1)[0])
+        environment = self.root / "env"
+        env = dict(os.environ, GITHUB_WORKSPACE=str(self.root), GITHUB_ENV=str(environment))
+        # Simulate prepare succeeding with an empty key after an unavailable toolchain probe.
+        subprocess.run(["bash", "-ec", "python3() { :; }\n" + script], cwd=self.root, env=env, check=True)
+        self.assertEqual(environment.read_text().strip(), f"ELARIS_RELEASE_HSTS_DIR={self.root}/build/release-engine-inputs")
 
 
 if __name__ == "__main__":
