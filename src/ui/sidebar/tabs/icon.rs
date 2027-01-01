@@ -137,7 +137,7 @@ impl Speaker {
 }
 
 /// `leading`, followed by the button of tab `id`'s `speaker`.
-pub(in crate::ui) fn with_audio(
+pub(super) fn with_audio(
     leading: El,
     speaker: Option<Speaker>,
     id: TabId,
@@ -152,6 +152,22 @@ pub(in crate::ui) fn with_audio(
         .gap(theme::AUDIO_GAP)
         .child(leading)
         .child(speaker.button(id, active, theme))
+}
+
+/// [`with_audio`] at the start of a row, with the title as close to the speaker's button as the icon is.
+pub(in crate::ui) fn row_leading(
+    leading: El,
+    speaker: Option<Speaker>,
+    id: TabId,
+    active: bool,
+    theme: &Theme,
+) -> El {
+    let leading = with_audio(leading, speaker, id, active, theme);
+    if speaker.is_some() {
+        leading.mr(theme::AUDIO_GAP - theme::ROW_GAP)
+    } else {
+        leading
+    }
 }
 
 /// Fades a sleeping tab, so the tabs still holding memory stand out.
