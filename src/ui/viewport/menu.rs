@@ -8,7 +8,7 @@ use crate::ui::components::tab_panel::menu_identity;
 use crate::ui::icons;
 use crate::ui::theme;
 use elaris::engine_api::{Edit, LinkClick, MediaAction, MediaMenu, PageMenu};
-use elaris_core::settings::PageStyle;
+use elaris_core::settings::{PageStyle, PeekClick};
 use elaris_ui::FileDialogOptions;
 use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, Mods, PointerPress, Tx, el, icon, row, text};
@@ -538,7 +538,7 @@ fn media_items(menu: Menu, id: TabId, media: MediaMenu) -> Menu {
     ))
 }
 
-/// What the menu offers for the link or picture it opened on: open it, then save or copy it.
+/// What the menu offers for a link or resource: open it, then save or copy it.
 fn address_items(mut menu: Menu, state: &AppState, tab: &Tab, info: &PageMenu) -> Menu {
     let id = tab.id();
     let request = info.request;
@@ -558,15 +558,18 @@ fn address_items(mut menu: Menu, state: &AppState, tab: &Tab, info: &PageMenu) -
         )
     })
     .icon(&icons::OPEN_TAB);
-    if !info.image && opens_elsewhere(&url) {
+    let destinations = !info.image && opens_elsewhere(&url);
+    // Media has a resource URL, but modifier-clicks only follow links.
+    let clicks = (destinations && info.media.is_none()).then(|| state.browser.peek_click_in(id));
+    if clicks.is_some() {
         open = open.hint(click_hint("Ctrl", "⌘"));
     }
     menu = menu.item(open);
-    if !info.image && opens_elsewhere(&url) {
+    if destinations {
         let source = CopySource::Link { tab: id, request };
-        menu = link_destinations(menu, state, id, request, &url).separator();
+        menu = link_destinations(menu, state, id, request, &url, clicks).separator();
         menu = crate::ui::profiles::container_menu(state, menu, source, &url);
-        menu = secondary_link_actions(menu, state, id, request, &url).separator();
+        menu = secondary_link_actions(menu, id, request, &url, clicks).separator();
     }
     // Private windows keep nothing on disk they weren't asked to, and only web addresses
     // download.
@@ -707,14 +710,24 @@ fn translation_items(mut menu: Menu, tab: &Tab) -> Menu {
     menu.separator()
 }
 
-fn link_destinations(menu: Menu, state: &AppState, id: TabId, request: u64, url: &str) -> Menu {
+fn link_destinations(
+    menu: Menu,
+    state: &AppState,
+    id: TabId,
+    request: u64,
+    url: &str,
+    clicks: Option<PeekClick>,
+) -> Menu {
     let private = state.browser.private;
     let window_url = url.to_owned();
-    let window = item(id, "Open Link in New Window", move |state, tx| {
+    let mut window = item(id, "Open Link in New Window", move |state, tx| {
         state.open_link_window(id, &window_url, private, tx);
     })
     .icon(&icons::OPEN);
-    let mut menu = menu.item(with_link_click(window, state, id, LinkClick::Window));
+    if let Some(setting) = clicks {
+        window = with_link_click(window, setting, LinkClick::Window);
+    }
+    let mut menu = menu.item(window);
     let split_url = url.to_owned();
     menu = menu.item(
         item(id, "Open Link in Split View", move |s, tx| {
@@ -744,9 +757,8 @@ fn click_hint(keys: &str, macos: &str) -> String {
     }
 }
 
-/// The click that opens a link of `id` the way `click` does, which a setting can change or turn off.
-fn with_link_click(item: MenuItem, state: &AppState, id: TabId, click: LinkClick) -> MenuItem {
-    let setting = state.browser.peek_click_in(id);
+/// The click that opens a link this way under the current Peek setting.
+fn with_link_click(item: MenuItem, setting: PeekClick, click: LinkClick) -> MenuItem {
     let shift = Mods {
         shift: true,
         ..Mods::default()
@@ -766,26 +778,27 @@ fn with_link_click(item: MenuItem, state: &AppState, id: TabId, click: LinkClick
 
 fn secondary_link_actions(
     menu: Menu,
-    state: &AppState,
     id: TabId,
     request: u64,
     url: &str,
+    clicks: Option<PeekClick>,
 ) -> Menu {
     let mini_url = url.to_owned();
-    let peek = item(id, "Peek Link", move |s, _| {
+    let mut mini = item(id, "Open Link in Mini Window", move |s, _| {
+        s.browser.send(id, ViewCommand::PrepareContext(request));
+        s.open_prepared_link(id, mini_url.clone(), request, true);
+    })
+    .icon(&icons::PICTURE_IN_PICTURE);
+    let mut peek = item(id, "Peek Link", move |s, _| {
         let point = s.page_menu.point_in_page;
         s.browser.peek_context_link(id, point, request);
     })
     .icon(&icons::EYE);
-    menu.item(
-        item(id, "Open Link in Mini Window", move |s, _| {
-            s.browser.send(id, ViewCommand::PrepareContext(request));
-            s.open_prepared_link(id, mini_url.clone(), request, true);
-        })
-        .icon(&icons::PICTURE_IN_PICTURE)
-        .hint(click_hint("Ctrl+Alt", "⌥⌘")),
-    )
-    .item(with_link_click(peek, state, id, LinkClick::Peek))
+    if let Some(setting) = clicks {
+        mini = mini.hint(click_hint("Ctrl+Alt", "⌥⌘"));
+        peek = with_link_click(peek, setting, LinkClick::Peek);
+    }
+    menu.item(mini).item(peek)
 }
 
 /// Bookmarks the page, or removes its bookmark, as the tab menu does.
