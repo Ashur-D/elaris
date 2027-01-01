@@ -467,7 +467,6 @@ fn stage(
     let size = match (key, size_name) {
         (key, "wide") if key.starts_with("site-shields") => (340.0, 480.0),
         (key, _) if key.starts_with("site-shields") => return None,
-        (key, "narrow" | "min") if key.starts_with("menu-") => return None,
         (key, "narrow") if key.starts_with("onboarding-") => crate::ui::theme::SETUP_SIZE,
         ("mini-private", "min") => crate::ui::theme::MINI_WINDOW_MIN_SIZE,
         ("mini-private", "narrow") => crate::ui::theme::MINI_WINDOW_SIZE,
