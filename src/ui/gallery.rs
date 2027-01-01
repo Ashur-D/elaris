@@ -53,6 +53,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // Narrow windows stack each row's control under its label, as the settings pages do.
     let compact = cx.window_size().0 < theme::PAGE_CONTENT_WIDTH;
     let mut overlays = Vec::new();
+    let menu = crate::ui::toolbar::gallery_menu(state, t, false, &mut overlays);
     let appearance_picker = Dropdown::setting("gallery-appearance-picker", "Colour scheme")
         .current(DARK.get())
         .options([
@@ -76,6 +77,12 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(appearance(state, t, compact, dark))
         .child(search(state, t))
         .child(buttons(t, compact))
+        .child(section(
+            "gallery-menu",
+            "Menus",
+            t,
+            [state_row(t, compact, "Browser menu", menu)],
+        ))
         .child(switches(t, compact))
         .child(selection(t))
         .child(section(

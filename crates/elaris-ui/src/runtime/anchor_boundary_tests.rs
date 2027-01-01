@@ -252,6 +252,30 @@ fn wrap_scroll_area_preserves_anchored_in_boundary() {
 }
 
 #[test]
+fn popup_window_tracks_the_work_area_and_respects_explicit_boundaries() {
+    let mut rt = Runtime::new((), |_, _| {
+        let menu = |key| el().key(key).size(100., 50.)
+            .anchored_fit("target", Side::Right, Align::Start, 4.).popup_window();
+        col().key("owner").size(300., 180.)
+            .child(el().key("target").absolute(260., 40.).size(20., 20.))
+            .child(menu("external"))
+            .child(menu("confined").anchored_in("owner"))
+    }, (300., 180.), Env::new(true, 1.));
+    rt.core_mut().set_popup_bounds(Some([-100., -40., 800., 600.]));
+    rt.frame(0.);
+    assert_eq!(rt.presented("external").unwrap().0[0], 284.);
+    assert_eq!(rt.presented("confined").unwrap().0[0], 156.);
+    assert_eq!(rt.core().popup_panels().len(), 1);
+    rt.core_mut().set_popup_bounds(Some([-500., -40., 800., 600.]));
+    rt.frame(0.);
+    rt.settle_all();
+    assert_eq!(rt.presented("external").unwrap().0[0], 156.);
+    rt.core_mut().set_popup_bounds(None);
+    rt.frame(0.);
+    assert!(rt.core().popup_panels().is_empty());
+}
+
+#[test]
 fn picker_uses_measured_rows_and_clamps_to_the_entire_boundary() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let picker = |key: &str, anchor: &str| col().key(key).w(160.0).padding(4.0)
@@ -263,11 +287,16 @@ fn picker_uses_measured_rows_and_clamps_to_the_entire_boundary() {
             .child(el().key("middle").absolute(50.0, 100.0).size(100.0, 30.0))
             .child(el().key("corner").absolute(370.0, 202.0).size(100.0, 30.0))
             .child(picker("aligned", "middle"))
-            .child(picker("clamped", "corner"))
+            .child(picker("clamped", "corner").popup_window())
     }
 
     let mut rt = Runtime::new((), view, (480.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.presented("aligned").unwrap().0, [50.0, 57.0, 160.0, 104.0]);
     assert_eq!(rt.presented("clamped").unwrap().0, [312.0, 128.0, 160.0, 104.0]);
+    rt.core_mut().set_popup_bounds(Some([0., 0., 800., 600.]));
+    rt.frame(0.);
+    rt.settle_all();
+    assert_eq!(rt.presented("clamped").unwrap().0, [370.0, 159.0, 160.0, 104.0]);
+    assert_eq!(rt.core().popup_panels().len(), 1);
 }

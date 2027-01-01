@@ -19,7 +19,7 @@ use crate::window::{AnyHost, WakeEvent};
 
 impl AnyHost for Host {
     fn owns(&self, id: WindowId) -> bool {
-        self.win.as_ref().is_some_and(|w| w.window.id() == id)
+        self.win.as_ref().is_some_and(|w| w.window.id() == id) || self.popups.owns(id)
     }
     fn has_live_wayland_layer(&self) -> bool {
         #[cfg(all(unix, not(target_os = "macos")))]
@@ -174,6 +174,7 @@ impl AnyHost for Host {
         // protocol order while leaving `self.gpu` and `self.app` untouched for fast exit.
         #[cfg(all(unix, not(target_os = "macos")))]
         if self.wayland {
+            self.popups.reset(&mut *self.app);
             self.idle_inhibit.release();
             self.flush_wayland_external_links(None);
             self.notify_window_released();
@@ -578,6 +579,7 @@ impl Host {
         if self.poll_gpu_loss() { return false; }
         if self.idle_geometry(event_loop) { return false; }
         if self.idle_placement(event_loop) { return false; }
+        self.sync_popups(event_loop);
         #[cfg(target_os = "macos")]
         {
             self.fn_key(Some(event_loop));
@@ -647,6 +649,12 @@ impl Host {
         let is_redraw = matches!(event, WindowEvent::RedrawRequested);
         let _stages = (!is_redraw).then(|| self.observability.scope_stages(None));
         if !is_redraw { self.meter.waited(); }
+        // Dispatch older subsurface input before winit's newer owner position.
+        #[cfg(target_os = "linux")]
+        if matches!(event, WindowEvent::CursorEntered { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. }) {
+            self.drain_popup_input(event_loop);
+        }
+        if self.popups.defer_leave(&event) { return; }
         self.handle_window_event(event_loop, id, event);
         self.publish();
         #[cfg(target_os = "windows")]
