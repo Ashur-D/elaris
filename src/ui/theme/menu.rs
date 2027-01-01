@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use elaris_ui::Color;
+use elaris_ui::{Color, HelpLook, TextStyle};
 
 use crate::ui::theme::{self, Theme, ink_on, paint, srgb_over};
 
@@ -82,6 +82,35 @@ impl Theme {
         let gain = (tint.luminance() - base) * (3.0 * hover + press);
         let scale = ((limit - base) / gain.max(f32::EPSILON)).clamp(0.0, 1.0);
         (tint.alpha(hover * scale), tint.alpha(press * scale))
+    }
+
+    /// Tooltips, solid because their text is small. They have no shadow to set them apart as menus
+    /// do, so they have a firmer edge and their own shade with a little of the accent's colour.
+    pub(crate) fn tooltip(&self) -> HelpLook {
+        let (lightness, tint) = if self.dark && super::INCREASED_CONTRAST.get() {
+            // The edge is strong enough here, and a darker shade leaves room for 7:1 keycaps.
+            (0.22, 0.035)
+        } else if self.dark {
+            (0.43, 0.035)
+        } else {
+            (0.965, 0.018)
+        };
+        let [_, a, b, _] = self.accent.to_oklab();
+        // A grey accent stays grey.
+        let scale = tint / a.hypot(b).max(0.1);
+        let fill = Color::from_oklab([lightness, a * scale, b * scale, 1.0]);
+        let edge = self.text.alpha(self.overlay_border.a.max(0.3));
+        let keycap = paint(self.text.alpha(0.08), fill);
+        HelpLook::system(self.dark)
+            .fill(fill)
+            .ink(self.text)
+            .ring(1.0, edge)
+            .keycaps(
+                keycap,
+                ink_on(self.text_muted, &[keycap], 4.6),
+                TextStyle::new(11.0, 500.0).lh(11.0),
+                false,
+            )
     }
 
     /// This theme for a floating panel's content, whose rows and buttons highlight as a menu's do.

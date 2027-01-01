@@ -795,6 +795,120 @@ fn swipe_to_transparent_glass_keeps_panel_labels_readable() {
     }
 }
 
+/// The instances of the open tooltip: its card, its words and any keycaps.
+#[cfg(not(elaris_ui = "macos"))]
+fn tooltip_over<S: 'static>(
+    ui: &mut elaris_ui::Runtime<S>,
+    key: &str,
+) -> Vec<elaris_ui::render::Instance> {
+    ui.frame(0.0);
+    let (x, y) = ui.find(key).unwrap();
+    ui.pointer_move(x, y);
+    for _ in 0..120 {
+        ui.frame(0.016);
+    }
+    let (_, rect) = ui.help_tooltip().expect("a tooltip");
+    let card = ui
+        .instances
+        .iter()
+        .rposition(|drawn| drawn.rect == rect && drawn.params[0] == 1.0)
+        .unwrap();
+    ui.instances[card..].to_vec()
+}
+
+/// A solid colour as drawn, which the renderer stores encoded in sRGB.
+#[cfg(not(elaris_ui = "macos"))]
+fn opaque([r, g, b, a]: [f32; 4]) -> Color {
+    assert_eq!(a, 1.0);
+    let [r, g, b] = [r, g, b].map(|value| (value * 255.0).round() as u8);
+    elaris_ui::color::hex(&format!("#{r:02x}{g:02x}{b:02x}")).unwrap()
+}
+
+#[cfg(not(elaris_ui = "macos"))]
+#[test]
+fn window_tooltips_take_the_accent_and_stand_apart_from_panels() {
+    for dark in [false, true] {
+        for mix in [
+            None,
+            Some(SpaceTheme {
+                colors: [ThemePoint {
+                    hue: 150,
+                    saturation: 100,
+                }; 3],
+                ..Default::default()
+            }),
+        ] {
+            let mut state = crate::app::AppState::new(Some("elaris://settings"));
+            state.set_space_theme(mix);
+            let env = elaris_ui::Env::new(dark, 1.0);
+            let mut ui = elaris_ui::Runtime::new(state, crate::ui::view, (1280.0, 860.0), env);
+            let tooltip = tooltip_over(&mut ui, "toggle-sidebar");
+            let theme = for_window(&ui.state, dark);
+            let fill = opaque(tooltip[0].fill);
+            let [_, a, b, _] = fill.to_oklab();
+            let [_, accent_a, accent_b, _] = theme.accent.to_oklab();
+            let turn = (b.atan2(a) - accent_b.atan2(accent_a)).cos();
+            assert!(a.hypot(b) > 0.01 && turn > 0.95, "{}", fill.hex());
+            // In light mode the edge sets it apart.
+            for behind in [
+                theme.overlay_panel,
+                theme.internal_page,
+                theme.settings_panel,
+            ] {
+                let ratio = contrast(fill, behind.alpha(1.0));
+                assert!(
+                    !dark || ratio >= 1.5,
+                    "{} on {}: {ratio:.2}",
+                    fill.hex(),
+                    behind.hex()
+                );
+            }
+            assert_eq!(opaque(tooltip[1].fill).hex(), theme.text.hex());
+        }
+    }
+}
+
+#[cfg(not(elaris_ui = "macos"))]
+#[test]
+fn tooltip_words_and_keycaps_stay_readable_in_every_theme() {
+    let _guard = SystemPrefsGuard;
+    let check = |theme: Theme, case: String| {
+        let increased_contrast = INCREASED_CONTRAST.get();
+        let view = |theme: &Theme, cx: &mut elaris_ui::Cx<Theme>| {
+            cx.help_look(theme.tooltip());
+            let button = elaris_ui::el().key("button").size(40.0, 20.0);
+            elaris_ui::col().child(button.help("A").help_keys(["B"]))
+        };
+        let env = elaris_ui::Env::new(theme.dark, 1.0);
+        let mut ui = elaris_ui::Runtime::new(theme, view, (200.0, 100.0), env);
+        let drawn = tooltip_over(&mut ui, "button");
+        let [card, words, keycap, key] = drawn.as_slice() else {
+            panic!("{case}: {} instances", drawn.len());
+        };
+        assert!(card.border[3] > 0.0, "{case}: no edge");
+        for (name, ink, surface) in [("words", words, card), ("keycap", key, keycap)] {
+            let ratio = contrast(opaque(ink.fill), opaque(surface.fill));
+            let minimum = if increased_contrast { 7.0 } else { 4.5 };
+            assert!(ratio >= minimum, "{case}: {name} {ratio:.2}");
+        }
+    };
+    for increased in [false, true] {
+        follow_system_contrast(increased);
+        for dark in [false, true] {
+            let case = format!("dark {dark}, increased contrast {increased}");
+            check(for_settings(&Settings::default(), dark), case.clone());
+            for hue in (0..360).step_by(30) {
+                for strength in [0, 100] {
+                    check(
+                        space_theme(hue, 100, strength, dark),
+                        format!("hue {hue} at {strength}%, {case}"),
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[cfg(elaris_ui = "linux")]
 #[test]
 fn frosted_sidebar_stays_readable_over_any_page() {
