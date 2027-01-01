@@ -90,7 +90,10 @@ impl Theme {
     /// Tooltips, solid because their text is small. They have no shadow to set them apart as menus
     /// do, so they have a firmer edge and their own shade with a little of the accent's colour.
     pub(crate) fn tooltip(&self) -> HelpLook {
-        let (lightness, tint) = if self.dark {
+        let (lightness, tint) = if self.dark && super::INCREASED_CONTRAST.get() {
+            // The edge is strong enough here, and a darker shade leaves room for 7:1 keycaps.
+            (0.22, 0.035)
+        } else if self.dark {
             (0.43, 0.035)
         } else {
             (0.965, 0.018)

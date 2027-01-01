@@ -868,6 +868,7 @@ fn window_tooltips_take_the_accent_and_stand_apart_from_panels() {
 fn tooltip_words_and_keycaps_stay_readable_in_every_theme() {
     let _guard = SystemPrefsGuard;
     let check = |theme: Theme, case: String| {
+        let increased_contrast = INCREASED_CONTRAST.get();
         let view = |theme: &Theme, cx: &mut elaris_ui::Cx<Theme>| {
             cx.help_look(theme.tooltip());
             let button = elaris_ui::el().key("button").size(40.0, 20.0);
@@ -882,7 +883,8 @@ fn tooltip_words_and_keycaps_stay_readable_in_every_theme() {
         assert!(card.border[3] > 0.0, "{case}: no edge");
         for (name, ink, surface) in [("words", words, card), ("keycap", key, keycap)] {
             let ratio = contrast(opaque(ink.fill), opaque(surface.fill));
-            assert!(ratio >= 4.5, "{case}: {name} {ratio:.2}");
+            let minimum = if increased_contrast { 7.0 } else { 4.5 };
+            assert!(ratio >= minimum, "{case}: {name} {ratio:.2}");
         }
     };
     for increased in [false, true] {
