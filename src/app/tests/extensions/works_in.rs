@@ -24,7 +24,11 @@ fn containers() -> Containers {
     let office = lease.create_container("Office", "blue").unwrap();
     let mut page = Page::open();
     page.runtime.state.settings.containers_enabled = true;
-    page.answer(list(vec![extension(NOTES, true), extension("other", true)]));
+    page.answer(list(vec![
+        extension(NOTES, true),
+        extension("other", true),
+        extension("disabled", false),
+    ]));
     page.frame();
     Containers {
         page,
@@ -360,5 +364,239 @@ fn deleting_a_container_forgets_the_extensions_turned_on_there() {
     signed.page.frame();
     assert_eq!(signed.page.runtime.state.containers().len(), 1);
     assert_eq!(signed.host.list().unwrap().len(), 1);
+    signed.close();
+}
+
+#[test]
+fn a_new_container_copies_its_profiles_extensions_once() {
+    let mut signed = containers();
+    let home = ProfileId::DEFAULT;
+    signed
+        .page
+        .fake
+        .updates
+        .send(Update::ExtensionBindings(
+            elaris::ladybird::ExtensionBindings {
+                enabled: Some(vec![NOTES.into(), "other".into()]),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    signed.page.frame();
+    let work = signed.work;
+    signed
+        .page
+        .runtime
+        .state
+        .represent_profile(work.raw())
+        .unwrap();
+    let state = &mut signed.page.runtime.state;
+    state.set_extension_works_in(NOTES, (work, ContainerId::DEFAULT), true);
+    state.set_extension_works_in("disabled", (work, ContainerId::DEFAULT), true);
+    assert!(state.extension_works_in("disabled", (work, ContainerId::DEFAULT)));
+    let mut create = |profile, name: &str, copy| {
+        state.edit_container(profile, None);
+        let editor = state.container_editor.as_mut().unwrap();
+        assert!(editor.copy_extensions);
+        editor.copy_extensions = copy;
+        editor.name = elaris_ui::TextEdit::new(name);
+        state.save_container(&mut elaris_ui::Tx::default());
+        let lease = signed.host.services(profile).unwrap().lease();
+        lease
+            .containers()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id
+    };
+    let school = create(work, "School", true);
+    let personal = create(home, "Personal", true);
+    let empty = create(home, "Empty", false);
+    assert!(!state.extension_works_in(NOTES, (home, empty)));
+    assert!(state.extension_works_in(NOTES, (work, school)));
+    assert!(!state.extension_works_in("other", (work, school)));
+    assert!(!state.extension_works_in("disabled", (work, school)));
+    assert!(state.extension_works_in(NOTES, (home, personal)));
+    assert!(!state.extension_works_in("disabled", (home, personal)));
+    assert!(!state.extension_works_in(NOTES, (home, signed.office)));
+    state.set_extension_works_in(NOTES, (work, school), false);
+    assert!(state.extension_works_in(NOTES, (work, ContainerId::DEFAULT)));
+    assert!(!state.extension_works_in(NOTES, (work, school)));
+    signed.close();
+}
+
+#[test]
+fn copying_extensions_waits_for_a_real_snapshot() {
+    let mut signed = containers();
+    let page = &mut signed.page;
+    let profile = ProfileId::DEFAULT;
+    page.runtime.state.edit_container(profile, None);
+    page.runtime.state.container_editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("School");
+    for restarting in [false, true] {
+        if restarting {
+            page.fake
+                .updates
+                .send(Update::ExtensionBindings(Default::default()))
+                .unwrap();
+            page.frame();
+        }
+        page.runtime.update(AppState::save_container);
+        assert!(page.runtime.state.container_editor.is_some());
+        assert!(page.runtime.state.profile_error.is_some());
+        assert_eq!(page.runtime.state.containers_of(profile).unwrap().len(), 1);
+    }
+    page.fake
+        .updates
+        .send(Update::ExtensionBindings(
+            elaris::ladybird::ExtensionBindings {
+                enabled: Some(vec![]),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    page.frame();
+    page.runtime.update(AppState::save_container);
+    assert!(page.runtime.state.container_editor.is_none());
+    assert!(page.runtime.state.profile_error.is_none());
+    assert_eq!(page.runtime.state.containers_of(profile).unwrap().len(), 2);
+    signed.close();
+}
+
+#[test]
+fn copying_extensions_waits_for_fresh_bindings_after_removal_in_another_window() {
+    let mut signed = containers();
+    let page = &mut signed.page;
+    let mut other = AppState::new_window();
+    other.browser.connect(page.engine.for_browser());
+    let bindings = |id: &str| {
+        Update::ExtensionBindings(elaris::ladybird::ExtensionBindings {
+            enabled: Some(vec![id.into()]),
+            ..Default::default()
+        })
+    };
+    page.fake.updates.send(bindings(NOTES)).unwrap();
+    page.frame();
+    let home = ProfileId::DEFAULT;
+    other.edit_container(home, None);
+    other.container_editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("School");
+    page.fake
+        .updates
+        .send(Update::Extensions(
+            page.tab,
+            page.engine.restarts(),
+            ExtensionTarget::Removal {
+                id: NOTES.into(),
+                visit: None,
+            },
+            list(vec![extension("other", true)]),
+        ))
+        .unwrap();
+    page.frame();
+    let mut tx = Tx::default();
+    other.save_container(&mut tx);
+    assert!(other.container_editor.is_some());
+    assert!(other.profile_error.is_some());
+
+    page.fake.updates.send(bindings("other")).unwrap();
+    page.frame();
+    other.save_container(&mut tx);
+    assert!(other.container_editor.is_none());
+    let school = other
+        .containers_of(home)
+        .unwrap()
+        .iter()
+        .find(|c| c.name == "School")
+        .unwrap()
+        .id;
+    assert!(!other.extension_works_in(NOTES, (home, school)));
+    assert!(other.extension_works_in("other", (home, school)));
+    crate::app::unregister_window(other.window_id);
+    signed.close();
+}
+
+#[test]
+fn copying_extensions_ignores_intermediate_bindings_after_two_removals() {
+    let mut signed = containers();
+    let page = &mut signed.page;
+    for (id, remaining) in [("other", vec![extension(NOTES, true)]), (NOTES, vec![])] {
+        page.fake
+            .updates
+            .send(Update::Extensions(
+                page.tab,
+                page.engine.restarts(),
+                ExtensionTarget::Removal {
+                    id: id.into(),
+                    visit: None,
+                },
+                list(remaining),
+            ))
+            .unwrap();
+    }
+    let first = Update::ExtensionBindings(elaris::ladybird::ExtensionBindings {
+        enabled: Some(vec![NOTES.into()]),
+        normal: vec!["Alt+Shift+Y".into()],
+        ..Default::default()
+    });
+    let last = Update::ExtensionBindings(elaris::ladybird::ExtensionBindings {
+        enabled: Some(vec![]),
+        ..Default::default()
+    });
+    let mut answers = Vec::new();
+    crate::engine::report_runtime_events(vec![first, last], |update| {
+        page.fake.updates.send(update).unwrap();
+        page.frame();
+        answers.push((
+            page.engine.enabled_extensions(),
+            page.engine.has_extension_shortcut("Alt+Shift+Y"),
+        ));
+    });
+    assert_eq!(answers, [(None, true), (Some(vec![]), false)]);
+    signed.close();
+}
+
+#[test]
+fn copying_extensions_after_engine_failure_requires_opting_out() {
+    let mut signed = containers();
+    let page = &mut signed.page;
+    let bindings = || {
+        Update::ExtensionBindings(elaris::ladybird::ExtensionBindings {
+            enabled: Some(vec![NOTES.into()]),
+            ..Default::default()
+        })
+    };
+    page.fake.updates.send(bindings()).unwrap();
+    page.frame();
+    assert_eq!(page.engine.enabled_extensions(), Some(vec![NOTES.into()]));
+    let home = ProfileId::DEFAULT;
+    page.runtime.state.edit_container(home, None);
+    page.runtime.state.container_editor.as_mut().unwrap().name = elaris_ui::TextEdit::new("School");
+    page.fake
+        .updates
+        .send(Update::Failed("stopped".into()))
+        .unwrap();
+    page.fake.updates.send(bindings()).unwrap();
+    assert_eq!(page.engine.enabled_extensions(), None);
+    page.frame();
+    // A replacement can report before this window has recovered from the failure.
+    page.engine.fake_restart();
+    page.fake
+        .updates
+        .send(Update::Restarted(page.engine.restarts()))
+        .unwrap();
+    page.fake.updates.send(bindings()).unwrap();
+    assert_eq!(page.engine.enabled_extensions(), Some(vec![NOTES.into()]));
+    let state = &mut page.runtime.state;
+    assert_eq!(state.browser.engine_error(), Some("stopped"));
+    let mut tx = Tx::default();
+    state.save_container(&mut tx);
+    assert!(state.profile_error.is_some());
+    assert_eq!(state.container_editor.as_ref().unwrap().name.text, "School");
+    assert_eq!(state.containers_of(home).unwrap().len(), 1);
+    state.container_editor.as_mut().unwrap().copy_extensions = false;
+    state.save_container(&mut tx);
+    assert!(state.container_editor.is_none());
+    assert_eq!(state.containers_of(home).unwrap().len(), 2);
+    assert_eq!(signed.saved(), ExtensionAccess::default());
     signed.close();
 }
